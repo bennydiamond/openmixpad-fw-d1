@@ -130,6 +130,21 @@ Disassembly of `src/media_manager/audio_data.c` and `bis_service.c`:
   - Chunks are processed in 320-byte windows (`0x140` bytes = 160 16-bit samples = 20ms duration at 8 kHz).
   - Acoustic Echo Cancellation (AEC) and noise suppression are performed via `libspeexdsp.so.1`.
 
+### 3.3 Raw PDM Acoustic Amplitude & Digital Gain (AGC)
+During testing, raw captures directly from `hw:0,1` exhibit low amplitude (peak around 300 to 500 out of a 16-bit maximum of 32,767, or approximately -38 dBFS):
+- **Why It Is Faint by Default**: MEMS digital microphones output raw PDM bitstream decimation without internal analog preamplification. They are engineered with a high Acoustic Overload Point (AOP ~125 dB SPL) so shouting or nearby loud sounds do not clip the ADC.
+- **Orvibo DSP Pipeline**:
+  - `vispeech` dynamically links against `libnearfespx.so` and `libduilite.so` (AISpeech acoustic front-end engine).
+  - `intercom` links against `libspeexdsp.so.1` (`speex_preprocess_ctl` with AGC enabled).
+  - Both engines apply ~30 dB to ~38 dB of digital AGC (approx 30x–80x software amplification) and acoustic noise suppression.
+- **Applying Gain in Custom Firmware / Home Assistant**:
+  - In custom pipelines (e.g., Wyoming Satellite, Piper, Rhasspy, or GStreamer), raw PCM frames should be scaled with a digital gain factor of 16x–32x (+24 dB to +30 dB) or processed with WebRTC / Speex AGC.
+  - Quick test playback with software amplification:
+    ```bash
+    # Scale audio by ~30 dB using ffmpeg or sox:
+    pw-play test_mic_normalized.wav
+    ```
+
 ---
 
 ## 4. Hardware Verification & Recording Guide
@@ -162,3 +177,4 @@ arecord -D hw:0,1 -f S16_LE -r 16000 -c 2 -d <seconds> /tmp/recording.wav
      # or
      aplay test_mic.wav
      ```
+

@@ -20,5 +20,7 @@ reconstructed_programs/mixpad_btn_daemon/mixpad_btn_daemon
 mixpad_d1_ecdsa
 mixpad_d1_id_ed25519
 
-# Temporary folders
+# Audio and temporary test files
+*.wav
 tmp/
+

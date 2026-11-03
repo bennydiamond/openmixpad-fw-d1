@@ -1,0 +1,24 @@
+# Full device backup and raw partition dumps
+mixpad_d1_backup/
+*.img
+*.tar.gz
+
+# Compiled object files and libraries
+*.o
+*.a
+*.so
+
+# Compiled executables
+mixpad_dimmer/mixpad_dimmer
+reconstructed_programs/mixpad_dimmer_cli/mixpad_dimmer_cli
+reconstructed_programs/mixpad_dimmer_cli/mixpad_dimmer_cli_static
+reconstructed_programs/mixpad_dimmer_cli/dimmer_demo
+reconstructed_programs/mixpad_dimmer_cli/dimmer_demo_static
+reconstructed_programs/mixpad_btn_daemon/mixpad_btn_daemon
+
+# Local SSH private keys
+mixpad_d1_ecdsa
+mixpad_d1_id_ed25519
+
+# Temporary folders
+tmp/

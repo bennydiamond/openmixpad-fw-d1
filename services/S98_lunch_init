@@ -1,0 +1,63 @@
+#!/bin/sh
+# /etc/init.d/S98_lunch_init (Overlaid via /overlay/upper/etc/init.d/S98_lunch_init)
+# Minimal low-level hardware initialization & handoff to /oem/system_init.sh
+
+start_system() {
+    # 1. Disable Orvibo hardware watchdog so it never resets the SoC
+    if [ -e /dev/orb-watchdog ]; then
+        echo "stop" > /dev/orb-watchdog 2>/dev/null
+    fi
+
+    # 2. Ensure DRM LCD panel connector is enabled
+    if [ -f /sys/class/drm/card0-DSI-1/status ]; then
+        echo on > /sys/class/drm/card0-DSI-1/status 2>/dev/null
+    fi
+
+    # 3. Initialize 30 MB ZRAM compressed swap
+    if [ -f /sys/block/zram0/reset ] && [ -f /sys/block/zram0/disksize ]; then
+        swapoff /dev/zram0 2>/dev/null
+        echo 1 > /sys/block/zram0/reset 2>/dev/null
+        echo 30M > /sys/block/zram0/disksize 2>/dev/null
+        mkswap /dev/zram0 >/dev/null 2>&1
+        swapon /dev/zram0 2>/dev/null
+        sysctl -w vm.swappiness=100 >/dev/null 2>&1
+    fi
+
+    # 4. Initialize ES8388 audio codec mixer gains (for chime & mic)
+    if [ -x /oem/acodec-gain.sh ]; then
+        /oem/acodec-gain.sh >/dev/null 2>&1
+    fi
+
+    # 5. Flash-friendly VM writeback sysctls
+    sysctl -w vm.dirty_background_ratio=1 >/dev/null 2>&1
+    sysctl -w vm.dirty_ratio=3 >/dev/null 2>&1
+    sysctl -w vm.dirty_expire_centisecs=200 >/dev/null 2>&1
+    echo 0 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null
+
+    # 6. Launch core system & failsafe orchestrator
+    if [ -x /oem/system_init.sh ]; then
+        /oem/system_init.sh start
+    fi
+}
+
+case "$1" in
+    start)
+        start_system
+        ;;
+    stop)
+        if [ -x /oem/system_init.sh ]; then
+            /oem/system_init.sh stop
+        fi
+        ;;
+    restart|reload)
+        "$0" stop
+        "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0
+

@@ -1,0 +1,114 @@
+#!/bin/sh
+# /etc/init.d/S50dropbear (Overlaid via /overlay/upper/etc/init.d/S50dropbear)
+# Early-boot Remote Access initialization (SSH on port 22 + Telnet on port 23)
+# and 5-second Tier 0 Keepalive Watchdog.
+
+WATCHDOG_PID_FILE="/var/run/remote_watchdog.pid"
+
+start_early_remote_access() {
+    # 1. Apply persistent root shadow override (password: mixpad)
+    if [ -f /oem/shadow.custom ]; then
+        if ! mount | grep -q 'on /etc/shadow '; then
+            mount --bind /oem/shadow.custom /etc/shadow 2>/dev/null
+        fi
+    fi
+
+    # 2. Mount writable tmpfs on /root and populate authorized_keys
+    if ! mount | grep -q 'on /root type tmpfs'; then
+        mount -t tmpfs -o mode=700,size=4M tmpfs /root 2>/dev/null
+    fi
+    mkdir -p /root/.ssh
+    if [ -f /oem/ssh_keys/authorized_keys ]; then
+        cp /oem/ssh_keys/authorized_keys /root/.ssh/authorized_keys
+        chmod 700 /root/.ssh
+        chmod 600 /root/.ssh/authorized_keys
+    fi
+
+    # 3. Bind persistent Dropbear host keys
+    mkdir -p /etc/dropbear /var/run/dropbear
+    if [ -d /oem/dropbear ]; then
+        if ! mount | grep -q 'on /run/dropbear '; then
+            mount --bind /oem/dropbear /var/run/dropbear 2>/dev/null
+        fi
+    fi
+
+    # 4. Start Dropbear SSH server on port 22 at nice -15
+    killall -9 dropbear 2>/dev/null
+    umask 077
+    nice -n -15 /usr/sbin/dropbear -R -B -p 22 2>/dev/null
+
+    # 5. Start passwordless Telnet emergency console on port 23 at nice -15
+    cat << 'TELSH' > /tmp/telnet_sh.sh
+#!/bin/sh
+dd bs=27 count=1 >/dev/null 2>&1
+exec /usr/bin/socat - EXEC:/bin/sh,pty,stderr,setsid,sigint,sane,echo=0,igncr=1
+TELSH
+    chmod +x /tmp/telnet_sh.sh
+    cat << 'NETD' > /tmp/inetd.conf
+23 stream tcp nowait root /tmp/telnet_sh.sh telnet_sh.sh
+NETD
+    killall inetd 2>/dev/null
+    nice -n -15 /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
+
+    # 6. Apply OOM immunity (-1000) immediately
+    for p in $(pidof dropbear inetd adbd); do
+        echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null
+    done
+
+    # 7. Start 5-second Keepalive Watchdog (respawns SSH, Telnet & USB ADB if killed)
+    if [ -f "$WATCHDOG_PID_FILE" ]; then
+        kill -9 $(cat "$WATCHDOG_PID_FILE" 2>/dev/null) 2>/dev/null
+    fi
+    (
+        while true; do
+            sleep 5
+            if ! pidof dropbear > /dev/null; then
+                nice -n -15 /usr/sbin/dropbear -R -B -p 22 2>/dev/null
+            fi
+            if ! pidof inetd > /dev/null; then
+                nice -n -15 /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
+            fi
+            if ! pidof adbd > /dev/null; then
+                /etc/init.d/S50usbdevice start >/dev/null 2>&1
+            fi
+            if [ -x /oem/proc_limits.sh ]; then
+                /oem/proc_limits.sh protect
+            else
+                for p in $(pidof dropbear inetd adbd); do
+                    renice -n -15 -p "$p" >/dev/null 2>&1
+                    echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null
+                done
+            fi
+        done
+    ) &
+    echo $! > "$WATCHDOG_PID_FILE"
+
+    echo "S50dropbear: Early SSH (22), Telnet (23) & Keepalive Watchdog active." > /dev/kmsg 2>/dev/null
+}
+
+stop_remote_access() {
+    if [ -f "$WATCHDOG_PID_FILE" ]; then
+        kill -9 $(cat "$WATCHDOG_PID_FILE" 2>/dev/null) 2>/dev/null
+        rm -f "$WATCHDOG_PID_FILE"
+    fi
+    killall dropbear inetd 2>/dev/null
+}
+
+case "$1" in
+    start)
+        start_early_remote_access
+        ;;
+    stop)
+        stop_remote_access
+        ;;
+    restart|reload)
+        stop_remote_access
+        start_early_remote_access
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0

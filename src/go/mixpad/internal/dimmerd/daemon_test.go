@@ -1,0 +1,391 @@
+package dimmerd
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"mixpad/internal/kvconf"
+	"mixpad/internal/pl7211"
+)
+
+type rig struct {
+	d      *Daemon
+	hw     *pl7211.Fake
+	conf   string
+	marker string
+	faults chan string
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func newRig(t *testing.T, pre func(hw *pl7211.Fake, conf, marker string)) *rig {
+	t.Helper()
+	dir := t.TempDir()
+	r := &rig{hw: pl7211.NewFake(), conf: filepath.Join(dir, "dimmer.conf"), marker: filepath.Join(dir, "started"),
+		faults: make(chan string, 16), done: make(chan struct{})}
+	if pre != nil {
+		pre(r.hw, r.conf, r.marker)
+	}
+	r.d = New(Options{HW: r.hw, ConfPath: r.conf, MarkerPath: r.marker,
+		PollEvery: time.Hour, FadeTick: 5 * time.Millisecond, SaveDelay: 50 * time.Millisecond,
+		OnFault: func(raw uint32, s string) { r.faults <- s }})
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	go func() { r.d.Run(ctx); close(r.done) }()
+	// wait for startup to finish
+	if err := r.d.do(func() {}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); <-r.done })
+	return r
+}
+
+func (r *rig) stop() { r.cancel(); <-r.done }
+
+func mustOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func v(x any) dbus.Variant { return dbus.MakeVariant(x) }
+
+func TestFreshBootIsOffInSwitchMode(t *testing.T) {
+	r := newRig(t, nil)
+	s := r.d.snapshot()
+	if s.On || s.Mode != "switch" || s.MinStep != 150 || s.MaxStep != 1024 || pl7211.CurveNames[s.Curve] != "logarithmic" {
+		t.Fatalf("unexpected defaults: %+v", s)
+	}
+	if step, relay := r.hw.State(); step != 0 || relay {
+		t.Fatalf("hardware should be off, got step=%d relay=%v", step, relay)
+	}
+	if r.hw.ColdInits != 0 {
+		t.Fatalf("a healthy running chip must be adopted, not reset (cold inits=%d)", r.hw.ColdInits)
+	}
+}
+
+func TestSwitchModeIsFullConduction(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	if step, relay := r.hw.State(); step != 1024 || !relay {
+		t.Fatalf("switch ON should be 1024/relay, got %d/%v", step, relay)
+	}
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(false) }))
+	if step, relay := r.hw.State(); step != 0 || relay {
+		t.Fatalf("switch OFF should be 0/open, got %d/%v", step, relay)
+	}
+}
+
+func TestDimmerBrightnessUsesCurveAndRange(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)),
+			"MinBrightnessStep": v(uint32(200)), "MaxBrightnessStep": v(uint32(900)), "Curve": v("linear")})
+	}))
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(100) }))
+	if step, _ := r.hw.State(); step != 900 {
+		t.Fatalf("100%% must hit MaxBrightnessStep, got %d", step)
+	}
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(1) }))
+	step, relay := r.hw.State()
+	if step < 200 || step > 215 || !relay {
+		t.Fatalf("1%% must be near MinBrightnessStep, got %d relay=%v", step, relay)
+	}
+}
+
+func TestInvalidInputsAreRejectedAtomically(t *testing.T) {
+	r := newRig(t, nil)
+	bad := []map[string]dbus.Variant{
+		{"Mode": v("turbo")},
+		{"Brightness": v(uint32(101))},
+		{"Brightness": v(uint32(0))},
+		{"Curve": v("nope")},
+		{"MinBrightnessStep": v(uint32(900)), "MaxBrightnessStep": v(uint32(100))},
+		{"FadeMs": v(uint32(9999))},
+		{"PowerOnBehavior": v("maybe")},
+		{"RawConductionStep": v(uint32(5))},
+		{"Mode": v("dimmer"), "Curve": v("bogus")}, // valid + invalid: nothing may apply
+	}
+	for _, m := range bad {
+		if err := r.d.exec(func() error { return r.d.opApply(m) }); err == nil {
+			t.Errorf("expected error for %v", m)
+		} else if oe, ok := err.(*OpError); !ok || oe.Kind != "InvalidArgument" {
+			t.Errorf("wrong error type for %v: %v", m, err)
+		}
+	}
+	if r.d.snapshot().Mode != "switch" {
+		t.Fatal("rejected batch leaked a partial update")
+	}
+	if err := r.d.exec(func() error { return r.d.opSetBrightness(500) }); err == nil {
+		t.Fatal("SetBrightness(500) must fail")
+	}
+}
+
+func TestToggleAndStep(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)), "Brightness": v(uint32(50))})
+	}))
+	if !r.d.snapshot().On {
+		// Brightness via Configure leaves State untouched; turn on explicitly
+		mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	}
+	nb, err := r.d.opStepSync(5)
+	mustOK(t, err)
+	if nb != 55 {
+		t.Fatalf("want 55 got %d", nb)
+	}
+	nb, _ = r.d.opStepSync(100)
+	if nb != 100 {
+		t.Fatalf("clamp high: %d", nb)
+	}
+	nb, _ = r.d.opStepSync(-500)
+	if nb != 1 {
+		t.Fatalf("clamp low: %d", nb)
+	}
+	on, err := r.d.opToggleSync()
+	mustOK(t, err)
+	if on {
+		t.Fatal("toggle from ON must turn OFF")
+	}
+	// Step down while off is a no-op; step up while off turns on.
+	if nb, _ := r.d.opStepSync(-5); nb != 1 || r.d.snapshot().On {
+		t.Fatal("negative step must not turn light on")
+	}
+	if _, _ = r.d.opStepSync(+5); !r.d.snapshot().On {
+		t.Fatal("positive step while off must turn light on")
+	}
+}
+
+func TestDefaultOnBrightness(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)), "DefaultOnBrightness": v(uint32(30))})
+	}))
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	if b := r.d.snapshot().Brightness; b != 30 {
+		t.Fatalf("TurnOn must apply DefaultOnBrightness, got %d", b)
+	}
+}
+
+func TestFadeRampsMonotonicallyAndTurnsOffRelayAtEnd(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(120)), "Curve": v("linear")})
+	}))
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(100) }))
+	// fade in progress: relay must already be closed
+	if _, relay := r.hw.State(); !relay {
+		t.Fatal("relay must close before ramping up")
+	}
+	time.Sleep(300 * time.Millisecond)
+	top, _ := r.hw.State()
+	if top < 1000 {
+		t.Fatalf("fade did not complete, step=%d", top)
+	}
+	if r.hw.StepWrites < 3 {
+		t.Fatalf("expected several intermediate steps, got %d", r.hw.StepWrites)
+	}
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(false) }))
+	time.Sleep(300 * time.Millisecond)
+	if step, relay := r.hw.State(); step != 0 || relay {
+		t.Fatalf("fade-out must end at 0 and open relay, got %d/%v", step, relay)
+	}
+}
+
+func TestPersistenceAndDebounce(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "Curve": v("scurve"), "FadeMs": v(uint32(0))})
+	}))
+	m, _ := kvconf.Load(r.conf)
+	if m["mode"] != "dimmer" || m["curve"] != "scurve" {
+		t.Fatalf("config must be written immediately: %v", m)
+	}
+	// Runtime state is debounced.
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(42) }))
+	m, _ = kvconf.Load(r.conf)
+	if m["brightness"] == "42" {
+		t.Fatal("runtime state must not hit flash immediately")
+	}
+	time.Sleep(200 * time.Millisecond)
+	m, _ = kvconf.Load(r.conf)
+	if m["brightness"] != "42" || m["state"] != "on" {
+		t.Fatalf("runtime state must be flushed after the debounce: %v", m)
+	}
+}
+
+func TestRestoreOnBootAppliesSavedState(t *testing.T) {
+	r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
+		_ = os.WriteFile(conf, []byte("mode=dimmer\ncurve=linear\nmin_step=100\nmax_step=1024\nfade_ms=0\npower_on=restore\ndefault_on=0\nstate=on\nbrightness=100\n"), 0644)
+	})
+	if step, relay := r.hw.State(); step != 1024 || !relay {
+		t.Fatalf("restore must re-apply saved ON state, got %d/%v", step, relay)
+	}
+	if !r.d.snapshot().On {
+		t.Fatal("state must be ON")
+	}
+}
+
+func TestPowerOnBehaviorOverridesSavedState(t *testing.T) {
+	r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
+		_ = os.WriteFile(conf, []byte("mode=switch\npower_on=off\nstate=on\nbrightness=80\n"), 0644)
+	})
+	if r.d.snapshot().On {
+		t.Fatal("power_on=off must boot OFF even if saved state was ON")
+	}
+}
+
+func TestDaemonRestartAdoptsLiveHardwareWithoutTouchingLight(t *testing.T) {
+	r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
+		// Chip is live at 60% in dimmer mode; config on flash is stale (says off).
+		hw.Step, hw.Relay = 600, true
+		_ = os.WriteFile(conf, []byte("mode=dimmer\npower_on=off\nstate=off\nbrightness=60\nfade_ms=0\n"), 0644)
+		_ = os.WriteFile(marker, []byte("1\n"), 0644) // daemon already ran since boot
+	})
+	if r.hw.Applies != 0 || r.hw.ColdInits != 0 {
+		t.Fatalf("restart must not touch the chip (applies=%d cold=%d)", r.hw.Applies, r.hw.ColdInits)
+	}
+	if !r.d.snapshot().On {
+		t.Fatal("daemon must mirror live hardware state (ON)")
+	}
+	if step, relay := r.hw.State(); step != 600 || !relay {
+		t.Fatal("light must be unchanged")
+	}
+}
+
+func TestBrownoutTriggersRecoveryAndRestoresOutput(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) })) // switch mode ON => 1024
+	r.hw.Brownout()
+	r.d.PollNow()
+	if r.hw.ColdInits != 1 {
+		t.Fatalf("expected one recovery, got %d", r.hw.ColdInits)
+	}
+	if step, relay := r.hw.State(); step != 1024 || !relay {
+		t.Fatalf("output must be restored after recovery, got %d/%v", step, relay)
+	}
+	select {
+	case s := <-r.faults:
+		if s != "dsp_reset" {
+			t.Fatalf("fault = %q", s)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no dsp_reset fault signalled")
+	}
+}
+
+func TestCommLostAfterThreeFailuresThenRecovers(t *testing.T) {
+	r := newRig(t, nil)
+	r.hw.FailReads = 3
+	for i := 0; i < 3; i++ {
+		r.d.PollNow()
+	}
+	var got []string
+	for len(got) < 2 {
+		select {
+		case s := <-r.faults:
+			got = append(got, s)
+		case <-time.After(time.Second):
+			t.Fatalf("expected comm_lost then dsp_reset, got %v", got)
+		}
+	}
+	if got[0] != "comm_lost" || got[1] != "dsp_reset" {
+		t.Fatalf("fault sequence = %v", got)
+	}
+	if r.hw.ColdInits != 1 {
+		t.Fatalf("comm loss must trigger exactly one chip reset, got %d", r.hw.ColdInits)
+	}
+	if s := r.d.snapshot(); s.AlarmStatus != "ok" || !s.DspRunning {
+		t.Fatalf("daemon must report healthy after successful recovery: %+v", s)
+	}
+}
+
+func TestRecoveryBacksOffWhenChipStaysDead(t *testing.T) {
+	r := newRig(t, nil)
+	r.hw.Brownout()
+	r.hw.FailInit = true
+	r.d.PollNow()
+	r.d.PollNow()
+	r.d.PollNow()
+	if r.hw.ColdInits != 1 {
+		t.Fatalf("recovery attempts must be rate-limited by back-off, got %d", r.hw.ColdInits)
+	}
+}
+
+func TestHardwareFaultSignalOnAlarm(t *testing.T) {
+	r := newRig(t, nil)
+	r.hw.Alarm = 0x4000 // byte1 bit6 = over-temperature
+	r.d.PollNow()
+	if got := r.d.snapshot().AlarmStatus; got != "overtemp" {
+		t.Fatalf("AlarmStatus = %q", got)
+	}
+	select {
+	case s := <-r.faults:
+		if s != "overtemp" {
+			t.Fatalf("fault = %q", s)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("HardwareFault not emitted")
+	}
+}
+
+func TestVoltageHysteresis(t *testing.T) {
+	r := newRig(t, nil)
+	r.hw.Volts = 120
+	r.d.PollNow()
+	r.hw.Volts = 121 // < 2V change: not published
+	r.d.PollNow()
+	if v := r.d.snapshot().Volts; v != 120 {
+		t.Fatalf("1V jitter must not be published, got %d", v)
+	}
+	r.hw.Volts = 123
+	r.d.PollNow()
+	if v := r.d.snapshot().Volts; v != 123 {
+		t.Fatalf("3V change must be published, got %d", v)
+	}
+}
+
+func TestResetChip(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	mustOK(t, r.d.exec(r.d.opReset))
+	if r.hw.ColdInits != 1 {
+		t.Fatal("ResetChip must cold-init")
+	}
+	if step, relay := r.hw.State(); step != 1024 || !relay {
+		t.Fatal("ResetChip must restore output")
+	}
+}
+
+func TestSnapshotHasEveryDocumentedProperty(t *testing.T) {
+	r := newRig(t, nil)
+	want := []string{"Mode", "State", "Brightness", "MinBrightnessStep", "MaxBrightnessStep", "Curve", "FadeMs",
+		"PowerOnBehavior", "DefaultOnBrightness", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
+		"VoltageRms", "PowerWatts", "AlarmRaw", "AlarmStatus"}
+	snap := r.d.Snapshot()
+	for _, k := range want {
+		if _, ok := snap[k]; !ok {
+			t.Errorf("missing property %s", k)
+		}
+	}
+	if len(snap) != len(want) {
+		t.Errorf("snapshot has %d props, documented %d", len(snap), len(want))
+	}
+}
+
+func (d *Daemon) opStepSync(delta int32) (nb uint32, err error) {
+	err = d.exec(func() (e error) { nb, e = d.opStep(delta); return })
+	return
+}
+
+func (d *Daemon) opToggleSync() (on bool, err error) {
+	err = d.exec(func() (e error) { on, e = d.opToggle(); return })
+	return
+}

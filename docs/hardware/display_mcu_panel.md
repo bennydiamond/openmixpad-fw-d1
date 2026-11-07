@@ -1,0 +1,93 @@
+# Orvibo MixPad D1 Hardware Analysis: Display Subsystem (DRM/KMS)
+
+## 1. Executive Summary
+
+The Orvibo MixPad D1 (Model `2400000005`, PCB `V70X`) features a portrait **$170 \times 320$ pixel LCD display** driven via the Rockchip DRM/KMS subsystem (`/dev/dri/card0`).
+
+Unlike continuous video-mode displays (DSI/RGB), the panel operates as an **MCU-interface display** (`rockchip,cmd-type = "mcu"` in the device tree), utilizing an 8080 parallel bus interface connected to Rockchip VOP (Video Output Processor) over the `DPI-1` connector. The panel includes its own internal **GRAM (Graphics RAM)**, meaning frames committed to the panel remain persistently displayed on the glass without requiring continuous host CPU/GPU refresh cycles.
+
+---
+
+## 2. DRM / KMS Subsystem Architecture (`/dev/dri/card0`)
+
+Inspecting the DRM topology via `modetest -M rockchip` reveals:
+
+```
+Encoders:
+  ID 65: DPI (CRTC: 60)
+
+Connectors:
+  ID 66: DPI-1 (Status: Connected, Physical Size: 23x43 mm, Modes: 170x320)
+    - Mode: 170x320 @ 2453 (Flags: nhsync, nvsync; preferred)
+    - DPMS: On (0)
+
+CRTCs:
+  ID 60: Active (170x320)
+
+Planes:
+  ID 58: Primary (CRTC: 60, Formats: XR24 AR24 XB24 AB24 RG24 BG24 RG16 BG16)
+```
+
+### Key Differences: DRM Dumb Buffer vs. Legacy `/dev/fb0`
+* **`/dev/fb0` (fbdev emulation)**: The legacy Linux fbdev emulation buffer is not automatically bound to the active scanout plane by the Rockchip 4.4 BSP kernel, causing raw writes to `/dev/fb0` to remain unrendered.
+* **DRM Dumb Buffer (`/dev/dri/card0`)**: Allocating a 32 bpp dumb buffer (`drmIoctl(DRM_IOCTL_MODE_CREATE_DUMB)`), adding a framebuffer (`drmModeAddFB`), and committing via `drmModeSetCrtc` transfers the frame directly into the panel's internal GRAM.
+* **MCU Panel GRAM Persistence**: Because the panel has internal memory, continuous vsync page-flipping at 60 Hz causes bus timing collision and tearing; instead, static single-buffer commits display perfectly stable and flicker-free images with zero CPU overhead.
+
+---
+
+## 3. Physical Orientation & 1:1 Touch Coordinate Alignment
+
+Verification with the orientation calibration pattern confirmed that the display orientation is **$100\%$ 1:1 aligned** with the FocalTech FT6336 capacitive touch digitizer:
+
+```
+                  (0, 0)                  (169, 0)
+                   +------------------------+
+                   | [TL: RED]    [TR: GRN] |  <--- TOP (Y = 0)
+                   |                        |
+                   |           ▲            |
+                   |          / \           |
+                   |         /   \          |
+                   |        /  UP \         |
+                   |        -------         |
+                   |           |            |
+                   |       (85, 160)        |
+                   |   ◄ L   CENTER   R ►   |  <--- MIDDLE (Y = 160)
+                   |                        |
+                   |  [R]  [G]  [B]  [W]    |  <--- RGB Color Bars
+                   |                        |
+                   | [BL: BLU]    [BR: YEL] |  <--- BOTTOM (Y = 319)
+                   +------------------------+
+                  (0, 319)                (169, 319)
+```
+
+### Coordinate & Corner Verification
+
+| Feature / Corner | Framebuffer Pixel $(X, Y)$ | Display Color | Touch Digitizer Point $(X, Y)$ |
+| :---: | :---: | :---: | :---: |
+| **Top-Left (TL)** | `(0, 0)` | **RED** | `(8, 14)` |
+| **Top-Right (TR)** | `(169, 0)` | **GREEN** | `(147, 9)` |
+| **Bottom-Left (BL)** | `(0, 319)` | **BLUE** | `(17, 294)` |
+| **Bottom-Right (BR)** | `(169, 319)` | **YELLOW** | `(159, 299)` |
+| **Center Crosshair** | `(85, 160)` | **YELLOW** | `(85, 160)` |
+| **Directional Arrow** | Points **UP** towards physical top | **CYAN** | Matches swipe up vector |
+
+---
+
+## 4. Standalone Display Tooling
+
+### `mixpad_drm_view`
+Located in [`reconstructed_programs/mixpad_fb/mixpad_drm_view.c`](file:///home/bennyboy/dev/mixpad_rea/reconstructed_programs/mixpad_fb/mixpad_drm_view.c), deployed to `/userdata/mixpad_drm_view`:
+
+```bash
+# Display orientation calibration image
+/userdata/mixpad_drm_view show /userdata/orientation_test.raw
+
+# Clear screen to solid black (0x000000)
+/userdata/mixpad_drm_view clear 0x000000
+
+# Clear screen to solid color
+/userdata/mixpad_drm_view clear 0x0000FF   # Pure Blue
+/userdata/mixpad_drm_view clear 0x00FF00   # Pure Green
+/userdata/mixpad_drm_view clear 0xFF0000   # Pure Red
+```
+

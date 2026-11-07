@@ -1,0 +1,226 @@
+package dimmerd
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"mixpad/internal/pl7211"
+)
+
+// OpError carries an org.mixpad.Error.<Kind> name.
+type OpError struct{ Kind, Msg string }
+
+func (e *OpError) Error() string { return e.Kind + ": " + e.Msg }
+
+func invalid(f string, a ...any) error { return &OpError{"InvalidArgument", fmt.Sprintf(f, a...)} }
+
+func hwErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &OpError{"HardwareUnavailable", err.Error()}
+}
+
+// exec runs an operation on the actor goroutine and returns its error.
+func (d *Daemon) exec(fn func() error) error {
+	var err error
+	if e := d.do(func() { err = fn() }); e != nil {
+		return &OpError{"HardwareUnavailable", e.Error()}
+	}
+	return err
+}
+
+func (d *Daemon) opSetOn(on bool) error {
+	s := d.snapshot()
+	b := s.Brightness
+	if on && s.DefaultOn > 0 {
+		b = s.DefaultOn
+	}
+	d.mutate(func(s *state) { s.On = on; s.Brightness = b })
+	err := d.applyFaded(s.FadeMs)
+	d.scheduleSave()
+	return hwErr(err)
+}
+
+func (d *Daemon) opSetBrightness(b uint32) error {
+	if b == 0 {
+		return d.opSetOn(false)
+	}
+	if b > 100 {
+		return invalid("brightness %d out of range 0..100", b)
+	}
+	d.mutate(func(s *state) { s.Brightness = b; s.On = true })
+	err := d.applyFaded(d.snapshot().FadeMs)
+	d.scheduleSave()
+	return hwErr(err)
+}
+
+func (d *Daemon) opStep(delta int32) (uint32, error) {
+	s := d.snapshot()
+	nb := int32(s.Brightness) + delta
+	if nb < 1 {
+		nb = 1
+	}
+	if nb > 100 {
+		nb = 100
+	}
+	if !s.On {
+		if delta <= 0 {
+			return s.Brightness, nil
+		}
+	} else if uint32(nb) == s.Brightness {
+		return s.Brightness, nil
+	}
+	d.mutate(func(s *state) { s.Brightness = uint32(nb); s.On = true })
+	fade := s.FadeMs
+	if fade > 100 {
+		fade = 100 // keep hold-ramps continuous
+	}
+	err := d.applyFaded(fade)
+	d.scheduleSave()
+	return uint32(nb), hwErr(err)
+}
+
+func (d *Daemon) opToggle() (bool, error) {
+	on := !d.snapshot().On
+	return on, d.opSetOn(on)
+}
+
+func (d *Daemon) opReset() error {
+	d.nextRecover = time.Time{}
+	if err := d.recover(); err != nil {
+		return hwErr(err)
+	}
+	d.o.OnFault(0, "dsp_reset")
+	return nil
+}
+
+func toU32(v dbus.Variant) (uint32, bool) {
+	switch x := v.Value().(type) {
+	case uint32:
+		return x, true
+	case uint16:
+		return uint32(x), true
+	case uint8:
+		return uint32(x), true
+	case uint64:
+		return uint32(x), x <= 1<<32-1
+	case int32:
+		return uint32(x), x >= 0
+	case int64:
+		return uint32(x), x >= 0 && x <= 1<<32-1
+	}
+	return 0, false
+}
+
+// opApply validates a batch of property updates atomically, then commits them.
+func (d *Daemon) opApply(in map[string]dbus.Variant) error {
+	cur := d.snapshot()
+	ns, on, br := cur.Settings, cur.On, cur.Brightness
+	var cfgChanged, outChanged, rtChanged bool
+
+	for k, v := range in {
+		switch k {
+		case "Mode":
+			x, ok := v.Value().(string)
+			if !ok || (x != "switch" && x != "dimmer") {
+				return invalid("Mode must be \"switch\" or \"dimmer\"")
+			}
+			ns.Mode, cfgChanged, outChanged = x, true, true
+		case "State":
+			x, ok := v.Value().(bool)
+			if !ok {
+				return invalid("State must be boolean")
+			}
+			on, rtChanged, outChanged = x, true, true
+		case "Brightness":
+			x, ok := toU32(v)
+			if !ok || x < 1 || x > 100 {
+				return invalid("Brightness must be 1..100")
+			}
+			br, rtChanged, outChanged = x, true, true
+		case "MinBrightnessStep", "MaxBrightnessStep":
+			x, ok := toU32(v)
+			if !ok || x < 1 || x > 1024 {
+				return invalid("%s must be 1..1024", k)
+			}
+			if k == "MinBrightnessStep" {
+				ns.MinStep = uint16(x)
+			} else {
+				ns.MaxStep = uint16(x)
+			}
+			cfgChanged, outChanged = true, true
+		case "Curve":
+			x, ok := v.Value().(string)
+			id, valid := pl7211.CurveID(x)
+			if !ok || !valid {
+				return invalid("unknown curve %v (use %v or 0..5)", v.Value(), pl7211.CurveNames)
+			}
+			ns.Curve, cfgChanged, outChanged = id, true, true
+		case "FadeMs":
+			x, ok := toU32(v)
+			if !ok || x > 5000 {
+				return invalid("FadeMs must be 0..5000")
+			}
+			ns.FadeMs, cfgChanged = x, true
+		case "PowerOnBehavior":
+			x, ok := v.Value().(string)
+			if !ok || (x != "restore" && x != "on" && x != "off") {
+				return invalid("PowerOnBehavior must be restore|on|off")
+			}
+			ns.PowerOn, cfgChanged = x, true
+		case "DefaultOnBrightness":
+			x, ok := toU32(v)
+			if !ok || x > 100 {
+				return invalid("DefaultOnBrightness must be 0..100")
+			}
+			ns.DefaultOn, cfgChanged = x, true
+		default:
+			return invalid("unknown or read-only property %q", k)
+		}
+	}
+	if ns.MinStep > ns.MaxStep {
+		return invalid("MinBrightnessStep (%d) must be <= MaxBrightnessStep (%d)", ns.MinStep, ns.MaxStep)
+	}
+
+	d.mutate(func(s *state) { s.Settings, s.On, s.Brightness = ns, on, br })
+	var err error
+	if outChanged {
+		err = d.applyFaded(ns.FadeMs)
+	}
+	if cfgChanged {
+		d.save()
+	} else if rtChanged {
+		d.scheduleSave()
+	}
+	return hwErr(err)
+}
+
+// Snapshot returns all D-Bus properties (goroutine-safe).
+func (d *Daemon) Snapshot() map[string]dbus.Variant {
+	s := d.snapshot()
+	return map[string]dbus.Variant{
+		"Mode":                dbus.MakeVariant(s.Mode),
+		"State":               dbus.MakeVariant(s.On),
+		"Brightness":          dbus.MakeVariant(s.Brightness),
+		"MinBrightnessStep":   dbus.MakeVariant(uint32(s.MinStep)),
+		"MaxBrightnessStep":   dbus.MakeVariant(uint32(s.MaxStep)),
+		"Curve":               dbus.MakeVariant(pl7211.CurveNames[s.Curve]),
+		"FadeMs":              dbus.MakeVariant(s.FadeMs),
+		"PowerOnBehavior":     dbus.MakeVariant(s.PowerOn),
+		"DefaultOnBrightness": dbus.MakeVariant(s.DefaultOn),
+		"RawConductionStep":   dbus.MakeVariant(s.RawStep),
+		"RelayClosed":         dbus.MakeVariant(s.RelayClosed),
+		"DspRunning":          dbus.MakeVariant(s.DspRunning),
+		"DspVersion":          dbus.MakeVariant(s.DspVersion),
+		"VoltageRms":          dbus.MakeVariant(s.Volts),
+		"PowerWatts":          dbus.MakeVariant(s.Watts),
+		"AlarmRaw":            dbus.MakeVariant(s.AlarmRaw),
+		"AlarmStatus":         dbus.MakeVariant(s.AlarmStatus),
+	}
+}
+
+// PollNow forces a telemetry cycle (used by tests).
+func (d *Daemon) PollNow() { _ = d.do(d.poll) }

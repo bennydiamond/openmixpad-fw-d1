@@ -1,0 +1,55 @@
+#!/bin/sh
+# /oem/user_services.sh - User-Facing Services Launcher (Main UI, Display, App Daemons)
+# Invoked at the end of /oem/system_init.sh after all Tier 0-2 failsafes are active.
+# All userland UI processes run inside Tier 4 cgroup bounds (<=50% CPU, memory-capped, OOM +400).
+
+start_user_services() {
+    # 1. Screen Orchestrator Daemon (shows Home Assistant standby screen by default)
+    # Tier 4 Userland UI: Bounded to 64MB virtual memory, nice +10, oom +400, 50% CPU limit
+    if [ -x /userdata/mixpad_drm_view ]; then
+        killall -9 mixpad_drm_view 2>/dev/null
+        fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
+        if [ -x /oem/proc_limits.sh ]; then
+            /oem/proc_limits.sh run 65536 10 400 /userdata/mixpad_drm_view daemon &
+        else
+            nice -n 10 /userdata/mixpad_drm_view daemon >/dev/kmsg 2>&1 &
+        fi
+    fi
+
+    # 2. Userland Button Daemon & Dimmer Router (Tier 3: nice 0, OOM 0)
+    if [ -x /oem/mixpad_buttond ]; then
+        killall mixpad_buttond 2>/dev/null
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n 0 /oem/mixpad_buttond
+        ) >/dev/kmsg 2>&1 &
+    fi
+
+    # Additional user-facing services (e.g. local dimmer UI / Home Assistant agent) go here
+}
+
+stop_user_services() {
+    killall mixpad_buttond mixpad_drm_view 2>/dev/null
+}
+
+case "$1" in
+    start)
+        start_user_services
+        ;;
+    stop)
+        stop_user_services
+        ;;
+    restart|reload)
+        stop_user_services
+        sleep 1
+        start_user_services
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0
+

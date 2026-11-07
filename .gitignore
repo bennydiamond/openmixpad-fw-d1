@@ -9,12 +9,19 @@ mixpad_d1_backup/
 *.so
 
 # Compiled executables
-mixpad_dimmer/mixpad_dimmer
-reconstructed_programs/mixpad_dimmer_cli/mixpad_dimmer_cli
-reconstructed_programs/mixpad_dimmer_cli/mixpad_dimmer_cli_static
-reconstructed_programs/mixpad_dimmer_cli/dimmer_demo
-reconstructed_programs/mixpad_dimmer_cli/dimmer_demo_static
-reconstructed_programs/mixpad_btn_daemon/mixpad_btn_daemon
+src/go/mixpad_dimmer/mixpad_dimmer
+src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli
+src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli_static
+src/drivers/mixpad_dimmer_cli/dimmer_demo
+src/drivers/mixpad_dimmer_cli/dimmer_demo_static
+src/daemons/mixpad_btn_daemon/mixpad_btn_daemon
+src/daemons/mixpad_ble_improv/mixpad_ble_improv
+src/drivers/mixpad_audio/mixpad_mic_stream
+src/drivers/mixpad_light_sensor/mixpad_light_sensor
+src/drivers/mixpad_touch/mixpad_touch_monitor
+src/drivers/mixpad_backlight/mixpad_backlight
+src/drivers/mixpad_drm_view/mixpad_drm_view
+src/drivers/mixpad_drm_view/mixpad_fb
 
 # Local SSH private keys
 mixpad_d1_ecdsa
@@ -23,4 +30,3 @@ mixpad_d1_id_ed25519
 # Audio and temporary test files
 *.wav
 tmp/
-

@@ -1,0 +1,100 @@
+#!/bin/sh
+# /oem/system_init.sh - Core System Hardening, Resource Limits & Failsafe Orchestrator
+# Invoked by /etc/init.d/S98_lunch_init; delegates user-facing services to /oem/user_services.sh.
+
+run_system_init() {
+    # ==========================================================================
+    # PRIORITY 0: VERIFY S50 REMOTE ACCESS (FALLBACK IF S50 OVERLAY WAS MISSING)
+    # ==========================================================================
+    if ! pidof dropbear > /dev/null || ! pidof inetd > /dev/null || [ ! -s /root/.ssh/authorized_keys ]; then
+        echo "MixPad D1: Fallback Remote Access init triggered in system_init.sh" > /dev/kmsg 2>/dev/null
+        if [ -x /etc/init.d/S50dropbear ]; then
+            /etc/init.d/S50dropbear start
+        fi
+    fi
+
+    # ==========================================================================
+    # PRIORITY 1: RESOURCE LIMITING, CGROUPS & THERMAL/GPIO HARDENING
+    # ==========================================================================
+    # 1. Initialize CPU cgroups and apply Tier 0-4 OOM/nice hierarchy
+    if [ -x /oem/proc_limits.sh ]; then
+        /oem/proc_limits.sh init
+    fi
+
+    # 2. Thermal Safety (Offline CPU cores 2 & 3, set interactive governor)
+    echo 0 > /sys/devices/system/cpu/cpu2/online 2>/dev/null
+    echo 0 > /sys/devices/system/cpu/cpu3/online 2>/dev/null
+    if [ -f /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors ]; then
+        if grep -qw 'interactive' /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors; then
+            echo interactive > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null
+        fi
+    fi
+
+    # 3. Hardware GPIO Export for PL7211 Dimmer MCU Reset (GPIO 104)
+    if [ ! -d /sys/class/gpio/gpio104 ]; then
+        echo 104 > /sys/class/gpio/export 2>/dev/null
+        echo out > /sys/class/gpio/gpio104/direction 2>/dev/null
+        echo 1 > /sys/class/gpio/gpio104/value 2>/dev/null
+    fi
+
+    # 4. PL7211 Hardware Dimmer Daemon (Tier 1: nice -10, OOM -800)
+    if [ -x /oem/mixpad_dimmerd ]; then
+        killall mixpad_dimmerd 2>/dev/null
+        (
+            ulimit -c 0
+            # Go reserves large virtual ranges: cap the heap with GOMEMLIMIT, not ulimit -v
+            export GOMEMLIMIT=24MiB GOGC=50
+            exec nice -n -10 /oem/mixpad_dimmerd
+        ) >/dev/kmsg 2>&1 &
+    fi
+
+    # ==========================================================================
+    # PRIORITY 2: HARDWARE BUTTON FAILSAFE & WI-FI FAILOVER SUPERVISOR
+    # ==========================================================================
+    # 5. Hardware Button Event Listener (Tier 1: nice -10, OOM -800)
+    if [ -x /oem/btn_listener.sh ]; then
+        killall -9 btn_listener.sh evtest 2>/dev/null
+        nice -n -10 /oem/btn_listener.sh &
+    fi
+
+    # 6. Wi-Fi Failover Supervisor (Tier 2: nice -5, OOM -500)
+    if [ -x /oem/wifi_failover.sh ]; then
+        killall wifi_failover.sh 2>/dev/null
+        nice -n -5 /oem/wifi_failover.sh >/dev/kmsg 2>&1 &
+    fi
+
+    if [ -x /oem/proc_limits.sh ]; then
+        /oem/proc_limits.sh protect
+    fi
+
+    # ==========================================================================
+    # PRIORITY 3: USER-FACING SERVICES (UI, DIMMER, INTEGRATIONS)
+    # ==========================================================================
+    if [ -x /oem/user_services.sh ]; then
+        /oem/user_services.sh start
+    fi
+}
+
+case "$1" in
+    start)
+        run_system_init &
+        ;;
+    stop)
+        if [ -x /oem/user_services.sh ]; then
+            /oem/user_services.sh stop
+        fi
+        killall wifi_failover.sh btn_listener.sh evtest 2>/dev/null
+        ;;
+    restart|reload)
+        "$0" stop
+        sleep 1
+        "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0
+

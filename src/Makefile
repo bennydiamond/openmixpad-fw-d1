@@ -1,0 +1,157 @@
+CC ?= gcc
+CXX ?= g++
+ROOTFS ?= $(abspath ../mixpad_d1_backup/rootfs_tree)
+
+CFLAGS ?= -Wall -Wextra -O2 \
+	-Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
+	-Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
+	-Ilib/liborbdimmer/include
+CXXFLAGS ?= -Wall -Wextra -O2 -std=c++11 \
+	-Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
+	-Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
+	-Ilib/liborbdimmer/include
+
+# Libraries
+SRCS_EMBER_C = lib/ember-host/node-handlers/dimmer_forD.c
+SRCS_EMBER_CXX = \
+    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer_uart.cpp \
+    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer_protocol.cpp \
+    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer_func.cpp \
+    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer.cpp
+
+OBJS_EMBER = $(SRCS_EMBER_C:.c=.o) $(SRCS_EMBER_CXX:.cpp=.o)
+
+SRCS_ORBDIMMER = lib/liborbdimmer/dimmer_curves.c
+OBJS_ORBDIMMER = $(SRCS_ORBDIMMER:.c=.o)
+
+LIB_EMBER = lib/ember-host/libember_dimmer.a
+LIB_ORBDIMMER = lib/liborbdimmer/liborbdimmer.a
+
+# Drivers Targets
+CLI_TARGET = drivers/mixpad_dimmer_cli/mixpad_dimmer_cli
+DEMO_TARGET = drivers/mixpad_dimmer_cli/dimmer_demo
+AUDIO_TARGET = drivers/mixpad_audio/mixpad_mic_stream
+SENSOR_TARGET = drivers/mixpad_light_sensor/mixpad_light_sensor
+TOUCH_TARGET = drivers/mixpad_touch/mixpad_touch_monitor
+BACKLIGHT_TARGET = drivers/mixpad_backlight/mixpad_backlight
+DRM_TARGET = drivers/mixpad_drm_view/mixpad_drm_view
+FB_TARGET = drivers/mixpad_drm_view/mixpad_fb
+
+# Daemons Targets
+BTN_TARGET = daemons/mixpad_btn_daemon/mixpad_btn_daemon
+BLE_IMPROV_TARGET = daemons/mixpad_ble_improv/mixpad_ble_improv
+PORTAL_TARGET = daemons/mixpad_portal/mixpad_portal
+
+DRIVERS = $(CLI_TARGET) $(DEMO_TARGET) $(AUDIO_TARGET) $(SENSOR_TARGET) $(TOUCH_TARGET) $(BACKLIGHT_TARGET) $(DRM_TARGET) $(FB_TARGET)
+DAEMONS = $(BTN_TARGET) $(BLE_IMPROV_TARGET) $(PORTAL_TARGET)
+
+all: $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS)
+
+$(LIB_EMBER): $(OBJS_EMBER)
+	ar rcs $@ $^
+
+$(LIB_ORBDIMMER): $(OBJS_ORBDIMMER)
+	ar rcs $@ $^
+
+$(CLI_TARGET): drivers/mixpad_dimmer_cli/mixpad_dimmer_cli.o $(LIB_EMBER) $(LIB_ORBDIMMER)
+	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
+
+$(DEMO_TARGET): drivers/mixpad_dimmer_cli/main_demo.o $(LIB_EMBER) $(LIB_ORBDIMMER)
+	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
+
+$(BTN_TARGET): daemons/mixpad_btn_daemon/mixpad_btn_daemon.o
+	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+$(AUDIO_TARGET): drivers/mixpad_audio/mixpad_mic_stream.o
+	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/rom/usr/lib/libasound.so.2 \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+drivers/mixpad_audio/mixpad_mic_stream.o: drivers/mixpad_audio/mixpad_mic_stream.c
+	$(CC) $(CFLAGS) -I/usr/include -c $< -o $@
+
+$(SENSOR_TARGET): drivers/mixpad_light_sensor/mixpad_light_sensor.o
+	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+$(TOUCH_TARGET): drivers/mixpad_touch/mixpad_touch_monitor.o
+	$(CC) $(CFLAGS) -o $@ $^ -lm \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+$(BACKLIGHT_TARGET): drivers/mixpad_backlight/mixpad_backlight.o
+	$(CC) $(CFLAGS) -o $@ $^ -lm \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+$(FB_TARGET): drivers/mixpad_drm_view/mixpad_fb.o
+	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o
+	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/rom/usr/lib/libdrm.so.2 \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_view.c
+	$(CC) $(CFLAGS) -I/usr/include -I/usr/include/libdrm -c $< -o $@
+
+$(BLE_IMPROV_TARGET): daemons/mixpad_ble_improv/mixpad_ble_improv.o
+	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/rom/usr/lib/libgio-2.0.so \
+	  $(ROOTFS)/rom/usr/lib/libgobject-2.0.so \
+	  $(ROOTFS)/rom/usr/lib/libglib-2.0.so \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+daemons/mixpad_ble_improv/mixpad_ble_improv.o: daemons/mixpad_ble_improv/mixpad_ble_improv.c
+	$(CC) $(CFLAGS) -I/usr/include/glib-2.0 -I/usr/lib/glib-2.0/include -c $< -o $@
+
+$(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
+	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+# Go D-Bus Daemons & Controller
+GO_BUILD_DIR = $(abspath ../build/arm64)
+GO_SRCS_DIR = $(abspath go/mixpad)
+
+go:
+	mkdir -p $(GO_BUILD_DIR)
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_dimmerd ./cmd/mixpad_dimmerd
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_dimmer_coordinator ./cmd/mixpad_dimmer_coordinator
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_buttond ./cmd/mixpad_buttond
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_dimmer ./cmd/mixpad_dimmer
+
+clean:
+	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
+	rm -f drivers/*/*.o daemons/*/*.o
+	rm -f $(DRIVERS) $(DAEMONS)
+	rm -f $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer
+
+.PHONY: all clean go

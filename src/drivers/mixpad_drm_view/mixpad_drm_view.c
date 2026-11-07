@@ -1,0 +1,488 @@
+/*
+ * mixpad_drm_view.c - Screen Orchestrator & DRM/KMS Display Controller for MixPad D1
+ *
+ * Capabilities:
+ * 1. Persistent DRM/KMS Dumb Buffer Manager:
+ *    - Owns /dev/dri/card0 (Connector: DPI-1, 170x320 @ 32bpp, Pitch=704).
+ *    - Eliminates screen tearing and release flickers.
+ *
+ * 2. Priority-Based Display Orchestrator:
+ *    - Priority 0  (DEFAULT): Home Assistant Standby Screen (/userdata/home_assistant_screen.raw).
+ *    - Priority 1  (DIMMER) : Dimmer state & brightness (/userdata/dimmer_screen.raw), 15s timeout.
+ *    - Priority 10 (RECOVERY): Wi-Fi Recovery & Setup (/userdata/recovery_screen.raw), no timeout.
+ *
+ * 3. IPC Socket & CLI Interface (/tmp/mixpad_screen.sock):
+ *    - 'daemon'           : Starts orchestrator daemon loop.
+ *    - 'set recovery'     : Engages Priority 10 Recovery screen.
+ *    - 'release recovery' : Disengages recovery, reverts to Home Assistant screen.
+ *    - 'set dimmer [sec]' : Engages Priority 1 Dimmer screen for N seconds (default: 15s).
+ *    - 'set default'      : Forces default Home Assistant screen.
+ *    - 'status'           : Prints current priority and active screen.
+ *    - 'show <file>'      : Direct blit override.
+ *    - 'clear [0xHEX]'    : Solid color fill.
+ */
+
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <signal.h>
+#include <poll.h>
+#include <time.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
+#include <drm.h>
+#include <drm_fourcc.h>
+
+#define DRM_CARD            "/dev/dri/card0"
+#define WIDTH               170
+#define HEIGHT              320
+#define SOCK_PATH           "/tmp/mixpad_screen.sock"
+
+#define PATH_DEFAULT_RAW    "/userdata/home_assistant_screen.raw"
+#define PATH_RECOVERY_RAW   "/userdata/recovery_screen.raw"
+#define PATH_DIMMER_RAW     "/userdata/dimmer_screen.raw"
+
+enum {
+    PRIO_DEFAULT  = 0,
+    PRIO_DIMMER   = 1,
+    PRIO_RECOVERY = 10
+};
+
+typedef struct {
+    int fd;
+    uint32_t conn_id;
+    uint32_t crtc_id;
+    drmModeModeInfo mode;
+    uint32_t fb_id;
+    uint32_t handle;
+    uint32_t pitch;
+    uint32_t size;
+    uint8_t *map;
+} app_drm_ctx_t;
+
+typedef struct {
+    int current_prio;
+    char current_path[256];
+    uint64_t expiry_ms;
+} screen_state_t;
+
+static volatile int g_running = 1;
+
+static void sig_handler(int sig) {
+    (void)sig;
+    g_running = 0;
+}
+
+static uint64_t get_time_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ((uint64_t)ts.tv_sec * 1000ULL) + ((uint64_t)ts.tv_nsec / 1000000ULL);
+}
+
+static int drm_init_device(app_drm_ctx_t *ctx) {
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->fd = open(DRM_CARD, O_RDWR | O_CLOEXEC);
+    if (ctx->fd < 0) {
+        perror("Failed to open " DRM_CARD);
+        return -1;
+    }
+
+    drmModeRes *res = drmModeGetResources(ctx->fd);
+    if (!res) {
+        perror("drmModeGetResources failed");
+        close(ctx->fd);
+        return -1;
+    }
+
+    drmModeConnector *conn = NULL;
+    for (int i = 0; i < res->count_connectors; i++) {
+        conn = drmModeGetConnector(ctx->fd, res->connectors[i]);
+        if (conn && conn->connection == DRM_MODE_CONNECTED && conn->count_modes > 0) {
+            ctx->conn_id = conn->connector_id;
+            ctx->mode = conn->modes[0];
+            break;
+        }
+        if (conn) {
+            drmModeFreeConnector(conn);
+            conn = NULL;
+        }
+    }
+
+    if (!conn) {
+        fprintf(stderr, "No connected DRM connector found!\n");
+        drmModeFreeResources(res);
+        close(ctx->fd);
+        return -1;
+    }
+
+    drmModeEncoder *enc = NULL;
+    if (conn->encoder_id) {
+        enc = drmModeGetEncoder(ctx->fd, conn->encoder_id);
+        if (enc && enc->crtc_id) {
+            ctx->crtc_id = enc->crtc_id;
+        }
+    }
+    if (!ctx->crtc_id && res->count_crtcs > 0) {
+        ctx->crtc_id = res->crtcs[0];
+    }
+
+    if (enc) drmModeFreeEncoder(enc);
+    drmModeFreeConnector(conn);
+    drmModeFreeResources(res);
+
+    /* Allocate DRM Dumb Buffer */
+    struct drm_mode_create_dumb creq;
+    memset(&creq, 0, sizeof(creq));
+    creq.width = WIDTH;
+    creq.height = HEIGHT;
+    creq.bpp = 32;
+
+    if (drmIoctl(ctx->fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0) {
+        perror("DRM_IOCTL_MODE_CREATE_DUMB failed");
+        close(ctx->fd);
+        return -1;
+    }
+
+    ctx->handle = creq.handle;
+    ctx->pitch = creq.pitch;
+    ctx->size = creq.size;
+
+    if (drmModeAddFB(ctx->fd, WIDTH, HEIGHT, 24, 32, ctx->pitch, ctx->handle, &ctx->fb_id) < 0) {
+        perror("drmModeAddFB failed");
+        close(ctx->fd);
+        return -1;
+    }
+
+    struct drm_mode_map_dumb mreq;
+    memset(&mreq, 0, sizeof(mreq));
+    mreq.handle = ctx->handle;
+    if (drmIoctl(ctx->fd, DRM_IOCTL_MODE_MAP_DUMB, &mreq) < 0) {
+        perror("DRM_IOCTL_MODE_MAP_DUMB failed");
+        close(ctx->fd);
+        return -1;
+    }
+
+    ctx->map = mmap(NULL, ctx->size, PROT_READ | PROT_WRITE, MAP_SHARED, ctx->fd, mreq.offset);
+    if (ctx->map == MAP_FAILED) {
+        perror("mmap dumb buffer failed");
+        close(ctx->fd);
+        return -1;
+    }
+
+    return 0;
+}
+
+static void drm_commit(app_drm_ctx_t *ctx) {
+    if (drmModeSetCrtc(ctx->fd, ctx->crtc_id, ctx->fb_id, 0, 0, &ctx->conn_id, 1, &ctx->mode) < 0) {
+        perror("drmModeSetCrtc failed");
+    }
+}
+
+/* Pitch-aware blit function */
+static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
+    FILE *f = fopen(filepath, "rb");
+    if (!f) {
+        fprintf(stderr, "Failed to open image file: %s\n", filepath);
+        return -1;
+    }
+
+    memset(ctx->map, 0, ctx->size);
+
+    uint32_t row_bytes = WIDTH * 4;
+    for (uint32_t y = 0; y < HEIGHT; y++) {
+        uint8_t *dst_row = (uint8_t *)ctx->map + (y * ctx->pitch);
+        size_t r = fread(dst_row, 1, row_bytes, f);
+        if (r != row_bytes) break;
+    }
+    fclose(f);
+
+    drm_commit(ctx);
+    return 0;
+}
+
+static void clear_screen(app_drm_ctx_t *ctx, uint32_t color) {
+    for (uint32_t y = 0; y < HEIGHT; y++) {
+        uint32_t *row_pixels = (uint32_t *)((uint8_t *)ctx->map + (y * ctx->pitch));
+        for (uint32_t x = 0; x < WIDTH; x++) {
+            row_pixels[x] = color;
+        }
+    }
+    drm_commit(ctx);
+}
+
+/* Show screen respecting priority levels */
+static int orchestrator_show(app_drm_ctx_t *ctx, screen_state_t *state, int prio, const char *path, uint32_t duration_sec) {
+    /* Reject lower-priority requests while a higher priority screen is active */
+    if (prio < state->current_prio) {
+        printf("[Orchestrator] Denied request: Prio %d < Current %d\n", prio, state->current_prio);
+        return -1;
+    }
+
+    if (blit_raw_file(ctx, path) == 0) {
+        state->current_prio = prio;
+        strncpy(state->current_path, path, sizeof(state->current_path) - 1);
+        if (duration_sec > 0) {
+            state->expiry_ms = get_time_ms() + ((uint64_t)duration_sec * 1000ULL);
+        } else {
+            state->expiry_ms = 0; /* Infinite */
+        }
+        printf("[Orchestrator] Active: '%s' (Prio %d, Timeout %us)\n", path, prio, duration_sec);
+        fflush(stdout);
+        return 0;
+    }
+    return -1;
+}
+
+static void orchestrator_revert_default(app_drm_ctx_t *ctx, screen_state_t *state) {
+    const char *def_path = PATH_DEFAULT_RAW;
+    if (access(def_path, R_OK) != 0) {
+        def_path = "/userdata/orientation_test.raw";
+    }
+    blit_raw_file(ctx, def_path);
+    state->current_prio = PRIO_DEFAULT;
+    strncpy(state->current_path, def_path, sizeof(state->current_path) - 1);
+    state->expiry_ms = 0;
+    printf("[Orchestrator] Reverted to default screen: '%s'\n", def_path);
+    fflush(stdout);
+}
+
+/* Daemon main loop */
+static int run_daemon(app_drm_ctx_t *ctx) {
+    int sfd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (sfd < 0) {
+        perror("socket");
+        return 1;
+    }
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, SOCK_PATH, sizeof(addr.sun_path) - 1);
+    unlink(SOCK_PATH);
+
+    if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        perror("bind");
+        close(sfd);
+        return 1;
+    }
+    chmod(SOCK_PATH, 0666);
+
+    if (listen(sfd, 5) < 0) {
+        perror("listen");
+        close(sfd);
+        return 1;
+    }
+
+    screen_state_t state;
+    memset(&state, 0, sizeof(state));
+
+    /* Initialize to default Home Assistant screen */
+    orchestrator_revert_default(ctx, &state);
+
+    printf("[Orchestrator] Daemon active on %s. Displaying Home Assistant standby.\n", SOCK_PATH);
+    fflush(stdout);
+
+    struct pollfd pfd;
+    pfd.fd = sfd;
+    pfd.events = POLLIN;
+
+    while (g_running) {
+        int ret = poll(&pfd, 1, 500); /* 500ms tick */
+        if (ret < 0 && errno != EINTR) break;
+
+        /* Check for screen timeout */
+        if (state.expiry_ms > 0 && get_time_ms() >= state.expiry_ms) {
+            printf("[Orchestrator] Screen timed out after expiry\n");
+            orchestrator_revert_default(ctx, &state);
+        }
+
+        /* Check for IPC client connection */
+        if (ret > 0 && (pfd.revents & POLLIN)) {
+            int cfd = accept(sfd, NULL, NULL);
+            if (cfd >= 0) {
+                char buf[256] = {0};
+                ssize_t n = read(cfd, buf, sizeof(buf) - 1);
+                if (n > 0) {
+                    buf[n] = '\0';
+                    char *nl = strchr(buf, '\n');
+                    if (nl) *nl = '\0';
+
+                    if (strncmp(buf, "RECOVERY", 8) == 0) {
+                        orchestrator_show(ctx, &state, PRIO_RECOVERY, PATH_RECOVERY_RAW, 0);
+                        (void)write(cfd, "OK: RECOVERY\n", 13);
+                    } else if (strncmp(buf, "RELEASE_RECOVERY", 16) == 0) {
+                        if (state.current_prio <= PRIO_RECOVERY) {
+                            orchestrator_revert_default(ctx, &state);
+                        }
+                        (void)write(cfd, "OK: RELEASED\n", 13);
+                    } else if (strncmp(buf, "DIMMER", 6) == 0) {
+                        uint32_t sec = 0;
+                        char *p = buf + 6;
+                        while (*p == ' ') p++;
+                        while (*p >= '0' && *p <= '9') {
+                            sec = sec * 10 + (*p - '0');
+                            p++;
+                        }
+                        if (sec == 0) sec = 15;
+
+                        if (orchestrator_show(ctx, &state, PRIO_DIMMER, PATH_DIMMER_RAW, sec) == 0) {
+                            (void)write(cfd, "OK: DIMMER\n", 11);
+                        } else {
+                            (void)write(cfd, "ERR: BUSY\n", 10);
+                        }
+                    } else if (strncmp(buf, "DEFAULT", 7) == 0) {
+                        orchestrator_revert_default(ctx, &state);
+                        (void)write(cfd, "OK: DEFAULT\n", 12);
+                    } else if (strncmp(buf, "STATUS", 6) == 0) {
+                        char resp[512];
+                        int rem = state.expiry_ms > 0 ? (int)((state.expiry_ms - get_time_ms()) / 1000) : 0;
+                        snprintf(resp, sizeof(resp), "PRIO=%d PATH=%s REMAINING=%ds\n", state.current_prio, state.current_path, rem);
+                        (void)write(cfd, resp, strlen(resp));
+                    } else {
+                        (void)write(cfd, "ERR: UNKNOWN\n", 13);
+                    }
+                }
+                close(cfd);
+            }
+        }
+    }
+
+    printf("[Orchestrator] Daemon shutting down.\n");
+    unlink(SOCK_PATH);
+    close(sfd);
+    return 0;
+}
+
+/* CLI client: send command to daemon socket */
+static int send_ipc_cmd(const char *cmd) {
+    int sfd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (sfd < 0) return -1;
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, SOCK_PATH, sizeof(addr.sun_path) - 1);
+
+    int connected = 0;
+    for (int retry = 0; retry < 5; retry++) {
+        if (connect(sfd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+            connected = 1;
+            break;
+        }
+        usleep(50000); /* 50ms */
+    }
+    if (!connected) {
+        close(sfd);
+        return -1;
+    }
+
+    (void)write(sfd, cmd, strlen(cmd));
+    (void)write(sfd, "\n", 1);
+
+    char resp[128] = {0};
+    ssize_t n = read(sfd, resp, sizeof(resp) - 1);
+    if (n > 0) {
+        printf("%s", resp);
+    }
+    close(sfd);
+    return 0;
+}
+
+int main(int argc, char *argv[]) {
+    signal(SIGINT, sig_handler);
+    signal(SIGTERM, sig_handler);
+    signal(SIGPIPE, SIG_IGN);
+
+    /* 1. IPC Client Commands */
+    if (argc >= 2) {
+        if (strcmp(argv[1], "set") == 0 && argc >= 3) {
+            if (strcmp(argv[2], "recovery") == 0) {
+                return (send_ipc_cmd("RECOVERY") == 0 ? 0 : 1);
+            } else if (strcmp(argv[2], "dimmer") == 0) {
+                char cmd[64];
+                snprintf(cmd, sizeof(cmd), "DIMMER %s", argc >= 4 ? argv[3] : "15");
+                return (send_ipc_cmd(cmd) == 0 ? 0 : 1);
+            } else if (strcmp(argv[2], "default") == 0) {
+                return (send_ipc_cmd("DEFAULT") == 0 ? 0 : 1);
+            }
+        } else if (strcmp(argv[1], "release") == 0 && argc >= 3) {
+            if (strcmp(argv[2], "recovery") == 0) {
+                return (send_ipc_cmd("RELEASE_RECOVERY") == 0 ? 0 : 1);
+            }
+        } else if (strcmp(argv[1], "status") == 0) {
+            if (send_ipc_cmd("STATUS") == 0) return 0;
+            fprintf(stderr, "Orchestrator daemon is not running.\n");
+            return 1;
+        }
+    }
+
+    /* 2. Direct Hardware Operations (Daemon or Standalone) */
+    app_drm_ctx_t ctx;
+    if (drm_init_device(&ctx) < 0) {
+        return 1;
+    }
+
+    if (argc >= 2 && (strcmp(argv[1], "daemon") == 0 || strcmp(argv[1], "-d") == 0)) {
+        int r = run_daemon(&ctx);
+        if (ctx.map && ctx.map != MAP_FAILED) munmap(ctx.map, ctx.size);
+        if (ctx.fb_id) drmModeRmFB(ctx.fd, ctx.fb_id);
+        if (ctx.fd >= 0) close(ctx.fd);
+        return r;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "clear") == 0) {
+        uint32_t color = 0;
+        if (argc >= 3) {
+            unsigned int hex = 0;
+            const char *s = argv[2];
+            if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+            while (*s) {
+                char c = *s++;
+                hex <<= 4;
+                if (c >= '0' && c <= '9') hex |= (c - '0');
+                else if (c >= 'a' && c <= 'f') hex |= (c - 'a' + 10);
+                else if (c >= 'A' && c <= 'F') hex |= (c - 'A' + 10);
+                else break;
+            }
+            color = hex;
+        }
+        clear_screen(&ctx, color);
+        printf("Screen cleared with color 0x%08X (pitch %u)\n", color, ctx.pitch);
+    } else if (argc >= 2 && strcmp(argv[1], "show") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "Usage: %s show <raw_file>\n", argv[0]);
+            return 1;
+        }
+        blit_raw_file(&ctx, argv[2]);
+    } else {
+        /* Default: display Home Assistant standby screen */
+        const char *def_path = PATH_DEFAULT_RAW;
+        if (access(def_path, R_OK) != 0) {
+            def_path = "/userdata/orientation_test.raw";
+        }
+        blit_raw_file(&ctx, def_path);
+    }
+
+    printf("Image committed to display. Holding DRM buffer...\n");
+    fflush(stdout);
+
+    while (g_running) {
+        sleep(1);
+    }
+
+    if (ctx.map && ctx.map != MAP_FAILED) munmap(ctx.map, ctx.size);
+    if (ctx.fb_id) drmModeRmFB(ctx.fd, ctx.fb_id);
+    if (ctx.fd >= 0) close(ctx.fd);
+
+    return 0;
+}

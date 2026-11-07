@@ -45,15 +45,23 @@ The MixPad D1 incorporates a dual digital MEMS microphone array positioned along
                    +---------------------------------------+
 ```
 
-### 1.1 ALSA Device Breakdown
+### 1.1 ALSA Device Breakdown & Verified Physical Channel Mapping
 Running `arecord -l` on the MixPad D1 reveals two capture devices under Card 0 (`rockchip,rk809-codec`):
 1. **Device 0 (`hw:0,0`) — `ff070000.i2s-rk817-hifi`**:
-   - The analog codec ADC section of the RK809/RK817 PMIC.
-   - On the MixPad D1 hardware, the microphone inputs on the RK809 are unpopulated / unused. Recording from `hw:0,0` produces digital zero silence (`RMS = 0.0`).
+   - The analog codec ADC section of the RK809/RK817 PMIC. Unpopulated/unused on MixPad D1.
 2. **Device 1 (`hw:0,1`) — `ff0a0000.pdm-rk817-hifi`**:
    - The high-speed Rockchip hardware PDM controller.
-   - This device is directly routed to the physical MEMS digital microphones.
-   - Recording from `hw:0,1` captures live audio.
+   - Operating mode: **4-channel interleaved DMA buffer**.
+
+#### Verified Hardware Channel Mapping
+Extensive telemetry testing and disassembly of `vispeech` (`Recorder::channel_swap`) proved the exact physical wiring:
+- **`pdm_sdi0` (Channels 0 & 1)**:
+  - Both channels register idle digital line noise (values 4 to 8). Unconnected / DAC loopback reference.
+- **`pdm_sdi1` (Channels 2 & 3)**:
+  - **TRUE PHYSICAL DUAL MEMS MICROPHONES**:
+    - **Channel 2**: Physical MEMS Mic 1 (Left on top bezel, sampled on PDM clock rising edge).
+    - **Channel 3**: Physical MEMS Mic 2 (Right on top bezel, 25mm baseline, sampled on falling edge).
+  - When speech occurs, both channels register active acoustic pressure simultaneously (jumping from ~5 to 50–120).
 
 ---
 
@@ -147,7 +155,28 @@ During testing, raw captures directly from `hw:0,1` exhibit low amplitude (peak 
 
 ---
 
-## 4. Hardware Verification & Recording Guide
+## 5. Clean-Room Audio Streaming Daemon (`mixpad_mic_stream`)
+
+Located in [`reconstructed_programs/mixpad_audio/mixpad_mic_stream.c`](file:///home/bennyboy/dev/mixpad_rea/reconstructed_programs/mixpad_audio/mixpad_mic_stream.c).
+
+### 5.1 Architecture & DSP Pipeline
+1. **ALSA Ingestion**: Opens `hw:0,1` at 16,000 Hz, 16-bit signed, 4 channels.
+2. **Broadside Delay-and-Sum Beamforming**: Combines Channel 2 (Left) + Channel 3 (Right) for a +6 dB frontal vocal boost.
+3. **Bandpass Filtering**:
+   - 150 Hz High-Pass: Cuts DC offset and wall rumble.
+   - 4.5 kHz Low-Pass (2nd-Order): Eliminates PDM sigma-delta switching noise (harsh digital static hiss).
+4. **Adaptive Downward Expander (Noise Gate)**:
+   - Voice Active: Gate opens in 5 ms to deliver full AGC amplification (+32 dB).
+   - Silence / Pauses: Gate smoothly attenuates the background noise floor by -22 dB.
+   - 250 ms Hold: Preserves sentence cadences and prevents word chopping.
+5. **Ultra-Low Latency HTTP Streaming**:
+   - Built-in HTTP server on port 8000 serving an infinite streaming WAV header at `/mic.wav`.
+   - `TCP_NODELAY` and 2 KB socket buffers ensure server-side latency is < 60 ms.
+   - Client-side zero-buffering playback:
+     ```bash
+     mpv --profile=low-latency --untimed http://<mixpad_ip>:8000/mic.wav
+     ```
+
 
 ### 4.1 Native ALSA Capture Parameters
 To bypass all proprietary Orvibo daemons and record directly from the PDM microphones:

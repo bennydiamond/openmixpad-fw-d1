@@ -177,6 +177,12 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 				return invalid("DefaultOnBrightness must be 0..100")
 			}
 			ns.DefaultOn, cfgChanged = x, true
+		case "ListenButton":
+			b, ok := v.Value().(bool)
+			if !ok {
+				return invalid("ListenButton must be boolean")
+			}
+			ns.ListenButton, cfgChanged = b, true
 		default:
 			return invalid("unknown or read-only property %q", k)
 		}
@@ -211,6 +217,8 @@ func (d *Daemon) Snapshot() map[string]dbus.Variant {
 		"FadeMs":              dbus.MakeVariant(s.FadeMs),
 		"PowerOnBehavior":     dbus.MakeVariant(s.PowerOn),
 		"DefaultOnBrightness": dbus.MakeVariant(s.DefaultOn),
+		"ListenButton":        dbus.MakeVariant(s.ListenButton),
+		"RampDirection":       dbus.MakeVariant(s.RampDirection),
 		"RawConductionStep":   dbus.MakeVariant(s.RawStep),
 		"RelayClosed":         dbus.MakeVariant(s.RelayClosed),
 		"DspRunning":          dbus.MakeVariant(s.DspRunning),

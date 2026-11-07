@@ -367,7 +367,7 @@ func TestResetChip(t *testing.T) {
 func TestSnapshotHasEveryDocumentedProperty(t *testing.T) {
 	r := newRig(t, nil)
 	want := []string{"Mode", "State", "Brightness", "MinBrightnessStep", "MaxBrightnessStep", "Curve", "FadeMs",
-		"PowerOnBehavior", "DefaultOnBrightness", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
+		"PowerOnBehavior", "DefaultOnBrightness", "ListenButton", "RampDirection", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
 		"VoltageRms", "PowerWatts", "AlarmRaw", "AlarmStatus"}
 	snap := r.d.Snapshot()
 	for _, k := range want {
@@ -388,4 +388,93 @@ func (d *Daemon) opStepSync(delta int32) (nb uint32, err error) {
 func (d *Daemon) opToggleSync() (on bool, err error) {
 	err = d.exec(func() (e error) { on, e = d.opToggle(); return })
 	return
+}
+
+func (r *rig) button(g string) { r.d.HandleButtonAction(g, 0) }
+
+func dimmerOn(t *testing.T, r *rig, brightness uint32) {
+	t.Helper()
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)), "Brightness": v(brightness), "State": v(true)})
+	}))
+}
+
+func TestButtonSingleAndDoubleClickDriveDimmer(t *testing.T) {
+	r := newRig(t, nil)
+	dimmerOn(t, r, 40)
+	r.button("single_click")
+	if r.d.snapshot().On {
+		t.Fatal("single_click must toggle OFF")
+	}
+	r.button("single_click")
+	if !r.d.snapshot().On {
+		t.Fatal("single_click must toggle ON")
+	}
+	r.button("double_click")
+	if b := r.d.snapshot().Brightness; b != 100 {
+		t.Fatalf("double_click must set 100%%, got %d", b)
+	}
+}
+
+func holdFrom(r *rig, ticks int) {
+	r.button("hold_start")
+	for i := 0; i < ticks; i++ {
+		r.button("hold_tick")
+	}
+	r.button("hold_release")
+}
+
+func TestHoldAtOrAbove90AlwaysDimsDown(t *testing.T) {
+	r := newRig(t, nil)
+	dimmerOn(t, r, 95)
+	holdFrom(r, 2)
+	if b := r.d.snapshot().Brightness; b != 85 {
+		t.Fatalf("hold from 95%% must go DOWN to 85%%, got %d", b)
+	}
+}
+
+func TestHoldAtOrBelow10AlwaysDimsUp(t *testing.T) {
+	r := newRig(t, nil)
+	dimmerOn(t, r, 8)
+	holdFrom(r, 2)
+	if b := r.d.snapshot().Brightness; b != 18 {
+		t.Fatalf("hold from 8%% must go UP to 18%%, got %d", b)
+	}
+}
+
+func TestHoldMidRangeAlternatesDirectionBetweenHolds(t *testing.T) {
+	r := newRig(t, nil)
+	dimmerOn(t, r, 50)
+	holdFrom(r, 2) // up: 60
+	if b := r.d.snapshot().Brightness; b != 60 {
+		t.Fatalf("first hold must go up to 60, got %d", b)
+	}
+	holdFrom(r, 2) // reversed: down to 50
+	if b := r.d.snapshot().Brightness; b != 50 {
+		t.Fatalf("second hold must go down to 50, got %d", b)
+	}
+}
+
+func TestHoldLocksDirectionAtBoundaryMidRamp(t *testing.T) {
+	r := newRig(t, nil)
+	dimmerOn(t, r, 80)
+	r.button("hold_start") // up
+	for i := 0; i < 6; i++ {
+		r.button("hold_tick") // 85, 90 -> locks DOWN, then 85, 80, 75, 70
+	}
+	if b := r.d.snapshot().Brightness; b != 70 {
+		t.Fatalf("ramp must bounce at 90%% and come back down, got %d", b)
+	}
+}
+
+func TestListenButtonDisabledIgnoresButton(t *testing.T) {
+	r := newRig(t, nil)
+	dimmerOn(t, r, 40)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"ListenButton": v(false)})
+	}))
+	r.button("single_click")
+	if !r.d.snapshot().On {
+		t.Fatal("ListenButton=false must ignore button actions")
+	}
 }

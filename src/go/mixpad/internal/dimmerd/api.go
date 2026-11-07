@@ -94,7 +94,7 @@ func NewService(d *Daemon, bus string, logger *log.Logger) *busutil.Service {
 		Bus: bus, Name: BusName, Path: Path, Iface: Iface, XML: introspectXML, Log: logger,
 		Writable: map[string]bool{
 			"Mode": true, "State": true, "Brightness": true, "MinBrightnessStep": true, "MaxBrightnessStep": true,
-			"Curve": true, "FadeMs": true, "PowerOnBehavior": true, "DefaultOnBrightness": true,
+			"Curve": true, "FadeMs": true, "PowerOnBehavior": true, "DefaultOnBrightness": true, "ListenButton": true,
 		},
 		Snapshot: d.Snapshot,
 		Set: func(m map[string]dbus.Variant) *dbus.Error {
@@ -129,6 +129,8 @@ const introspectXML = `<interface name="org.mixpad.Dimmer">
 <property name="FadeMs" type="u" access="readwrite"/>
 <property name="PowerOnBehavior" type="s" access="readwrite"/>
 <property name="DefaultOnBrightness" type="u" access="readwrite"/>
+<property name="ListenButton" type="b" access="readwrite"/>
+<property name="RampDirection" type="s" access="read"/>
 <property name="RawConductionStep" type="u" access="read"/>
 <property name="RelayClosed" type="b" access="read"/>
 <property name="DspRunning" type="b" access="read"/>

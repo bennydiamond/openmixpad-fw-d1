@@ -21,40 +21,43 @@ import (
 
 // Settings are the persisted, user-configurable parameters.
 type Settings struct {
-	Mode      string // "switch" | "dimmer"
-	Curve     int    // 0..5
-	MinStep   uint16 // 1..1024
-	MaxStep   uint16 // 1..1024
-	FadeMs    uint32 // 0..5000
-	PowerOn   string // "restore" | "on" | "off"
-	DefaultOn uint32 // 0 (= restore last) or 1..100
+	Mode         string // "switch" | "dimmer"
+	Curve        int    // 0..5
+	MinStep      uint16 // 1..1024
+	MaxStep      uint16 // 1..1024
+	FadeMs       uint32 // 0..5000
+	PowerOn      string // "restore" | "on" | "off"
+	DefaultOn    uint32 // 0 (= restore last) or 1..100
+	ListenButton bool   // automatically act on org.mixpad.Button.Action signals
 }
 
 // DefaultSettings are used when no config exists.
 func DefaultSettings() Settings {
 	return Settings{
-		Mode:    "switch",
-		Curve:   1,
-		MinStep: 150,
-		MaxStep: 1024,
-		FadeMs:  200,
-		PowerOn: "restore",
+		Mode:         "switch",
+		Curve:        1,
+		MinStep:      150,
+		MaxStep:      1024,
+		FadeMs:       200,
+		PowerOn:      "restore",
+		ListenButton: true,
 	}
 }
 
 // state is everything published on D-Bus.
 type state struct {
 	Settings
-	On          bool
-	Brightness  uint32
-	RawStep     uint32
-	RelayClosed bool
-	DspRunning  bool
-	DspVersion  string
-	Volts       uint32
-	Watts       uint32
-	AlarmRaw    uint32
-	AlarmStatus string
+	On            bool
+	Brightness    uint32
+	RampDirection string // "up" | "down"
+	RawStep       uint32
+	RelayClosed   bool
+	DspRunning    bool
+	DspVersion    string
+	Volts         uint32
+	Watts         uint32
+	AlarmRaw      uint32
+	AlarmStatus   string
 }
 
 // Options configures a Daemon.
@@ -124,6 +127,7 @@ func New(o Options) *Daemon {
 	d := &Daemon{o: o, cmds: make(chan func(), 16), quit: make(chan struct{}), backoff: 2 * time.Second, savedRT: true}
 	d.st.Settings = DefaultSettings()
 	d.st.Brightness = 100
+	d.st.RampDirection = "up"
 	d.st.AlarmStatus = "ok"
 	d.st.DspVersion = ""
 	return d
@@ -439,7 +443,7 @@ func (d *Daemon) recover() error {
 
 // ---------------------------------------------------------------- persistence
 
-var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "state", "brightness"}
+var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "listen_button", "state", "brightness"}
 
 type confData struct {
 	Settings
@@ -472,6 +476,9 @@ func (d *Daemon) loadConfig() confData {
 		c.PowerOn = v
 	}
 	c.DefaultOn = atou32(m["default_on"], 0, 100, 0)
+	if v, ok := m["listen_button"]; ok {
+		c.ListenButton = v != "false" && v != "0"
+	}
 	c.On = m["state"] == "on"
 	c.Brightness = atou32(m["brightness"], 1, 100, 100)
 	return c
@@ -491,7 +498,8 @@ func (d *Daemon) save() {
 		"mode": s.Mode, "curve": pl7211.CurveNames[s.Curve],
 		"min_step": fmt.Sprint(s.MinStep), "max_step": fmt.Sprint(s.MaxStep),
 		"fade_ms": fmt.Sprint(s.FadeMs), "power_on": s.PowerOn, "default_on": fmt.Sprint(s.DefaultOn),
-		"state": state, "brightness": fmt.Sprint(s.Brightness),
+		"listen_button": fmt.Sprint(s.ListenButton),
+		"state":         state, "brightness": fmt.Sprint(s.Brightness),
 	}
 	if w, err := kvconf.Save(d.o.ConfPath, confKeys, m); err != nil {
 		d.logf("save config: %v", err)
@@ -499,6 +507,68 @@ func (d *Daemon) save() {
 		d.logf("config saved")
 	}
 	d.savedRT = true
+}
+
+// HandleButtonAction processes a button action gesture from org.mixpad.Button.Action.
+// Boundary rule: if brightness >= 90%, direction is forced DOWN.
+// If brightness <= 10%, direction is forced UP.
+func (d *Daemon) HandleButtonAction(gesture string, durationMs uint32) {
+	_ = d.do(func() {
+		s := d.snapshot()
+		if !s.ListenButton {
+			return
+		}
+		switch gesture {
+		case "single_click":
+			_ = d.opSetOn(!s.On)
+		case "double_click":
+			_ = d.opSetBrightness(100)
+		case "hold_start":
+			d.mu.Lock()
+			if s.Brightness >= 90 {
+				d.st.RampDirection = "down"
+			} else if s.Brightness <= 10 {
+				d.st.RampDirection = "up"
+			}
+			d.mu.Unlock()
+			d.o.OnChange()
+		case "hold_tick":
+			d.mu.RLock()
+			dir := d.st.RampDirection
+			d.mu.RUnlock()
+
+			delta := int32(5)
+			if dir == "down" {
+				delta = -5
+			}
+			newB, err := d.opStep(delta)
+			if err == nil {
+				d.mu.Lock()
+				if newB >= 90 {
+					d.st.RampDirection = "down"
+				} else if newB <= 10 {
+					d.st.RampDirection = "up"
+				}
+				d.mu.Unlock()
+			}
+		case "hold_release":
+			d.mu.Lock()
+			curB := d.st.Brightness
+			if curB >= 90 {
+				d.st.RampDirection = "down"
+			} else if curB <= 10 {
+				d.st.RampDirection = "up"
+			} else {
+				if d.st.RampDirection == "up" {
+					d.st.RampDirection = "down"
+				} else {
+					d.st.RampDirection = "up"
+				}
+			}
+			d.mu.Unlock()
+			d.o.OnChange()
+		}
+	})
 }
 
 // scheduleSave debounces runtime-state (on/brightness) writes.

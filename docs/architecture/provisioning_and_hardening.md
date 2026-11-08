@@ -305,7 +305,8 @@ This section serves as the specification for automated provisioning scripts, det
 
 | Target Path on Device | Repo Source Path | Purpose |
 | :--- | :--- | :--- |
-| **`/etc/dbus-1/system.d/org.mixpad.conf`** *(via `/overlay`)* | [`services/dbus/org.mixpad.conf`](file:///home/bennyboy/dev/mixpad_rea/services/dbus/org.mixpad.conf) | Authorizes coordinator ownership, daemon-to-daemon calls/signals, and local consumer access to `org.mixpad.DimmerCoordinator`. Install through the merged `/etc` path and reload D-Bus policy. |
+| **`/etc/init.d/S01logging`** *(via `/overlay`)* | [`services/S01logging`](file:///home/bennyboy/dev/mixpad_rea/services/S01logging) | BusyBox `syslogd` + `klogd` init script sourcing `/tmp/syslogd.env` and `/tmp/hostname` written by `mixpad_configd`. Fixes stock unquoted `SYSLOGD_ARGS` bug and cleans up the early pre-overlay (`S01`) `syslogd` via `killall syslogd klogd` when `mixpad_configd` restarts logging at `S98` (after `S21mountall.sh` mounts `/overlay`). |
+| **`/etc/dbus-1/system.d/org.mixpad.conf`** *(via `/overlay`)* | [`services/dbus/org.mixpad.conf`](file:///home/bennyboy/dev/mixpad_rea/services/dbus/org.mixpad.conf) | Authorizes `org.mixpad.Config`, `org.mixpad.Dimmer`, `org.mixpad.DimmerCoordinator`, and `org.mixpad.Button` ownership, daemon-to-daemon calls/signals, and local consumer access. Install through the merged `/etc` path and reload D-Bus policy. |
 | **`/etc/dhcpcd.conf`** *(via `/overlay`)* | Generated in Step 4.1 | Forces `clientid` (hardware MAC Option 61) instead of ephemeral `duid` to prevent DHCP lease hopping. |
 | **`/etc/dhcpcd.duid`** *(via `/overlay`)* | Symlink $\rightarrow$ `/userdata/cfg/dhcpcd.duid` | Prevents `S41dhcpcd` from symlinking `/etc/dhcpcd.duid` to volatile `/tmp/dhcpcd.duid`. |
 | **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](file:///home/bennyboy/dev/mixpad_rea/services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`) and Telnet (`23` via `/tmp/telnet_sh.sh` `dd bs=27 count=1` + `socat` PTY), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear`, `inetd`, and USB `adbd`. |
@@ -314,15 +315,16 @@ This section serves as the specification for automated provisioning scripts, det
 | **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). |
 | **`/oem/dropbear/*`** & **`/oem/ssh_keys/authorized_keys`** | Generated / copied from host | Persistent RSA/ECDSA SSH host keys and admin workstation ECDSA public key. |
 | **`/oem/proc_limits.sh`** | [`services/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh) | Mounts `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU cap) and enforces the 5-tier `nice` & `oom_score_adj` hierarchy. |
-| **`/oem/system_init.sh`** | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, offlines CPU cores 2 & 3 (`interactive` governor), exports `GPIO 104` (PL7211 reset), starts Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |
+| **`/oem/system_init.sh`** | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, offlines CPU cores 2 & 3 (`interactive` governor), exports `GPIO 104` (PL7211 reset), starts Tier 2 `mixpad_configd`, Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |
 | **`/oem/user_services.sh`** | [`services/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh) | Launches `mixpad_dimmer_coordinator` before `mixpad_buttond`, plus user-facing UI (`/userdata/mixpad_drm_view daemon`). |
 | **`/oem/btn_listener.sh`** | [`services/btn_listener.sh`](file:///home/bennyboy/dev/mixpad_rea/services/btn_listener.sh) | Non-exclusive `evtest` reader on `/dev/input/event3` (`KEY_F2`, `code 60`) invoking `/etc/power-key.sh`. |
 | **`/oem/wifi_failover.sh`** | [`services/wifi_failover.sh`](file:///home/bennyboy/dev/mixpad_rea/services/wifi_failover.sh) | Continuous station monitor, SSID scan cache manager, and SoftAP (`MixPad-D1-Recovery` @ `10.201.126.1`) + Captive Portal + BLE Improv coordinator with 5-minute idle auto-revert. |
-| **`/oem/mixpad_dimmerd`** | [`src/go/mixpad/cmd/mixpad_dimmerd/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_dimmerd) | Prolific PL7211 hardware dimmer daemon (`org.mixpad.Dimmer` on D-Bus) with zero-flicker adoption, brownout self-healing, smooth fading, and live power telemetry. |
-| **`/oem/mixpad_dimmer_coordinator`** | [`src/go/mixpad/cmd/mixpad_dimmer_coordinator/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_dimmer_coordinator) | Shared control policy (`org.mixpad.DimmerCoordinator`): consumes button gestures, forwards commands, mirrors dimmer state, and exposes the consumer API. |
-| **`/oem/mixpad_buttond`** | [`src/go/mixpad/cmd/mixpad_buttond/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_buttond) | Userland gesture classifier (`org.mixpad.Button` on D-Bus): publishes click/hold gestures only; coordinator decides what they mean. |
+| **`/oem/mixpad_configd`** | [`src/go/mixpad/cmd/mixpad_configd/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_configd) | Central configuration manager (`org.mixpad.Config` on D-Bus): owns `/userdata/cfg/*.conf` (`dimmer`, `coordinator`, `button`, `display`, `network`, `syslog`) with CRC32 footers, `.bak` fallback, self-healing on `Load()`, and live hostname / `rsyslog` (`S01logging`) management. |
+| **`/oem/mixpad_dimmerd`** | [`src/go/mixpad/cmd/mixpad_dimmerd/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_dimmerd) | Stateless Prolific PL7211 hardware dimmer daemon (`org.mixpad.Dimmer` on D-Bus) with zero-flicker adoption, brownout self-healing, smooth fading, and staggered 10s power/alarm telemetry. |
+| **`/oem/mixpad_dimmer_coordinator`** | [`src/go/mixpad/cmd/mixpad_dimmer_coordinator/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_dimmer_coordinator) | Stateless shared control policy (`org.mixpad.DimmerCoordinator`): consumes button gestures, forwards commands, mirrors dimmer state, and exposes the consumer API. |
+| **`/oem/mixpad_buttond`** | [`src/go/mixpad/cmd/mixpad_buttond/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_buttond) | Stateless userland gesture classifier (`org.mixpad.Button` on D-Bus): publishes click/hold gestures only; coordinator decides what they mean. |
 | **`/oem/mixpad_dimmer`** | [`src/go/mixpad/cmd/mixpad_dimmer/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_dimmer) | Unified CLI tool controlling the dimmer via D-Bus or direct UART (`--direct`). |
-| **`/userdata/cfg/dimmer.conf`**, **`/userdata/cfg/dimmer_coordinator.conf`** & **`/userdata/cfg/button.conf`** | Generated / persisted by daemons | Persistent dimmer settings, coordinator button policy, and button timing settings. |
+| **`/userdata/cfg/*.conf`** & **`*.conf.bak`** | Managed exclusively by `mixpad_configd` | Persistent settings (`dimmer.conf`, `coordinator.conf`, `button.conf`, `display.conf`, `network.conf`, `syslog.conf`) with `# crc32=XXXXXXXX` integrity footers and `.bak` copy-on-write rotation. |
 | **`/userdata/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](file:///home/bennyboy/dev/mixpad_rea/src/drivers/mixpad_drm_view) | Priority-based DRM dumb-buffer Screen Orchestrator daemon (`/dev/dri/card0`, 704B stride). |
 | **`/userdata/mixpad_portal`** | [`src/daemons/mixpad_portal/`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
 | **`/userdata/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
@@ -334,18 +336,19 @@ This section serves as the specification for automated provisioning scripts, det
 
 To ensure a fresh device can never lose remote access mid-provisioning even if power is interrupted, an automated provisioning script must execute in this exact 8-step order:
 
-1. **Build Host Binaries**: Build native drivers with `make -C src`; cross-compile `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and the CLI with `make -C src go`.
+1. **Build Host Binaries**: Build native drivers with `make -C src`; cross-compile `mixpad_configd`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and the CLI with `make -C src go`.
 2. **Remount Writable Partitions (`rw`)**: Unmount any active `/etc/power-key.sh` or `/etc/hosts` bind mounts, then run `mount -o remount,rw /oem && mount -o remount,rw /overlay`.
 3. **Stage Persistent Auth & Host Keys on `/oem` First**:
    - Create `/oem/shadow.custom` (root password `mixpad`).
    - Generate `/oem/dropbear/dropbear_{rsa,ecdsa}_host_key` if absent.
    - Install `/oem/ssh_keys/authorized_keys` (`chmod 600`).
-4. **Apply Early-Boot, DHCP & D-Bus Overlays (`/etc/...` via `/overlay`)**:
+4. **Apply Early-Boot, Logging, DHCP & D-Bus Overlays (`/etc/...` via `/overlay`)**:
    - Write `/etc/dhcpcd.conf` (`clientid`) and symlink `/etc/dhcpcd.duid -> /userdata/cfg/dhcpcd.duid`.
+   - Copy `services/S01logging` to `/etc/init.d/S01logging` (`chmod 755`). *(Note: at boot, `S01` runs before `S21mountall.sh` mounts `/overlay`, so the stock SquashFS `/rom/etc/init.d/S01logging` starts a temporary `syslogd`; once `mixpad_configd` starts at `S98`, `/overlay` is mounted and `mixpad_configd` invokes `/etc/init.d/S01logging restart`, which cleans up the early `S01` `syslogd` and relaunches `syslogd` with `/tmp/hostname` and `/tmp/syslogd.env`.)*
    - Copy `services/S50dropbear` directly to `/etc/init.d/S50dropbear` (`chmod 755`) and run `/etc/init.d/S50dropbear restart` immediately so SSH (Port 22), Telnet (Port 23), and the 5s keepalive watchdog are active before touching anything else.
    - Copy `services/dbus/org.mixpad.conf` to `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path, then reload with `dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig`.
 5. **Copy Core Supervisors & Dimmer Daemons to `/oem`**:
-   - Copy `proc_limits.sh`, `btn_listener.sh`, `wifi_failover.sh`, `system_init.sh`, `user_services.sh`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and `mixpad_dimmer` to `/oem/` (`chmod 755` on binaries/scripts).
+   - Copy `proc_limits.sh`, `btn_listener.sh`, `wifi_failover.sh`, `system_init.sh`, `user_services.sh`, `mixpad_configd`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and `mixpad_dimmer` to `/oem/` (`chmod 755` on binaries/scripts).
 6. **Copy Daemons & Screen Assets to `/userdata`**:
    - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_drm_view`, `home_assistant_screen.raw`, and `recovery_screen.raw` to `/userdata/` (`chmod 755` on binaries).
 7. **Apply `power-key.sh` & `S98_lunch_init` Overlays (`/etc/...` via `/overlay`)**:
@@ -467,10 +470,10 @@ make -C src CC=aarch64-linux-gnu-gcc
 # 2. Remount /overlay and /oem RW on target
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /overlay && mount -o remount,rw /oem"
 
-# 3. Copy overlaid init/button scripts, /oem supervisors, and C daemons
-scp -i mixpad_d1_ecdsa services/S50dropbear services/S98_lunch_init root@<DEVICE_IP>:/etc/init.d/
+# 3. Copy overlaid init/button scripts, /oem supervisors, and C/Go daemons
+scp -i mixpad_d1_ecdsa services/S01logging services/S50dropbear services/S98_lunch_init root@<DEVICE_IP>:/etc/init.d/
 scp -i mixpad_d1_ecdsa services/power-key.sh root@<DEVICE_IP>:/etc/power-key.sh
-scp -i mixpad_d1_ecdsa services/proc_limits.sh services/btn_listener.sh services/wifi_failover.sh services/system_init.sh services/user_services.sh root@<DEVICE_IP>:/oem/
+scp -i mixpad_d1_ecdsa services/proc_limits.sh services/btn_listener.sh services/wifi_failover.sh services/system_init.sh services/user_services.sh build/arm64/mixpad_configd build/arm64/mixpad_dimmerd build/arm64/mixpad_dimmer_coordinator build/arm64/mixpad_buttond build/arm64/mixpad_dimmer root@<DEVICE_IP>:/oem/
 scp -i mixpad_d1_ecdsa \
     src/daemons/mixpad_portal/mixpad_portal \
     src/daemons/mixpad_ble_improv/mixpad_ble_improv \
@@ -480,5 +483,5 @@ scp -i mixpad_d1_ecdsa \
     root@<DEVICE_IP>:/userdata/
 
 # 4. Set permissions, sync, and lock /overlay & /oem RO
-ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S50dropbear /etc/init.d/S98_lunch_init /etc/power-key.sh /oem/*.sh /userdata/mixpad_portal /userdata/mixpad_ble_improv /userdata/mixpad_drm_view && sync && mount -o remount,ro /overlay && mount -o remount,ro /oem"
+ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S01logging /etc/init.d/S50dropbear /etc/init.d/S98_lunch_init /etc/power-key.sh /oem/*.sh /oem/mixpad_* /userdata/mixpad_portal /userdata/mixpad_ble_improv /userdata/mixpad_drm_view && sync && mount -o remount,ro /overlay && mount -o remount,ro /oem"
 ```

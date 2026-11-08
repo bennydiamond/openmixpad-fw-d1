@@ -36,6 +36,7 @@ func main() {
 	onChange, onNsChanged := configd.BusHooks(func() *busutil.Service { return svc })
 	d := configd.New(configd.Options{
 		ConfDir:            *confDir,
+		ApplySystem:        *bus == "system",
 		Log:                logger,
 		OnChange:           onChange,
 		OnNamespaceChanged: onNsChanged,

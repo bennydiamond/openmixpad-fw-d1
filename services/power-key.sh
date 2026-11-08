@@ -13,7 +13,8 @@ case "$ACTION" in
         kill -9 $(cat "$HOLD_PID_FILE" 2>/dev/null) 2>/dev/null
         (
             sleep 30
-            echo "power-key: 30s continuous hold reached! Rebooting..." > /dev/kmsg 2>/dev/null
+            logger -t mixpad_power_key -p daemon.crit "30s continuous hold reached! Rebooting..." 2>/dev/null
+            echo "mixpad_power_key: 30s continuous hold reached! Rebooting..." > /dev/kmsg 2>/dev/null
             sync
             reboot -f
         ) &
@@ -33,10 +34,12 @@ case "$ACTION" in
 
         echo "$NOW" > "$STATE_FILE"
         echo "$CNT" >> "$STATE_FILE"
-        echo "power-key: Button press count: $CNT / 7" > /dev/kmsg 2>/dev/null
+        if [ "$CNT" -ge 2 ]; then
+            logger -t mixpad_power_key -p daemon.debug "Button rapid press count: $CNT / 7" 2>/dev/null
+        fi
 
         if [ "$CNT" -ge 7 ]; then
-            echo "power-key: 7 rapid presses detected! Triggering Wi-Fi Failsafe Hotspot..." > /dev/kmsg 2>/dev/null
+            logger -t mixpad_power_key -p daemon.warning "7 rapid presses detected! Triggering Wi-Fi Failsafe Hotspot..." 2>/dev/null
             rm -f "$STATE_FILE"
             touch /tmp/wifi_force_ap
             if [ -x /oem/wifi_failover.sh ]; then

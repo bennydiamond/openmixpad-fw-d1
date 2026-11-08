@@ -52,11 +52,32 @@ func TestDefaultsAndValidation(t *testing.T) {
 		{"dimmer", map[string]string{"min_on": "0"}},
 		{"display", map[string]string{"night_start": "25:99"}},
 		{"button", map[string]string{"click_timeout_ms": "50"}},
+		{"syslog", map[string]string{"max_severity": "bogus"}},
+		{"syslog", map[string]string{"port": "70000"}},
+		{"network", map[string]string{"hostname": "bad host!"}},
 	}
 	for _, tc := range bad {
 		if err := d.Set(tc.ns, tc.m); err == nil {
 			t.Errorf("expected error for %s %v", tc.ns, tc.m)
 		}
+	}
+
+	// Verify BuildSyslogdArgs formatting for local-only and remote rsyslog.
+	sysCfg, _ := d.GetNamespace("syslog")
+	if got := BuildSyslogdArgs(sysCfg); got != "-n -s 5120 -b 2 -l 7" {
+		t.Fatalf("unexpected default syslogd args: %q", got)
+	}
+	if err := d.Set("syslog", map[string]string{
+		"enabled":      "true",
+		"server":       "192.168.1.50",
+		"port":         "514",
+		"max_severity": "warning",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sysCfg, _ = d.GetNamespace("syslog")
+	if got := BuildSyslogdArgs(sysCfg); got != "-n -s 5120 -b 2 -l 5 -L -R 192.168.1.50:514" {
+		t.Fatalf("unexpected remote syslogd args: %q", got)
 	}
 }
 

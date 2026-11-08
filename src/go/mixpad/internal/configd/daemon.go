@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mixpad/internal/kvconf"
+	"mixpad/internal/logx"
 	"mixpad/internal/pl7211"
 )
 
@@ -125,10 +126,25 @@ var namespaces = map[string]NamespaceSpec{
 		},
 		Validate: validateMQTT,
 	},
+	"syslog": {
+		File: "syslog.conf",
+		Keys: []string{"enabled", "server", "port", "max_severity", "local_size_kb", "local_rotate"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"enabled":       "false",
+				"server":        "",
+				"port":          "514",
+				"max_severity":  "info",
+				"local_size_kb": "5120",
+				"local_rotate":  "2",
+			}
+		},
+		Validate: validateSyslog,
+	},
 }
 
 // NamespaceNames returns the sorted list of supported namespaces.
-var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "network", "mqtt"}
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "network", "mqtt", "syslog"}
 
 func validateDimmer(m map[string]string) error {
 	if m["mode"] != "switch" && m["mode"] != "dimmer" {
@@ -212,8 +228,17 @@ func validateDisplay(m map[string]string) error {
 }
 
 func validateNetwork(m map[string]string) error {
-	if strings.TrimSpace(m["hostname"]) == "" {
-		return invalid("network.hostname must not be empty")
+	h := strings.TrimSpace(m["hostname"])
+	if len(h) == 0 || len(h) > 63 {
+		return invalid("network.hostname must be 1..63 characters")
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		isDash := c == '-' && i > 0 && i < len(h)-1
+		if !isAlphaNum && !isDash {
+			return invalid("network.hostname %q must contain only letters, digits, and interior hyphens", h)
+		}
 	}
 	if m["dhcp"] != "true" && m["dhcp"] != "false" {
 		return invalid("network.dhcp must be true|false")
@@ -227,6 +252,29 @@ func validateMQTT(m map[string]string) error {
 	}
 	if strings.TrimSpace(m["topic_prefix"]) == "" {
 		return invalid("mqtt.topic_prefix must not be empty")
+	}
+	return nil
+}
+
+func validateSyslog(m map[string]string) error {
+	if m["enabled"] != "true" && m["enabled"] != "false" {
+		return invalid("syslog.enabled must be true|false")
+	}
+	if _, err := checkRange(m["port"], 1, 65535, "syslog.port"); err != nil {
+		return err
+	}
+	if _, ok := logx.ParseSeverity(m["max_severity"]); !ok {
+		return invalid("syslog.max_severity %q must be emerg|alert|crit|err|warning|notice|info|debug|verbose", m["max_severity"])
+	}
+	if _, err := checkRange(m["local_size_kb"], 64, 16384, "syslog.local_size_kb"); err != nil {
+		return err
+	}
+	if _, err := checkRange(m["local_rotate"], 0, 10, "syslog.local_rotate"); err != nil {
+		return err
+	}
+	srv := strings.TrimSpace(m["server"])
+	if strings.ContainsAny(srv, " \t\r\n\"'`;$&|<>") {
+		return invalid("syslog.server %q contains invalid characters", srv)
 	}
 	return nil
 }
@@ -256,6 +304,7 @@ func checkHHMM(val string, field string) error {
 type Options struct {
 	ConfDir            string
 	SaveDelay          time.Duration
+	ApplySystem        bool // when true, applies hostname & syslogd config to the OS
 	Log                *log.Logger
 	OnChange           func()
 	OnNamespaceChanged func(ns string, values map[string]string)
@@ -289,6 +338,12 @@ func New(o Options) *Daemon {
 		saveTimers: make(map[string]*time.Timer),
 	}
 	d.loadAll()
+	if sev, ok := logx.ParseSeverity(d.data["syslog"]["max_severity"]); ok {
+		logx.SetMaxSeverity(logx.SeverityName(sev))
+	}
+	if d.o.ApplySystem {
+		d.applySystemSettings()
+	}
 	return d
 }
 
@@ -420,6 +475,14 @@ func (d *Daemon) setInternal(ns string, values map[string]string, emitSignal boo
 	d.mu.Unlock()
 
 	d.o.OnChange()
+	if ns == "syslog" {
+		if sev, ok := logx.ParseSeverity(snap["max_severity"]); ok {
+			logx.SetMaxSeverity(logx.SeverityName(sev))
+		}
+	}
+	if d.o.ApplySystem && (ns == "syslog" || ns == "network") {
+		d.applySystemSettings()
+	}
 	if emitSignal {
 		d.o.OnNamespaceChanged(ns, snap)
 	}

@@ -552,6 +552,29 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
   </interface>
 </node>
 
+<node name="/org/mixpad/Config">
+  <interface name="org.mixpad.Config">
+    <property name="ConfigDir"  type="s" access="read"/>
+    <property name="Namespaces" type="s" access="read"/>
+    <method name="GetNamespace">
+      <arg name="namespace" type="s" direction="in"/><arg name="settings" type="a{ss}" direction="out"/>
+    </method>
+    <method name="Get">
+      <arg name="namespace" type="s" direction="in"/><arg name="key" type="s" direction="in"/>
+      <arg name="value" type="s" direction="out"/>
+    </method>
+    <method name="Set">
+      <arg name="namespace" type="s" direction="in"/><arg name="settings" type="a{ss}" direction="in"/>
+      <arg name="ok" type="b" direction="out"/>
+    </method>
+    <method name="GetAllNamespaces"><arg name="state" type="a{sv}" direction="out"/></method>
+    <method name="Reload"><arg name="ok" type="b" direction="out"/></method>
+    <method name="EmitState"><arg name="ok" type="b" direction="out"/></method>
+    <signal name="NamespaceChanged"><arg name="namespace" type="s"/><arg name="settings" type="a{ss}"/></signal>
+    <signal name="StateChanged"><arg name="state" type="a{sv}"/></signal>
+  </interface>
+</node>
+
 <node name="/org/mixpad/Button">
   <interface name="org.mixpad.Button">
     <property name="ClickTimeoutMs"        type="u" access="readwrite"/>
@@ -573,7 +596,49 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 
 ---
 
-## 11. Implementation & Verification Roadmap
+## 11. Central Configuration & Syslog Management (`mixpad_configd`)
+
+`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) is the sole owner of `/userdata/cfg/<namespace>.conf` (`dimmer`, `coordinator`, `button`, `display`, `network`, `syslog`), using CRC32 integrity footers (`# crc32=XXXXXXXX`), `.bak` copy-on-write rotation, parent-directory `fsync()`, and automatic self-healing on `Load()`.
+
+### `syslog` and `network` System Namespaces
+- **`network.conf`**:
+  - `hostname`: RFC-1123 hostname (default `mixpad-d1`), applied via `sethostname(2)` and `/tmp/hostname`.
+  - `ssid`, `dhcp`, `ip`, `netmask`, `gateway`, `dns`: Network configuration parameters.
+- **`syslog.conf`**:
+  - `enabled`: `"true"` or `"false"` (default `"false"`). When enabled with a valid `server`, BusyBox `syslogd` forwards logs via `-L -R <server>:<port>`.
+  - `server`: Remote `rsyslog` / Alloy IP or hostname.
+  - `port`: Remote UDP syslog port (`1..65535`, default `"514"`).
+  - `max_severity`: Maximum RFC5424 severity logged and forwarded (`emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug` / `verbose`; default `"info"`). Enforced both inside the Go daemons (`logx.SetMaxSeverity`) and via `syslogd -l <1..8>`.
+  - `local_size_kb`: Local `/var/log/messages` max size in KB (`64..16384`, default `"5120"`).
+  - `local_rotate`: Number of rotated local files (`0..9`, default `"2"`).
+
+All MixPad services emit syslog records under facility `daemon` (`LOG_DAEMON`) with distinct `app-name` tags (`mixpad_configd`, `mixpad_dimmerd`, `mixpad_dimmer_coordinator`, `mixpad_buttond`, `mixpad_drm_view`, `mixpad_portal`, `mixpad_ble_improv`, `mixpad_wifi_failover`, `mixpad_power_key`, `mixpad_system_init`, `mixpad_user_services`).
+
+### Boot-Order Behavior (`S01logging` vs. `S21mountall.sh` OverlayFS & `S98_lunch_init`)
+> [!IMPORTANT]
+> **Why `mixpad_configd` Explicitly Restarts `/etc/init.d/S01logging` at `S98`**:
+> 1. **At `S01` (`rcS` $\rightarrow$ `/etc/init.d/S01logging start`)**: Neither `/overlay`, `/userdata`, nor `/oem` is mounted yet (`S21mountall.sh` mounts them later at step `S21`). Therefore, `S01` executes the **stock** SquashFS `/rom/etc/init.d/S01logging`, which has an unquoted `SYSLOGD_ARGS=-n -s 5120 -b 2` bug on line 6. Because `-n` is dropped by that bug, the early `syslogd` forks into the background with default arguments and leaves a stale parent PID in `/var/run/syslogd.pid`.
+> 2. **At `S21` (`/etc/init.d/S21mountall.sh`)**: Mounts `/userdata`, `/oem`, and pivots `/` onto `overlayfs` (`/overlay/upper` on top of `/`). From `S21` onward, `/etc/init.d/S01logging` resolves to our overlaid [`services/S01logging`](file:///home/bennyboy/dev/mixpad_rea/services/S01logging).
+> 3. **At `S98` (`S98_lunch_init` $\rightarrow$ `/oem/system_init.sh` $\rightarrow$ `mixpad_configd`)**: `mixpad_configd` starts before all other MixPad daemons, loads `/userdata/cfg/network.conf` and `/userdata/cfg/syslog.conf`, sets the kernel hostname (`sethostname(2)`), writes `/tmp/hostname` and `/tmp/syslogd.env`, and invokes **`/etc/init.d/S01logging restart`**. Because `overlayfs` has been active since `S21`, this executes our overlaid `S01logging`, which runs `killall syslogd klogd` to clean up the early `S01` daemonized `syslogd` and relaunches `syslogd` in foreground-supervised mode (`-n`) with the configured hostname, `-l <max_severity>`, and optional `-L -R <server>:<port>` without needing to remount `/overlay` read-write at runtime.
+
+### Runtime Configuration Examples via D-Bus
+```bash
+# Set custom syslog/system hostname (persisted to /userdata/cfg/network.conf)
+gdbus call --system --dest org.mixpad.Config \
+  --object-path /org/mixpad/Config \
+  --method org.mixpad.Config.Set \
+  network "{'hostname': 'mixpad-d1-office'}"
+
+# Enable remote rsyslog forwarding and set max severity (persisted to /userdata/cfg/syslog.conf)
+gdbus call --system --dest org.mixpad.Config \
+  --object-path /org/mixpad/Config \
+  --method org.mixpad.Config.Set \
+  syslog "{'enabled': 'true', 'server': '192.168.1.10', 'port': '514', 'max_severity': 'info'}"
+```
+
+---
+
+## 12. Implementation & Verification Roadmap
 
 | Step | Deliverable | Verification on Device |
 | :---: | :--- | :--- |

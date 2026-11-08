@@ -11,6 +11,7 @@ import (
 
 	"mixpad/internal/busutil"
 	"mixpad/internal/configd"
+	"mixpad/internal/logx"
 )
 
 const (
@@ -184,6 +185,9 @@ func (d *Daemon) OnReady(conn *dbus.Conn) error {
 }
 
 func (d *Daemon) refreshAvailability(ctx context.Context, conn *dbus.Conn) {
+	if sysVals, ok := configd.FetchNamespaceConn(conn, "syslog"); ok {
+		logx.SetMaxSeverity(sysVals["max_severity"])
+	}
 	if vals, ok := configd.FetchNamespaceConn(conn, "coordinator"); ok {
 		d.ApplyNamespace(vals, true)
 	}
@@ -221,6 +225,9 @@ func (d *Daemon) handleSignal(conn *dbus.Conn, sig *dbus.Signal) {
 		name, _ := sig.Body[0].(string)
 		newOwner, _ := sig.Body[2].(string)
 		if name == configd.BusName && newOwner != "" {
+			if sysVals, ok := configd.FetchNamespaceConn(conn, "syslog"); ok {
+				logx.SetMaxSeverity(sysVals["max_severity"])
+			}
 			if vals, ok := configd.FetchNamespaceConn(conn, "coordinator"); ok {
 				d.ApplyNamespace(vals, true)
 			}
@@ -270,6 +277,9 @@ func (d *Daemon) handleSignal(conn *dbus.Conn, sig *dbus.Signal) {
 		if len(sig.Body) == 2 {
 			ns, _ := sig.Body[0].(string)
 			vals, _ := sig.Body[1].(map[string]string)
+			if ns == "syslog" && len(vals) > 0 {
+				logx.SetMaxSeverity(vals["max_severity"])
+			}
 			if ns == "coordinator" && len(vals) > 0 {
 				d.ApplyNamespace(vals, false)
 			}

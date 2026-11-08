@@ -16,9 +16,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <signal.h>
+#include <syslog.h>
 #include <gio/gio.h>
 #include <glib.h>
 
@@ -81,13 +83,22 @@ typedef struct {
 } improv_daemon_t;
 
 static improv_daemon_t g_daemon;
+static int g_syslog_opened = 0;
 
 static void log_kmsg(const char *msg) {
-    FILE *kmsg = fopen("/dev/kmsg", "w");
-    if (kmsg) {
-        fprintf(kmsg, "mixpad_ble_improv: %s\n", msg);
-        fclose(kmsg);
+    if (!g_syslog_opened) {
+        openlog("mixpad_ble_improv", LOG_PID | LOG_NDELAY, LOG_DAEMON);
+        g_syslog_opened = 1;
     }
+    int prio = LOG_INFO;
+    if (strcasestr(msg, "failed") || strcasestr(msg, "error") || strcasestr(msg, "unable")) {
+        prio = LOG_ERR;
+    } else if (strcasestr(msg, "warn") || strcasestr(msg, "invalid")) {
+        prio = LOG_WARNING;
+    } else if (strcasestr(msg, "provision") || strcasestr(msg, "registered") || strcasestr(msg, "started")) {
+        prio = LOG_NOTICE;
+    }
+    syslog(prio, "%s", msg);
     printf("[mixpad_ble_improv] %s\n", msg);
     fflush(stdout);
 }

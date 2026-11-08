@@ -42,7 +42,12 @@ HOSTAPD_CLI_BIN=$(find_bin hostapd_cli)
 DNSMASQ_BIN=$(find_bin dnsmasq)
 
 log_msg() {
-    echo "WiFiSupervisor: $1" > /dev/kmsg 2>/dev/null || logger -t "WiFiSupervisor" "$1"
+    prio="info"
+    case "$1" in
+        *ERROR*|*error*|*failed*|*Failed*) prio="err" ;;
+        *WARN*|*warn*|*Failsafe*|*fallback*|*unreachable*) prio="warning" ;;
+    esac
+    logger -t "mixpad_wifi_failover" -p "daemon.$prio" "$1" 2>/dev/null || echo "mixpad_wifi_failover: $1" > /dev/kmsg 2>/dev/null
 }
 
 is_station_healthy() {

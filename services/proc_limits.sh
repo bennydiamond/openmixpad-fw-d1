@@ -63,13 +63,13 @@ protect_critical_services() {
         set_proc_priority "$p" -10 -800
     done
 
-    # Tier 2: Wi-Fi Failover Supervisor - Privileged recovery management
-    for p in $(pidof wifi_failover.sh); do
+    # Tier 2: Central Config Daemon & Wi-Fi Failover Supervisor - Privileged management
+    for p in $(pidof mixpad_configd wifi_failover.sh); do
         set_proc_priority "$p" -5 -500
     done
 
-    # Tier 3: Userland Button Daemon & Recovery Daemons (Captive Portal & BLE Improv)
-    for p in $(pidof mixpad_buttond mixpad_portal mixpad_ble_improv hostapd dnsmasq); do
+    # Tier 3: Userland Button Daemon, Dimmer Coordinator & Recovery Daemons (Captive Portal & BLE Improv)
+    for p in $(pidof mixpad_buttond mixpad_dimmer_coordinator mixpad_portal mixpad_ble_improv hostapd dnsmasq); do
         set_proc_priority "$p" 0 0
     done
 

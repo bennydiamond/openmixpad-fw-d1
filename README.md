@@ -84,6 +84,7 @@ mixpad_rea/
 │   └── Makefile                       # Cross-compilation Makefile targeting glibc 2.29
 │
 ├── services/                          # Production runtime scripts & overlays (/etc & /oem)
+│   ├── S01logging                     # BusyBox syslogd/klogd overlay sourcing /tmp/syslogd.env (/etc/init.d/S01logging)
 │   ├── S50dropbear                    # Early-boot SSH/Telnet overlay & Tier-0 keepalive watchdog
 │   ├── S98_lunch_init                 # Minimal hardware init overlay (/etc/init.d/S98_lunch_init)
 │   ├── power-key.sh                   # Physical button action overlay (/etc/power-key.sh)

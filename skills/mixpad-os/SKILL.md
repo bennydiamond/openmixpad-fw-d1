@@ -66,7 +66,11 @@ The system uses a strictly bounded, 5-tier preemption and resource hierarchy man
    - **OverlayFS Modification Rule (Linux 4.4)**: Always remount `/overlay` `rw` (`mount -o remount,rw /overlay`) and write **directly through the merged path** (e.g. `/etc/init.d/S50dropbear`, `/etc/init.d/S98_lunch_init`, `/etc/power-key.sh`), never directly into `/overlay/upper/etc/...`, so the kernel OverlayFS driver updates its dcache cleanly.
    - **Telnet PTY Wrapper (`/tmp/telnet_sh.sh`)**: Because BusyBox lacks `telnetd`, port 23 runs via `inetd` -> `/tmp/telnet_sh.sh`. Standard `telnet <IP>` clients immediately send a 27-byte RFC 854 option-negotiation header on port 23 containing bytes `0x22` (`"`) and `0x27` (`'`), which would otherwise trap `/bin/sh` in an unclosed quote (`> `) and duplicate typed characters (`llss`). `/tmp/telnet_sh.sh` runs `dd bs=27 count=1 >/dev/null 2>&1` followed by `exec /usr/bin/socat - EXEC:/bin/sh,pty,stderr,setsid,sigint,sane,echo=0,igncr=1`, providing a clean interactive shell via `telnet 192.168.1.231`.
    - The 5-second keepalive loop in `/etc/init.d/S50dropbear` continuously respawns and re-elevates Dropbear SSH, Telnet, and USB ADB (`adbd`) to `nice -15` and `oom_score_adj -1000`.
-   - `/etc/init.d/S98_lunch_init` ([`services/S98_lunch_init`](file:///home/bennyboy/dev/mixpad_rea/services/S98_lunch_init)) performs low-level hardware setup (stops `/dev/orb-watchdog`, enables DRM LCD, sets up 30 MB ZRAM swap, initializes ES8388 audio mixer gains) and calls `/oem/system_init.sh start`, which initializes cgroups/priorities, starts `btn_listener.sh` and `wifi_failover.sh`, and finally calls `/oem/user_services.sh start` (for user-facing UI such as `mixpad_drm_view`).
+   - `/etc/init.d/S98_lunch_init` ([`services/S98_lunch_init`](file:///home/bennyboy/dev/mixpad_rea/services/S98_lunch_init)) performs low-level hardware setup (stops `/dev/orb-watchdog`, enables DRM LCD, sets up 30 MB ZRAM swap, initializes ES8388 audio mixer gains) and calls `/oem/system_init.sh start`, which initializes cgroups/priorities, starts `mixpad_configd` (`org.mixpad.Config`), `mixpad_dimmerd` (`org.mixpad.Dimmer`), `btn_listener.sh`, and `wifi_failover.sh`, and finally calls `/oem/user_services.sh start` (for `mixpad_dimmer_coordinator`, `mixpad_buttond`, and user-facing UI `mixpad_drm_view`).
+   - **Syslog, Configurable Hostname & `S01logging` OverlayFS Boot Order**:
+     - At `S01` (`/etc/init.d/S01logging start`), `overlayfs` is not mounted yet (`S21mountall.sh` mounts `/overlay`, `/userdata`, and `/oem` at step `S21`). Thus `S01` executes the stock SquashFS `/rom/etc/init.d/S01logging`, which has an unquoted `SYSLOGD_ARGS=-n -s 5120 -b 2` bug on line 6 that starts a backgrounded `syslogd` without `-n` and leaves a stale parent PID in `/var/run/syslogd.pid`.
+     - Once `S21mountall.sh` mounts `/overlay`, `/etc/init.d/S01logging` resolves to our overlaid [`services/S01logging`](file:///home/bennyboy/dev/mixpad_rea/services/S01logging).
+     - At `S98`, `mixpad_configd` starts first, reads `/userdata/cfg/network.conf` (`hostname`) and `/userdata/cfg/syslog.conf` (`enabled`, `server`, `port`, `max_severity`), sets the kernel hostname, writes `/tmp/hostname` and `/tmp/syslogd.env`, and runs `/etc/init.d/S01logging restart`. This kills the early `S01` `syslogd` (`killall syslogd klogd`) and relaunches `syslogd` with `-n`, `-l <max_severity>`, and optional `-L -R <server>:<port>`. All services log under facility `daemon` (`LOG_DAEMON`) with RFC5424 severities (`emerg`..`debug`).
 5. **ADB Daemon (`/usr/bin/adbd`) — USB vs. Wireless TCP/IP (Port 5555)**:
    - `/usr/bin/adbd` is installed in `/rom/usr/bin/adbd` and started at boot by `/etc/init.d/S50usbdevice` (configured via `usb_adb_en` in `/etc/init.d/.usb_config`).
    - Stock `/oem/orb_start.sh` killed `sshd` and `dropbear`, **not** `adbd`, though it called `set_otg_mode()` which switches `/sys/devices/platform/ff2c0000.syscon/ff2c0000.syscon:usb2-phy@100/otg_mode` if `/backup_data/usb_mode.cfg` exists.
@@ -158,6 +162,7 @@ mixpad_rea/
 │       └── test_mic_normalized.wav
 ├── docs/                         # Architecture, hardware, and decompilation dossiers
 ├── services/                     # System supervisors deployed to /etc & /oem
+│   ├── S01logging                # BusyBox syslogd/klogd overlay sourcing /tmp/syslogd.env (/etc/init.d/S01logging)
 │   ├── S50dropbear               # Early-boot SSH, Telnet & keepalive overlay (/etc/init.d/S50dropbear)
 │   ├── S98_lunch_init            # Minimal hardware init overlay (/etc/init.d/S98_lunch_init)
 │   ├── power-key.sh              # Physical button action overlay (/etc/power-key.sh)
@@ -195,12 +200,12 @@ ssh -i mixpad_d1_ecdsa root@192.168.1.231 "mount -o remount,rw /overlay && mount
 
 ### Step 2: Deploy Updated Scripts, Daemons & Assets
 ```bash
-scp -i mixpad_d1_ecdsa services/S50dropbear services/S98_lunch_init root@192.168.1.231:/etc/init.d/
+scp -i mixpad_d1_ecdsa services/S01logging services/S50dropbear services/S98_lunch_init root@192.168.1.231:/etc/init.d/
 scp -i mixpad_d1_ecdsa services/power-key.sh root@192.168.1.231:/etc/power-key.sh
-scp -i mixpad_d1_ecdsa services/proc_limits.sh services/btn_listener.sh services/wifi_failover.sh services/system_init.sh services/user_services.sh root@192.168.1.231:/oem/
+scp -i mixpad_d1_ecdsa services/proc_limits.sh services/btn_listener.sh services/wifi_failover.sh services/system_init.sh services/user_services.sh build/arm64/mixpad_configd build/arm64/mixpad_dimmerd build/arm64/mixpad_dimmer_coordinator build/arm64/mixpad_buttond build/arm64/mixpad_dimmer root@192.168.1.231:/oem/
 scp -i mixpad_d1_ecdsa src/daemons/mixpad_portal/mixpad_portal src/daemons/mixpad_ble_improv/mixpad_ble_improv src/drivers/mixpad_drm_view/mixpad_drm_view root@192.168.1.231:/userdata/
 scp -i mixpad_d1_ecdsa assets/screens/recovery_screen.raw root@192.168.1.231:/userdata/recovery_screen.raw
-ssh -i mixpad_d1_ecdsa root@192.168.1.231 "chmod 755 /etc/init.d/S50dropbear /etc/init.d/S98_lunch_init /etc/power-key.sh /oem/*.sh /userdata/mixpad_* && sync && mount -o remount,ro /overlay && mount -o remount,ro /oem"
+ssh -i mixpad_d1_ecdsa root@192.168.1.231 "chmod 755 /etc/init.d/S01logging /etc/init.d/S50dropbear /etc/init.d/S98_lunch_init /etc/power-key.sh /oem/*.sh /oem/mixpad_* /userdata/mixpad_* && sync && mount -o remount,ro /overlay && mount -o remount,ro /oem"
 ```
 
 ### Step 3: Trigger Failover & Verify

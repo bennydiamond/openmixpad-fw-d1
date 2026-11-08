@@ -7,7 +7,7 @@ run_system_init() {
     # PRIORITY 0: VERIFY S50 REMOTE ACCESS (FALLBACK IF S50 OVERLAY WAS MISSING)
     # ==========================================================================
     if ! pidof dropbear > /dev/null || ! pidof inetd > /dev/null || [ ! -s /root/.ssh/authorized_keys ]; then
-        echo "MixPad D1: Fallback Remote Access init triggered in system_init.sh" > /dev/kmsg 2>/dev/null
+        logger -t mixpad_system_init -p daemon.warning "Fallback Remote Access init triggered in system_init.sh" 2>/dev/null
         if [ -x /etc/init.d/S50dropbear ]; then
             /etc/init.d/S50dropbear start
         fi
@@ -44,7 +44,7 @@ run_system_init() {
             ulimit -c 0
             export GOMEMLIMIT=16MiB GOGC=50
             exec nice -n -5 /oem/mixpad_configd
-        ) >/dev/kmsg 2>&1 &
+        ) >/dev/null 2>&1 &
 
         retries=0
         while [ "$retries" -lt 10 ]; do
@@ -67,7 +67,7 @@ run_system_init() {
             # Go reserves large virtual ranges: cap the heap with GOMEMLIMIT, not ulimit -v
             export GOMEMLIMIT=24MiB GOGC=50
             exec nice -n -10 /oem/mixpad_dimmerd
-        ) >/dev/kmsg 2>&1 &
+        ) >/dev/null 2>&1 &
     fi
 
     # ==========================================================================
@@ -82,7 +82,7 @@ run_system_init() {
     # 6. Wi-Fi Failover Supervisor (Tier 2: nice -5, OOM -500)
     if [ -x /oem/wifi_failover.sh ]; then
         killall wifi_failover.sh 2>/dev/null
-        nice -n -5 /oem/wifi_failover.sh >/dev/kmsg 2>&1 &
+        nice -n -5 /oem/wifi_failover.sh >/dev/null 2>&1 &
     fi
 
     if [ -x /oem/proc_limits.sh ]; then

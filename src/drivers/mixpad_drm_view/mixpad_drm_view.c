@@ -38,6 +38,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <syslog.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <drm.h>
@@ -224,6 +225,7 @@ static void clear_screen(app_drm_ctx_t *ctx, uint32_t color) {
 static int orchestrator_show(app_drm_ctx_t *ctx, screen_state_t *state, int prio, const char *path, uint32_t duration_sec) {
     /* Reject lower-priority requests while a higher priority screen is active */
     if (prio < state->current_prio) {
+        syslog(LOG_WARNING, "Denied screen request: Prio %d < Current %d", prio, state->current_prio);
         printf("[Orchestrator] Denied request: Prio %d < Current %d\n", prio, state->current_prio);
         return -1;
     }
@@ -236,10 +238,12 @@ static int orchestrator_show(app_drm_ctx_t *ctx, screen_state_t *state, int prio
         } else {
             state->expiry_ms = 0; /* Infinite */
         }
+        syslog(LOG_INFO, "Active screen: '%s' (Prio %d, Timeout %us)", path, prio, duration_sec);
         printf("[Orchestrator] Active: '%s' (Prio %d, Timeout %us)\n", path, prio, duration_sec);
         fflush(stdout);
         return 0;
     }
+    syslog(LOG_ERR, "Failed to blit screen: '%s'", path);
     return -1;
 }
 
@@ -252,12 +256,14 @@ static void orchestrator_revert_default(app_drm_ctx_t *ctx, screen_state_t *stat
     state->current_prio = PRIO_DEFAULT;
     strncpy(state->current_path, def_path, sizeof(state->current_path) - 1);
     state->expiry_ms = 0;
+    syslog(LOG_INFO, "Reverted to default screen: '%s'", def_path);
     printf("[Orchestrator] Reverted to default screen: '%s'\n", def_path);
     fflush(stdout);
 }
 
 /* Daemon main loop */
 static int run_daemon(app_drm_ctx_t *ctx) {
+    openlog("mixpad_drm_view", LOG_PID | LOG_NDELAY, LOG_DAEMON);
     int sfd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (sfd < 0) {
         perror("socket");
@@ -289,6 +295,7 @@ static int run_daemon(app_drm_ctx_t *ctx) {
     /* Initialize to default Home Assistant screen */
     orchestrator_revert_default(ctx, &state);
 
+    syslog(LOG_NOTICE, "Daemon active on %s. Displaying Home Assistant standby.", SOCK_PATH);
     printf("[Orchestrator] Daemon active on %s. Displaying Home Assistant standby.\n", SOCK_PATH);
     fflush(stdout);
 
@@ -357,6 +364,7 @@ static int run_daemon(app_drm_ctx_t *ctx) {
         }
     }
 
+    syslog(LOG_NOTICE, "Daemon shutting down.");
     printf("[Orchestrator] Daemon shutting down.\n");
     unlink(SOCK_PATH);
     close(sfd);

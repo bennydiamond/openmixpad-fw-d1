@@ -33,6 +33,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <sys/wait.h>
+#include <syslog.h>
 
 #define PORT 80
 #define BUFFER_SIZE 4096
@@ -40,6 +41,7 @@
 #define MAX_PASS_LEN 128
 
 static volatile int g_running = 1;
+static int g_syslog_opened = 0;
 
 static void sig_handler(int sig) {
     (void)sig;
@@ -47,13 +49,19 @@ static void sig_handler(int sig) {
 }
 
 static void log_kmsg(const char *msg) {
-    int fd = open("/dev/kmsg", O_WRONLY | O_NOCTTY);
-    if (fd >= 0) {
-        char buf[256];
-        snprintf(buf, sizeof(buf), "<6>mixpad_portal: %s\n", msg);
-        (void)write(fd, buf, strlen(buf));
-        close(fd);
+    if (!g_syslog_opened) {
+        openlog("mixpad_portal", LOG_PID | LOG_NDELAY, LOG_DAEMON);
+        g_syslog_opened = 1;
     }
+    int prio = LOG_INFO;
+    if (strcasestr(msg, "failed") || strcasestr(msg, "error")) {
+        prio = LOG_ERR;
+    } else if (strcasestr(msg, "warn") || strcasestr(msg, "invalid")) {
+        prio = LOG_WARNING;
+    } else if (strcasestr(msg, "started") || strcasestr(msg, "shutting down") || strcasestr(msg, "provision")) {
+        prio = LOG_NOTICE;
+    }
+    syslog(prio, "%s", msg);
     printf("[mixpad_portal] %s\n", msg);
 }
 

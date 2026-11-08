@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"mixpad/internal/logx"
 )
 
 // FetchNamespace queries org.mixpad.Config.GetNamespace over a transient D-Bus
@@ -76,6 +78,9 @@ func WatchNamespace(conn *dbus.Conn, namespace string, logger *log.Logger, apply
 						name, _ := sig.Body[0].(string)
 						newOwner, _ := sig.Body[2].(string)
 						if name == BusName && newOwner != "" {
+							if sysVals, ok := FetchNamespaceConn(conn, "syslog"); ok {
+								logx.SetMaxSeverity(sysVals["max_severity"])
+							}
 							if vals, ok := FetchNamespaceConn(conn, namespace); ok {
 								apply(vals, true)
 							}
@@ -85,6 +90,9 @@ func WatchNamespace(conn *dbus.Conn, namespace string, logger *log.Logger, apply
 					if len(sig.Body) == 2 {
 						ns, _ := sig.Body[0].(string)
 						vals, _ := sig.Body[1].(map[string]string)
+						if ns == "syslog" && len(vals) > 0 {
+							logx.SetMaxSeverity(vals["max_severity"])
+						}
 						if ns == namespace && len(vals) > 0 {
 							apply(vals, false)
 						}
@@ -96,6 +104,9 @@ func WatchNamespace(conn *dbus.Conn, namespace string, logger *log.Logger, apply
 
 	// Initial pull if org.mixpad.Config is already running on the bus.
 	go func() {
+		if sysVals, ok := FetchNamespaceConn(conn, "syslog"); ok {
+			logx.SetMaxSeverity(sysVals["max_severity"])
+		}
 		if vals, ok := FetchNamespaceConn(conn, namespace); ok {
 			apply(vals, true)
 		}

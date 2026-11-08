@@ -10,9 +10,9 @@ start_user_services() {
         killall -9 mixpad_drm_view 2>/dev/null
         fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
         if [ -x /oem/proc_limits.sh ]; then
-            /oem/proc_limits.sh run 65536 10 400 /userdata/mixpad_drm_view daemon &
+            /oem/proc_limits.sh run 65536 10 400 /userdata/mixpad_drm_view daemon >/dev/null 2>&1 &
         else
-            nice -n 10 /userdata/mixpad_drm_view daemon >/dev/kmsg 2>&1 &
+            nice -n 10 /userdata/mixpad_drm_view daemon >/dev/null 2>&1 &
         fi
     fi
 
@@ -24,7 +24,7 @@ start_user_services() {
             ulimit -c 0
             export GOMEMLIMIT=16MiB GOGC=50
             exec nice -n 0 /oem/mixpad_dimmer_coordinator
-        ) >/dev/kmsg 2>&1 &
+        ) >/dev/null 2>&1 &
 
         retries=0
         while [ "$retries" -lt 5 ]; do
@@ -38,7 +38,7 @@ start_user_services() {
             retries=$((retries + 1))
         done
         if [ "$retries" -ge 5 ]; then
-            logger -t user_services -p daemon.warn "mixpad_dimmer_coordinator did not become ready; button actions may not be routed" 2>/dev/null
+            logger -t mixpad_user_services -p daemon.warning "mixpad_dimmer_coordinator did not become ready; button actions may not be routed" 2>/dev/null
         fi
     fi
 
@@ -49,7 +49,7 @@ start_user_services() {
             ulimit -c 0
             export GOMEMLIMIT=16MiB GOGC=50
             exec nice -n 0 /oem/mixpad_buttond
-        ) >/dev/kmsg 2>&1 &
+        ) >/dev/null 2>&1 &
     fi
 
     # Additional user-facing services (e.g. local dimmer UI / Home Assistant agent) go here

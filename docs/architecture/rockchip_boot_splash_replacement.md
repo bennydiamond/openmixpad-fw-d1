@@ -59,12 +59,14 @@ Structure of the boot image:
 
 
 Splash Roles:
-
-  - 'logo.bmp': Rendered immediately by U-Boot upon power application.
-
+  - 'logo.bmp': Rendered immediately by U-Boot upon power application (labeled "U-Boot").
   - 'logo_kernel.bmp': Handed off to Linux DRM/KMS during early kernel init to
-
-    prevent display blinking/flicker. Both files must be identical.
+    prevent display blinking/flicker (labeled "Linux Boot").
+  - 'home_assistant_screen.raw': Rendered by mixpad_drm_view once userland starts
+    (labeled "Standby").
+  All three images share the exact same 170x320 geometry, background color (#0E1117),
+  centered 80px Home Assistant logo, and typography so the boot sequence appears
+  as a seamless transition where only the bottom status text advances.
 
 
 
@@ -170,11 +172,18 @@ The extracted 'out/' folder contains:
 
 
 
-STEP 3: Generate the Custom Replacement Bitmap
-
+STEP 3: Generate the Custom Replacement Bitmap & Repack
 -------------------------------------------------------------
+Run the integrated 3-stage splash generator:
+  python3 src/drivers/mixpad_drm_view/build_boot_splash.py
 
-Format the source graphic (PNG/JPG) into an 8-bit RLE BMP.
+This script:
+  1. Renders Stage 1 "U-Boot" -> assets/screens/logo.bmp (BI_RLE8, 4962 bytes, 10 sectors)
+  2. Renders Stage 2 "Linux Boot" -> assets/screens/logo_kernel.bmp (BI_RLE8, 5074 bytes, 10 sectors)
+  3. Renders Stage 3 "Standby" -> assets/screens/home_assistant_screen.raw (32bpp BGRA, 217600 bytes)
+  4. Packs logo.bmp, logo_kernel.bmp, and rk-kernel.dtb into build/resource_new.img (exactly 112,640 bytes).
+
+Manual formatting reference:
 
 
 

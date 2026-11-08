@@ -50,7 +50,7 @@ func (f *Fake) ColdInit() error {
 	if f.FailInit {
 		return errors.New("fake: init failed")
 	}
-	f.Running, f.Step, f.Relay = true, 0, false
+	f.Running, f.Step, f.Relay, f.Alarm = true, 0, false, 0
 	return nil
 }
 
@@ -68,6 +68,36 @@ func (f *Fake) SetStep(step uint16) error {
 	f.StepWrites++
 	f.Step, f.LastApplied = step, step
 	return nil
+}
+
+func (f *Fake) ReadPower() (uint32, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.FailReads > 0 {
+		f.FailReads--
+		return 0, errors.New("fake: no response")
+	}
+	return f.Watts, nil
+}
+
+func (f *Fake) ReadVoltage() (uint32, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.FailReads > 0 {
+		f.FailReads--
+		return 0, errors.New("fake: no response")
+	}
+	return f.Volts, nil
+}
+
+func (f *Fake) ReadAlarm() (uint16, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.FailReads > 0 {
+		f.FailReads--
+		return 0, errors.New("fake: no response")
+	}
+	return f.Alarm, nil
 }
 
 func (f *Fake) Close() error { return nil }

@@ -40,8 +40,8 @@ type Service struct {
 	Snapshot func() map[string]dbus.Variant
 	// Set validates and applies a (possibly multi-property) update atomically.
 	Set func(map[string]dbus.Variant) *dbus.Error
-	// OnReady is called (in the Run goroutine) after each successful (re)connection.
-	OnReady func(conn *dbus.Conn)
+	// OnReady initializes each connection; an error closes it and triggers reconnect.
+	OnReady func(conn *dbus.Conn) error
 
 	Log *log.Logger
 
@@ -162,7 +162,22 @@ func (s *Service) Run(ctx context.Context) {
 		s.mu.Unlock()
 		s.logf("on %s bus as %s", s.Bus, s.Name)
 		if s.OnReady != nil {
-			s.OnReady(c)
+			if err := s.OnReady(c); err != nil {
+				s.logf("initialize D-Bus connection: %v (retry in %v)", err, backoff)
+				s.mu.Lock()
+				s.conn = nil
+				s.mu.Unlock()
+				c.Close()
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(backoff):
+				}
+				if backoff < 30*time.Second {
+					backoff *= 2
+				}
+				continue
+			}
 		}
 		s.emit(c, true)
 		s.pump(ctx, c)

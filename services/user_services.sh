@@ -16,7 +16,33 @@ start_user_services() {
         fi
     fi
 
-    # 2. Userland Button Daemon & Dimmer Router (Tier 3: nice 0, OOM 0)
+    # 2. Start the coordinator before the button publisher so its Action
+    #    subscription is active before the first normal user interaction.
+    if [ -x /oem/mixpad_dimmer_coordinator ]; then
+        killall mixpad_dimmer_coordinator 2>/dev/null
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n 0 /oem/mixpad_dimmer_coordinator
+        ) >/dev/kmsg 2>&1 &
+
+        retries=0
+        while [ "$retries" -lt 5 ]; do
+            if gdbus call --system --dest org.mixpad.DimmerCoordinator \
+                --object-path /org/mixpad/DimmerCoordinator \
+                --method org.freedesktop.DBus.Properties.GetAll \
+                org.mixpad.DimmerCoordinator >/dev/null 2>&1; then
+                break
+            fi
+            sleep 1
+            retries=$((retries + 1))
+        done
+        if [ "$retries" -ge 5 ]; then
+            logger -t user_services -p daemon.warn "mixpad_dimmer_coordinator did not become ready; button actions may not be routed" 2>/dev/null
+        fi
+    fi
+
+    # 3. Userland Button Daemon (Tier 3: nice 0, OOM 0)
     if [ -x /oem/mixpad_buttond ]; then
         killall mixpad_buttond 2>/dev/null
         (
@@ -30,7 +56,7 @@ start_user_services() {
 }
 
 stop_user_services() {
-    killall mixpad_buttond mixpad_drm_view 2>/dev/null
+    killall mixpad_dimmer_coordinator mixpad_buttond mixpad_drm_view 2>/dev/null
 }
 
 case "$1" in
@@ -52,4 +78,3 @@ case "$1" in
 esac
 
 exit 0
-

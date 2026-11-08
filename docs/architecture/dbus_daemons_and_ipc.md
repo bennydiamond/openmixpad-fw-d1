@@ -1,6 +1,6 @@
-# Distributed D-Bus Architecture, Dimmer Daemon & Userland Button Router
+# Distributed D-Bus Architecture, Dimmer Coordinator & Userland Button Router
 
-This document specifies the distributed Inter-Process Communication (IPC) architecture for the Orvibo MixPad D1 userland stack, along with the formal D-Bus object contracts and hardware state machines for the **Dimmer Daemon (`mixpad_dimmerd`)** and **Userland Button Daemon (`mixpad_buttond`)**.
+This document specifies the distributed Inter-Process Communication (IPC) architecture for the Orvibo MixPad D1 userland stack, including the **Dimmer Coordinator (`mixpad_dimmer_coordinator`)**, **hardware adapter (`mixpad_dimmerd`)**, and **Userland Button Daemon (`mixpad_buttond`)**.
 
 ---
 
@@ -8,7 +8,8 @@ This document specifies the distributed Inter-Process Communication (IPC) archit
 
 ### 1.1 Architectural Goals
 The MixPad D1 software stack is designed as a **distributed, loosely coupled multi-daemon system** where each daemon has a single responsibility, owns its hardware or domain state, and reports all state changes on a shared system bus:
-- **Hardware Daemons**: `mixpad_dimmerd` (PL7211 phase-cut dimmer & power telemetry), `mixpad_buttond` (physical button gesture classifier & optional dimmer binder), `mixpad_drm_view` (screen orchestrator), sensor/audio daemons.
+- **Hardware Daemons**: `mixpad_dimmerd` (PL7211 phase-cut dimmer & power telemetry), `mixpad_buttond` (physical button gesture classifier), `mixpad_drm_view` (screen orchestrator), sensor/audio daemons.
+- **Dimmer Coordinator**: `mixpad_dimmer_coordinator` consumes button actions, applies shared control policy, forwards commands to dimmerd, and exposes a combined state/control API for consumers.
 - **Consumer & Bridge Daemons**: MQTT / Home Assistant bridge, local HTTP/WebSocket API server, on-screen GUI application, and CLI administration tools.
 
 Because multiple consumers (MQTT client, GUI, HTTP server, automation scripts) need to observe state transitions and button events simultaneously (`1-to-N` fan-out) as well as send commands (`N-to-1` RPC), the **System D-Bus (`dbus-daemon --system` at `unix:path=/var/run/dbus/system_bus_socket`)** serves as the central message broker.
@@ -25,7 +26,8 @@ flowchart TD
     end
 
     subgraph Daemons["Domain & Hardware Daemons"]
-        DIMMERD["mixpad_dimmerd\n(org.mixpad.Dimmer)"]
+        DIMMERD["mixpad_dimmerd\n(org.mixpad.Dimmer)\nPL7211 adapter"]
+        COORD["mixpad_dimmer_coordinator\n(org.mixpad.DimmerCoordinator)\ncontrol policy + status API"]
         BUTTOND["mixpad_buttond\n(org.mixpad.Button)"]
     end
 
@@ -44,7 +46,8 @@ flowchart TD
     KEY -->|"evdev"| BTN_SH
     KEY -->|"evdev (non-exclusive)"| BUTTOND
 
-    DIMMERD <-->|"PropertiesChanged / StateChanged\nTurnOn / TurnOff / SetBrightness"| BUS
+    DIMMERD <-->|"hardware state + commands"| BUS
+    COORD <-->|"control API + mirrored state"| BUS
     BUTTOND <-->|"Action(gesture, duration_ms)\n(publish only)"| BUS
 
     BUS <--> MQTT
@@ -60,15 +63,16 @@ Although `dbus-daemon` itself does not store daemon state, our `org.mixpad.*` da
 
 1. **Consumer Startup / Restart Sync (Pull or Broadcast-Request)**:
    - When a listener (e.g., the MQTT daemon or GUI) starts or restarts, it can either:
-     - Call standard **`org.freedesktop.DBus.Properties.GetAll("org.mixpad.Dimmer")`** to receive the complete key-value dictionary (`a{sv}`) of all current properties in a single atomic reply, **OR**
-     - Call **`org.mixpad.Dimmer.EmitState()`**, which instructs `mixpad_dimmerd` to immediately emit a full `StateChanged(a{sv})` and `PropertiesChanged` signal onto the bus containing every property.
+     - Call standard **`org.freedesktop.DBus.Properties.GetAll("org.mixpad.DimmerCoordinator")`** to receive the combined key-value dictionary (`a{sv}`), including availability flags, **OR**
+     - Call **`org.mixpad.DimmerCoordinator.EmitState()`** to request a full coordinator state broadcast.
 2. **Producer Startup / Restart Sync (Automatic Announce)**:
-   - Whenever `mixpad_dimmerd` or `mixpad_buttond` starts (or restarts), immediately after claiming its bus name (`org.mixpad.Dimmer` / `org.mixpad.Button`) and initializing hardware, it automatically broadcasts **`StateChanged(a{sv})`** with its full state dictionary.
-   - Any already-running consumers (MQTT, GUI, HTTP) also receive the standard D-Bus `org.freedesktop.DBus.NameOwnerChanged` signal and the immediate `StateChanged` broadcast without polling.
+   - Each daemon announces state after claiming its name. The coordinator also queries current dimmer and button name ownership and pulls dimmer state on connect/reconnect, so it works regardless of daemon startup order.
+   - Consumers can watch the coordinator's `NameOwnerChanged` and `StateChanged` signals without polling.
 3. **Live Delta & Telemetry Sync (`1-to-N` Fan-Out)**:
-   - Whenever any configuration parameter, output state, brightness level, or hardware telemetry value (voltage, wattage, alarm) changes, the owning daemon emits both:
+   - Whenever any configuration parameter, output state, brightness level, or hardware telemetry value (voltage, wattage, alarm) changes, the owning daemon emits:
      - Standard **`org.freedesktop.DBus.Properties.PropertiesChanged(s interface, a{sv} changed_properties, as invalidated)`**
      - **`org.mixpad.<Service>.StateChanged(a{sv} full_state)`**
+   - The coordinator mirrors dimmer properties and republishes them on its own interface; telemetry ownership remains with dimmerd.
 
 ---
 
@@ -82,18 +86,29 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 <busconfig>
   <policy user="root">
     <allow own_prefix="org.mixpad"/>
+    <allow own="org.mixpad.DimmerCoordinator"/>
+    <allow send_destination="org.freedesktop.DBus"/>
     <allow send_destination="org.mixpad.Dimmer"/>
     <allow send_destination="org.mixpad.Button"/>
+    <allow send_destination="org.mixpad.DimmerCoordinator"/>
     <allow send_interface="org.mixpad.Dimmer"/>
     <allow send_interface="org.mixpad.Button"/>
+    <allow send_interface="org.mixpad.DimmerCoordinator"/>
     <allow send_interface="org.freedesktop.DBus.Properties"/>
     <allow send_interface="org.freedesktop.DBus.Introspectable"/>
+    <allow receive_sender="org.mixpad.Dimmer"/>
+    <allow receive_sender="org.mixpad.Button"/>
+    <allow receive_sender="org.mixpad.DimmerCoordinator"/>
+    <allow receive_sender="org.freedesktop.DBus"/>
   </policy>
   <policy context="default">
     <allow send_destination="org.mixpad.Dimmer"/>
     <allow send_destination="org.mixpad.Button"/>
+    <allow send_destination="org.mixpad.DimmerCoordinator"/>
     <allow receive_sender="org.mixpad.Dimmer"/>
     <allow receive_sender="org.mixpad.Button"/>
+    <allow receive_sender="org.mixpad.DimmerCoordinator"/>
+    <allow receive_sender="org.freedesktop.DBus"/>
   </policy>
 </busconfig>
 ```
@@ -201,6 +216,28 @@ where Min = `MinBrightnessStep` and Max = `MaxBrightnessStep`, using integer ari
 - **`HardwareFault(u alarm_raw, s alarm_status)`**: Broadcast immediately if register `0x3916` reports an over-temperature or power fault.
 - **`org.freedesktop.DBus.Properties.PropertiesChanged(s interface, a{sv} changed, as invalidated)`**: Standard D-Bus property change notification.
 
+### 2.6 Dimmer Coordinator (`mixpad_dimmer_coordinator`)
+
+- **Binary Path**: `/oem/mixpad_dimmer_coordinator`
+- **Persistent Button Policy**: `/userdata/cfg/dimmer_coordinator.conf`
+- **D-Bus Bus Name / Path / Interface**: `org.mixpad.DimmerCoordinator`, `/org/mixpad/DimmerCoordinator`, `org.mixpad.DimmerCoordinator`
+- **Responsibilities**: Subscribe to `org.mixpad.Button.Action`; interpret gestures; forward commands to `org.mixpad.Dimmer`; mirror dimmer configuration, output state, and telemetry; report `DimmerAvailable`, `ButtonAvailable`, and `OutputSynchronized`.
+- **State ownership in this implementation**: dimmerd remains the persisted authority for dimmer mode, brightness, and hardware output. The coordinator owns multi-source control policy (including `ListenButton` and ramp direction) and presents the shared API. A future migration can move the persisted dimmer model without changing consumers of `org.mixpad.DimmerCoordinator`.
+
+The coordinator reconnects its D-Bus signal matches after bus restarts, re-queries current well-known-name owners, and fetches dimmer `GetAll` state on startup and whenever dimmerd reappears. This avoids depending on startup order or on receiving an earlier broadcast.
+
+Button policy (enabled by default; persisted as `listen_button` in the coordinator config):
+
+| Gesture | Coordinator reaction |
+| :--- | :--- |
+| `single_click` | `Toggle()` (when turning ON from OFF, restores previous brightness) |
+| `double_click` | `SetBrightness(100)` |
+| `hold_start` | Claims exclusive button hold ownership; if light is OFF, overrides previous brightness by calling `SetBrightness(1)` immediately, sets direction up, and starts a `500 ms` energize pause at 1%; else if brightness ≤10%, sets direction up; else if brightness ≥90%, sets direction down; otherwise retains direction |
+| `hold_tick` | Waits out the `500 ms` energize pause when starting from OFF, then calls `StepBrightness(±5)` in the current direction (never reverses direction mid-hold when crossing 90%/10% or reaching 100%/1%); if ramping down and held at 1% for 1.5 s, calls `TurnOff()` |
+| `hold_release` | Releases button hold ownership; if OFF or ≤10% set direction up, else if ≥90% set direction down, otherwise flip direction for the next hold |
+
+While a physical button hold is active (`hold_start` through `hold_release`), the physical button has strict precedence: external control calls (`TurnOn`, `TurnOff`, `Toggle`, `SetBrightness`, `StepBrightness`, `Configure`, etc.) are **immediately rejected** with `org.mixpad.Error.Busy` rather than queued, preventing stale MQTT/UI commands from executing when the user releases the button. `ListenButton=false` suppresses coordinator actions while buttond continues publishing gestures. Consumers should call this coordinator API rather than issue separate dimmerd calls so all control sources share the same interface.
+
 ---
 
 ## 3. Userland Button Daemon Specification (`mixpad_buttond`)
@@ -216,7 +253,7 @@ The MixPad D1 has a single physical momentary push-button on the bottom bezel (`
 2. **Layer 2 — Userland Button Daemon (`mixpad_buttond` on D-Bus `org.mixpad.Button`)**:
    - Opens `/dev/input/event3` non-exclusively (`O_RDONLY`).
    - Classifies normal user gestures (`single_click`, `double_click`, `triple_click`, `hold_start`, `hold_tick`, `hold_release`) and **only publishes them** as `Action` signals. It has **no knowledge of the dimmer** and never calls any other daemon.
-   - **Every consumer decides what a gesture means.** `mixpad_dimmerd` is one listener (see §3.4); an MQTT bridge, GUI or scene engine are others. Repurposing the button is therefore a consumer-side decision (e.g. `ListenButton=false` on the dimmer), never a `buttond` change.
+   - Gesture policy lives in `mixpad_dimmer_coordinator` (see §2.6). Other consumers can use the same coordinator API without duplicating button behavior.
 
 ---
 
@@ -262,55 +299,46 @@ The MixPad D1 has a single physical momentary push-button on the bottom bezel (`
 
 ---
 
-### 3.4 Dimmer as a Button Listener (ramp direction lives in `mixpad_dimmerd`)
+### 3.4 Button Actions and Dimmer Control
 
-`mixpad_dimmerd` subscribes to `org.mixpad.Button.Action` and interprets gestures itself (when `ListenButton == true`, default). All dimming policy, including the ramp-direction rules, belongs to the dimmer so every other client (GUI, MQTT, touch) gets identical behavior.
-
-| Gesture | Dimmer reaction |
-| :--- | :--- |
-| `single_click` | Toggle ON/OFF |
-| `double_click` | `SetBrightness(100)` |
-| `hold_start` | Boundary rule: brightness $\ge 90\%$ forces `RampDirection = "down"`; $\le 10\%$ forces `"up"`; otherwise keeps the current direction |
-| `hold_tick` | `StepBrightness(±5)` in `RampDirection`; if the result reaches $\ge 90\%$ / $\le 10\%$ the direction is locked away from that end |
-| `hold_release` | At $\ge 90\%$ stays `"down"`, at $\le 10\%$ stays `"up"`, otherwise flips direction for the next hold |
-
-New dimmer properties: **`ListenButton`** (`b`, R/W, persisted as `listen_button`) and **`RampDirection`** (`s`, read-only). `ListenButton=false` makes the light ignore the physical button while `buttond` keeps publishing.
+`mixpad_buttond` publishes gestures; only `mixpad_dimmer_coordinator` subscribes and applies dimmer control policy. Its `ListenButton` property can disable this binding without stopping button event publication. `RampDirection` is coordinator state, not a dimmerd property.
 
 ## 4. CLI & Shell Reference (`gdbus` / `dbus-monitor`)
 
-Because `/usr/bin/gdbus`, `/usr/bin/dbus-send`, and `/usr/bin/dbus-monitor` are built into `/rom`, any script or SSH session can inspect and control both daemons out-of-the-box:
+Because `/usr/bin/gdbus`, `/usr/bin/dbus-send`, and `/usr/bin/dbus-monitor` are built into `/rom`, any script or SSH session can inspect and control the dimmer through the coordinator:
 
 ```sh
-# 1. Watch all live state changes and button gestures across the system
-dbus-monitor --system "sender='org.mixpad.Dimmer'" "sender='org.mixpad.Button'"
+# 1. Watch coordinator state changes, dimmer hardware faults, and button gestures
+dbus-monitor --system "sender='org.mixpad.DimmerCoordinator'" \
+  "sender='org.mixpad.Dimmer'" "sender='org.mixpad.Button'"
 
-# 2. Request full dimmer state dictionary ( Consumer initial sync )
-gdbus call --system --dest org.mixpad.Dimmer \
-  --object-path /org/mixpad/Dimmer \
-  --method org.freedesktop.DBus.Properties.GetAll "org.mixpad.Dimmer"
+# 2. Request full coordinator state dictionary (consumer initial sync)
+gdbus call --system --dest org.mixpad.DimmerCoordinator \
+  --object-path /org/mixpad/DimmerCoordinator \
+  --method org.freedesktop.DBus.Properties.GetAll "org.mixpad.DimmerCoordinator"
 
-# 3. Ask dimmerd to broadcast its full state to all connected listeners
-gdbus call --system --dest org.mixpad.Dimmer \
-  --object-path /org/mixpad/Dimmer \
-  --method org.mixpad.Dimmer.EmitState
+# 3. Ask the coordinator to broadcast its full state to all connected listeners
+gdbus call --system --dest org.mixpad.DimmerCoordinator \
+  --object-path /org/mixpad/DimmerCoordinator \
+  --method org.mixpad.DimmerCoordinator.EmitState
 
 # 4. Toggle light or set dimmer mode & brightness
-gdbus call --system --dest org.mixpad.Dimmer \
-  --object-path /org/mixpad/Dimmer \
-  --method org.mixpad.Dimmer.Toggle
+gdbus call --system --dest org.mixpad.DimmerCoordinator \
+  --object-path /org/mixpad/DimmerCoordinator \
+  --method org.mixpad.DimmerCoordinator.Toggle
 
-gdbus call --system --dest org.mixpad.Dimmer \
-  --object-path /org/mixpad/Dimmer \
-  --method org.mixpad.Dimmer.SetMode "dimmer"
+gdbus call --system --dest org.mixpad.DimmerCoordinator \
+  --object-path /org/mixpad/DimmerCoordinator \
+  --method org.mixpad.DimmerCoordinator.SetMode "dimmer"
 
-gdbus call --system --dest org.mixpad.Dimmer \
-  --object-path /org/mixpad/Dimmer \
-  --method org.mixpad.Dimmer.SetBrightness 65
+gdbus call --system --dest org.mixpad.DimmerCoordinator \
+  --object-path /org/mixpad/DimmerCoordinator \
+  --method org.mixpad.DimmerCoordinator.SetBrightness 65
 
 # 5. Make the light ignore the physical button (buttond keeps publishing events)
-gdbus call --system --dest org.mixpad.Dimmer \
-  --object-path /org/mixpad/Dimmer \
-  --method org.freedesktop.DBus.Properties.Set org.mixpad.Dimmer ListenButton "<false>"
+gdbus call --system --dest org.mixpad.DimmerCoordinator \
+  --object-path /org/mixpad/DimmerCoordinator \
+  --method org.freedesktop.DBus.Properties.Set org.mixpad.DimmerCoordinator ListenButton "<false>"
 ```
 
 
@@ -322,8 +350,8 @@ gdbus call --system --dest org.mixpad.Dimmer \
 | :--- | :--- | :--- |
 | **Language** | **Go**, static `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` binaries | Reuses the existing, hardware-validated PL7211 code in [`src/go/mixpad_dimmer/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad_dimmer) (`main.go` framing/registers, `curves.go`, `dsp_blob.go`). No dependency on the device's glibc 2.29 or `/rom` libraries. |
 | **D-Bus library** | [`github.com/godbus/dbus/v5`](https://github.com/godbus/dbus) (pure Go, includes `prop` and `introspect` helpers) | Implements the wire protocol directly against `/var/run/dbus/system_bus_socket` with no `libdbus-1` / `libgio-2.0` linkage. `prop.Properties` emits `PropertiesChanged` automatically. |
-| **Code layout** | Extract the PL7211 driver into a shared package (`src/go/pl7211/`), used by both `mixpad_dimmerd` and the existing `mixpad_dimmer` CLI | Prevents two copies of the register protocol from drifting apart. |
-| **CLI after migration** | `mixpad_dimmer` becomes a **D-Bus client** when `org.mixpad.Dimmer` is owned on the bus, and only touches `/dev/ttyS5` directly with an explicit `--direct` flag (for bring-up and recovery) | Only one process may own the UART (see §7). |
+| **Code layout** | The PL7211 driver is in `src/go/mixpad/internal/pl7211/`, shared by `mixpad_dimmerd` and the existing `mixpad_dimmer` CLI | Prevents two copies of the register protocol from drifting apart. |
+| **CLI control path** | `mixpad_dimmer` routes normal commands through `org.mixpad.DimmerCoordinator`; direct UART access requires explicit `--direct` | The coordinator is the shared control API; only dimmerd should own the UART (see §7). |
 | **Button daemon** | Go, static, same toolchain; reads `struct input_event` (24 bytes on arm64) from `/dev/input/event3` | Replaces the shell/`evtest` approach for userland. The Tier 1 `btn_listener.sh` stays untouched. |
 
 > [!NOTE]
@@ -333,12 +361,13 @@ gdbus call --system --dest org.mixpad.Dimmer \
 
 ## 6. Boot Integration & Priority Tier Placement
 
-The dimmer is part of the hardware layer, so it starts in `system_init.sh` (core), not `user_services.sh`. The button router is a userland policy component, so it starts in `user_services.sh`:
+The dimmer hardware adapter starts in `system_init.sh` (core), not `user_services.sh`. The coordinator and button publisher are userland control components, so they start in `user_services.sh`:
 
 | Daemon | Started By | Tier | `nice` / `oom_score_adj` | cgroup | Memory Cap | Respawn |
 | :--- | :--- | :---: | :---: | :--- | :--- | :--- |
 | `mixpad_dimmerd` | `/oem/system_init.sh`, after the `GPIO 104` export and before `user_services.sh` | **1** (hardware) | `-10` / `-800` | root (not throttled) | `ulimit -v 32768` | Supervisor loop, 2 s back-off |
-| `mixpad_buttond` | `/oem/user_services.sh` | **3** | `0` / `0` | root | `ulimit -v 16384` | Supervisor loop, 2 s back-off |
+| `mixpad_dimmer_coordinator` | `/oem/user_services.sh`, before buttond | **3** | `0` / `0` | root | Go heap limit | Supervisor loop, 2 s back-off |
+| `mixpad_buttond` | `/oem/user_services.sh`, after coordinator | **3** | `0` / `0` | root | Go heap limit | Supervisor loop, 2 s back-off |
 | Future consumers (MQTT bridge, HTTP API, GUI) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | per daemon | Supervisor loop |
 
 ```mermaid
@@ -348,6 +377,7 @@ sequenceDiagram
     participant SYS as system_init.sh
     participant DIM as mixpad_dimmerd
     participant USR as user_services.sh
+    participant COORD as mixpad_dimmer_coordinator
     participant BTN as mixpad_buttond
     S30->>S30: dbus-daemon --system (reads system.d/org.mixpad.conf)
     S98->>SYS: start
@@ -356,9 +386,13 @@ sequenceDiagram
     DIM->>DIM: adopt or init PL7211, apply PowerOnBehavior
     DIM-->>S30: RequestName org.mixpad.Dimmer + StateChanged(full)
     SYS->>USR: start
+    USR->>COORD: spawn before buttond (Tier 3)
+    COORD->>S30: RequestName org.mixpad.DimmerCoordinator
+    COORD->>DIM: query current owner + GetAll (initial sync)
     USR->>BTN: spawn (Tier 3)
     BTN-->>S30: RequestName org.mixpad.Button + StateChanged(full)
-    BTN->>DIM: GetAll (initial sync)
+    BTN->>COORD: Action(gesture, duration_ms)
+    COORD->>DIM: Toggle / SetBrightness / StepBrightness
 ```
 
 > [!IMPORTANT]
@@ -377,7 +411,7 @@ sequenceDiagram
 - Fades are generated in the daemon as interpolated steps written every 20 ms (`0x3803=0x58 → 0x3825 → 0x3803=0xD8`), cancelled and restarted from the *current* step when a new target arrives.
 - `StepBrightness()` uses a fixed fade of `min(FadeMs, 100)` ms so that 120 ms hold ticks produce a continuous ramp instead of queued fades.
 
-### 7.3 Persistence (`/userdata/cfg/dimmer.conf`, `/userdata/cfg/button.conf`)
+### 7.3 Persistence (`/userdata/cfg/dimmer.conf`, `/userdata/cfg/dimmer_coordinator.conf`, `/userdata/cfg/button.conf`)
 - Format: simple `key=value` lines (readable from shell with `grep`/`cut`, no JSON parser needed on the device).
 - Writes are atomic: write `*.conf.tmp` → `fsync` → `rename()`.
 - **Configuration** properties (`Mode`, `Curve`, ranges, `FadeMs`, `PowerOnBehavior`, `DefaultOnBrightness`, button settings) are written immediately on change.
@@ -392,9 +426,10 @@ sequenceDiagram
 | `mixpad_dimmerd` crashes or restarts | Light output is preserved: the PL7211 keeps its last latched step and relay state. On restart the daemon **adopts** the running chip (no `GPIO 104` pulse) when `0x3802 == 0x80` and `0x2FFC` matches, then broadcasts `StateChanged`. Consumers see `NameOwnerChanged` and re-sync. |
 | PL7211 brownout (MCU reset, SoC still up) | Detected by the 2 s poll (`0x3802 != 0x80`) → DSP re-upload → last state restored → `HardwareFault`/`StateChanged` emitted. |
 | UART stops responding (3 consecutive poll timeouts) | `DspRunning = false`, `AlarmStatus = "comm_lost"`, then automatic `ResetChip()` with exponential back-off (2 s → 60 s max). |
-| `dbus-daemon` restarts | Both daemons detect the dropped connection, reconnect with back-off, re-claim their names, and re-broadcast `StateChanged`. |
+| `dbus-daemon` restarts | All three daemons reconnect with back-off and re-claim their names; the coordinator re-subscribes, checks name owners, and fetches dimmer state. |
 | `mixpad_buttond` down | No userland button actions. Layer 1 failsafes (7-press AP, 30 s reboot) are unaffected. |
-| `mixpad_dimmerd` down | `mixpad_buttond` is unaffected and keeps publishing; nothing consumes the gestures until the dimmer returns (it re-subscribes on every bus reconnect). |
+| `mixpad_dimmer_coordinator` down | buttond continues publishing. The coordinator resubscribes and refreshes source availability after it restarts. |
+| `mixpad_dimmerd` down | Coordinator exposes `DimmerAvailable=false` and retains cached state as unsynchronized; commands return a D-Bus error until dimmerd returns. |
 | User performs the **7-press recovery** | If the gap between presses is longer than `ClickTimeoutMs` (300 ms), Layer 2 sees individual `single_click`s and toggles the light several times before Layer 1 enters AP mode. Presses closer together are grouped as a count ≥ 4 and ignored. This is accepted behavior; increasing `ClickTimeoutMs` reduces it. |
 | User performs the **30 s reboot hold** | Layer 2 stops emitting `hold_tick` after 10 s, then idles until Layer 1 reboots the device. |
 | Malformed method arguments (e.g. `SetBrightness(500)`) | D-Bus error `org.mixpad.Error.InvalidArgument`. The hardware is never touched with out-of-range values. |
@@ -417,9 +452,9 @@ dbus-send --system --type=method_call --dest=org.freedesktop.DBus \
 ```
 
 > [!WARNING]
-> `own_prefix` requires dbus ≥ 1.10. Check with `dbus-daemon --version` on the device before deploying. If the version is older, replace `<allow own_prefix="org.mixpad"/>` with one `<allow own="org.mixpad.Dimmer"/>` line per bus name.
+> `own_prefix` requires dbus ≥ 1.10. Check with `dbus-daemon --version` on the device before deploying. If the version is older, add an explicit `<allow own="org.mixpad.DimmerCoordinator"/>` (along with the existing service names).
 
-Binaries go to `/oem` (alongside `mixpad_dimmer`) and follow the existing `/oem` read-only remount discipline. Section 5.3 of [`provisioning_and_hardening.md`](file:///home/bennyboy/dev/mixpad_rea/docs/architecture/provisioning_and_hardening.md) must be updated with `org.mixpad.conf`, `mixpad_dimmerd`, and `mixpad_buttond` once they are deployed.
+Copy `services/dbus/org.mixpad.conf` through the merged `/etc/dbus-1/system.d/org.mixpad.conf` path while `/overlay` is writable, then call `org.freedesktop.DBus.ReloadConfig`. The policy must allow root daemons to own the coordinator name, coordinator calls to dimmerd and button-signal reception, and default-context consumers to call/listen to the coordinator. Verify with a coordinator `GetAll` and `Toggle`/`SetBrightness` call before testing the physical button. Copy the three Go binaries to `/oem` and follow the existing `/oem` read-only remount discipline. See §5.3 of [`provisioning_and_hardening.md`](file:///home/bennyboy/dev/mixpad_rea/docs/architecture/provisioning_and_hardening.md).
 
 ---
 
@@ -439,8 +474,6 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
     <property name="FadeMs"              type="u" access="readwrite"/>
     <property name="PowerOnBehavior"     type="s" access="readwrite"/>
     <property name="DefaultOnBrightness" type="u" access="readwrite"/>
-    <property name="ListenButton"        type="b" access="readwrite"/>
-    <property name="RampDirection"       type="s" access="read"/>
     <property name="RawConductionStep"   type="u" access="read"/>
     <property name="RelayClosed"         type="b" access="read"/>
     <property name="DspRunning"          type="b" access="read"/>
@@ -479,6 +512,46 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
   </interface>
 </node>
 
+<node name="/org/mixpad/DimmerCoordinator">
+  <interface name="org.mixpad.DimmerCoordinator">
+    <property name="Mode"                type="s" access="readwrite"/>
+    <property name="State"               type="b" access="readwrite"/>
+    <property name="Brightness"          type="u" access="readwrite"/>
+    <property name="MinBrightnessStep"   type="u" access="readwrite"/>
+    <property name="MaxBrightnessStep"   type="u" access="readwrite"/>
+    <property name="Curve"               type="s" access="readwrite"/>
+    <property name="FadeMs"              type="u" access="readwrite"/>
+    <property name="PowerOnBehavior"     type="s" access="readwrite"/>
+    <property name="DefaultOnBrightness" type="u" access="readwrite"/>
+    <property name="ListenButton"        type="b" access="readwrite"/>
+    <property name="RampDirection"       type="s" access="read"/>
+    <property name="RawConductionStep"   type="u" access="read"/>
+    <property name="RelayClosed"         type="b" access="read"/>
+    <property name="DspRunning"          type="b" access="read"/>
+    <property name="DspVersion"          type="s" access="read"/>
+    <property name="VoltageRms"          type="u" access="read"/>
+    <property name="PowerWatts"          type="u" access="read"/>
+    <property name="AlarmRaw"            type="u" access="read"/>
+    <property name="AlarmStatus"         type="s" access="read"/>
+    <property name="DimmerAvailable"     type="b" access="read"/>
+    <property name="ButtonAvailable"     type="b" access="read"/>
+    <property name="OutputSynchronized"  type="b" access="read"/>
+    <method name="TurnOn"><arg name="ok" type="b" direction="out"/></method>
+    <method name="TurnOff"><arg name="ok" type="b" direction="out"/></method>
+    <method name="Toggle"><arg name="new_state" type="b" direction="out"/></method>
+    <method name="SetBrightness"><arg name="brightness" type="u" direction="in"/><arg name="ok" type="b" direction="out"/></method>
+    <method name="StepBrightness"><arg name="delta_percent" type="i" direction="in"/><arg name="new_brightness" type="u" direction="out"/></method>
+    <method name="SetMode"><arg name="mode" type="s" direction="in"/><arg name="ok" type="b" direction="out"/></method>
+    <method name="SetRange"><arg name="min_step" type="u" direction="in"/><arg name="max_step" type="u" direction="in"/><arg name="ok" type="b" direction="out"/></method>
+    <method name="SetCurve"><arg name="curve" type="s" direction="in"/><arg name="ok" type="b" direction="out"/></method>
+    <method name="Configure"><arg name="settings" type="a{sv}" direction="in"/><arg name="ok" type="b" direction="out"/></method>
+    <method name="GetState"><arg name="state" type="a{sv}" direction="out"/></method>
+    <method name="EmitState"><arg name="ok" type="b" direction="out"/></method>
+    <method name="ResetChip"><arg name="ok" type="b" direction="out"/></method>
+    <signal name="StateChanged"><arg name="state" type="a{sv}"/></signal>
+  </interface>
+</node>
+
 <node name="/org/mixpad/Button">
   <interface name="org.mixpad.Button">
     <property name="ClickTimeoutMs"        type="u" access="readwrite"/>
@@ -508,8 +581,8 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 | 2 | `src/go/pl7211/` shared package extracted from `mixpad_dimmer`; CLI still works with `--direct` | `mixpad_dimmer --direct verify-dsp` reports `2024-03-05 / 0x2A` |
 | 3 | `mixpad_dimmerd` with properties, methods, signals, persistence | `gdbus introspect`, `GetAll`, `Toggle`/`SetBrightness` visibly drive the load; `dbus-monitor` shows `PropertiesChanged` |
 | 4 | Self-healing: adopt on restart, brownout re-upload | `kill` the daemon → light stays at its level; `ResetChip` → recovers and restores previous step |
-| 5 | `mixpad_buttond` gesture classifier (publish only) + dimmer listening to `Action` | `dbus-monitor` shows `Action` for single/double/triple/hold; `SetControlDimmer false` stops light control while signals continue |
-| 6 | Boot wiring (`system_init.sh`, `user_services.sh`) + tier enforcement in `proc_limits.sh` | Reboot → both names owned on the bus; `PowerOnBehavior=restore` restores the last level; Layer 1 7-press and 30 s hold still work |
+| 5 | `mixpad_buttond` gesture publisher + coordinator gesture policy and status API | Integration test verifies click/hold actions, coordinator status, and `ListenButton=false` while buttond continues publishing |
+| 6 | Boot wiring for all three daemons and system D-Bus policy deployment via OverlayFS | Reboot → all three names owned; coordinator reports source availability; Layer 1 7-press and 30 s hold still work |
 | 7 | Documentation sync: `provisioning_and_hardening.md` §5.3/§5.4, `skills/mixpad-os/SKILL.md`, `README.md` | Manual review |
 
 ### Open Questions

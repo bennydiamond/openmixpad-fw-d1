@@ -174,6 +174,36 @@ func TestDefaultOnBrightness(t *testing.T) {
 	}
 }
 
+func TestMinOnBrightnessFloorWhenTurningOnFromOff(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{
+			"Mode":            v("dimmer"),
+			"FadeMs":          v(uint32(0)),
+			"MinOnBrightness": v(uint32(10)),
+			"Brightness":      v(uint32(2)),
+			"State":           v(true),
+		})
+	}))
+	if b := r.d.snapshot().Brightness; b != 2 {
+		t.Fatalf("explicit SetBrightness/Configure to 2%% must remain 2%% while ON, got %d%%", b)
+	}
+	// Turn OFF while at 2%.
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(false) }))
+	// Turning back ON from OFF must bump brightness straight to MinOnBrightness (10%).
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	if b := r.d.snapshot().Brightness; b != 10 {
+		t.Fatalf("turning ON from OFF when at 2%% must jump to MinOnBrightness (10%%), got %d%%", b)
+	}
+	// If brightness was above MinOnBrightness (e.g. 45%) when turned OFF, turning back ON keeps 45%.
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(45) }))
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(false) }))
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	if b := r.d.snapshot().Brightness; b != 45 {
+		t.Fatalf("turning ON from OFF when at 45%% (>= MinOnBrightness) must preserve 45%%, got %d%%", b)
+	}
+}
+
 func TestFadeRampsMonotonicallyAndTurnsOffRelayAtEnd(t *testing.T) {
 	r := newRig(t, nil)
 	mustOK(t, r.d.exec(func() error {
@@ -321,10 +351,21 @@ func TestRecoveryBacksOffWhenChipStaysDead(t *testing.T) {
 
 func TestHardwareFaultSignalOnAlarm(t *testing.T) {
 	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	if !r.d.snapshot().On {
+		t.Fatal("expected light ON before fault")
+	}
 	r.hw.Alarm = 0x4000 // byte1 bit6 = over-temperature
 	r.d.PollNow()
-	if got := r.d.snapshot().AlarmStatus; got != "overtemp" {
-		t.Fatalf("AlarmStatus = %q", got)
+	snap := r.d.snapshot()
+	if snap.AlarmStatus != "overtemp" {
+		t.Fatalf("AlarmStatus = %q", snap.AlarmStatus)
+	}
+	if snap.On || snap.RelayClosed || snap.RawStep != 0 {
+		t.Fatalf("hardware fault must force output OFF immediately, got On=%v Relay=%v Step=%d", snap.On, snap.RelayClosed, snap.RawStep)
+	}
+	if step, relay := r.hw.State(); step != 0 || relay {
+		t.Fatalf("hardware registers must be reset to 0/open on fault, got step=%d relay=%v", step, relay)
 	}
 	select {
 	case s := <-r.faults:
@@ -352,6 +393,34 @@ func TestVoltageHysteresis(t *testing.T) {
 	}
 }
 
+func TestStaggeredRuntimePolling(t *testing.T) {
+	r := newRig(t, nil)
+	r.hw.Watts = 45
+	r.hw.Volts = 122
+	r.hw.Alarm = 0x8000 // normal status bit, not a fault
+
+	// Slot 1: idle
+	r.d.PollTick()
+	if s := r.d.snapshot(); s.Watts != 0 {
+		t.Fatalf("slot 1 must not read power, got %d", s.Watts)
+	}
+	// Slot 2: ReadPower (0x3090)
+	r.d.PollTick()
+	if s := r.d.snapshot(); s.Watts != 45 {
+		t.Fatalf("slot 2 must read power, got %d", s.Watts)
+	}
+	// Slot 3: ReadVoltage (0x3078)
+	r.d.PollTick()
+	if s := r.d.snapshot(); s.Volts != 122 {
+		t.Fatalf("slot 3 must read voltage, got %d", s.Volts)
+	}
+	// Slot 4: ReadAlarm (0x3916)
+	r.d.PollTick()
+	if s := r.d.snapshot(); s.AlarmRaw != 0x8000 || s.AlarmStatus != "ok" {
+		t.Fatalf("slot 4 must read alarm and ignore bit 15, got 0x%04X (%s)", s.AlarmRaw, s.AlarmStatus)
+	}
+}
+
 func TestResetChip(t *testing.T) {
 	r := newRig(t, nil)
 	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
@@ -367,7 +436,7 @@ func TestResetChip(t *testing.T) {
 func TestSnapshotHasEveryDocumentedProperty(t *testing.T) {
 	r := newRig(t, nil)
 	want := []string{"Mode", "State", "Brightness", "MinBrightnessStep", "MaxBrightnessStep", "Curve", "FadeMs",
-		"PowerOnBehavior", "DefaultOnBrightness", "ListenButton", "RampDirection", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
+		"PowerOnBehavior", "DefaultOnBrightness", "MinOnBrightness", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
 		"VoltageRms", "PowerWatts", "AlarmRaw", "AlarmStatus"}
 	snap := r.d.Snapshot()
 	for _, k := range want {
@@ -390,91 +459,9 @@ func (d *Daemon) opToggleSync() (on bool, err error) {
 	return
 }
 
-func (r *rig) button(g string) { r.d.HandleButtonAction(g, 0) }
-
 func dimmerOn(t *testing.T, r *rig, brightness uint32) {
 	t.Helper()
 	mustOK(t, r.d.exec(func() error {
 		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)), "Brightness": v(brightness), "State": v(true)})
 	}))
-}
-
-func TestButtonSingleAndDoubleClickDriveDimmer(t *testing.T) {
-	r := newRig(t, nil)
-	dimmerOn(t, r, 40)
-	r.button("single_click")
-	if r.d.snapshot().On {
-		t.Fatal("single_click must toggle OFF")
-	}
-	r.button("single_click")
-	if !r.d.snapshot().On {
-		t.Fatal("single_click must toggle ON")
-	}
-	r.button("double_click")
-	if b := r.d.snapshot().Brightness; b != 100 {
-		t.Fatalf("double_click must set 100%%, got %d", b)
-	}
-}
-
-func holdFrom(r *rig, ticks int) {
-	r.button("hold_start")
-	for i := 0; i < ticks; i++ {
-		r.button("hold_tick")
-	}
-	r.button("hold_release")
-}
-
-func TestHoldAtOrAbove90AlwaysDimsDown(t *testing.T) {
-	r := newRig(t, nil)
-	dimmerOn(t, r, 95)
-	holdFrom(r, 2)
-	if b := r.d.snapshot().Brightness; b != 85 {
-		t.Fatalf("hold from 95%% must go DOWN to 85%%, got %d", b)
-	}
-}
-
-func TestHoldAtOrBelow10AlwaysDimsUp(t *testing.T) {
-	r := newRig(t, nil)
-	dimmerOn(t, r, 8)
-	holdFrom(r, 2)
-	if b := r.d.snapshot().Brightness; b != 18 {
-		t.Fatalf("hold from 8%% must go UP to 18%%, got %d", b)
-	}
-}
-
-func TestHoldMidRangeAlternatesDirectionBetweenHolds(t *testing.T) {
-	r := newRig(t, nil)
-	dimmerOn(t, r, 50)
-	holdFrom(r, 2) // up: 60
-	if b := r.d.snapshot().Brightness; b != 60 {
-		t.Fatalf("first hold must go up to 60, got %d", b)
-	}
-	holdFrom(r, 2) // reversed: down to 50
-	if b := r.d.snapshot().Brightness; b != 50 {
-		t.Fatalf("second hold must go down to 50, got %d", b)
-	}
-}
-
-func TestHoldLocksDirectionAtBoundaryMidRamp(t *testing.T) {
-	r := newRig(t, nil)
-	dimmerOn(t, r, 80)
-	r.button("hold_start") // up
-	for i := 0; i < 6; i++ {
-		r.button("hold_tick") // 85, 90 -> locks DOWN, then 85, 80, 75, 70
-	}
-	if b := r.d.snapshot().Brightness; b != 70 {
-		t.Fatalf("ramp must bounce at 90%% and come back down, got %d", b)
-	}
-}
-
-func TestListenButtonDisabledIgnoresButton(t *testing.T) {
-	r := newRig(t, nil)
-	dimmerOn(t, r, 40)
-	mustOK(t, r.d.exec(func() error {
-		return r.d.opApply(map[string]dbus.Variant{"ListenButton": v(false)})
-	}))
-	r.button("single_click")
-	if !r.d.snapshot().On {
-		t.Fatal("ListenButton=false must ignore button actions")
-	}
 }

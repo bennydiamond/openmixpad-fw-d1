@@ -66,8 +66,14 @@ func DecodeAlarm(raw uint16) string {
 // Hardware is the contract the dimmer daemon needs. All calls must be
 // serialized by the caller.
 type Hardware interface {
-	// Telemetry reads the chip state. It returns an error if the chip does not answer.
+	// Telemetry reads the full chip state at startup / CLI status check.
 	Telemetry() (Telemetry, error)
+	// ReadPower reads only register 0x3090 (Active Watts) for staggered runtime polling.
+	ReadPower() (uint32, error)
+	// ReadVoltage reads only register 0x3078 (RMS Volts) for staggered runtime polling.
+	ReadVoltage() (uint32, error)
+	// ReadAlarm reads only register 0x3916 (2-byte alarm flags) for staggered runtime polling.
+	ReadAlarm() (uint16, error)
 	// ColdInit hard-resets the chip (GPIO), uploads the DSP microcode and runs
 	// the init sequence. The relay ends up open and conduction 0.
 	ColdInit() error
@@ -76,6 +82,11 @@ type Hardware interface {
 	// SetStep latches only the conduction step (fast path used for fades).
 	SetStep(step uint16) error
 	Close() error
+}
+
+// ExpectedDspVersionString returns the version string for the embedded DSP image.
+func ExpectedDspVersionString() string {
+	return versionString(expectedVersion)
 }
 
 func versionString(v [4]byte) string {

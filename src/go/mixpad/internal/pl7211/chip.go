@@ -281,18 +281,22 @@ func (c *Chip) SetStep(step uint16) error {
 	if err := c.write(regLatchCtrl, []byte{0x58}); err != nil {
 		return fmt.Errorf("unlatch: %w", err)
 	}
+	sleep(2)
 	if err := c.write(regBrightness, []byte{byte(step), 0x00, byte(step >> 8)}); err != nil {
 		return fmt.Errorf("write step %d: %w", step, err)
 	}
+	sleep(2)
 	if err := c.write(regLatchCtrl, []byte{0xD8}); err != nil {
 		return fmt.Errorf("latch: %w", err)
 	}
+	sleep(2)
 	return nil
 }
 
 // Apply implements Hardware (ensure DSP, latch step, set relay).
 func (c *Chip) Apply(step uint16, relayOn bool) error {
 	_ = c.write(regDspCtrl, []byte{dspRunningBit})
+	sleep(2)
 	if err := c.SetStep(step); err != nil {
 		return err
 	}
@@ -306,7 +310,34 @@ func (c *Chip) Apply(step uint16, relayOn bool) error {
 	return nil
 }
 
-// Telemetry implements Hardware.
+// ReadVoltage reads only register 0x3078 (6 bytes LE, >>24 = V RMS).
+func (c *Chip) ReadVoltage() (uint32, error) {
+	vb, err := c.read(regVoltage, 6)
+	if err != nil {
+		return 0, err
+	}
+	return uint32(le48(vb) >> 24), nil
+}
+
+// ReadPower reads only register 0x3090 (6 bytes LE, >>24 = W).
+func (c *Chip) ReadPower() (uint32, error) {
+	pb, err := c.read(regPower, 6)
+	if err != nil {
+		return 0, err
+	}
+	return uint32(le48(pb) >> 24), nil
+}
+
+// ReadAlarm reads only register 0x3916 (2 bytes).
+func (c *Chip) ReadAlarm() (uint16, error) {
+	a, err := c.read(regAlarm, 2)
+	if err != nil {
+		return 0, err
+	}
+	return uint16(a[0]) | uint16(a[1])<<8, nil
+}
+
+// Telemetry implements Hardware (full startup/CLI probe).
 func (c *Chip) Telemetry() (Telemetry, error) {
 	var t Telemetry
 	ver, err := c.read(regRamVer, 4)
@@ -335,23 +366,15 @@ func (c *Chip) Telemetry() (Telemetry, error) {
 	}
 	t.Step = uint16(b[0]) | uint16(b[2])<<8
 
-	vb, err := c.read(regVoltage, 6)
-	if err != nil {
+	if t.VoltageRMS, err = c.ReadVoltage(); err != nil {
 		return t, err
 	}
-	t.VoltageRMS = uint32(le48(vb) >> 24)
-
-	pb, err := c.read(regPower, 6)
-	if err != nil {
+	if t.PowerWatts, err = c.ReadPower(); err != nil {
 		return t, err
 	}
-	t.PowerWatts = uint32(le48(pb) >> 24)
-
-	a, err := c.read(regAlarm, 2)
-	if err != nil {
+	if t.AlarmRaw, err = c.ReadAlarm(); err != nil {
 		return t, err
 	}
-	t.AlarmRaw = uint16(a[0]) | uint16(a[1])<<8
 	return t, nil
 }
 

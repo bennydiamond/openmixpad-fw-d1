@@ -10,8 +10,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/godbus/dbus/v5"
-
 	"mixpad/internal/busutil"
 	"mixpad/internal/dimmerd"
 	"mixpad/internal/logx"
@@ -63,44 +61,6 @@ func main() {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-
-	svc.OnReady = func(conn *dbus.Conn) {
-		err := conn.AddMatchSignal(
-			dbus.WithMatchInterface("org.mixpad.Button"),
-			dbus.WithMatchMember("Action"),
-		)
-		if err != nil {
-			logger.Printf("warning: could not subscribe to Button Action signals: %v", err)
-			return
-		}
-		sigCh := make(chan *dbus.Signal, 32)
-		conn.Signal(sigCh)
-		go func() {
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case sig, ok := <-sigCh:
-					if !ok {
-						return
-					}
-					if sig.Name == "org.mixpad.Button.Action" && len(sig.Body) >= 2 {
-						gesture, _ := sig.Body[0].(string)
-						var dur uint32
-						switch x := sig.Body[1].(type) {
-						case uint32:
-							dur = x
-						case uint64:
-							dur = uint32(x)
-						case int:
-							dur = uint32(x)
-						}
-						d.HandleButtonAction(gesture, dur)
-					}
-				}
-			}
-		}()
-	}
 
 	go svc.Run(ctx)
 	d.Run(ctx) // returns on shutdown after flushing config

@@ -1,5 +1,5 @@
 // mixpad_dimmer - CLI controller for the Orvibo MixPad D1 dimmer.
-// By default, commands are routed via D-Bus (org.mixpad.Dimmer).
+// By default, commands are routed via D-Bus (org.mixpad.DimmerCoordinator).
 // If --direct is passed, it accesses the PL7211 UART directly (requires mixpad_dimmerd to be stopped).
 package main
 
@@ -36,7 +36,7 @@ func main() {
 		return
 	}
 
-	// Try D-Bus first
+	// Try the coordinator API first; direct UART access is only for explicit recovery.
 	conn, err := connectBus(*busFlag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: D-Bus connection failed (%v). Falling back to --direct UART mode.\n", err)
@@ -45,17 +45,21 @@ func main() {
 	}
 	defer conn.Close()
 
-	if !isDimmerRunning(conn) {
-		if cmd == "push-dsp" || cmd == "upload-dsp" || cmd == "init" {
-			runDirect(cmd, args, *portFlag, *gpioFlag)
-			return
-		}
-		fmt.Println("Notice: mixpad_dimmerd is not active on D-Bus. Falling back to --direct mode.")
+	if isServiceRunning(conn, "org.mixpad.DimmerCoordinator") {
+		runDBus(conn, "org.mixpad.DimmerCoordinator", "/org/mixpad/DimmerCoordinator", cmd, args)
+		return
+	}
+	if isServiceRunning(conn, "org.mixpad.Dimmer") {
+		fmt.Println("Notice: mixpad_dimmer_coordinator is not active; using org.mixpad.Dimmer directly on D-Bus.")
+		runDBus(conn, "org.mixpad.Dimmer", "/org/mixpad/Dimmer", cmd, args)
+		return
+	}
+	if cmd == "push-dsp" || cmd == "upload-dsp" || cmd == "init" {
 		runDirect(cmd, args, *portFlag, *gpioFlag)
 		return
 	}
-
-	runDBus(conn, cmd, args)
+	fmt.Println("Notice: neither coordinator nor dimmerd is active on D-Bus. Falling back to --direct mode.")
+	runDirect(cmd, args, *portFlag, *gpioFlag)
 }
 
 func connectBus(busType string) (*dbus.Conn, error) {
@@ -65,35 +69,35 @@ func connectBus(busType string) (*dbus.Conn, error) {
 	return dbus.ConnectSystemBus()
 }
 
-func isDimmerRunning(conn *dbus.Conn) bool {
+func isServiceRunning(conn *dbus.Conn, name string) bool {
 	var hasOwner bool
-	err := conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, "org.mixpad.Dimmer").Store(&hasOwner)
+	err := conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, name).Store(&hasOwner)
 	return err == nil && hasOwner
 }
 
-func runDBus(conn *dbus.Conn, cmd string, args []string) {
-	obj := conn.Object("org.mixpad.Dimmer", "/org/mixpad/Dimmer")
+func runDBus(conn *dbus.Conn, busName string, objPath dbus.ObjectPath, cmd string, args []string) {
+	obj := conn.Object(busName, objPath)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
 	switch cmd {
 	case "on":
 		var ok bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.TurnOn", 0).Store(&ok); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".TurnOn", 0).Store(&ok); err != nil {
 			fatalf("TurnOn failed: %v", err)
 		}
 		fmt.Println("[SUCCESS] Dimmer output turned ON (via D-Bus)")
 
 	case "off":
 		var ok bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.TurnOff", 0).Store(&ok); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".TurnOff", 0).Store(&ok); err != nil {
 			fatalf("TurnOff failed: %v", err)
 		}
 		fmt.Println("[SUCCESS] Dimmer output turned OFF (via D-Bus)")
 
 	case "toggle":
 		var newState bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.Toggle", 0).Store(&newState); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".Toggle", 0).Store(&newState); err != nil {
 			fatalf("Toggle failed: %v", err)
 		}
 		stateStr := "OFF"
@@ -111,14 +115,14 @@ func runDBus(conn *dbus.Conn, cmd string, args []string) {
 			fatalf("Brightness must be 1 to 100%%")
 		}
 		var ok bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.SetBrightness", 0, uint32(val)).Store(&ok); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".SetBrightness", 0, uint32(val)).Store(&ok); err != nil {
 			fatalf("SetBrightness failed: %v", err)
 		}
 		fmt.Printf("[SUCCESS] Brightness set to %d%% (via D-Bus)\n", val)
 
 	case "mode":
 		if len(args) < 2 {
-			variant, err := obj.GetProperty("org.mixpad.Dimmer.Mode")
+			variant, err := obj.GetProperty(busName + ".Mode")
 			if err != nil {
 				fatalf("failed to get mode: %v", err)
 			}
@@ -127,14 +131,14 @@ func runDBus(conn *dbus.Conn, cmd string, args []string) {
 		}
 		mode := strings.ToLower(args[1])
 		var ok bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.SetMode", 0, mode).Store(&ok); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".SetMode", 0, mode).Store(&ok); err != nil {
 			fatalf("SetMode failed: %v", err)
 		}
 		fmt.Printf("[SUCCESS] Mode set to %s (via D-Bus)\n", strings.ToUpper(mode))
 
 	case "curve":
 		if len(args) < 2 {
-			variant, err := obj.GetProperty("org.mixpad.Dimmer.Curve")
+			variant, err := obj.GetProperty(busName + ".Curve")
 			if err != nil {
 				fatalf("failed to get curve: %v", err)
 			}
@@ -142,10 +146,31 @@ func runDBus(conn *dbus.Conn, cmd string, args []string) {
 			return
 		}
 		var ok bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.SetCurve", 0, args[1]).Store(&ok); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".SetCurve", 0, args[1]).Store(&ok); err != nil {
 			fatalf("SetCurve failed: %v", err)
 		}
 		fmt.Printf("[SUCCESS] Curve set to %s (via D-Bus)\n", args[1])
+
+	case "min-on":
+		if len(args) < 2 {
+			variant, err := obj.GetProperty(busName + ".MinOnBrightness")
+			if err != nil {
+				fatalf("failed to get MinOnBrightness: %v", err)
+			}
+			fmt.Printf("Current MinOnBrightness: %v%%\n", variant.Value())
+			return
+		}
+		val, err := strconv.Atoi(strings.TrimSuffix(args[1], "%"))
+		if err != nil || val < 1 || val > 100 {
+			fatalf("MinOnBrightness must be 1 to 100%%")
+		}
+		var ok bool
+		if err := obj.CallWithContext(ctx, busName+".Configure", 0, map[string]dbus.Variant{
+			"MinOnBrightness": dbus.MakeVariant(uint32(val)),
+		}).Store(&ok); err != nil {
+			fatalf("Configure MinOnBrightness failed: %v", err)
+		}
+		fmt.Printf("[SUCCESS] MinOnBrightness set to %d%% (via D-Bus)\n", val)
 
 	case "range":
 		if len(args) < 3 {
@@ -154,21 +179,21 @@ func runDBus(conn *dbus.Conn, cmd string, args []string) {
 		minVal, _ := strconv.Atoi(args[1])
 		maxVal, _ := strconv.Atoi(args[2])
 		var ok bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.SetRange", 0, uint32(minVal), uint32(maxVal)).Store(&ok); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".SetRange", 0, uint32(minVal), uint32(maxVal)).Store(&ok); err != nil {
 			fatalf("SetRange failed: %v", err)
 		}
 		fmt.Printf("[SUCCESS] Conduction step range set to [%d .. %d]\n", minVal, maxVal)
 
 	case "reset":
 		var ok bool
-		if err := obj.CallWithContext(ctx, "org.mixpad.Dimmer.ResetChip", 0).Store(&ok); err != nil {
+		if err := obj.CallWithContext(ctx, busName+".ResetChip", 0).Store(&ok); err != nil {
 			fatalf("ResetChip failed: %v", err)
 		}
 		fmt.Println("[SUCCESS] PL7211 hardware reset & DSP microcode reloaded (via D-Bus)")
 
 	case "status":
 		var props map[string]dbus.Variant
-		call := obj.CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, "org.mixpad.Dimmer")
+		call := obj.CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, busName)
 		if err := call.Store(&props); err != nil {
 			fatalf("GetAll failed: %v", err)
 		}
@@ -183,6 +208,7 @@ func runDBus(conn *dbus.Conn, cmd string, args []string) {
 		fmt.Printf("Max Conduction Step  : %d / 1024\n", getU(props, "MaxBrightnessStep"))
 		fmt.Printf("Dimmer Curve         : %s\n", getStr(props, "Curve"))
 		fmt.Printf("Transition Fade      : %d ms\n", getU(props, "FadeMs"))
+		fmt.Printf("Min Turn-On Level    : %d%%\n", getU(props, "MinOnBrightness"))
 		fmt.Printf("Power-On Behavior    : %s\n", getStr(props, "PowerOnBehavior"))
 
 		fmt.Println("\n--- Live Prolific PL7211 Hardware Telemetry ---")
@@ -298,6 +324,7 @@ Commands:
   mixpad_dimmer mode [switch|dimmer]  Get or set operating mode
   mixpad_dimmer curve [0-5|name]      Get or set dimming transfer curve
   mixpad_dimmer range <min> <max>     Set min/max conduction step (1-1024)
+  mixpad_dimmer min-on [1-100]        Get or set min brightness when turning ON from OFF
   mixpad_dimmer status                Display live status and telemetry
   mixpad_dimmer reset                 Hardware reset & reload DSP microcode
 

@@ -21,43 +21,42 @@ import (
 
 // Settings are the persisted, user-configurable parameters.
 type Settings struct {
-	Mode         string // "switch" | "dimmer"
-	Curve        int    // 0..5
-	MinStep      uint16 // 1..1024
-	MaxStep      uint16 // 1..1024
-	FadeMs       uint32 // 0..5000
-	PowerOn      string // "restore" | "on" | "off"
-	DefaultOn    uint32 // 0 (= restore last) or 1..100
-	ListenButton bool   // automatically act on org.mixpad.Button.Action signals
+	Mode      string // "switch" | "dimmer"
+	Curve     int    // 0..5
+	MinStep   uint16 // 1..1024
+	MaxStep   uint16 // 1..1024
+	FadeMs    uint32 // 0..5000
+	PowerOn   string // "restore" | "on" | "off"
+	DefaultOn uint32 // 0 (= restore last) or 1..100
+	MinOn     uint32 // 1..100: minimum brightness floor when turning ON from OFF
 }
 
 // DefaultSettings are used when no config exists.
 func DefaultSettings() Settings {
 	return Settings{
-		Mode:         "switch",
-		Curve:        1,
-		MinStep:      150,
-		MaxStep:      1024,
-		FadeMs:       200,
-		PowerOn:      "restore",
-		ListenButton: true,
+		Mode:    "switch",
+		Curve:   1,
+		MinStep: 150,
+		MaxStep: 1024,
+		FadeMs:  200,
+		PowerOn: "restore",
+		MinOn:   10,
 	}
 }
 
 // state is everything published on D-Bus.
 type state struct {
 	Settings
-	On            bool
-	Brightness    uint32
-	RampDirection string // "up" | "down"
-	RawStep       uint32
-	RelayClosed   bool
-	DspRunning    bool
-	DspVersion    string
-	Volts         uint32
-	Watts         uint32
-	AlarmRaw      uint32
-	AlarmStatus   string
+	On          bool
+	Brightness  uint32
+	RawStep     uint32
+	RelayClosed bool
+	DspRunning  bool
+	DspVersion  string
+	Volts       uint32
+	Watts       uint32
+	AlarmRaw    uint32
+	AlarmStatus string
 }
 
 // Options configures a Daemon.
@@ -87,6 +86,7 @@ type Daemon struct {
 	relay       bool
 	fade        *fade
 	fadeT       *time.Ticker
+	pollSlot    int
 	failures    int
 	backoff     time.Duration
 	nextRecover time.Time
@@ -107,7 +107,7 @@ var errStopped = errors.New("dimmer daemon stopped")
 // New creates a daemon (call Run to start it).
 func New(o Options) *Daemon {
 	if o.PollEvery == 0 {
-		o.PollEvery = 2 * time.Second
+		o.PollEvery = 1 * time.Second
 	}
 	if o.FadeTick == 0 {
 		o.FadeTick = 25 * time.Millisecond
@@ -127,7 +127,6 @@ func New(o Options) *Daemon {
 	d := &Daemon{o: o, cmds: make(chan func(), 16), quit: make(chan struct{}), backoff: 2 * time.Second, savedRT: true}
 	d.st.Settings = DefaultSettings()
 	d.st.Brightness = 100
-	d.st.RampDirection = "up"
 	d.st.AlarmStatus = "ok"
 	d.st.DspVersion = ""
 	return d
@@ -204,7 +203,7 @@ func (d *Daemon) startup() {
 	d.mutate(func(s *state) { s.Settings = cfg.Settings; s.On = cfg.On; s.Brightness = cfg.Brightness })
 
 	tel, err := d.o.HW.Telemetry()
-	adopt := err == nil && tel.DspRunning && tel.VersionOK
+	adopt := err == nil && tel.DspRunning && tel.VersionOK && tel.AlarmStatus() == "ok"
 	isRestart := false
 	if d.o.MarkerPath != "" {
 		_, statErr := os.Stat(d.o.MarkerPath)
@@ -216,6 +215,8 @@ func (d *Daemon) startup() {
 		d.logf("adopted running PL7211 (dsp %s, relay=%v step=%d, daemon restart=%v)", tel.DspVersion, tel.RelayClosed, tel.Step, isRestart)
 	case err != nil:
 		d.logf("PL7211 not answering (%v): cold init", err)
+	case tel.AlarmStatus() != "ok":
+		d.logf("PL7211 has active hardware fault (%s, 0x%04X): cold init to clear fault", tel.AlarmStatus(), tel.AlarmRaw)
 	default:
 		d.logf("PL7211 microcode missing (running=%v ver=%s): cold init", tel.DspRunning, tel.DspVersion)
 	}
@@ -224,10 +225,28 @@ func (d *Daemon) startup() {
 			d.logf("cold init failed: %v", e)
 			d.setCommLost()
 			d.nextRecover = time.Now().Add(d.backoff)
+		} else {
+			d.mutate(func(s *state) {
+				s.DspRunning = true
+				s.DspVersion = pl7211.ExpectedDspVersionString()
+				s.AlarmRaw = 0
+				s.AlarmStatus = "ok"
+			})
 		}
 		d.curStep, d.relay = 0, false
 	} else {
 		d.curStep, d.relay = tel.Step, tel.RelayClosed
+		d.pubVolts, d.pubWatts = tel.VoltageRMS, tel.PowerWatts
+		d.mutate(func(s *state) {
+			s.DspRunning = true
+			s.DspVersion = tel.DspVersion
+			s.RelayClosed = tel.RelayClosed
+			s.RawStep = uint32(tel.Step)
+			s.Volts = d.pubVolts
+			s.Watts = d.pubWatts
+			s.AlarmRaw = uint32(tel.AlarmRaw)
+			s.AlarmStatus = tel.AlarmStatus()
+		})
 	}
 
 	if adopt && isRestart {
@@ -248,7 +267,6 @@ func (d *Daemon) startup() {
 	if d.o.MarkerPath != "" {
 		_ = os.WriteFile(d.o.MarkerPath, []byte("1\n"), 0644)
 	}
-	d.pollOnce()
 	d.save()
 }
 
@@ -280,19 +298,28 @@ func (d *Daemon) applyNow() error {
 }
 
 // applyFaded moves to the target, fading in dimmer mode when fadeMs > 0.
+// Never close or hold the relay at conduction steps below MinStep (which trips PL7211 power_fault).
 func (d *Daemon) applyFaded(fadeMs uint32) error {
 	s := d.snapshot()
 	t := d.target()
-	if s.Mode != "dimmer" || fadeMs == 0 || t == d.curStep {
+	if s.Mode != "dimmer" || fadeMs == 0 || !s.On || t == d.curStep {
 		return d.applyNow()
 	}
-	if s.On && !d.relay {
-		// Close the relay at the current (usually 0) conduction before ramping up.
-		if err := d.o.HW.Apply(d.curStep, true); err != nil {
+	if !d.relay {
+		// Close the relay at MinStep (never at 0) before ramping up to target.
+		startStep := s.MinStep
+		if t < startStep {
+			startStep = t
+		}
+		if err := d.o.HW.Apply(startStep, true); err != nil {
 			d.noteFailure(err)
 			return err
 		}
-		d.relay = true
+		d.curStep, d.relay = startStep, true
+		if t == d.curStep {
+			d.mutate(func(s *state) { s.RawStep = uint32(d.curStep); s.RelayClosed = true })
+			return nil
+		}
 	}
 	d.fade = &fade{from: d.curStep, to: t, start: time.Now(), dur: time.Duration(fadeMs) * time.Millisecond}
 	if d.fadeT == nil {
@@ -358,20 +385,110 @@ func (d *Daemon) poll() {
 	if d.fade != nil {
 		return // do not interleave telemetry with a fade
 	}
-	d.pollOnce()
+	// Stock ember-host Serialbus_dimmer_running staggered 10-second schedule:
+	//   slot 2: ReadPower   (0x3090)
+	//   slot 3: ReadVoltage (0x3078)
+	//   slot 4: ReadAlarm   (0x3916)
+	// Never read 0x2FFC (DSP SRAM) or 0x3825 (phase counter) during runtime.
+	d.pollSlot = (d.pollSlot + 1) % 10
+	switch d.pollSlot {
+	case 2:
+		watts, err := d.o.HW.ReadPower()
+		if err != nil {
+			d.handlePollReadErr(err)
+			return
+		}
+		d.failures = 0
+		if absDiff(watts, d.pubWatts) >= 1 {
+			d.pubWatts = watts
+			d.mutate(func(s *state) { s.Watts = d.pubWatts })
+		}
+	case 3:
+		volts, err := d.o.HW.ReadVoltage()
+		if err != nil {
+			d.handlePollReadErr(err)
+			return
+		}
+		d.failures = 0
+		if absDiff(volts, d.pubVolts) >= 2 || d.pubVolts == 0 {
+			d.pubVolts = volts
+			d.mutate(func(s *state) { s.Volts = d.pubVolts })
+		}
+		if volts > 239 {
+			d.logf("hardware alarm: overvoltage (%d V > 239 V): emergency shutdown and chip reset", volts)
+			d.o.OnFault(volts, "overvoltage")
+			d.emergencyOffAndReset()
+		}
+	case 4:
+		raw, err := d.o.HW.ReadAlarm()
+		if err != nil {
+			d.handlePollReadErr(err)
+			return
+		}
+		d.failures = 0
+		d.handleAlarm(raw)
+	}
+}
+
+func (d *Daemon) handlePollReadErr(err error) {
+	d.failures++
+	if d.failures >= 3 {
+		if d.snapshot().AlarmStatus != "comm_lost" {
+			d.logf("PL7211 comm lost: %v", err)
+			d.setCommLost()
+		}
+		d.tryRecover("comm lost")
+	}
+}
+
+const alarmFaultMask = 0x4002 // byte0 bit1 (power_fault) | byte1 bit6 (overtemp)
+
+func (d *Daemon) handleAlarm(raw uint16) {
+	prevFault := d.snapshot().AlarmRaw & alarmFaultMask
+	curFault := uint32(raw) & alarmFaultMask
+	status := pl7211.DecodeAlarm(raw)
+	if snap := d.snapshot(); snap.AlarmRaw != uint32(raw) || snap.AlarmStatus != status {
+		d.mutate(func(s *state) {
+			s.AlarmRaw, s.AlarmStatus = uint32(raw), status
+		})
+	}
+	if curFault != 0 {
+		if curFault != prevFault {
+			d.logf("hardware alarm: %s (0x%04X): emergency shutdown and chip reset", status, raw)
+			d.o.OnFault(uint32(raw), status)
+		}
+		d.emergencyOffAndReset()
+	}
+}
+
+func (d *Daemon) emergencyOffAndReset() {
+	d.stopFade()
+	_ = d.o.HW.Apply(0, false)
+	d.curStep, d.relay = 0, false
+	d.mutate(func(s *state) {
+		s.On = false
+		s.RelayClosed = false
+		s.RawStep = 0
+	})
+	d.scheduleSave()
+	if time.Now().After(d.nextRecover) {
+		if err := d.o.HW.ColdInit(); err != nil {
+			d.logf("fault reset failed: %v", err)
+			if d.backoff < 60*time.Second {
+				d.backoff *= 2
+			}
+			d.nextRecover = time.Now().Add(d.backoff)
+		} else {
+			d.backoff = 2 * time.Second
+			d.nextRecover = time.Time{}
+		}
+	}
 }
 
 func (d *Daemon) pollOnce() {
 	tel, err := d.o.HW.Telemetry()
 	if err != nil {
-		d.failures++
-		if d.failures >= 3 {
-			if d.snapshot().AlarmStatus != "comm_lost" {
-				d.logf("PL7211 comm lost: %v", err)
-				d.setCommLost()
-			}
-			d.tryRecover("comm lost")
-		}
+		d.handlePollReadErr(err)
 		return
 	}
 	d.failures = 0
@@ -380,7 +497,6 @@ func (d *Daemon) pollOnce() {
 		d.tryRecover("dsp not running")
 		return
 	}
-	prevAlarm := d.snapshot().AlarmRaw
 	d.mutate(func(s *state) {
 		s.DspRunning, s.DspVersion = true, tel.DspVersion
 		s.RelayClosed, s.RawStep = tel.RelayClosed, uint32(tel.Step)
@@ -391,13 +507,9 @@ func (d *Daemon) pollOnce() {
 			d.pubWatts = tel.PowerWatts
 		}
 		s.Volts, s.Watts = d.pubVolts, d.pubWatts
-		s.AlarmRaw, s.AlarmStatus = uint32(tel.AlarmRaw), tel.AlarmStatus()
 	})
 	d.curStep, d.relay = tel.Step, tel.RelayClosed
-	if tel.AlarmRaw != 0 && uint32(tel.AlarmRaw) != prevAlarm {
-		d.logf("hardware alarm: %s (0x%04X)", tel.AlarmStatus(), tel.AlarmRaw)
-		d.o.OnFault(uint32(tel.AlarmRaw), tel.AlarmStatus())
-	}
+	d.handleAlarm(tel.AlarmRaw)
 }
 
 func absDiff(a, b uint32) uint32 {
@@ -433,17 +545,21 @@ func (d *Daemon) recover() error {
 	}
 	d.failures = 0
 	d.curStep, d.relay = 0, false
-	d.mutate(func(s *state) { s.DspRunning = true; s.AlarmStatus = "ok" })
+	d.mutate(func(s *state) {
+		s.DspRunning = true
+		s.DspVersion = pl7211.ExpectedDspVersionString()
+		s.AlarmRaw = 0
+		s.AlarmStatus = "ok"
+	})
 	if err := d.applyNow(); err != nil {
 		return err
 	}
-	d.pollOnce()
 	return nil
 }
 
 // ---------------------------------------------------------------- persistence
 
-var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "listen_button", "state", "brightness"}
+var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"}
 
 type confData struct {
 	Settings
@@ -476,9 +592,7 @@ func (d *Daemon) loadConfig() confData {
 		c.PowerOn = v
 	}
 	c.DefaultOn = atou32(m["default_on"], 0, 100, 0)
-	if v, ok := m["listen_button"]; ok {
-		c.ListenButton = v != "false" && v != "0"
-	}
+	c.MinOn = atou32(m["min_on"], 1, 100, c.MinOn)
 	c.On = m["state"] == "on"
 	c.Brightness = atou32(m["brightness"], 1, 100, 100)
 	return c
@@ -497,9 +611,9 @@ func (d *Daemon) save() {
 	m := map[string]string{
 		"mode": s.Mode, "curve": pl7211.CurveNames[s.Curve],
 		"min_step": fmt.Sprint(s.MinStep), "max_step": fmt.Sprint(s.MaxStep),
-		"fade_ms": fmt.Sprint(s.FadeMs), "power_on": s.PowerOn, "default_on": fmt.Sprint(s.DefaultOn),
-		"listen_button": fmt.Sprint(s.ListenButton),
-		"state":         state, "brightness": fmt.Sprint(s.Brightness),
+		"fade_ms": fmt.Sprint(s.FadeMs), "power_on": s.PowerOn,
+		"default_on": fmt.Sprint(s.DefaultOn), "min_on": fmt.Sprint(s.MinOn),
+		"state": state, "brightness": fmt.Sprint(s.Brightness),
 	}
 	if w, err := kvconf.Save(d.o.ConfPath, confKeys, m); err != nil {
 		d.logf("save config: %v", err)
@@ -507,68 +621,6 @@ func (d *Daemon) save() {
 		d.logf("config saved")
 	}
 	d.savedRT = true
-}
-
-// HandleButtonAction processes a button action gesture from org.mixpad.Button.Action.
-// Boundary rule: if brightness >= 90%, direction is forced DOWN.
-// If brightness <= 10%, direction is forced UP.
-func (d *Daemon) HandleButtonAction(gesture string, durationMs uint32) {
-	_ = d.do(func() {
-		s := d.snapshot()
-		if !s.ListenButton {
-			return
-		}
-		switch gesture {
-		case "single_click":
-			_ = d.opSetOn(!s.On)
-		case "double_click":
-			_ = d.opSetBrightness(100)
-		case "hold_start":
-			d.mu.Lock()
-			if s.Brightness >= 90 {
-				d.st.RampDirection = "down"
-			} else if s.Brightness <= 10 {
-				d.st.RampDirection = "up"
-			}
-			d.mu.Unlock()
-			d.o.OnChange()
-		case "hold_tick":
-			d.mu.RLock()
-			dir := d.st.RampDirection
-			d.mu.RUnlock()
-
-			delta := int32(5)
-			if dir == "down" {
-				delta = -5
-			}
-			newB, err := d.opStep(delta)
-			if err == nil {
-				d.mu.Lock()
-				if newB >= 90 {
-					d.st.RampDirection = "down"
-				} else if newB <= 10 {
-					d.st.RampDirection = "up"
-				}
-				d.mu.Unlock()
-			}
-		case "hold_release":
-			d.mu.Lock()
-			curB := d.st.Brightness
-			if curB >= 90 {
-				d.st.RampDirection = "down"
-			} else if curB <= 10 {
-				d.st.RampDirection = "up"
-			} else {
-				if d.st.RampDirection == "up" {
-					d.st.RampDirection = "down"
-				} else {
-					d.st.RampDirection = "up"
-				}
-			}
-			d.mu.Unlock()
-			d.o.OnChange()
-		}
-	})
 }
 
 // scheduleSave debounces runtime-state (on/brightness) writes.

@@ -35,8 +35,12 @@ func (d *Daemon) exec(fn func() error) error {
 func (d *Daemon) opSetOn(on bool) error {
 	s := d.snapshot()
 	b := s.Brightness
-	if on && s.DefaultOn > 0 {
-		b = s.DefaultOn
+	if on && !s.On {
+		if s.DefaultOn > 0 {
+			b = s.DefaultOn
+		} else if b < s.MinOn {
+			b = s.MinOn
+		}
 	}
 	d.mutate(func(s *state) { s.On = on; s.Brightness = b })
 	err := d.applyFaded(s.FadeMs)
@@ -119,7 +123,7 @@ func toU32(v dbus.Variant) (uint32, bool) {
 func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 	cur := d.snapshot()
 	ns, on, br := cur.Settings, cur.On, cur.Brightness
-	var cfgChanged, outChanged, rtChanged bool
+	var cfgChanged, outChanged, rtChanged, explicitBr bool
 
 	for k, v := range in {
 		switch k {
@@ -140,7 +144,7 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 			if !ok || x < 1 || x > 100 {
 				return invalid("Brightness must be 1..100")
 			}
-			br, rtChanged, outChanged = x, true, true
+			br, explicitBr, rtChanged, outChanged = x, true, true, true
 		case "MinBrightnessStep", "MaxBrightnessStep":
 			x, ok := toU32(v)
 			if !ok || x < 1 || x > 1024 {
@@ -177,18 +181,27 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 				return invalid("DefaultOnBrightness must be 0..100")
 			}
 			ns.DefaultOn, cfgChanged = x, true
-		case "ListenButton":
-			b, ok := v.Value().(bool)
-			if !ok {
-				return invalid("ListenButton must be boolean")
+		case "MinOnBrightness":
+			x, ok := toU32(v)
+			if !ok || x < 1 || x > 100 {
+				return invalid("MinOnBrightness must be 1..100")
 			}
-			ns.ListenButton, cfgChanged = b, true
+			ns.MinOn, cfgChanged = x, true
 		default:
 			return invalid("unknown or read-only property %q", k)
 		}
 	}
 	if ns.MinStep > ns.MaxStep {
 		return invalid("MinBrightnessStep (%d) must be <= MaxBrightnessStep (%d)", ns.MinStep, ns.MaxStep)
+	}
+	if on && !cur.On && !explicitBr {
+		if ns.DefaultOn > 0 {
+			br = ns.DefaultOn
+			rtChanged = true
+		} else if br < ns.MinOn {
+			br = ns.MinOn
+			rtChanged = true
+		}
 	}
 
 	d.mutate(func(s *state) { s.Settings, s.On, s.Brightness = ns, on, br })
@@ -217,8 +230,7 @@ func (d *Daemon) Snapshot() map[string]dbus.Variant {
 		"FadeMs":              dbus.MakeVariant(s.FadeMs),
 		"PowerOnBehavior":     dbus.MakeVariant(s.PowerOn),
 		"DefaultOnBrightness": dbus.MakeVariant(s.DefaultOn),
-		"ListenButton":        dbus.MakeVariant(s.ListenButton),
-		"RampDirection":       dbus.MakeVariant(s.RampDirection),
+		"MinOnBrightness":     dbus.MakeVariant(s.MinOn),
 		"RawConductionStep":   dbus.MakeVariant(s.RawStep),
 		"RelayClosed":         dbus.MakeVariant(s.RelayClosed),
 		"DspRunning":          dbus.MakeVariant(s.DspRunning),
@@ -230,5 +242,8 @@ func (d *Daemon) Snapshot() map[string]dbus.Variant {
 	}
 }
 
-// PollNow forces a telemetry cycle (used by tests).
-func (d *Daemon) PollNow() { _ = d.do(d.poll) }
+// PollNow forces a full telemetry cycle (used by tests).
+func (d *Daemon) PollNow() { _ = d.do(d.pollOnce) }
+
+// PollTick advances one 1-second slot of the staggered runtime polling schedule (used by tests).
+func (d *Daemon) PollTick() { _ = d.do(d.poll) }

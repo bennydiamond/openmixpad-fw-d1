@@ -1,0 +1,246 @@
+# MixPad D1 Web Console, WebSocket/REST API & Home Assistant Integration Roadmap
+
+This document specifies the production HTTP/WebSocket/SSE server (**`mixpad_webd`**) running on the Orvibo MixPad D1 (`:80` and `:8080`), its complete WebSocket and REST API contract, and the architecture for integrating the device with **Home Assistant**, **Music Assistant**, and **Grafana / Prometheus / Loki**.
+
+---
+
+## 1. `mixpad_webd` Architecture Overview
+
+- **Binary**: `/oem/mixpad_webd` (compiled from [`src/go/mixpad/cmd/mixpad_webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_webd/main.go) and [`src/go/mixpad/internal/webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/webd/server.go))
+- **Listeners**:
+  - `:8080` (always active)
+  - `:80` (active in Wi-Fi Station mode; gracefully yielded to `mixpad_portal` during Wi-Fi Recovery SoftAP mode via [`services/wifi_failover.sh`](file:///home/bennyboy/dev/mixpad_rea/services/wifi_failover.sh))
+  - `:8443` (optional HTTPS/TLS listener when `-tls-cert` and `-tls-key` are supplied)
+- **Webroot & Asset Serving**:
+  - Hybrid static filesystem: serves files from `/oem/www` (`-webroot /oem/www`) first if present on disk, and falls back transparently to the compiled-in `embed.FS` ([`internal/webd/static/index.html`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/webd/static/index.html)).
+  - Supports SHA-256 `ETag` conditional caching (`304 Not Modified`) and transparent `gzip` compression for HTML, JSON, JS, CSS, and text responses.
+- **System Bus & Hardware Integration**:
+  - Subscribes to System D-Bus signals on `org.mixpad.DimmerCoordinator`, `org.mixpad.Dimmer`, `org.mixpad.Button`, and `org.mixpad.Config`.
+  - Reads hardware sysfs sensors directly:
+    - **Sensortek STK3311-X Ambient Light Sensor**: `/sys/class/sensor_class/light_value` (16-bit raw ADC count at Gain $\times 64 \rightarrow 0.100\text{ lx/count}$).
+    - **Rockchip PX30/RK3326 TSADC Thermal Zones**: `/sys/class/thermal/thermal_zone0/temp` (`soc_temp_c`) and `thermal_zone1/temp` (`gpu_temp_c`).
+    - **Broadchip BCT3220 LCD Backlight**: `/sys/class/backlight/backlight/{brightness,actual_brightness,max_brightness,bl_power}`.
+    - **Realtek RTL8723DS Wi-Fi Telemetry**: `/proc/net/wireless`, `wpa_cli -i wlan0 signal_poll`, and `/sys/class/net/wlan0/address`.
+  - Structured access and error logging to `LOG_DAEMON` (`mixpad_webd` tag) respecting `syslog.max_severity`.
+
+---
+
+## 2. Bi-Directional WebSocket API (`ws://<host>/api/ws`)
+
+For custom Home Assistant integrations (`custom_components/mixpad_d1`) and the dynamic Web Console, **WebSocket (`/api/ws`)** is the primary transport. A single persistent RFC 6455 connection provides both **zero-latency server push** and **id-correlated RPC commands**.
+
+### 2.1 Server $\rightarrow$ Client Push Frames (`wsOpText`)
+
+Immediately upon connection, the server sends a full `state` message, followed by real-time delta events whenever hardware or configuration state changes (plus a periodic `sensors` frame every 5 seconds and RFC 6455 `Ping` heartbeats every 30 seconds):
+
+```json
+{
+  "type": "state",
+  "data": {
+    "dimmer": { "...": "..." },
+    "button": { "...": "..." },
+    "display": { "...": "..." },
+    "sensors": { "...": "..." },
+    "config": { "...": "..." },
+    "system": { "...": "..." }
+  }
+}
+```
+
+| Event `type` | Trigger | Example `data` Payload |
+| :--- | :--- | :--- |
+| **`state`** | Initial WebSocket connect | Complete state dictionary (`dimmer`, `button`, `display`, `sensors`, `config`, `system`). |
+| **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118, "PowerWatts": 42, "RawConductionStep": 768, "RelayClosed": true }` |
+| **`button`** | `org.mixpad.Button.Action` / `StateChanged` | `{"Pressed": false, "LastGesture": "single_click", "DurationMs": 135, "last_gesture": "single_click", "last_duration_ms": 135}` |
+| **`display`** | `org.mixpad.Config.NamespaceChanged("display")` | `{"state": "ON", "powered": true, "brightness": 80, "brightness_255": 204, "bl_power": 0, "auto_brightness": true, "night_mode_enabled": false}` |
+| **`sensors`** | Every 5 seconds | Full normalized hardware telemetry (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
+| **`config`** | `org.mixpad.Config.NamespaceChanged` | `{"namespace": "dimmer", "settings": {"mode": "dimmer", "curve": "logarithmic", ...}}` |
+| **`fault`** | `org.mixpad.Dimmer.HardwareFault` | `{"alarm_raw": 1, "alarm_status": "over_current"}` |
+
+### 2.2 Client $\rightarrow$ Server RPC Commands (`wsOpText`)
+
+Clients send JSON command objects with an optional `id` (echoed back in the `"type": "result"` response):
+
+```json
+// 1. Control Dimmer (Home Assistant Light Entity style)
+{ "id": 1, "cmd": "dimmer", "state": "ON", "brightness": 75, "mode": "dimmer", "curve": "logarithmic" }
+// or 0..255 brightness scale:
+{ "id": 2, "cmd": "dimmer", "state": "ON", "brightness_255": 191 }
+// or action style:
+{ "id": 3, "cmd": "dimmer", "action": "toggle" }
+{ "id": 4, "cmd": "dimmer", "action": "step", "delta": -10 }
+
+// 2. Control LCD Display Backlight & Screen Orchestrator
+{ "id": 5, "cmd": "display", "state": "ON", "brightness": 80, "auto_brightness": true, "command": "DEFAULT" }
+
+// 3. Update or Reset Persistent Config Namespace (/userdata/cfg/<ns>.conf)
+{ "id": 6, "cmd": "config.set", "namespace": "syslog", "settings": { "enabled": "true", "server": "192.168.1.10", "max_severity": "info" } }
+{ "id": 7, "cmd": "config.reset", "namespace": "dimmer" }
+
+// 4. Send Screen Orchestrator Command (/tmp/mixpad_screen.sock)
+{ "id": 8, "cmd": "screen", "command": "DIMMER 15" }
+
+// 5. Query Snapshots / Heartbeat
+{ "id": 9, "cmd": "get_state" }
+{ "id": 10, "cmd": "get_sensors" }
+{ "id": 11, "cmd": "ping" }
+```
+
+**RPC Response Format**:
+```json
+{
+  "id": 1,
+  "type": "result",
+  "ok": true,
+  "result": { "state": "ON", "powered": true, "brightness": 75, "brightness_255": 191 }
+}
+```
+
+---
+
+## 3. HTTP REST & Telemetry Endpoints
+
+| Method & Path | Description |
+| :--- | :--- |
+| `GET /api/info` (or `/api/device`) | Device discovery manifest (`device_id`, `hostname`, `manufacturer`, `model`, `mac_addr`, `ip_addr`, `ssid`, `capabilities`, `endpoints`). |
+| `GET /api/sensors` | Normalized SI + raw hardware sensor readings (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
+| `GET /api/state` | Unified state snapshot across all D-Bus daemons and hardware sensors. |
+| `GET /api/dimmer` | Current dimmer light entity state + `power_meter` telemetry. |
+| `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness":75}` or `brightness_255`) or action payload. |
+| `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
+| `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.conf` settings. |
+| `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..100` or `brightness_255`), `auto_brightness`, `night_mode_enabled`, or `screen_command`. |
+| `GET /api/button` | Physical wall pushbutton state (`Pressed`, `LastGesture`) and gesture timing configuration. |
+| `POST /api/screen` | Send IPC command (`{"command": "DEFAULT" \| "DIMMER 15" \| "RECOVERY" \| "RELEASE_RECOVERY"}`) to `/tmp/mixpad_screen.sock`. |
+| `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
+| `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator`, `button`, `display`, `network`, `mqtt`, `syslog`). |
+| `POST \| PUT /api/config/<ns>` | Validate and persist key-value updates to `/userdata/cfg/<ns>.conf`. |
+| `POST /api/config/<ns>/reset` | Restore factory defaults for `<ns>.conf`. |
+| `GET /api/logs` | Query parsed syslog entries from `/var/log/messages` (`?limit=150&tag=mixpad_dimmerd&severity=info`). |
+| `GET /api/events` | Server-Sent Events (SSE) push stream (`event: state\|dimmer\|button\|display\|sensors\|config\|fault`). |
+| `GET /metrics` | Prometheus text exposition endpoint for Grafana Alloy / Prometheus scraping. |
+| `GET /healthz` | Lightweight JSON health check (`ok`, `uptime_sec`, `sse_clients`). |
+
+### Example `GET /api/sensors` Response
+```json
+{
+  "ambient_light": {
+    "available": true,
+    "category": "dim_ambient",
+    "illuminance_lux": 37.8,
+    "raw_adc": 378,
+    "unit": "lx"
+  },
+  "button": {
+    "last_duration_ms": 0,
+    "last_gesture": "none",
+    "press_count": 0,
+    "pressed": false
+  },
+  "display": {
+    "bl_power": 0,
+    "brightness": 80,
+    "brightness_255": 204,
+    "max_brightness": 255,
+    "powered": true,
+    "state": "ON"
+  },
+  "power_meter": {
+    "active_power_w": 0,
+    "alarm_raw": 0,
+    "alarm_status": "ok",
+    "conduction_pct": 0,
+    "conduction_step": 0,
+    "dsp_running": true,
+    "dsp_version": "2024-03-05:0x2A",
+    "estimated_current_a": 0,
+    "fault_active": false,
+    "relay_closed": false,
+    "voltage_v": 118
+  },
+  "system": {
+    "device_id": "mixpad_d1_001122123456",
+    "hostname": "mixpad-d1",
+    "ip_addr": "192.168.1.231",
+    "load_avg_1m": 1.07,
+    "load_avg_5m": 1.14,
+    "mac_addr": "00:11:22:12:34:56",
+    "mem_avail_mb": 408,
+    "mem_total_mb": 471,
+    "mem_used_pct": 13.3,
+    "ssid": "my-wifi-iot",
+    "uptime_sec": 169462,
+    "wifi_link_quality": 98,
+    "wifi_rssi_dbm": -55
+  },
+  "thermal": {
+    "gpu_temp_c": 49.6,
+    "soc_temp_c": 49.6,
+    "unit": "°C"
+  }
+}
+```
+
+---
+
+## 4. Future Roadmap: Multimedia, Voice Intercom & Bluetooth Proxy
+
+Because the MixPad D1 runs a full 64-bit Linux kernel with ALSA audio (`rk809` speaker + dual PDM MEMS microphones), BlueZ 5.64 + BlueALSA (`rtl8723ds` on `hci0`), and DRM graphics, the architecture is designed to expand beyond lighting/sensors into a multi-purpose room hub:
+
+```mermaid
+flowchart LR
+    subgraph MixPad ["MixPad D1 (Linux + Go Daemons)"]
+        DBUS["D-Bus Daemons<br/>(Dimmer, Button, Config)"] --> WEBD["mixpad_webd<br/>(REST + WebSocket /api/ws + Audio HTTP)"]
+        MIC["Dual PDM MEMS Mics + RK809 Speaker<br/>(ALSA hw:0,0 & hw:0,1)"] --> STREAM["WebRTC / RTSP (go2rtc)<br/>& Wyoming / SlimProto"]
+        BT["RTL8723DS Bluetooth<br/>(BlueZ + BlueALSA)"] -->|A2DP Sink PCM| WEBD
+        BT -->|BLE HCI / GATT| WEBD
+    end
+
+    subgraph HA ["Home Assistant & Music Assistant"]
+        CUSTOM["custom_components/mixpad_d1<br/>(Unified HA Integration)"]
+        MA["Music Assistant"]
+        WEBRTC["HA WebRTC / Intercom Card"]
+    end
+
+    WEBD <-->|WebSocket /api/ws<br/>Control, Sensors & BLE Proxy| CUSTOM
+    WEBD -->|GET /api/audio/a2dp.wav<br/>Live Radio Stream URL| MA
+    STREAM <-->|Two-Way Audio + Video Feed| WEBRTC
+    STREAM <-->|Media Player / Voice Assist| CUSTOM
+```
+
+### Planned Feature Modules
+
+1. **Custom Home Assistant Integration (`custom_components/mixpad_d1`)**:
+   - Connects to `ws://<host>/api/ws` and queries `GET /api/info` for automatic device discovery.
+   - Registers all core entities under one unified MixPad D1 device:
+     - `light.mixpad_dimmer` (brightness `0..255`, on/off, effect/curve selection)
+     - `light.mixpad_display` (LCD backlight brightness & power)
+     - `sensor.*` (Voltage `V`, Active Power `W`, Conduction `%`, Ambient Illuminance `lx`, SoC/GPU Temperature `°C`, Wi-Fi RSSI `dBm`)
+     - `binary_sensor.*` (Physical Button Pressed, Hardware Fault Alarm, Relay Closed)
+     - `event.mixpad_button` (`single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`)
+     - `select.*` & `number.*` (Dimmer Mode, Dimming Curve, Fade Duration, Night Mode)
+
+2. **`media_player` Entity (Speaker Playback for TTS, Chimes & Music Assistant)**:
+   - Hardware: RK809 Class-D speaker amplifier (`amixer sset 'Playback Path' 'SPK_HP'`, ALSA `hw:0,0`).
+   - Implementation:
+     - **Direct HTTP Playback (`POST /api/media/play`)**: Accepts a media/TTS URL or audio upload from Home Assistant and streams it to ALSA.
+     - **Synchronized Multi-Room Audio**: Run `squeezelite` (`SlimProto`) or `wyoming-satellite` on the MixPad so Music Assistant and Home Assistant see it as a native, low-latency synchronized speaker player.
+
+3. **Microphone Source & Two-Way Video/Audio Intercom**:
+   - Hardware: Dual PDM digital MEMS microphones (`hw:0,1`, channels 2 & 3 @ 16 kHz) + RK809 speaker + video/camera feed.
+   - Implementation:
+     - **`go2rtc` (WebRTC / RTSP)**: Home Assistant Core (2024.11+) integrates `go2rtc` natively. Running `go2rtc` (or Go RTSP/WebRTC streaming) on the MixPad bridges the ALSA PDM microphones, RK809 speaker, and video stream into a sub-200ms **Two-Way WebRTC Video Intercom** card in Home Assistant.
+     - **Wyoming Protocol**: Exposes the dual MEMS microphones (with `/oem/lib/libnearfespx.so` AEC/beamforming) to Home Assistant's **Assist** voice pipeline.
+
+4. **Bluetooth A2DP Sink $\rightarrow$ Music Assistant Radio Station**:
+   - Hardware: RTL8723DS Bluetooth (`hci0`) with `/usr/bin/bluealsa` (`--profile=a2dp-sink`).
+   - Implementation:
+     - A phone or tablet pairs to the MixPad D1 over Bluetooth and plays audio to the BlueALSA `a2dp-sink`.
+     - `mixpad_webd` captures the PCM stream from BlueALSA and serves it as a live chunked HTTP audio stream (`GET http://<ip>/api/audio/a2dp.wav` or `.flac`).
+     - **Music Assistant** adds `http://<ip>/api/audio/a2dp.wav` as a custom **Radio Station stream URL**, allowing Bluetooth audio sent to the wall switch to be broadcast across any speaker group in the home.
+
+5. **Bluetooth BLE Proxy for Home Assistant**:
+   - Hardware: RTL8723DS (`hci0` on `/dev/ttyS1`). Note: during Wi-Fi Recovery SoftAP mode, `mixpad_ble_improv` owns `hci0` exclusively via `/tmp/ble_recovery_lock`; in normal Station mode, `hci0` is free for BLE proxying.
+   - Implementation:
+     - The custom Home Assistant integration subclasses `habluetooth.BaseHaRemoteScanner` and `HaBluetoothConnector`, forwarding raw BLE advertisements and GATT connections over `/api/ws` binary/JSON WebSocket frames (or ESPHome port `:6053`).
+

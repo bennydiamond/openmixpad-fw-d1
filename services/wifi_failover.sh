@@ -108,6 +108,15 @@ start_station_mode() {
     /usr/sbin/wpa_supplicant -u -B -i wlan0 -c /userdata/cfg/wpa_supplicant.conf 2>/dev/null
     sleep 2
     /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &
+
+    # Ensure mixpad_webd is running on :80/:8080 in Station mode
+    if [ -x /oem/mixpad_webd ] && ! pidof mixpad_webd >/dev/null 2>&1; then
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n 0 /oem/mixpad_webd
+        ) >/dev/null 2>&1 &
+    fi
 }
 
 takeover_display_recovery() {
@@ -157,7 +166,9 @@ start_recovery_ap_mode() {
         rm -f /tmp/wifi_scan_cache.new
     fi
 
-    # Tear down station daemons with SIGKILL so dhcpcd cannot wipe AP IP
+    # Tear down station daemons with SIGKILL so dhcpcd cannot wipe AP IP,
+    # and release port 80 from mixpad_webd so mixpad_portal can bind it.
+    killall mixpad_webd 2>/dev/null
     killall -9 wpa_supplicant dhcpcd hostapd dnsmasq 2>/dev/null
     sleep 1
 

@@ -58,7 +58,8 @@ mixpad_rea/
 │   └── architecture/                  # System architecture specifications & guides
 │       ├── wifi_recovery_and_provisioning.md # SoftAP Failover, Captive Portal & Improv Wi-Fi BLE architecture
 │       ├── provisioning_and_hardening.md# SSH hardening, minimal rootfs & security setup
-│       └── dbus_daemons_and_ipc.md    # D-Bus IPC model, mixpad_dimmerd & mixpad_buttond specs
+│       ├── dbus_daemons_and_ipc.md    # D-Bus IPC model, mixpad_configd, mixpad_dimmerd, coordinator & buttond
+│       └── web_api_and_ha_integration.md # mixpad_webd Web Console, WebSocket/REST API & Home Assistant roadmap
 │
 ├── src/                               # Clean-room driver & software implementations
 │   ├── drivers/                       # Standalone peripheral drivers and CLI tools
@@ -78,10 +79,15 @@ mixpad_rea/
 │   │   ├── ember-host/                # Clean-room serialbus engine & protocol parser
 │   │   └── liborbdimmer/              # Dimmer curve mapping & compensation library
 │   │
-│   ├── go/                            # Go implementations
-│   │   └── mixpad_dimmer/             # Go PL7211 CLI and curve calculator
+│   ├── go/                            # Go D-Bus Daemons & Web Console (src/go/mixpad)
+│   │   ├── mixpad/cmd/mixpad_configd/            # Central CRC32/.bak config & rsyslog/hostname daemon (org.mixpad.Config)
+│   │   ├── mixpad/cmd/mixpad_dimmerd/            # PL7211 UART5 hardware adapter & telemetry daemon (org.mixpad.Dimmer)
+│   │   ├── mixpad/cmd/mixpad_dimmer_coordinator/ # Multi-source dimmer coordinator & button policy (org.mixpad.DimmerCoordinator)
+│   │   ├── mixpad/cmd/mixpad_buttond/            # Physical button gesture classifier & publisher (org.mixpad.Button)
+│   │   ├── mixpad/cmd/mixpad_webd/               # HTTP/WebSocket/SSE Web Console, REST API & Prometheus exporter (:80/:8080)
+│   │   └── mixpad/cmd/mixpad_dimmer/             # Go PL7211 CLI & D-Bus client
 │   │
-│   └── Makefile                       # Cross-compilation Makefile targeting glibc 2.29
+│   └── Makefile                       # Cross-compilation Makefile targeting glibc 2.29 & arm64 Go daemons
 │
 ├── services/                          # Production runtime scripts & overlays (/etc & /oem)
 │   ├── S01logging                     # BusyBox syslogd/klogd overlay sourcing /tmp/syslogd.env (/etc/init.d/S01logging)
@@ -141,9 +147,14 @@ make clean
 - **Tier 3 (Recovery Services)**: `mixpad_portal` (32 MB cap), `mixpad_ble_improv` (48 MB cap), `hostapd`, `dnsmasq` (`nice 0`, `oom_score_adj 0`).
 - **Tier 4 (Userland UI)**: `mixpad_drm_view` (`nice +10`, `oom_score_adj +400`, 64 MB cap, throttled to $\le 50\%$ of one CPU core via `/dev/cgroup/cpu/userland`).
 
-### 3. Front Button & Privacy Switch (`src/daemons/mixpad_btn_daemon`)
+### 3. Front Button & Privacy Switch (`mixpad_buttond` & `btn_listener.sh`)
 - Monitors `/dev/input/event3` (`gpio_keys`).
-- **Single Press**: Toggles dimmer on/off.
+- **Single / Double / Triple Click & Hold Ramping**: Published on System D-Bus (`org.mixpad.Button`) by `mixpad_buttond` and routed to `mixpad_dimmer_coordinator` (`org.mixpad.DimmerCoordinator`) and `mixpad_webd` WebSocket/SSE clients.
 - **7 Rapid Presses**: Immediately triggers emergency Wi-Fi failover SoftAP + Captive Portal + BLE Improv (`/tmp/wifi_force_ap`).
 - **30-Second Long Hold**: Initiates system emergency reboot (`sync; reboot -f`).
-- **Privacy Switch Slider**: Physical hardware mic/power disconnect reporting.
+
+### 4. Web Console, WebSocket/REST API & Home Assistant Integration (`mixpad_webd`)
+- Serves the modern interactive Web Console on `:80` (Station mode) and `:8080`, with hybrid disk override support (`/oem/www`), `ETag` conditional caching, and `gzip` compression.
+- **Bi-Directional WebSocket (`ws://<ip>/api/ws`)**: Real-time push stream (`state`, `dimmer`, `button`, `display`, `sensors`, `config`, `fault`) and zero-overhead JSON RPC commands (`dimmer`, `display`, `config.set`, `config.reset`, `screen`, `ping`).
+- **REST & Sensor Telemetry (`/api/info`, `/api/sensors`, `/api/dimmer`, `/api/display`, `/api/button`, `/api/config`, `/api/logs`, `/metrics`)**: Exposes PL7211 AC voltage/power/conduction/alarms, STK3311-X ambient light (`illuminance_lux`), RK3326 SoC/GPU thermal zones (`°C`), BCT3220 LCD backlight, and Wi-Fi RSSI for Home Assistant and Prometheus/Grafana.
+- **Future Multimedia, Voice Intercom & BLE Proxy Roadmap**: Designed to pair with a unified `custom_components/mixpad_d1` Home Assistant integration, `media_player` speaker output, two-way WebRTC video/audio intercom (`go2rtc` / Wyoming), Bluetooth A2DP sink $\rightarrow$ Music Assistant HTTP radio stream, and Bluetooth BLE proxy. See [`docs/architecture/web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md).

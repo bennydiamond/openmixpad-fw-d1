@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -11,10 +12,12 @@ import (
 )
 
 const (
-	syslogEnvPath     = "/tmp/syslogd.env"
-	syslogAppliedPath = "/tmp/syslogd.applied"
-	hostnameTmpPath   = "/tmp/hostname"
-	s01LoggingScript  = "/etc/init.d/S01logging"
+	syslogEnvPath       = "/tmp/syslogd.env"
+	syslogAppliedPath   = "/tmp/syslogd.applied"
+	hostnameTmpPath     = "/tmp/hostname"
+	s01LoggingScript    = "/etc/init.d/S01logging"
+	backlightBrightPath = "/sys/class/backlight/backlight/brightness"
+	backlightPowerPath  = "/sys/class/backlight/backlight/bl_power"
 )
 
 // BuildSyslogdArgs constructs the BusyBox syslogd command-line flags from the
@@ -50,6 +53,9 @@ func (d *Daemon) applySystemSettings() {
 	all := d.GetAllNamespaces()
 	hostname := strings.TrimSpace(all["network"]["hostname"])
 	syslogCfg := all["syslog"]
+	displayCfg := all["display"]
+
+	d.applyDisplayBacklight(displayCfg)
 
 	if hostname != "" {
 		if cur, err := os.Hostname(); err != nil || cur != hostname {
@@ -77,6 +83,26 @@ func (d *Daemon) applySystemSettings() {
 			d.o.Log.Printf("warning: restart syslogd failed: %v", err)
 		} else {
 			d.o.Log.Printf("notice: syslogd updated (%s, hostname=%s)", args, hostname)
+		}
+	}
+}
+
+func (d *Daemon) applyDisplayBacklight(displayCfg map[string]string) {
+	if displayCfg == nil {
+		return
+	}
+	pct, err := strconv.Atoi(strings.TrimSpace(displayCfg["brightness"]))
+	if err != nil || pct < 0 || pct > 100 {
+		return
+	}
+	raw := (pct*255 + 50) / 100
+	if _, err := os.Stat(backlightBrightPath); err == nil {
+		if raw == 0 {
+			_ = os.WriteFile(backlightBrightPath, []byte("0\n"), 0644)
+			_ = os.WriteFile(backlightPowerPath, []byte("4\n"), 0644)
+		} else {
+			_ = os.WriteFile(backlightPowerPath, []byte("0\n"), 0644)
+			_ = os.WriteFile(backlightBrightPath, []byte(fmt.Sprintf("%d\n", raw)), 0644)
 		}
 	}
 }

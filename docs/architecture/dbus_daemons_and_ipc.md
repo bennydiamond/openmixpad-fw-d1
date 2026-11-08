@@ -368,7 +368,8 @@ The dimmer hardware adapter starts in `system_init.sh` (core), not `user_service
 | `mixpad_dimmerd` | `/oem/system_init.sh`, after the `GPIO 104` export and before `user_services.sh` | **1** (hardware) | `-10` / `-800` | root (not throttled) | `ulimit -v 32768` | Supervisor loop, 2 s back-off |
 | `mixpad_dimmer_coordinator` | `/oem/user_services.sh`, before buttond | **3** | `0` / `0` | root | Go heap limit | Supervisor loop, 2 s back-off |
 | `mixpad_buttond` | `/oem/user_services.sh`, after coordinator | **3** | `0` / `0` | root | Go heap limit | Supervisor loop, 2 s back-off |
-| Future consumers (MQTT bridge, HTTP API, GUI) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | per daemon | Supervisor loop |
+| `mixpad_webd` | `/oem/user_services.sh` (Station mode `:80` & `:8080`) | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | Go heap limit | Supervisor loop, 2 s back-off |
+| Future consumers (WebRTC/go2rtc, Wyoming, BLE proxy) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | per daemon | Supervisor loop |
 
 ```mermaid
 sequenceDiagram
@@ -648,7 +649,8 @@ gdbus call --system --dest org.mixpad.Config \
 | 4 | Self-healing: adopt on restart, brownout re-upload | `kill` the daemon → light stays at its level; `ResetChip` → recovers and restores previous step |
 | 5 | `mixpad_buttond` gesture publisher + coordinator gesture policy and status API | Integration test verifies click/hold actions, coordinator status, and `ListenButton=false` while buttond continues publishing |
 | 6 | Boot wiring for all three daemons and system D-Bus policy deployment via OverlayFS | Reboot → all three names owned; coordinator reports source availability; Layer 1 7-press and 30 s hold still work |
-| 7 | Documentation sync: `provisioning_and_hardening.md` §5.3/§5.4, `skills/mixpad-os/SKILL.md`, `README.md` | Manual review |
+| 7 | `mixpad_webd` Web Console, WebSocket (`/api/ws`), REST/Sensors API (`/api/sensors`, `/api/dimmer`, `/api/display`, `/api/config`), and Prometheus `/metrics` | `http://192.168.1.231/` and `/api/ws` verified live; see [`web_api_and_ha_integration.md`](file:///home/bennyboy/dev/mixpad_rea/docs/architecture/web_api_and_ha_integration.md) |
+| 8 | Documentation sync: `provisioning_and_hardening.md` §5.3/§5.4, `web_api_and_ha_integration.md`, `skills/mixpad-os/SKILL.md`, `README.md` | Manual review |
 
 ### Open Questions
 1. **Default `Mode`**: `"switch"` is the safe default for unknown loads. Should a freshly provisioned device default to `"dimmer"` instead?

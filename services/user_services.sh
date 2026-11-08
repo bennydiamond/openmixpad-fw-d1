@@ -52,11 +52,19 @@ start_user_services() {
         ) >/dev/null 2>&1 &
     fi
 
-    # Additional user-facing services (e.g. local dimmer UI / Home Assistant agent) go here
+    # 4. Web Control & Configuration Daemon (HTTP/SSE on :80 and :8080, Tier 3: nice 0, OOM 0)
+    if [ -x /oem/mixpad_webd ]; then
+        killall mixpad_webd 2>/dev/null
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n 0 /oem/mixpad_webd
+        ) >/dev/null 2>&1 &
+    fi
 }
 
 stop_user_services() {
-    killall mixpad_dimmer_coordinator mixpad_buttond mixpad_drm_view 2>/dev/null
+    killall mixpad_webd mixpad_dimmer_coordinator mixpad_buttond mixpad_drm_view 2>/dev/null
 }
 
 case "$1" in

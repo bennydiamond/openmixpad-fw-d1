@@ -1,0 +1,1723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MixPad D1 — Control &amp; Configuration Console</title>
+<style>
+  :root {
+    --bg-base: #090d16;
+    --bg-card: rgba(17, 24, 39, 0.82);
+    --bg-card-hover: rgba(24, 33, 52, 0.92);
+    --bg-input: rgba(10, 15, 28, 0.85);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-focus: rgba(56, 189, 248, 0.55);
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    --accent: #38bdf8;
+    --accent-glow: rgba(56, 189, 248, 0.25);
+    --warm: #f59e0b;
+    --warm-glow: rgba(245, 158, 11, 0.32);
+    --success: #10b981;
+    --danger: #ef4444;
+    --warning: #f59e0b;
+    --radius-lg: 18px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at 15% 0%, #172554 0%, #090d16 48%, #050811 100%);
+    color: var(--text-primary);
+    min-height: 100vh;
+    line-height: 1.5;
+    padding-bottom: 48px;
+  }
+
+  /* Header Bar */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    background: rgba(9, 13, 22, 0.82);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+  }
+
+  .header-inner {
+    max-width: 1320px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 16px;
+    color: #fff;
+    box-shadow: 0 4px 16px rgba(37, 99, 235, 0.4);
+  }
+
+  .brand-title {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .brand-sub {
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .status-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+
+  .pill .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-muted);
+  }
+
+  .pill.live .dot {
+    background: var(--success);
+    box-shadow: 0 0 8px var(--success);
+  }
+
+  .pill.warn .dot {
+    background: var(--warning);
+    box-shadow: 0 0 8px var(--warning);
+  }
+
+  .pill.err .dot {
+    background: var(--danger);
+    box-shadow: 0 0 8px var(--danger);
+  }
+
+  /* Layout Container */
+  .container {
+    max-width: 1320px;
+    margin: 24px auto 0;
+    padding: 0 20px;
+    display: grid;
+    grid-template-columns: 420px 1fr;
+    gap: 22px;
+    align-items: start;
+  }
+
+  @media (max-width: 980px) {
+    .container {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 22px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(12px);
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+    gap: 10px;
+  }
+
+  .card-title {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-subtitle {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+  }
+
+  /* Hero Dimmer Orb & Controls */
+  .dimmer-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 0 18px;
+  }
+
+  .orb-wrapper {
+    position: relative;
+    width: 196px;
+    height: 196px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 18px;
+  }
+
+  .orb-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-225deg);
+  }
+
+  .orb-track {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.07);
+    stroke-width: 10;
+    stroke-linecap: round;
+  }
+
+  .orb-progress {
+    fill: none;
+    stroke: url(#orbGrad);
+    stroke-width: 10;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.15s ease-out;
+  }
+
+  .power-btn {
+    width: 136px;
+    height: 136px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: radial-gradient(circle at 35% 30%, #1e293b, #0f172a);
+    color: var(--text-primary);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: all 0.22s ease;
+    box-shadow: inset 0 2px 6px rgba(255,255,255,0.06), 0 8px 24px rgba(0,0,0,0.45);
+    user-select: none;
+  }
+
+  .power-btn:hover {
+    transform: scale(1.02);
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  .power-btn:active {
+    transform: scale(0.97);
+  }
+
+  .power-btn.on {
+    border-color: rgba(245, 158, 11, 0.65);
+    background: radial-gradient(circle at 35% 30%, rgba(245, 158, 11, 0.32), rgba(30, 41, 59, 0.95));
+    box-shadow: 0 0 38px var(--warm-glow), inset 0 2px 10px rgba(245, 158, 11, 0.28);
+  }
+
+  .power-pct {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+
+  .power-state-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
+  }
+
+  .power-btn.on .power-state-label {
+    color: #fbbf24;
+  }
+
+  /* Slider & Presets */
+  .slider-block {
+    width: 100%;
+    margin-top: 4px;
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .step-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .step-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  input[type="range"].bright-slider {
+    flex: 1;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #1e293b 0%, #f59e0b 100%);
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type="range"].bright-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid #f59e0b;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    cursor: grab;
+  }
+
+  .preset-row {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  .preset-chip {
+    padding: 7px 0;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .preset-chip:hover, .preset-chip.active {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fbbf24;
+  }
+
+  /* Telemetry Grid */
+  .telemetry-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 18px;
+    width: 100%;
+  }
+
+  .metric-box {
+    background: rgba(10, 15, 28, 0.65);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 11px 13px;
+  }
+
+  .metric-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .metric-value {
+    font-size: 18px;
+    font-weight: 700;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .metric-sub {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+  }
+
+  /* Navigation Tabs */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+
+  .tab-btn {
+    padding: 8px 15px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .tab-btn:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .tab-btn.active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: var(--accent);
+  }
+
+  .tab-panel {
+    display: none;
+  }
+
+  .tab-panel.active {
+    display: block;
+  }
+
+  /* Forms */
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .field label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .field label span.hint {
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  .field input[type="text"],
+  .field input[type="number"],
+  .field input[type="time"],
+  .field select {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 12px;
+    color: var(--text-primary);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  .field input:focus,
+  .field select:focus {
+    border-color: var(--border-focus);
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 13px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+
+  .toggle-row .toggle-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .toggle-row .toggle-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+
+  .switch-slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    transition: 0.2s;
+  }
+
+  .switch-slider:before {
+    position: absolute;
+    content: "";
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    bottom: 3px;
+    background: #fff;
+    border-radius: 50%;
+    transition: 0.2s;
+  }
+
+  .switch input:checked + .switch-slider {
+    background: var(--accent);
+  }
+
+  .switch input:checked + .switch-slider:before {
+    transform: translateX(20px);
+  }
+
+  .actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .btn {
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    border-color: rgba(56, 189, 248, 0.4);
+    color: #fff;
+  }
+
+  .btn-primary:hover {
+    filter: brightness(1.1);
+  }
+
+  .btn-secondary {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+  }
+
+  .btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .btn-danger {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+  }
+
+  .btn-danger:hover {
+    background: rgba(239, 68, 68, 0.24);
+  }
+
+  /* Curve Preview SVG Box */
+  .curve-box {
+    margin-top: 16px;
+    background: rgba(10, 15, 28, 0.72);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px;
+  }
+
+  .curve-svg {
+    width: 100%;
+    height: 150px;
+    display: block;
+  }
+
+  /* Log Table */
+  .log-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .log-controls select,
+  .log-controls input {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 7px 11px;
+    color: var(--text-primary);
+    font-size: 12px;
+  }
+
+  .log-viewer {
+    background: #060911;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    max-height: 440px;
+    overflow-y: auto;
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 12px;
+  }
+
+  .log-row {
+    display: grid;
+    grid-template-columns: 118px 82px 175px 1fr;
+    gap: 10px;
+    padding: 6px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    align-items: baseline;
+  }
+
+  @media (max-width: 720px) {
+    .log-row {
+      grid-template-columns: 1fr;
+      gap: 2px;
+    }
+  }
+
+  .log-row:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .log-ts { color: var(--text-muted); }
+  .log-tag { color: #38bdf8; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .log-msg { color: #e2e8f0; word-break: break-word; }
+
+  .sev-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    text-align: center;
+  }
+
+  .sev-emerg, .sev-alert, .sev-crit { background: rgba(239, 68, 68, 0.28); color: #fca5a5; border: 1px solid rgba(239,68,68,0.5); }
+  .sev-err { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+  .sev-warning, .sev-warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+  .sev-notice { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+  .sev-info { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+  .sev-debug { background: rgba(100, 116, 139, 0.12); color: #64748b; }
+
+  /* Toast notification */
+  #toast {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    padding: 11px 18px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid var(--border-focus);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    transform: translateY(80px);
+    opacity: 0;
+    transition: all 0.22s ease;
+    z-index: 100;
+  }
+
+  #toast.show {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  #toast.error {
+    border-color: var(--danger);
+    color: #fca5a5;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-badge">D1</div>
+      <div>
+        <div class="brand-title" id="hdrHostname">mixpad-d1</div>
+        <div class="brand-sub">
+          <span id="hdrNetwork">Wi-Fi Connected</span>
+          <span>•</span>
+          <span id="hdrUptime">Uptime --</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="status-pills">
+      <div class="pill live" id="pillSSE"><span class="dot"></span><span id="pillSSEText">Live SSE</span></div>
+      <div class="pill live" id="pillDSP"><span class="dot"></span><span id="pillDSPText">PL7211 Ready</span></div>
+      <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
+      <div class="pill" id="pillMem">RAM -- MB</div>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <!-- LEFT COLUMN: Live Dimmer Control & Hardware Telemetry -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Live Load Dimmer Control</div>
+        <div class="card-subtitle" id="subModeCurve">Mode: dimmer • Curve: logarithmic</div>
+      </div>
+      <span class="pill" id="pillRelay">Relay OPEN</span>
+    </div>
+
+    <div class="dimmer-hero">
+      <div class="orb-wrapper">
+        <svg class="orb-svg" viewBox="0 0 200 200">
+          <defs>
+            <linearGradient id="orbGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#38bdf8"/>
+              <stop offset="100%" stop-color="#f59e0b"/>
+            </linearGradient>
+          </defs>
+          <circle class="orb-track" cx="100" cy="100" r="84" stroke-dasharray="396 528" />
+          <circle class="orb-progress" id="orbArc" cx="100" cy="100" r="84" stroke-dasharray="396 528" stroke-dashoffset="396" />
+        </svg>
+        <button class="power-btn" id="btnPowerToggle" title="Click to toggle ON/OFF">
+          <div class="power-pct" id="lblBrightnessPct">0%</div>
+          <div class="power-state-label" id="lblPowerState">OFF</div>
+        </button>
+      </div>
+
+      <div class="slider-block">
+        <div class="slider-row">
+          <button class="step-btn" onclick="stepBrightness(-5)" title="Step -5%">−</button>
+          <input type="range" min="1" max="100" value="50" class="bright-slider" id="sliderBrightness" />
+          <button class="step-btn" onclick="stepBrightness(5)" title="Step +5%">+</button>
+        </div>
+
+        <div class="preset-row">
+          <button class="preset-chip" onclick="setBrightness(1)">1%</button>
+          <button class="preset-chip" onclick="setBrightness(10)">10%</button>
+          <button class="preset-chip" onclick="setBrightness(25)">25%</button>
+          <button class="preset-chip" onclick="setBrightness(50)">50%</button>
+          <button class="preset-chip" onclick="setBrightness(75)">75%</button>
+          <button class="preset-chip" onclick="setBrightness(100)">100%</button>
+        </div>
+      </div>
+
+      <div class="telemetry-grid">
+        <div class="metric-box">
+          <div class="metric-label">AC Line Voltage</div>
+          <div class="metric-value" id="valVoltage">-- V</div>
+          <div class="metric-sub" id="valAlarmStatus">Alarm: ok</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Active Power</div>
+          <div class="metric-value" id="valPower">-- W</div>
+          <div class="metric-sub" id="valDspVer">DSP --</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Phase Conduction</div>
+          <div class="metric-value" id="valConduction">0 / 1024</div>
+          <div class="metric-sub" id="valConductionPct">0.0% conduction</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Wall Pushbutton</div>
+          <div class="metric-value" id="valLastGesture">idle</div>
+          <div class="metric-sub" id="valRampDir">Ramp: up</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Ambient Light (STK3311)</div>
+          <div class="metric-value" id="valAmbientLux">-- lx</div>
+          <div class="metric-sub" id="valAmbientCat">ADC: --</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">SoC Thermal &amp; Wi-Fi</div>
+          <div class="metric-value" id="valThermal">-- °C</div>
+          <div class="metric-sub" id="valWifiRssi">RSSI: -- dBm</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions-bar">
+      <button class="btn btn-secondary" onclick="sendDimmerAction({action:'on'})">Turn ON</button>
+      <button class="btn btn-secondary" onclick="sendDimmerAction({action:'off'})">Turn OFF</button>
+      <button class="btn btn-danger" onclick="resetChip()">Reset PL7211 Chip</button>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: Configuration Studio & Live Syslog -->
+  <section class="card">
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('dimmer')">Dimmer &amp; Curve</button>
+      <button class="tab-btn" onclick="switchTab('button')">Button Timing</button>
+      <button class="tab-btn" onclick="switchTab('display')">LCD &amp; Night Mode</button>
+      <button class="tab-btn" onclick="switchTab('syslog')">Hostname &amp; rsyslog</button>
+      <button class="tab-btn" onclick="switchTab('logs')">Live Syslog</button>
+      <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
+    </div>
+
+    <!-- TAB 1: Dimmer & Coordinator Settings -->
+    <div class="tab-panel active" id="tab-dimmer">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Dimmer &amp; Coordinator Parameters</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/dimmer.conf</code> &amp; <code>coordinator.conf</code>)</div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>Operating Mode <span class="hint">dimmer | switch</span></label>
+          <select id="cfg_dimmer_mode" onchange="drawCurvePreview()">
+            <option value="dimmer">Dimmer (Continuous Phase-Cut)</option>
+            <option value="switch">Switch (Full-Sine Relay ON/OFF)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Dimming Curve <span class="hint">5 curves</span></label>
+          <select id="cfg_dimmer_curve" onchange="drawCurvePreview()">
+            <option value="logarithmic">Logarithmic (CIE Perceptual)</option>
+            <option value="linear">Linear</option>
+            <option value="square">Square (Quadratic LED)</option>
+            <option value="scurve">S-Curve (Smooth Ends)</option>
+            <option value="exponential">Exponential</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Min Conduction Step <span class="hint">1..1023</span></label>
+          <input type="number" id="cfg_dimmer_min_step" min="1" max="1023" value="150" oninput="drawCurvePreview()" />
+        </div>
+
+        <div class="field">
+          <label>Max Conduction Step <span class="hint">2..1024</span></label>
+          <input type="number" id="cfg_dimmer_max_step" min="2" max="1024" value="1024" oninput="drawCurvePreview()" />
+        </div>
+
+        <div class="field">
+          <label>Min Turn-On Brightness Floor (%) <span class="hint">1..100%</span></label>
+          <input type="number" id="cfg_dimmer_min_on" min="1" max="100" value="10" />
+        </div>
+
+        <div class="field">
+          <label>Default ON Brightness (%) <span class="hint">0 = restore last</span></label>
+          <input type="number" id="cfg_dimmer_default_on" min="0" max="100" value="0" />
+        </div>
+
+        <div class="field">
+          <label>Power-On Behavior <span class="hint">after AC outage</span></label>
+          <select id="cfg_dimmer_power_on">
+            <option value="restore">Restore Previous State</option>
+            <option value="off">Always Stay OFF</option>
+            <option value="on">Always Turn ON</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Soft Fade Duration (ms) <span class="hint">0..5000 ms</span></label>
+          <input type="number" id="cfg_dimmer_fade_ms" min="0" max="5000" step="50" value="350" />
+        </div>
+      </div>
+
+      <div style="margin-top: 14px;">
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-title">Physical Wall Button Controls Dimmer (<code>ListenButton</code>)</div>
+            <div class="toggle-desc">When disabled, <code>mixpad_buttond</code> still broadcasts gestures on D-Bus without toggling the local load.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_coord_listen_button" checked />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="curve-box">
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-secondary); margin-bottom:6px;">
+          <span>Live Phase-Cut Transfer Curve Preview (1%–100% → Conduction Step)</span>
+          <span id="curvePointLabel">Current: --</span>
+        </div>
+        <svg class="curve-svg" id="curveSvg" viewBox="0 0 500 140" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn btn-secondary" onclick="resetNamespace('dimmer')">Reset Dimmer Defaults</button>
+        <button class="btn btn-primary" onclick="saveDimmerAndCoord()">Save Dimmer &amp; Coordinator Settings</button>
+      </div>
+    </div>
+
+    <!-- TAB 2: Physical Button Timing -->
+    <div class="tab-panel" id="tab-button">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Physical Pushbutton Gesture Classifier</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/button.conf</code>) • Layer-1 7x AP &amp; 30s Reboot failsafes remain independent</div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>Multi-Click Window (ms) <span class="hint">150..800 ms</span></label>
+          <input type="number" id="cfg_btn_click_timeout_ms" min="150" max="800" step="10" value="350" />
+        </div>
+
+        <div class="field">
+          <label>Hold Detection Threshold (ms) <span class="hint">250..1500 ms</span></label>
+          <input type="number" id="cfg_btn_hold_threshold_ms" min="250" max="1500" step="10" value="450" />
+        </div>
+
+        <div class="field">
+          <label>Hold Ramp Tick Interval (ms) <span class="hint">40..1000 ms</span></label>
+          <input type="number" id="cfg_btn_hold_tick_ms" min="40" max="1000" step="10" value="200" />
+        </div>
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn btn-secondary" onclick="resetNamespace('button')">Reset Button Defaults</button>
+        <button class="btn btn-primary" onclick="saveButtonConfig()">Save Button Settings</button>
+      </div>
+    </div>
+
+    <!-- TAB 3: Display & Night Mode -->
+    <div class="tab-panel" id="tab-display">
+      <div class="card-header">
+        <div>
+          <div class="card-title">LCD Backlight, Night Mode &amp; Screen Orchestrator</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/display.conf</code>) &amp; <code>/sys/class/backlight/backlight</code></div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>LCD Backlight Brightness (%) <span class="hint" id="lblDispBrightVal">80%</span></label>
+          <input type="range" id="cfg_disp_brightness" min="0" max="100" value="80" class="bright-slider"
+                 oninput="document.getElementById('lblDispBrightVal').textContent = this.value + '%'" />
+        </div>
+
+        <div class="field">
+          <label>Night Mode Brightness (%) <span class="hint">0..100%</span></label>
+          <input type="number" id="cfg_disp_night_brightness" min="0" max="100" value="5" />
+        </div>
+
+        <div class="field">
+          <label>Night Schedule Start <span class="hint">HH:MM</span></label>
+          <input type="time" id="cfg_disp_night_start" value="22:00" />
+        </div>
+
+        <div class="field">
+          <label>Night Schedule End <span class="hint">HH:MM</span></label>
+          <input type="time" id="cfg_disp_night_end" value="07:00" />
+        </div>
+      </div>
+
+      <div style="display:grid; gap:10px; margin-top:14px;">
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-title">Ambient Light Auto-Brightness</div>
+            <div class="toggle-desc">Automatically scale LCD backlight using Sitronix STK3311-X ambient light sensor.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_disp_auto_brightness" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-title">Scheduled Night Mode Dimming</div>
+            <div class="toggle-desc">Dim or turn off the LCD backlight automatically during night hours.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_disp_night_mode_enabled" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div style="margin-top:18px;">
+        <div class="metric-label" style="margin-bottom:8px;">Screen Orchestrator View (<code>/tmp/mixpad_screen.sock</code>)</div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button class="btn btn-secondary" onclick="setScreenMode('DEFAULT')">Home Assistant Standby</button>
+          <button class="btn btn-secondary" onclick="setScreenMode('DIMMER 15')">Dimmer Overlay (15s)</button>
+          <button class="btn btn-secondary" onclick="setScreenMode('RECOVERY')">Preview Recovery Screen</button>
+          <button class="btn btn-secondary" onclick="setScreenMode('RELEASE_RECOVERY')">Release Recovery Lock</button>
+        </div>
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn btn-secondary" onclick="resetNamespace('display')">Reset Display Defaults</button>
+        <button class="btn btn-primary" onclick="saveDisplayConfig()">Save Display Settings</button>
+      </div>
+    </div>
+
+    <!-- TAB 4: Network Hostname & Remote Syslog (rsyslog) -->
+    <div class="tab-panel" id="tab-syslog">
+      <div class="card-header">
+        <div>
+          <div class="card-title">System Hostname &amp; Remote rsyslog / Alloy Forwarding</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>network.conf</code> &amp; <code>syslog.conf</code>) • Applied live via <code>S01logging</code></div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>Device Hostname <span class="hint">RFC-1123 (syslog host tag)</span></label>
+          <input type="text" id="cfg_net_hostname" placeholder="mixpad-d1" />
+        </div>
+
+        <div class="field">
+          <label>Max Log Severity <span class="hint">filters VERBOSE/DEBUG</span></label>
+          <select id="cfg_syslog_max_severity">
+            <option value="emerg">0 — Emergency (emerg)</option>
+            <option value="alert">1 — Alert (alert)</option>
+            <option value="crit">2 — Critical (crit)</option>
+            <option value="err">3 — Error (err)</option>
+            <option value="warning">4 — Warning (warning)</option>
+            <option value="notice">5 — Notice (notice)</option>
+            <option value="info" selected>6 — Informational (info — Default)</option>
+            <option value="debug">7 — Debug / Verbose (debug)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Remote rsyslog Server IP / Host <span class="hint">UDP receiver</span></label>
+          <input type="text" id="cfg_syslog_server" placeholder="192.168.1.50" />
+        </div>
+
+        <div class="field">
+          <label>Remote rsyslog UDP Port <span class="hint">default 514</span></label>
+          <input type="number" id="cfg_syslog_port" min="1" max="65535" value="514" />
+        </div>
+
+        <div class="field">
+          <label>Local Log Max Size (KB) <span class="hint">64..16384 KB</span></label>
+          <input type="number" id="cfg_syslog_local_size_kb" min="64" max="16384" value="5120" />
+        </div>
+
+        <div class="field">
+          <label>Local Rotated Files <span class="hint">0..9</span></label>
+          <input type="number" id="cfg_syslog_local_rotate" min="0" max="9" value="2" />
+        </div>
+      </div>
+
+      <div style="margin-top:14px;">
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-title">Enable Remote rsyslog Forwarding (<code>syslogd -L -R</code>)</div>
+            <div class="toggle-desc">Forwards all <code>LOG_DAEMON</code> and system logs at or above Max Severity to your rsyslog / Grafana Alloy receiver.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_syslog_enabled" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn btn-secondary" onclick="resetNamespace('syslog')">Reset Syslog Defaults</button>
+        <button class="btn btn-primary" onclick="saveHostAndSyslog()">Apply Hostname &amp; rsyslog Settings</button>
+      </div>
+    </div>
+
+    <!-- TAB 5: Live Syslog Viewer -->
+    <div class="tab-panel" id="tab-logs">
+      <div class="card-header">
+        <div>
+          <div class="card-title">System &amp; Daemon Log Stream (<code>/var/log/messages</code>)</div>
+          <div class="card-subtitle">Filter by service tag (<code>app-name</code>) and RFC5424 severity</div>
+        </div>
+        <button class="btn btn-secondary" onclick="loadLogs()">Refresh Logs</button>
+      </div>
+
+      <div class="log-controls">
+        <select id="logFilterService" onchange="renderLogs()">
+          <option value="">All Services</option>
+          <option value="mixpad_configd">mixpad_configd</option>
+          <option value="mixpad_dimmerd">mixpad_dimmerd</option>
+          <option value="mixpad_dimmer_coordinator">mixpad_dimmer_coordinator</option>
+          <option value="mixpad_buttond">mixpad_buttond</option>
+          <option value="mixpad_webd">mixpad_webd</option>
+          <option value="mixpad_drm_view">mixpad_drm_view</option>
+          <option value="mixpad_wifi_failover">mixpad_wifi_failover</option>
+          <option value="mixpad_power_key">mixpad_power_key</option>
+        </select>
+
+        <select id="logFilterSeverity" onchange="renderLogs()">
+          <option value="7">Max Severity: debug (All)</option>
+          <option value="6">Max Severity: info</option>
+          <option value="5">Max Severity: notice</option>
+          <option value="4">Max Severity: warning</option>
+          <option value="3">Max Severity: err</option>
+          <option value="2">Max Severity: crit</option>
+        </select>
+
+        <input type="text" id="logFilterSearch" placeholder="Search log message..." oninput="renderLogs()" style="flex:1;" />
+      </div>
+
+      <div class="log-viewer" id="logViewer"></div>
+    </div>
+
+    <!-- TAB 6: REST API & Home Assistant Explorer -->
+    <div class="tab-panel" id="tab-api">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Home Assistant &amp; Automation REST API</div>
+          <div class="card-subtitle">All endpoints return JSON (except <code>/metrics</code> Prometheus text &amp; <code>/api/events</code> SSE stream)</div>
+        </div>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/sensors')">Fetch /api/sensors</button>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/info')">GET /api/info</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/sensors')">GET /api/sensors</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/dimmer')">GET /api/dimmer</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/display')">GET /api/display</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/button')">GET /api/button</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/config')">GET /api/config</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/metrics')">GET /metrics</button>
+      </div>
+
+      <div class="log-viewer" id="apiExplorerOutput" style="white-space:pre-wrap; font-family:monospace; font-size:12px; padding:14px;">Click any endpoint button above to inspect its live response...</div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+  let appState = {
+    dimmer: {},
+    button: {},
+    config: {},
+    system: {}
+  };
+  let logEntries = [];
+  let sliderDragging = false;
+  let sliderDebounce = null;
+
+  const sevOrder = {
+    emerg: 0, alert: 1, crit: 2, err: 3, error: 3,
+    warning: 4, warn: 4, notice: 5, info: 6, debug: 7
+  };
+
+  function showToast(msg, isError = false) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = isError ? 'show error' : 'show';
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.className = ''; }, 2800);
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
+      const tabs = ['dimmer', 'button', 'display', 'syslog', 'logs', 'api'];
+      btn.classList.toggle('active', tabs[idx] === name);
+    });
+    document.querySelectorAll('.tab-panel').forEach(p => {
+      p.classList.toggle('active', p.id === 'tab-' + name);
+    });
+    if (name === 'logs') loadLogs();
+    if (name === 'dimmer') drawCurvePreview();
+    if (name === 'api') probeApiEndpoint('/api/sensors');
+  }
+
+  async function probeApiEndpoint(url) {
+    const out = document.getElementById('apiExplorerOutput');
+    if (!out) return;
+    out.textContent = `Fetching ${url} ...`;
+    try {
+      const res = await fetch(url);
+      const text = await res.text();
+      try {
+        out.textContent = JSON.stringify(JSON.parse(text), null, 2);
+      } catch (_) {
+        out.textContent = text;
+      }
+    } catch (e) {
+      out.textContent = `Error: ${e.message}`;
+    }
+  }
+
+  function updateSensorsUI(s) {
+    if (!s) return;
+    if (s.ambient_light && s.ambient_light.available) {
+      document.getElementById('valAmbientLux').textContent = `${s.ambient_light.illuminance_lux} lx`;
+      document.getElementById('valAmbientCat').textContent = `${s.ambient_light.category} (ADC ${s.ambient_light.raw_adc})`;
+    }
+    if (s.thermal && s.thermal.soc_temp_c !== undefined) {
+      document.getElementById('valThermal').textContent = `${s.thermal.soc_temp_c} °C`;
+    }
+    if (s.system && s.system.wifi_rssi_dbm !== undefined) {
+      document.getElementById('valWifiRssi').textContent = `RSSI: ${s.system.wifi_rssi_dbm} dBm`;
+    }
+  }
+
+  function formatUptime(sec) {
+    if (!sec) return 'Uptime --';
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (d > 0) return `Uptime ${d}d ${h}h ${m}m`;
+    if (h > 0) return `Uptime ${h}h ${m}m`;
+    return `Uptime ${m}m`;
+  }
+
+  function updateDimmerUI(d) {
+    if (!d) return;
+    appState.dimmer = Object.assign(appState.dimmer, d);
+    const st = appState.dimmer;
+    const isOn = !!st.State;
+    const bright = Number(st.Brightness ?? 0);
+    const mode = st.Mode || 'dimmer';
+    const curve = st.Curve || 'logarithmic';
+
+    const btn = document.getElementById('btnPowerToggle');
+    btn.classList.toggle('on', isOn);
+    document.getElementById('lblBrightnessPct').textContent = (isOn ? bright : 0) + '%';
+    document.getElementById('lblPowerState').textContent = isOn ? 'LIGHT ON' : 'LIGHT OFF';
+    document.getElementById('subModeCurve').textContent = `Mode: ${mode} • Curve: ${curve} • Min Floor: ${st.MinOnBrightness ?? 10}%`;
+
+    const arcLen = 396;
+    const pct = isOn ? Math.max(0, Math.min(100, bright)) : 0;
+    document.getElementById('orbArc').style.strokeDashoffset = (arcLen - (arcLen * pct / 100)).toFixed(1);
+
+    if (!sliderDragging && bright >= 1) {
+      document.getElementById('sliderBrightness').value = bright;
+    }
+
+    document.querySelectorAll('.preset-chip').forEach(chip => {
+      chip.classList.toggle('active', isOn && chip.textContent === bright + '%');
+    });
+
+    const relayClosed = !!st.RelayClosed;
+    const pillRelay = document.getElementById('pillRelay');
+    pillRelay.textContent = relayClosed ? 'Relay CLOSED' : 'Relay OPEN';
+    pillRelay.className = relayClosed ? 'pill live' : 'pill';
+
+    document.getElementById('valVoltage').textContent = (st.VoltageRms ?? 0) + ' V';
+    document.getElementById('valPower').textContent = (st.PowerWatts ?? 0) + ' W';
+    const step = Number(st.RawConductionStep ?? 0);
+    document.getElementById('valConduction').textContent = `${step} / 1024`;
+    document.getElementById('valConductionPct').textContent = `${(step * 100 / 1024).toFixed(1)}% conduction`;
+    document.getElementById('valDspVer').textContent = `DSP ${st.DspVersion || '--'}`;
+    document.getElementById('valAlarmStatus').textContent = `Alarm: ${st.AlarmStatus || 'ok'}`;
+    document.getElementById('valRampDir').textContent = `Ramp: ${st.RampDirection || 'up'}`;
+
+    const pillDSP = document.getElementById('pillDSP');
+    const dspOk = !!st.DspRunning && (st.AlarmStatus === 'ok' || !st.AlarmStatus);
+    pillDSP.className = dspOk ? 'pill live' : 'pill err';
+    document.getElementById('pillDSPText').textContent = dspOk ? 'PL7211 Healthy' : `PL7211: ${st.AlarmStatus || 'Offline'}`;
+
+    drawCurvePreview();
+  }
+
+  function updateButtonUI(b) {
+    if (!b) return;
+    appState.button = Object.assign(appState.button, b);
+    const pressed = !!appState.button.Pressed;
+    const last = appState.button.LastGesture || 'idle';
+    document.getElementById('valLastGesture').textContent = pressed ? 'PRESSED' : last;
+    const pill = document.getElementById('pillButton');
+    pill.className = pressed ? 'pill warn' : 'pill';
+    document.getElementById('pillButtonText').textContent = pressed ? 'Button Pressed' : `Last: ${last}`;
+  }
+
+  function populateConfigForms(cfg) {
+    if (!cfg) return;
+    appState.config = Object.assign(appState.config, cfg);
+
+    if (cfg.dimmer) {
+      const dm = cfg.dimmer;
+      setVal('cfg_dimmer_mode', dm.mode);
+      setVal('cfg_dimmer_curve', dm.curve);
+      setVal('cfg_dimmer_min_step', dm.min_step);
+      setVal('cfg_dimmer_max_step', dm.max_step);
+      setVal('cfg_dimmer_min_on', dm.min_on);
+      setVal('cfg_dimmer_default_on', dm.default_on);
+      setVal('cfg_dimmer_power_on', dm.power_on);
+      setVal('cfg_dimmer_fade_ms', dm.fade_ms);
+    }
+    if (cfg.coordinator) {
+      document.getElementById('cfg_coord_listen_button').checked = cfg.coordinator.listen_button === 'true';
+    }
+    if (cfg.button) {
+      setVal('cfg_btn_click_timeout_ms', cfg.button.click_timeout_ms);
+      setVal('cfg_btn_hold_threshold_ms', cfg.button.hold_threshold_ms);
+      setVal('cfg_btn_hold_tick_ms', cfg.button.hold_tick_ms);
+    }
+    if (cfg.display) {
+      setVal('cfg_disp_brightness', cfg.display.brightness);
+      document.getElementById('lblDispBrightVal').textContent = (cfg.display.brightness || 80) + '%';
+      setVal('cfg_disp_night_brightness', cfg.display.night_brightness);
+      setVal('cfg_disp_night_start', cfg.display.night_start);
+      setVal('cfg_disp_night_end', cfg.display.night_end);
+      document.getElementById('cfg_disp_auto_brightness').checked = cfg.display.auto_brightness === 'true';
+      document.getElementById('cfg_disp_night_mode_enabled').checked = cfg.display.night_mode_enabled === 'true';
+    }
+    if (cfg.network) {
+      setVal('cfg_net_hostname', cfg.network.hostname);
+      if (cfg.network.hostname) {
+        document.getElementById('hdrHostname').textContent = cfg.network.hostname;
+      }
+    }
+    if (cfg.syslog) {
+      setVal('cfg_syslog_max_severity', cfg.syslog.max_severity);
+      setVal('cfg_syslog_server', cfg.syslog.server);
+      setVal('cfg_syslog_port', cfg.syslog.port);
+      setVal('cfg_syslog_local_size_kb', cfg.syslog.local_size_kb);
+      setVal('cfg_syslog_local_rotate', cfg.syslog.local_rotate);
+      document.getElementById('cfg_syslog_enabled').checked = cfg.syslog.enabled === 'true';
+    }
+    drawCurvePreview();
+  }
+
+  function updateSystemUI(sys) {
+    if (!sys) return;
+    appState.system = sys;
+    if (sys.hostname) document.getElementById('hdrHostname').textContent = sys.hostname;
+    const netParts = [];
+    if (sys.ssid) netParts.push(sys.ssid);
+    if (sys.ip_addr) netParts.push(sys.ip_addr);
+    document.getElementById('hdrNetwork').textContent = netParts.join(' • ') || 'Local Network';
+    document.getElementById('hdrUptime').textContent = formatUptime(sys.uptime_sec);
+    if (sys.mem_avail_mb && sys.mem_total_mb) {
+      document.getElementById('pillMem').textContent = `RAM ${sys.mem_avail_mb}/${sys.mem_total_mb} MB free`;
+    }
+  }
+
+  function setVal(id, v) {
+    const el = document.getElementById(id);
+    if (el && v !== undefined && document.activeElement !== el) {
+      el.value = v;
+    }
+  }
+
+  // Compute PL7211 conduction curve for interactive SVG preview
+  function computeStep(pct, minStep, maxStep, curve) {
+    if (pct <= 0) return 0;
+    if (pct >= 100) return maxStep;
+    const t = (pct - 1) / 99.0;
+    let y = t;
+    switch (curve) {
+      case 'logarithmic':
+        y = Math.log10(1 + 9 * t);
+        break;
+      case 'square':
+        y = t * t;
+        break;
+      case 'scurve':
+        y = t * t * (3 - 2 * t);
+        break;
+      case 'exponential':
+        y = (Math.pow(10, t) - 1) / 9.0;
+        break;
+      default:
+        y = t;
+    }
+    return Math.round(minStep + y * (maxStep - minStep));
+  }
+
+  function drawCurvePreview() {
+    const svg = document.getElementById('curveSvg');
+    if (!svg) return;
+    const mode = document.getElementById('cfg_dimmer_mode').value;
+    const curve = document.getElementById('cfg_dimmer_curve').value;
+    const minStep = Math.max(1, Math.min(1023, parseInt(document.getElementById('cfg_dimmer_min_step').value || '150', 10)));
+    const maxStep = Math.max(minStep, Math.min(1024, parseInt(document.getElementById('cfg_dimmer_max_step').value || '1024', 10)));
+
+    const W = 500, H = 140, padX = 12, padY = 14;
+    const plotW = W - padX * 2;
+    const plotH = H - padY * 2;
+
+    let pts = [];
+    for (let p = 1; p <= 100; p++) {
+      const s = mode === 'switch' ? 1024 : computeStep(p, minStep, maxStep, curve);
+      const x = padX + ((p - 1) / 99) * plotW;
+      const y = padY + plotH - (s / 1024) * plotH;
+      pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+
+    const curBright = Number(appState.dimmer.Brightness || 50);
+    const curStep = mode === 'switch' ? (appState.dimmer.State ? 1024 : 0) : computeStep(curBright, minStep, maxStep, curve);
+    const cx = padX + ((Math.max(1, curBright) - 1) / 99) * plotW;
+    const cy = padY + plotH - (curStep / 1024) * plotH;
+
+    document.getElementById('curvePointLabel').textContent =
+      `${curBright}% → ${curStep} / 1024 steps`;
+
+    const areaPts = `${padX},${padY + plotH} ` + pts.join(' ') + ` ${padX + plotW},${padY + plotH}`;
+
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="curveArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
+          <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+        </linearGradient>
+      </defs>
+      <line x1="${padX}" y1="${padY + plotH}" x2="${padX + plotW}" y2="${padY + plotH}" stroke="rgba(255,255,255,0.08)" />
+      <line x1="${padX}" y1="${padY}" x2="${padX + plotW}" y2="${padY}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+      <polygon points="${areaPts}" fill="url(#curveArea)" />
+      <polyline points="${pts.join(' ')}" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5.5" fill="#f59e0b" stroke="#fff" stroke-width="2" />
+    `;
+  }
+
+  // API Actions
+  async function apiPost(url, body) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  async function sendDimmerAction(payload) {
+    if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+      wsClient.send(JSON.stringify(Object.assign({ id: ++wsReqId, cmd: 'dimmer' }, payload)));
+      return;
+    }
+    try {
+      await apiPost('/api/dimmer/action', payload);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function setBrightness(v) {
+    document.getElementById('sliderBrightness').value = v;
+    sendDimmerAction({ action: 'brightness', value: Number(v) });
+  }
+
+  function stepBrightness(delta) {
+    sendDimmerAction({ action: 'step', delta: Number(delta) });
+  }
+
+  async function resetChip() {
+    try {
+      await apiPost('/api/dimmer/action', { action: 'reset_chip' });
+      showToast('PL7211 chip reset and DSP microcode verified');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function saveNamespace(ns, values, label) {
+    try {
+      await apiPost(`/api/config/${ns}`, values);
+      showToast(`${label || ns} saved to /userdata/cfg/${ns}.conf`);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function resetNamespace(ns) {
+    try {
+      await apiPost(`/api/config/${ns}/reset`, {});
+      showToast(`Restored factory defaults for ${ns}.conf`);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function saveDimmerAndCoord() {
+    try {
+      await apiPost('/api/config/dimmer', {
+        mode: document.getElementById('cfg_dimmer_mode').value,
+        curve: document.getElementById('cfg_dimmer_curve').value,
+        min_step: String(document.getElementById('cfg_dimmer_min_step').value),
+        max_step: String(document.getElementById('cfg_dimmer_max_step').value),
+        min_on: String(document.getElementById('cfg_dimmer_min_on').value),
+        default_on: String(document.getElementById('cfg_dimmer_default_on').value),
+        power_on: document.getElementById('cfg_dimmer_power_on').value,
+        fade_ms: String(document.getElementById('cfg_dimmer_fade_ms').value)
+      });
+      await apiPost('/api/config/coordinator', {
+        listen_button: document.getElementById('cfg_coord_listen_button').checked ? 'true' : 'false'
+      });
+      showToast('Dimmer & Coordinator settings saved');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function saveButtonConfig() {
+    saveNamespace('button', {
+      click_timeout_ms: String(document.getElementById('cfg_btn_click_timeout_ms').value),
+      hold_threshold_ms: String(document.getElementById('cfg_btn_hold_threshold_ms').value),
+      hold_tick_ms: String(document.getElementById('cfg_btn_hold_tick_ms').value)
+    }, 'Button timing');
+  }
+
+  function saveDisplayConfig() {
+    saveNamespace('display', {
+      brightness: String(document.getElementById('cfg_disp_brightness').value),
+      night_brightness: String(document.getElementById('cfg_disp_night_brightness').value),
+      night_start: document.getElementById('cfg_disp_night_start').value,
+      night_end: document.getElementById('cfg_disp_night_end').value,
+      auto_brightness: document.getElementById('cfg_disp_auto_brightness').checked ? 'true' : 'false',
+      night_mode_enabled: document.getElementById('cfg_disp_night_mode_enabled').checked ? 'true' : 'false'
+    }, 'Display & Night Mode');
+  }
+
+  async function saveHostAndSyslog() {
+    try {
+      await apiPost('/api/config/network', {
+        hostname: document.getElementById('cfg_net_hostname').value.trim()
+      });
+      await apiPost('/api/config/syslog', {
+        enabled: document.getElementById('cfg_syslog_enabled').checked ? 'true' : 'false',
+        server: document.getElementById('cfg_syslog_server').value.trim(),
+        port: String(document.getElementById('cfg_syslog_port').value),
+        max_severity: document.getElementById('cfg_syslog_max_severity').value,
+        local_size_kb: String(document.getElementById('cfg_syslog_local_size_kb').value),
+        local_rotate: String(document.getElementById('cfg_syslog_local_rotate').value)
+      });
+      showToast('Hostname & rsyslog configuration applied');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function setScreenMode(command) {
+    try {
+      await apiPost('/api/screen', { command });
+      showToast(`Screen Orchestrator: ${command}`);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function loadLogs() {
+    try {
+      const res = await fetch('/api/logs?limit=200');
+      const data = await res.json();
+      logEntries = data.entries || [];
+      renderLogs();
+    } catch (e) {
+      showToast('Failed to load syslog entries', true);
+    }
+  }
+
+  function renderLogs() {
+    const svc = document.getElementById('logFilterService').value;
+    const maxSev = parseInt(document.getElementById('logFilterSeverity').value, 10);
+    const q = document.getElementById('logFilterSearch').value.trim().toLowerCase();
+    const viewer = document.getElementById('logViewer');
+
+    const filtered = logEntries.filter(item => {
+      if (svc && item.tag !== svc) return false;
+      const sNum = sevOrder[item.severity] ?? 6;
+      if (sNum > maxSev) return false;
+      if (q && !(item.message.toLowerCase().includes(q) || item.tag.toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      viewer.innerHTML = '<div style="padding:18px; color:var(--text-muted); text-align:center;">No matching syslog entries</div>';
+      return;
+    }
+
+    viewer.innerHTML = filtered.map(item => `
+      <div class="log-row">
+        <span class="log-ts">${escapeHtml(item.timestamp)}</span>
+        <span class="sev-badge sev-${escapeHtml(item.severity)}">${escapeHtml(item.severity)}</span>
+        <span class="log-tag">${escapeHtml(item.tag)}${item.pid ? '[' + escapeHtml(item.pid) + ']' : ''}</span>
+        <span class="log-msg">${escapeHtml(item.message)}</span>
+      </div>
+    `).join('');
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  // Interactive Controls Wiring
+  document.getElementById('btnPowerToggle').addEventListener('click', () => {
+    sendDimmerAction({ action: 'toggle' });
+  });
+
+  const slider = document.getElementById('sliderBrightness');
+  slider.addEventListener('pointerdown', () => { sliderDragging = true; });
+  window.addEventListener('pointerup', () => { sliderDragging = false; });
+  slider.addEventListener('input', () => {
+    const v = Number(slider.value);
+    document.getElementById('lblBrightnessPct').textContent = v + '%';
+    clearTimeout(sliderDebounce);
+    sliderDebounce = setTimeout(() => {
+      sendDimmerAction({ action: 'brightness', value: v });
+    }, 65);
+  });
+
+  // Initial State Fetch + SSE Live Stream
+  async function fetchFullState() {
+    try {
+      const res = await fetch('/api/state');
+      const data = await res.json();
+      if (data.dimmer) updateDimmerUI(data.dimmer);
+      if (data.button) updateButtonUI(data.button);
+      if (data.config) populateConfigForms(data.config);
+      if (data.system) updateSystemUI(data.system);
+      if (data.sensors) updateSensorsUI(data.sensors);
+    } catch (e) {
+      console.error('Initial state fetch failed:', e);
+    }
+  }
+
+  let wsClient = null;
+  let wsReqId = 0;
+
+  function connectWebSocket() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${location.host}/api/ws`);
+    wsClient = ws;
+    const pill = document.getElementById('pillSSE');
+    const txt = document.getElementById('pillSSEText');
+
+    ws.onopen = () => {
+      pill.className = 'pill live';
+      txt.textContent = 'Live WS';
+    };
+
+    ws.onclose = () => {
+      pill.className = 'pill warn';
+      txt.textContent = 'Reconnecting...';
+      setTimeout(connectWebSocket, 2000);
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+
+    ws.onmessage = ev => {
+      let msg;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch (_) {
+        return;
+      }
+      if (msg.type === 'result') {
+        if (!msg.ok && msg.error) showToast(msg.error, true);
+        return;
+      }
+      const data = msg.data || {};
+      switch (msg.type) {
+        case 'state':
+          if (data.dimmer) updateDimmerUI(data.dimmer);
+          if (data.button) updateButtonUI(data.button);
+          if (data.config) populateConfigForms(data.config);
+          if (data.system) updateSystemUI(data.system);
+          if (data.sensors) updateSensorsUI(data.sensors);
+          break;
+        case 'sensors':
+          updateSensorsUI(data);
+          if (data.system) updateSystemUI(data.system);
+          break;
+        case 'dimmer':
+          updateDimmerUI(data);
+          break;
+        case 'button':
+          updateButtonUI(data);
+          break;
+        case 'config':
+          if (data.namespace && data.settings) {
+            populateConfigForms({ [data.namespace]: data.settings });
+          }
+          break;
+        case 'fault':
+          showToast(`HARDWARE FAULT: ${data.alarm_status} (0x${Number(data.alarm_raw || 0).toString(16)})`, true);
+          break;
+      }
+    };
+  }
+
+  fetchFullState();
+  connectWebSocket();
+</script>
+</body>
+</html>
+

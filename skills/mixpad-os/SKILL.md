@@ -202,7 +202,7 @@ ssh -i mixpad_d1_ecdsa root@192.168.1.231 "mount -o remount,rw /overlay && mount
 ```bash
 scp -i mixpad_d1_ecdsa services/S01logging services/S50dropbear services/S98_lunch_init root@192.168.1.231:/etc/init.d/
 scp -i mixpad_d1_ecdsa services/power-key.sh root@192.168.1.231:/etc/power-key.sh
-scp -i mixpad_d1_ecdsa services/proc_limits.sh services/btn_listener.sh services/wifi_failover.sh services/system_init.sh services/user_services.sh build/arm64/mixpad_configd build/arm64/mixpad_dimmerd build/arm64/mixpad_dimmer_coordinator build/arm64/mixpad_buttond build/arm64/mixpad_dimmer root@192.168.1.231:/oem/
+scp -i mixpad_d1_ecdsa services/proc_limits.sh services/btn_listener.sh services/wifi_failover.sh services/system_init.sh services/user_services.sh build/arm64/mixpad_configd build/arm64/mixpad_dimmerd build/arm64/mixpad_dimmer_coordinator build/arm64/mixpad_buttond build/arm64/mixpad_webd build/arm64/mixpad_dimmer root@192.168.1.231:/oem/
 scp -i mixpad_d1_ecdsa src/daemons/mixpad_portal/mixpad_portal src/daemons/mixpad_ble_improv/mixpad_ble_improv src/drivers/mixpad_drm_view/mixpad_drm_view root@192.168.1.231:/userdata/
 scp -i mixpad_d1_ecdsa assets/screens/recovery_screen.raw root@192.168.1.231:/userdata/recovery_screen.raw
 ssh -i mixpad_d1_ecdsa root@192.168.1.231 "chmod 755 /etc/init.d/S01logging /etc/init.d/S50dropbear /etc/init.d/S98_lunch_init /etc/power-key.sh /oem/*.sh /oem/mixpad_* /userdata/mixpad_* && sync && mount -o remount,ro /overlay && mount -o remount,ro /oem"
@@ -218,3 +218,11 @@ ssh -i mixpad_d1_ecdsa root@192.168.1.231 "chmod 755 /etc/init.d/S01logging /etc
 4. Verify Wi-Fi SSID `MixPad-D1-Recovery` assigns DHCP lease `10.201.126.x`.
 5. Connect to `http://10.201.126.1/` to submit Wi-Fi credentials.
 6. Verify device connects to primary Wi-Fi, chime plays, and screen reverts to Home Assistant standby.
+
+---
+
+## 8. Web Console, WebSocket/REST API & Home Assistant Roadmap (`mixpad_webd`)
+
+* **Daemon**: `/oem/mixpad_webd` listens on `:80` (Station mode) and `:8080`, serving the Web Console (with disk override support at `/oem/www`), bi-directional WebSocket RPC & push (`ws://<ip>/api/ws`), REST/sensor endpoints (`/api/info`, `/api/sensors`, `/api/dimmer`, `/api/display`, `/api/button`, `/api/screen`, `/api/config`, `/api/logs`, `/api/events`), and Prometheus metrics (`/metrics`).
+* **Port 80 Coexistence**: `services/wifi_failover.sh` stops `mixpad_webd` before starting `mixpad_portal` (`:80`) in Recovery SoftAP mode and restarts `mixpad_webd` when returning to Station mode.
+* **Full API & Future Roadmap**: See [`docs/architecture/web_api_and_ha_integration.md`](file:///home/bennyboy/dev/mixpad_rea/docs/architecture/web_api_and_ha_integration.md) for the complete WebSocket/REST specification and the roadmap for `custom_components/mixpad_d1`, `media_player` speaker output, two-way WebRTC audio/video intercom (`go2rtc` / Wyoming), Bluetooth A2DP sink $\rightarrow$ Music Assistant HTTP radio stream, and Bluetooth BLE proxy.

@@ -10,6 +10,7 @@ go build -o "$T/configd" ./cmd/mixpad_configd
 go build -o "$T/dimmerd" ./cmd/mixpad_dimmerd
 go build -o "$T/coordinator" ./cmd/mixpad_dimmer_coordinator
 go build -o "$T/buttond" ./cmd/mixpad_buttond
+go build -o "$T/webd" ./cmd/mixpad_webd
 mkfifo "$T/ev"
 
 fail() { echo "FAIL: $*"; echo "--- configd"; cat "$T/cfg.log"; echo "--- dimmerd"; cat "$T/d.log"; echo "--- coordinator"; cat "$T/c.log"; echo "--- buttond"; cat "$T/b.log"; exit 1; }
@@ -32,6 +33,7 @@ done
 
 "$T/dimmerd" -fake -bus session -stderr -marker "$T/m" -lock "$T/dl" 2>"$T/d.log" &
 "$T/buttond" -bus session -stderr -key "$T/ev" -lock "$T/bl" 2>"$T/b.log" &
+"$T/webd" -bus session -stderr -addr 127.0.0.1:18981 -port80=false 2>"$T/w.log" &
 exec 3>"$T/ev"   # keep FIFO open
 sleep 1
 
@@ -114,4 +116,15 @@ expect "configd pushed min_on=15 to dimmerd" "$(prop MinOnBrightness)" "uint32 1
 grep -q "^# crc32=" "$T/cfg/dimmer.conf" || fail "dimmer.conf missing CRC32 footer"
 [ -f "$T/cfg/dimmer.conf.bak" ] || fail "dimmer.conf.bak backup was not created"
 echo "ok  configd distributes settings to stateless daemons and writes CRC32 + .bak files"
+
+# webd check: verify HTTP /api/state, /api/dimmer/action, and /api/config/dimmer
+curl -fsS http://127.0.0.1:18981/api/state | grep -q '"scurve"' || fail "webd /api/state missing scurve"
+curl -fsS -X POST http://127.0.0.1:18981/api/dimmer/action -d '{"action":"brightness","value":42}' >/dev/null || fail "webd /api/dimmer/action failed"
+sleep 0.2
+expect "webd set brightness to 42%" "$(prop Brightness)" "uint32 42"
+curl -fsS -X POST http://127.0.0.1:18981/api/config/dimmer -d '{"curve":"linear","min_on":"20"}' >/dev/null || fail "webd /api/config/dimmer failed"
+sleep 0.2
+expect "webd updated dimmer curve to linear" "$(prop Curve)" "'linear'"
+expect "webd updated min_on to 20" "$(prop MinOnBrightness)" "uint32 20"
+echo "ok  webd HTTP API controls dimmer and updates configd live"
 echo "ALL INTEGRATION CHECKS PASSED"

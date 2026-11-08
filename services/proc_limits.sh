@@ -68,8 +68,8 @@ protect_critical_services() {
         set_proc_priority "$p" -5 -500
     done
 
-    # Tier 3: Userland Button Daemon, Dimmer Coordinator & Recovery Daemons (Captive Portal & BLE Improv)
-    for p in $(pidof mixpad_buttond mixpad_dimmer_coordinator mixpad_portal mixpad_ble_improv hostapd dnsmasq); do
+    # Tier 3: Userland Button Daemon, Dimmer Coordinator, Web Daemon & Recovery Daemons (Captive Portal & BLE Improv)
+    for p in $(pidof mixpad_buttond mixpad_dimmer_coordinator mixpad_webd mixpad_portal mixpad_ble_improv hostapd dnsmasq); do
         set_proc_priority "$p" 0 0
     done
 

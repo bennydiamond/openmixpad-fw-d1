@@ -480,7 +480,7 @@ func (d *Daemon) setInternal(ns string, values map[string]string, emitSignal boo
 			logx.SetMaxSeverity(logx.SeverityName(sev))
 		}
 	}
-	if d.o.ApplySystem && (ns == "syslog" || ns == "network") {
+	if d.o.ApplySystem && (ns == "syslog" || ns == "network" || ns == "display") {
 		d.applySystemSettings()
 	}
 	if emitSignal {

@@ -10,6 +10,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"mixpad/internal/busutil"
+	"mixpad/internal/configd"
 )
 
 const (
@@ -147,6 +148,7 @@ func (d *Daemon) OnReady(conn *dbus.Conn) error {
 		{dbus.WithMatchSender(dimmerName), dbus.WithMatchObjectPath(dimmerPath), dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")},
 		{dbus.WithMatchSender(dimmerName), dbus.WithMatchObjectPath(dimmerPath), dbus.WithMatchInterface(dimmerIface), dbus.WithMatchMember("StateChanged")},
 		{dbus.WithMatchSender(buttonName), dbus.WithMatchObjectPath(dbus.ObjectPath("/org/mixpad/Button")), dbus.WithMatchInterface(buttonName), dbus.WithMatchMember("Action")},
+		{dbus.WithMatchSender(configd.BusName), dbus.WithMatchObjectPath(configd.Path), dbus.WithMatchInterface(configd.Iface), dbus.WithMatchMember("NamespaceChanged")},
 	}
 	for _, rule := range matchRules {
 		if err := conn.AddMatchSignal(rule...); err != nil {
@@ -182,6 +184,9 @@ func (d *Daemon) OnReady(conn *dbus.Conn) error {
 }
 
 func (d *Daemon) refreshAvailability(ctx context.Context, conn *dbus.Conn) {
+	if vals, ok := configd.FetchNamespaceConn(conn, "coordinator"); ok {
+		d.ApplyNamespace(vals, true)
+	}
 	buttonOwned, err := nameOwned(ctx, conn, buttonName)
 	if err != nil {
 		d.logger.Printf("query owner for %s: %v", buttonName, err)
@@ -215,6 +220,12 @@ func (d *Daemon) handleSignal(conn *dbus.Conn, sig *dbus.Signal) {
 		}
 		name, _ := sig.Body[0].(string)
 		newOwner, _ := sig.Body[2].(string)
+		if name == configd.BusName && newOwner != "" {
+			if vals, ok := configd.FetchNamespaceConn(conn, "coordinator"); ok {
+				d.ApplyNamespace(vals, true)
+			}
+			return
+		}
 		if name != dimmerName && name != buttonName {
 			return
 		}
@@ -255,6 +266,14 @@ func (d *Daemon) handleSignal(conn *dbus.Conn, sig *dbus.Signal) {
 		gesture, _ := sig.Body[0].(string)
 		duration, _ := sig.Body[1].(uint32)
 		d.HandleButtonAction(conn, gesture, duration)
+	case configd.Iface + ".NamespaceChanged":
+		if len(sig.Body) == 2 {
+			ns, _ := sig.Body[0].(string)
+			vals, _ := sig.Body[1].(map[string]string)
+			if ns == "coordinator" && len(vals) > 0 {
+				d.ApplyNamespace(vals, false)
+			}
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"mixpad/internal/busutil"
+	"mixpad/internal/configd"
 )
 
 // Bus identity of the dimmer service.
@@ -102,6 +103,9 @@ func NewService(d *Daemon, bus string, logger *log.Logger) *busutil.Service {
 		},
 	}
 	svc.Methods = &API{d: d, svc: svc}
+	svc.OnReady = func(conn *dbus.Conn) error {
+		return configd.WatchNamespace(conn, "dimmer", logger, d.ApplyNamespace)
+	}
 	return svc
 }
 

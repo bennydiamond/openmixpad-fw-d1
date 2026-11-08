@@ -6,13 +6,15 @@ set -e
 export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off
 cd "$(dirname "$0")/.."
 T=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
+go build -o "$T/configd" ./cmd/mixpad_configd
 go build -o "$T/dimmerd" ./cmd/mixpad_dimmerd
 go build -o "$T/coordinator" ./cmd/mixpad_dimmer_coordinator
 go build -o "$T/buttond" ./cmd/mixpad_buttond
 mkfifo "$T/ev"
 
-fail() { echo "FAIL: $*"; echo "--- dimmerd"; cat "$T/d.log"; echo "--- coordinator"; cat "$T/c.log"; echo "--- buttond"; cat "$T/b.log"; exit 1; }
-"$T/coordinator" -bus session -stderr -conf "$T/c.conf" -lock "$T/cl" 2>"$T/c.log" &
+fail() { echo "FAIL: $*"; echo "--- configd"; cat "$T/cfg.log"; echo "--- dimmerd"; cat "$T/d.log"; echo "--- coordinator"; cat "$T/c.log"; echo "--- buttond"; cat "$T/b.log"; exit 1; }
+"$T/configd" -bus session -stderr -dir "$T/cfg" -lock "$T/cfgl" 2>"$T/cfg.log" &
+"$T/coordinator" -bus session -stderr -lock "$T/cl" 2>"$T/c.log" &
 attempt=0
 ready=0
 while [ "$attempt" -lt 25 ]; do
@@ -28,8 +30,8 @@ while [ "$attempt" -lt 25 ]; do
 done
 [ "$ready" -eq 1 ] || fail "coordinator failed to start before its sources"
 
-"$T/dimmerd" -fake -bus session -stderr -conf "$T/d.conf" -marker "$T/m" -lock "$T/dl" 2>"$T/d.log" &
-"$T/buttond" -bus session -stderr -key "$T/ev" -conf "$T/b.conf" -lock "$T/bl" 2>"$T/b.log" &
+"$T/dimmerd" -fake -bus session -stderr -marker "$T/m" -lock "$T/dl" 2>"$T/d.log" &
+"$T/buttond" -bus session -stderr -key "$T/ev" -lock "$T/bl" 2>"$T/b.log" &
 exec 3>"$T/ev"   # keep FIFO open
 sleep 1
 
@@ -102,4 +104,14 @@ gdbus call --session --dest org.mixpad.Button --object-path /org/mixpad/Button \
   --method org.freedesktop.DBus.Properties.Get org.mixpad.Button LastGesture | grep -q single_click \
   || fail "buttond must still report gestures"
 echo "ok  buttond still publishes events"
+
+# configd check: setting a parameter in org.mixpad.Config pushes live to stateless dimmerd and writes CRC32 + .bak
+gdbus call --session --dest org.mixpad.Config --object-path /org/mixpad/Config \
+  --method org.mixpad.Config.Set dimmer "{'curve': 'scurve', 'min_on': '15'}" >/dev/null || fail "configd Set failed"
+sleep 0.3
+expect "configd pushed curve=scurve to dimmerd" "$(prop Curve)" "'scurve'"
+expect "configd pushed min_on=15 to dimmerd" "$(prop MinOnBrightness)" "uint32 15"
+grep -q "^# crc32=" "$T/cfg/dimmer.conf" || fail "dimmer.conf missing CRC32 footer"
+[ -f "$T/cfg/dimmer.conf.bak" ] || fail "dimmer.conf.bak backup was not created"
+echo "ok  configd distributes settings to stateless daemons and writes CRC32 + .bak files"
 echo "ALL INTEGRATION CHECKS PASSED"

@@ -17,7 +17,7 @@ import (
 
 func main() {
 	keyDev := flag.String("key", "/dev/input/event3", "evdev input device path for front button")
-	conf := flag.String("conf", "/userdata/cfg/button.conf", "persistent config file")
+	conf := flag.String("conf", "", "optional standalone config file (default empty: stateless, uses org.mixpad.Config)")
 	lock := flag.String("lock", "/var/run/mixpad_buttond.lock", "single-instance lock file")
 	bus := flag.String("bus", "system", "D-Bus bus to use: system|session")
 	stderr := flag.Bool("stderr", false, "log to stderr instead of syslog")

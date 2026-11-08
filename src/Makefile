@@ -143,6 +143,7 @@ GO_SRCS_DIR = $(abspath go/mixpad)
 
 go:
 	mkdir -p $(GO_BUILD_DIR)
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_configd ./cmd/mixpad_configd
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_dimmerd ./cmd/mixpad_dimmerd
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_buttond ./cmd/mixpad_buttond
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_dimmer_coordinator ./cmd/mixpad_dimmer_coordinator
@@ -152,6 +153,6 @@ clean:
 	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
 	rm -f drivers/*/*.o daemons/*/*.o
 	rm -f $(DRIVERS) $(DAEMONS)
-	rm -f $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_dimmer
+	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_dimmer
 
 .PHONY: all clean go

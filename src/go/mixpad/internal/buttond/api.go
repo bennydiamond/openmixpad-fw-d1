@@ -6,6 +6,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"mixpad/internal/busutil"
+	"mixpad/internal/configd"
 )
 
 // API exposes the org.mixpad.Button D-Bus methods.
@@ -53,6 +54,9 @@ func NewService(d *Daemon, bus string, logger *log.Logger) *busutil.Service {
 		},
 	}
 	svc.Methods = &API{d: d, svc: svc}
+	svc.OnReady = func(conn *dbus.Conn) error {
+		return configd.WatchNamespace(conn, "button", logger, d.ApplyNamespace)
+	}
 	return svc
 }
 

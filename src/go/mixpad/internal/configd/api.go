@@ -1,0 +1,239 @@
+package configd
+
+import (
+	"fmt"
+	"log"
+	"strings"
+
+	"github.com/godbus/dbus/v5"
+
+	"mixpad/internal/busutil"
+)
+
+const (
+	BusName = "org.mixpad.Config"
+	Path    = dbus.ObjectPath("/org/mixpad/Config")
+	Iface   = "org.mixpad.Config"
+)
+
+// API exposes org.mixpad.Config methods on D-Bus.
+type API struct {
+	d   *Daemon
+	svc *busutil.Service
+}
+
+func toDBus(err error) *dbus.Error {
+	if err == nil {
+		return nil
+	}
+	if oe, ok := err.(*OpError); ok {
+		return busutil.Err(oe.Kind, "%s", oe.Msg)
+	}
+	return busutil.Err("InvalidArgument", "%v", err)
+}
+
+func (a *API) GetNamespace(ns string) (map[string]string, *dbus.Error) {
+	m, err := a.d.GetNamespace(ns)
+	return m, toDBus(err)
+}
+
+func (a *API) GetAllNamespaces() (map[string]map[string]string, *dbus.Error) {
+	return a.d.GetAllNamespaces(), nil
+}
+
+func (a *API) Set(ns string, values map[string]string) (bool, *dbus.Error) {
+	if err := a.d.Set(ns, values); err != nil {
+		return false, toDBus(err)
+	}
+	return true, nil
+}
+
+func (a *API) ResetNamespace(ns string) (bool, *dbus.Error) {
+	if err := a.d.ResetNamespace(ns); err != nil {
+		return false, toDBus(err)
+	}
+	return true, nil
+}
+
+func (a *API) EmitState() (bool, *dbus.Error) {
+	a.svc.EmitFull()
+	for _, ns := range NamespaceOrder {
+		if m, err := a.d.GetNamespace(ns); err == nil {
+			a.svc.EmitSignal("NamespaceChanged", ns, m)
+		}
+	}
+	return true, nil
+}
+
+// Snapshot returns D-Bus properties for org.mixpad.Config.
+func (d *Daemon) Snapshot() map[string]dbus.Variant {
+	return map[string]dbus.Variant{
+		"Namespaces": dbus.MakeVariant(strings.Join(NamespaceOrder, ",")),
+	}
+}
+
+// BusHooks wires Service notifications to Daemon callbacks.
+func BusHooks(get func() *busutil.Service) (onChange func(), onNamespaceChanged func(string, map[string]string)) {
+	return func() {
+			if s := get(); s != nil {
+				s.Notify()
+			}
+		}, func(ns string, values map[string]string) {
+			if s := get(); s != nil {
+				s.EmitSignal("NamespaceChanged", ns, values)
+			}
+		}
+}
+
+// NewService creates the D-Bus service for mixpad_configd and subscribes to
+// PropertiesChanged from dimmerd, coordinator, and buttond so live changes
+// are automatically persisted.
+func NewService(d *Daemon, bus string, logger *log.Logger) *busutil.Service {
+	svc := &busutil.Service{
+		Bus:      bus,
+		Name:     BusName,
+		Path:     Path,
+		Iface:    Iface,
+		XML:      introspectXML,
+		Log:      logger,
+		Snapshot: d.Snapshot,
+	}
+	svc.Methods = &API{d: d, svc: svc}
+	svc.OnReady = d.OnReady
+	return svc
+}
+
+func (d *Daemon) OnReady(conn *dbus.Conn) error {
+	rules := [][]dbus.MatchOption{
+		{dbus.WithMatchPathNamespace(dbus.ObjectPath("/org/mixpad")), dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")},
+	}
+	for _, r := range rules {
+		if err := conn.AddMatchSignal(r...); err != nil {
+			return fmt.Errorf("subscribe to PropertiesChanged: %w", err)
+		}
+	}
+
+	sigCh := make(chan *dbus.Signal, 64)
+	conn.Signal(sigCh)
+	go func() {
+		for {
+			select {
+			case <-conn.Context().Done():
+				conn.RemoveSignal(sigCh)
+				return
+			case sig := <-sigCh:
+				if sig == nil {
+					continue
+				}
+				d.handleBusSignal(sig)
+			}
+		}
+	}()
+	return nil
+}
+
+func (d *Daemon) handleBusSignal(sig *dbus.Signal) {
+	if sig.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || len(sig.Body) < 2 {
+		return
+	}
+	iface, _ := sig.Body[0].(string)
+	changed, _ := sig.Body[1].(map[string]dbus.Variant)
+	if len(changed) == 0 {
+		return
+	}
+
+	switch iface {
+	case "org.mixpad.Dimmer":
+		updates := map[string]string{}
+		for k, v := range changed {
+			switch k {
+			case "Mode":
+				if s, ok := v.Value().(string); ok {
+					updates["mode"] = s
+				}
+			case "Curve":
+				if s, ok := v.Value().(string); ok {
+					updates["curve"] = s
+				}
+			case "MinBrightnessStep":
+				updates["min_step"] = fmt.Sprint(v.Value())
+			case "MaxBrightnessStep":
+				updates["max_step"] = fmt.Sprint(v.Value())
+			case "FadeMs":
+				updates["fade_ms"] = fmt.Sprint(v.Value())
+			case "PowerOnBehavior":
+				if s, ok := v.Value().(string); ok {
+					updates["power_on"] = s
+				}
+			case "DefaultOnBrightness":
+				updates["default_on"] = fmt.Sprint(v.Value())
+			case "MinOnBrightness":
+				updates["min_on"] = fmt.Sprint(v.Value())
+			case "State":
+				if b, ok := v.Value().(bool); ok {
+					if b {
+						updates["state"] = "on"
+					} else {
+						updates["state"] = "off"
+					}
+				}
+			case "Brightness":
+				updates["brightness"] = fmt.Sprint(v.Value())
+			}
+		}
+		if len(updates) > 0 {
+			_ = d.setInternal("dimmer", updates, false)
+		}
+
+	case "org.mixpad.DimmerCoordinator":
+		if v, ok := changed["ListenButton"]; ok {
+			if b, ok := v.Value().(bool); ok {
+				_ = d.setInternal("coordinator", map[string]string{
+					"listen_button": fmt.Sprint(b),
+				}, false)
+			}
+		}
+
+	case "org.mixpad.Button":
+		updates := map[string]string{}
+		if v, ok := changed["ClickTimeoutMs"]; ok {
+			updates["click_timeout_ms"] = fmt.Sprint(v.Value())
+		}
+		if v, ok := changed["HoldThresholdMs"]; ok {
+			updates["hold_threshold_ms"] = fmt.Sprint(v.Value())
+		}
+		if len(updates) > 0 {
+			_ = d.setInternal("button", updates, false)
+		}
+	}
+}
+
+const introspectXML = `<interface name="org.mixpad.Config">
+<property name="Namespaces" type="s" access="read"/>
+<method name="GetNamespace">
+  <arg name="namespace" type="s" direction="in"/>
+  <arg name="values" type="a{ss}" direction="out"/>
+</method>
+<method name="GetAllNamespaces">
+  <arg name="all" type="a{sa{ss}}" direction="out"/>
+</method>
+<method name="Set">
+  <arg name="namespace" type="s" direction="in"/>
+  <arg name="values" type="a{ss}" direction="in"/>
+  <arg name="ok" type="b" direction="out"/>
+</method>
+<method name="ResetNamespace">
+  <arg name="namespace" type="s" direction="in"/>
+  <arg name="ok" type="b" direction="out"/>
+</method>
+<method name="EmitState">
+  <arg name="ok" type="b" direction="out"/>
+</method>
+<signal name="NamespaceChanged">
+  <arg name="namespace" type="s"/>
+  <arg name="values" type="a{ss}"/>
+</signal>
+<signal name="StateChanged">
+  <arg name="state" type="a{sv}"/>
+</signal>
+</interface>`

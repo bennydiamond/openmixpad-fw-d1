@@ -192,17 +192,38 @@ func (d *Daemon) loadConfig() {
 		d.o.Log.Printf("error loading config %s: %v", d.o.ConfPath, err)
 		return
 	}
+	d.applyConfigMapLocked(m)
+}
+
+func (d *Daemon) applyConfigMapLocked(m map[string]string) bool {
+	changed := false
 	if v, ok := m["click_timeout_ms"]; ok {
 		var n uint32
-		if _, err := fmt.Sscanf(v, "%d", &n); err == nil && n >= 150 && n <= 800 {
+		if _, err := fmt.Sscanf(v, "%d", &n); err == nil && n >= 150 && n <= 800 && d.st.ClickTimeoutMs != n {
 			d.st.ClickTimeoutMs = n
+			changed = true
 		}
 	}
 	if v, ok := m["hold_threshold_ms"]; ok {
 		var n uint32
-		if _, err := fmt.Sscanf(v, "%d", &n); err == nil && n >= 250 && n <= 1500 {
+		if _, err := fmt.Sscanf(v, "%d", &n); err == nil && n >= 250 && n <= 1500 && d.st.HoldThresholdMs != n {
 			d.st.HoldThresholdMs = n
+			changed = true
 		}
+	}
+	return changed
+}
+
+// ApplyNamespace applies configuration pushed or pulled from org.mixpad.Config.
+func (d *Daemon) ApplyNamespace(m map[string]string, fromSync bool) {
+	d.mu.Lock()
+	changed := d.applyConfigMapLocked(m)
+	if changed {
+		d.setupMachine()
+	}
+	d.mu.Unlock()
+	if changed {
+		d.o.OnChange()
 	}
 }
 

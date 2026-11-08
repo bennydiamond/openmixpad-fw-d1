@@ -1,0 +1,97 @@
+package configd
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"mixpad/internal/kvconf"
+)
+
+func TestDefaultsAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	var events []string
+	d := New(Options{
+		ConfDir:   dir,
+		SaveDelay: 50 * time.Millisecond,
+		OnNamespaceChanged: func(ns string, _ map[string]string) {
+			events = append(events, ns)
+		},
+	})
+
+	dim, err := d.GetNamespace("dimmer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dim["mode"] != "switch" || dim["min_on"] != "10" || dim["power_on"] != "restore" {
+		t.Fatalf("unexpected dimmer defaults: %v", dim)
+	}
+
+	// Valid config update persists immediately and emits NamespaceChanged.
+	if err := d.Set("dimmer", map[string]string{"mode": "dimmer", "curve": "scurve", "min_on": "15"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0] != "dimmer" {
+		t.Fatalf("expected NamespaceChanged(dimmer), got %v", events)
+	}
+	disk, err := kvconf.Load(filepath.Join(dir, "dimmer.conf"))
+	if err != nil || disk["mode"] != "dimmer" || disk["curve"] != "scurve" || disk["min_on"] != "15" {
+		t.Fatalf("expected immediate disk save, got %v (err=%v)", disk, err)
+	}
+
+	// Invalid updates are rejected atomically.
+	bad := []struct {
+		ns string
+		m  map[string]string
+	}{
+		{"unknown", map[string]string{"a": "b"}},
+		{"dimmer", map[string]string{"unknown_key": "1"}},
+		{"dimmer", map[string]string{"mode": "turbo"}},
+		{"dimmer", map[string]string{"min_step": "900", "max_step": "200"}},
+		{"dimmer", map[string]string{"min_on": "0"}},
+		{"display", map[string]string{"night_start": "25:99"}},
+		{"button", map[string]string{"click_timeout_ms": "50"}},
+	}
+	for _, tc := range bad {
+		if err := d.Set(tc.ns, tc.m); err == nil {
+			t.Errorf("expected error for %s %v", tc.ns, tc.m)
+		}
+	}
+}
+
+func TestRuntimeKeysAreDebouncedAndRecoveredFromBackup(t *testing.T) {
+	dir := t.TempDir()
+	d := New(Options{ConfDir: dir, SaveDelay: 60 * time.Millisecond})
+
+	// Initial config write creates dimmer.conf
+	if err := d.Set("dimmer", map[string]string{"mode": "dimmer"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Runtime update (brightness/state only) is debounced, not written immediately.
+	if err := d.Set("dimmer", map[string]string{"state": "on", "brightness": "33"}); err != nil {
+		t.Fatal(err)
+	}
+	disk, _ := kvconf.Load(filepath.Join(dir, "dimmer.conf"))
+	if disk["brightness"] == "33" {
+		t.Fatal("runtime brightness change should be debounced, not written immediately")
+	}
+
+	time.Sleep(150 * time.Millisecond)
+	disk, err := kvconf.Load(filepath.Join(dir, "dimmer.conf"))
+	if err != nil || disk["brightness"] != "33" || disk["state"] != "on" {
+		t.Fatalf("debounced runtime state was not written: %v (err=%v)", disk, err)
+	}
+
+	// Corrupt primary dimmer.conf and verify a newly launched Daemon recovers from dimmer.conf.bak.
+	if err := os.WriteFile(filepath.Join(dir, "dimmer.conf"), []byte("corrupted\x00data"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	d2 := New(Options{ConfDir: dir})
+	dim, _ := d2.GetNamespace("dimmer")
+	if dim["mode"] != "dimmer" {
+		t.Fatalf("expected recovery from dimmer.conf.bak (mode=dimmer), got %v", dim)
+	}
+}
+

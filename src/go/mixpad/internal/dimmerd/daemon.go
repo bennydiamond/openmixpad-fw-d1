@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"mixpad/internal/configd"
 	"mixpad/internal/kvconf"
 	"mixpad/internal/pl7211"
 )
@@ -62,7 +63,8 @@ type state struct {
 // Options configures a Daemon.
 type Options struct {
 	HW         pl7211.Hardware
-	ConfPath   string
+	Bus        string // D-Bus ("system"|"session") for pulling config from org.mixpad.Config
+	ConfPath   string // optional local config path (used only by isolated unit tests)
 	MarkerPath string // exists once the daemon ran since boot (tmpfs)
 	PollEvery  time.Duration
 	FadeTick   time.Duration
@@ -569,11 +571,25 @@ type confData struct {
 
 func (d *Daemon) loadConfig() confData {
 	c := confData{Settings: DefaultSettings(), Brightness: 100}
-	m, err := kvconf.Load(d.o.ConfPath)
-	if err != nil {
-		d.logf("config %s: %v (using defaults)", d.o.ConfPath, err)
-		return c
+	if d.o.ConfPath != "" {
+		m, err := kvconf.Load(d.o.ConfPath)
+		if err != nil {
+			d.logf("config %s: %v (using defaults)", d.o.ConfPath, err)
+			return c
+		}
+		return parseConfigMap(m)
 	}
+	if d.o.Bus != "" {
+		if m, ok := configd.FetchNamespace(d.o.Bus, "dimmer"); ok && len(m) > 0 {
+			d.logf("loaded config from org.mixpad.Config")
+			return parseConfigMap(m)
+		}
+	}
+	return c
+}
+
+func parseConfigMap(m map[string]string) confData {
+	c := confData{Settings: DefaultSettings(), Brightness: 100}
 	if v, ok := m["mode"]; ok && (v == "switch" || v == "dimmer") {
 		c.Mode = v
 	}
@@ -598,7 +614,22 @@ func (d *Daemon) loadConfig() confData {
 	return c
 }
 
-// save writes config+runtime state; unchanged content never touches flash.
+// ApplyNamespace applies configuration pushed or pulled from org.mixpad.Config.
+func (d *Daemon) ApplyNamespace(m map[string]string, fromSync bool) {
+	_ = d.do(func() {
+		c := parseConfigMap(m)
+		cur := d.snapshot()
+		outChanged := cur.Mode != c.Mode || cur.Curve != c.Curve || cur.MinStep != c.MinStep || cur.MaxStep != c.MaxStep
+		d.mutate(func(s *state) {
+			s.Settings = c.Settings
+		})
+		if outChanged && cur.On {
+			_ = d.applyFaded(c.FadeMs)
+		}
+	})
+}
+
+// save writes config+runtime state only when a local ConfPath is explicitly configured (unit tests).
 func (d *Daemon) save() {
 	if d.o.ConfPath == "" {
 		return
@@ -623,8 +654,11 @@ func (d *Daemon) save() {
 	d.savedRT = true
 }
 
-// scheduleSave debounces runtime-state (on/brightness) writes.
+// scheduleSave debounces runtime-state (on/brightness) writes when ConfPath is set.
 func (d *Daemon) scheduleSave() {
+	if d.o.ConfPath == "" {
+		return
+	}
 	if d.saveT == nil {
 		d.saveT = time.NewTimer(d.o.SaveDelay)
 	}

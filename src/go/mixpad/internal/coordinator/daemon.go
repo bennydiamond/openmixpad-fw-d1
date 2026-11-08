@@ -555,6 +555,25 @@ func (d *Daemon) saveConfig(enabled bool) error {
 	return err
 }
 
+// ApplyNamespace applies configuration pushed or pulled from org.mixpad.Config.
+func (d *Daemon) ApplyNamespace(m map[string]string, fromSync bool) {
+	v, ok := m["listen_button"]
+	if !ok {
+		return
+	}
+	enabled := v != "false" && v != "0"
+	d.mu.Lock()
+	changed := d.listen != enabled
+	d.listen = enabled
+	if !enabled {
+		d.clearHoldLocked()
+	}
+	d.mu.Unlock()
+	if changed {
+		d.onChange()
+	}
+}
+
 func (d *Daemon) disconnected(conn *dbus.Conn) {
 	d.mu.Lock()
 	if d.conn != conn {

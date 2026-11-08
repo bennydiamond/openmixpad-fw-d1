@@ -19,7 +19,7 @@ import (
 func main() {
 	dev := flag.String("dev", pl7211.DefaultPort, "PL7211 UART device")
 	gpio := flag.Int("reset-gpio", pl7211.DefaultResetGPIO, "PL7211 reset GPIO number")
-	conf := flag.String("conf", "/userdata/cfg/dimmer.conf", "persistent config file")
+	conf := flag.String("conf", "", "optional standalone config file (default empty: stateless, uses org.mixpad.Config)")
 	marker := flag.String("marker", "/var/run/mixpad_dimmerd.started", "tmpfs marker: exists once the daemon ran since boot")
 	lock := flag.String("lock", "/var/run/mixpad_dimmerd.lock", "single-instance lock file")
 	bus := flag.String("bus", "system", "D-Bus to use: system|session")
@@ -54,7 +54,7 @@ func main() {
 	var svc *busutil.Service
 	onChange, onFault := dimmerd.BusHooks(func() *busutil.Service { return svc })
 	d := dimmerd.New(dimmerd.Options{
-		HW: hw, ConfPath: *conf, MarkerPath: *marker, Log: logger,
+		HW: hw, Bus: *bus, ConfPath: *conf, MarkerPath: *marker, Log: logger,
 		OnChange: onChange, OnFault: onFault,
 	})
 	svc = dimmerd.NewService(d, *bus, logger)

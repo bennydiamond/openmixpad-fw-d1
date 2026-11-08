@@ -37,7 +37,29 @@ run_system_init() {
         echo 1 > /sys/class/gpio/gpio104/value 2>/dev/null
     fi
 
-    # 4. PL7211 Hardware Dimmer Daemon (Tier 1: nice -10, OOM -800)
+    # 4. Central Configuration Daemon (org.mixpad.Config - launched before hardware/user daemons)
+    if [ -x /oem/mixpad_configd ]; then
+        killall mixpad_configd 2>/dev/null
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n -5 /oem/mixpad_configd
+        ) >/dev/kmsg 2>&1 &
+
+        retries=0
+        while [ "$retries" -lt 10 ]; do
+            if gdbus call --system --dest org.mixpad.Config \
+                --object-path /org/mixpad/Config \
+                --method org.freedesktop.DBus.Properties.GetAll \
+                org.mixpad.Config >/dev/null 2>&1; then
+                break
+            fi
+            sleep 0.2
+            retries=$((retries + 1))
+        done
+    fi
+
+    # 5. PL7211 Hardware Dimmer Daemon (Tier 1: nice -10, OOM -800, stateless on disk)
     if [ -x /oem/mixpad_dimmerd ]; then
         killall mixpad_dimmerd 2>/dev/null
         (

@@ -1,0 +1,488 @@
+// Package configd implements mixpad_configd: the central configuration owner
+// for all MixPad daemons, exposing org.mixpad.Config on D-Bus and persisting
+// validated namespace files in /userdata/cfg/*.conf with CRC32 + .bak fallback.
+package configd
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"mixpad/internal/kvconf"
+	"mixpad/internal/pl7211"
+)
+
+// OpError carries an org.mixpad.Error.<Kind> D-Bus error.
+type OpError struct {
+	Kind string
+	Msg  string
+}
+
+func (e *OpError) Error() string { return e.Kind + ": " + e.Msg }
+
+func invalid(f string, a ...any) error {
+	return &OpError{Kind: "InvalidArgument", Msg: fmt.Sprintf(f, a...)}
+}
+
+// NamespaceSpec defines the schema, defaults, file name, and validation rules for one config domain.
+type NamespaceSpec struct {
+	File        string
+	Keys        []string
+	RuntimeKeys map[string]bool // keys whose writes are debounced (e.g. dimmer state/brightness)
+	Defaults    func() map[string]string
+	Validate    func(merged map[string]string) error
+}
+
+var namespaces = map[string]NamespaceSpec{
+	"dimmer": {
+		File:        "dimmer.conf",
+		Keys:        []string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"},
+		RuntimeKeys: map[string]bool{"state": true, "brightness": true},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"mode":       "switch",
+				"curve":      "logarithmic",
+				"min_step":   "150",
+				"max_step":   "1024",
+				"fade_ms":    "200",
+				"power_on":   "restore",
+				"default_on": "0",
+				"min_on":     "10",
+				"state":      "off",
+				"brightness": "100",
+			}
+		},
+		Validate: validateDimmer,
+	},
+	"coordinator": {
+		File: "dimmer_coordinator.conf",
+		Keys: []string{"listen_button"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"listen_button": "true",
+			}
+		},
+		Validate: validateCoordinator,
+	},
+	"button": {
+		File: "button.conf",
+		Keys: []string{"click_timeout_ms", "hold_threshold_ms", "hold_tick_ms"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"click_timeout_ms":  "300",
+				"hold_threshold_ms": "400",
+				"hold_tick_ms":      "120",
+			}
+		},
+		Validate: validateButton,
+	},
+	"display": {
+		File: "display.conf",
+		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"brightness":         "80",
+				"auto_brightness":    "true",
+				"night_mode_enabled": "false",
+				"night_start":        "22:00",
+				"night_end":          "07:00",
+				"night_brightness":   "0",
+			}
+		},
+		Validate: validateDisplay,
+	},
+	"network": {
+		File: "network.conf",
+		Keys: []string{"hostname", "wifi_ssid", "dhcp", "ip_address", "netmask", "gateway", "dns"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"hostname":   "mixpad-d1",
+				"wifi_ssid":  "",
+				"dhcp":       "true",
+				"ip_address": "",
+				"netmask":    "",
+				"gateway":    "",
+				"dns":        "",
+			}
+		},
+		Validate: validateNetwork,
+	},
+	"mqtt": {
+		File: "mqtt.conf",
+		Keys: []string{"enabled", "broker", "username", "topic_prefix"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"enabled":      "false",
+				"broker":       "",
+				"username":     "",
+				"topic_prefix": "mixpad",
+			}
+		},
+		Validate: validateMQTT,
+	},
+}
+
+// NamespaceNames returns the sorted list of supported namespaces.
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "network", "mqtt"}
+
+func validateDimmer(m map[string]string) error {
+	if m["mode"] != "switch" && m["mode"] != "dimmer" {
+		return invalid("dimmer.mode must be switch|dimmer")
+	}
+	if _, ok := pl7211.CurveID(m["curve"]); !ok {
+		return invalid("dimmer.curve %q is invalid", m["curve"])
+	}
+	minStep, err := checkRange(m["min_step"], 1, 1024, "dimmer.min_step")
+	if err != nil {
+		return err
+	}
+	maxStep, err := checkRange(m["max_step"], 1, 1024, "dimmer.max_step")
+	if err != nil {
+		return err
+	}
+	if minStep > maxStep {
+		return invalid("dimmer.min_step (%d) must be <= dimmer.max_step (%d)", minStep, maxStep)
+	}
+	if _, err := checkRange(m["fade_ms"], 0, 5000, "dimmer.fade_ms"); err != nil {
+		return err
+	}
+	if m["power_on"] != "restore" && m["power_on"] != "on" && m["power_on"] != "off" {
+		return invalid("dimmer.power_on must be restore|on|off")
+	}
+	if _, err := checkRange(m["default_on"], 0, 100, "dimmer.default_on"); err != nil {
+		return err
+	}
+	if _, err := checkRange(m["min_on"], 1, 100, "dimmer.min_on"); err != nil {
+		return err
+	}
+	if m["state"] != "on" && m["state"] != "off" {
+		return invalid("dimmer.state must be on|off")
+	}
+	if _, err := checkRange(m["brightness"], 1, 100, "dimmer.brightness"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateCoordinator(m map[string]string) error {
+	if m["listen_button"] != "true" && m["listen_button"] != "false" {
+		return invalid("coordinator.listen_button must be true|false")
+	}
+	return nil
+}
+
+func validateButton(m map[string]string) error {
+	if _, err := checkRange(m["click_timeout_ms"], 150, 800, "button.click_timeout_ms"); err != nil {
+		return err
+	}
+	if _, err := checkRange(m["hold_threshold_ms"], 250, 1500, "button.hold_threshold_ms"); err != nil {
+		return err
+	}
+	if _, err := checkRange(m["hold_tick_ms"], 40, 1000, "button.hold_tick_ms"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateDisplay(m map[string]string) error {
+	if _, err := checkRange(m["brightness"], 0, 100, "display.brightness"); err != nil {
+		return err
+	}
+	if m["auto_brightness"] != "true" && m["auto_brightness"] != "false" {
+		return invalid("display.auto_brightness must be true|false")
+	}
+	if m["night_mode_enabled"] != "true" && m["night_mode_enabled"] != "false" {
+		return invalid("display.night_mode_enabled must be true|false")
+	}
+	if err := checkHHMM(m["night_start"], "display.night_start"); err != nil {
+		return err
+	}
+	if err := checkHHMM(m["night_end"], "display.night_end"); err != nil {
+		return err
+	}
+	if _, err := checkRange(m["night_brightness"], 0, 100, "display.night_brightness"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateNetwork(m map[string]string) error {
+	if strings.TrimSpace(m["hostname"]) == "" {
+		return invalid("network.hostname must not be empty")
+	}
+	if m["dhcp"] != "true" && m["dhcp"] != "false" {
+		return invalid("network.dhcp must be true|false")
+	}
+	return nil
+}
+
+func validateMQTT(m map[string]string) error {
+	if m["enabled"] != "true" && m["enabled"] != "false" {
+		return invalid("mqtt.enabled must be true|false")
+	}
+	if strings.TrimSpace(m["topic_prefix"]) == "" {
+		return invalid("mqtt.topic_prefix must not be empty")
+	}
+	return nil
+}
+
+func checkRange(val string, lo, hi uint32, field string) (uint32, error) {
+	u, err := strconv.ParseUint(val, 10, 32)
+	if err != nil || uint32(u) < lo || uint32(u) > hi {
+		return 0, invalid("%s must be %d..%d (got %q)", field, lo, hi, val)
+	}
+	return uint32(u), nil
+}
+
+func checkHHMM(val string, field string) error {
+	parts := strings.Split(val, ":")
+	if len(parts) != 2 || len(parts[0]) != 2 || len(parts[1]) != 2 {
+		return invalid("%s must be HH:MM (got %q)", field, val)
+	}
+	h, err1 := strconv.Atoi(parts[0])
+	m, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return invalid("%s must be HH:MM 00:00..23:59 (got %q)", field, val)
+	}
+	return nil
+}
+
+// Options configures the Config daemon.
+type Options struct {
+	ConfDir            string
+	SaveDelay          time.Duration
+	Log                *log.Logger
+	OnChange           func()
+	OnNamespaceChanged func(ns string, values map[string]string)
+}
+
+// Daemon owns all persistent configuration namespaces in memory and on disk.
+type Daemon struct {
+	o          Options
+	mu         sync.RWMutex
+	data       map[string]map[string]string
+	saveTimers map[string]*time.Timer
+}
+
+// New creates a new Config daemon and loads all namespaces from ConfDir.
+func New(o Options) *Daemon {
+	if o.SaveDelay == 0 {
+		o.SaveDelay = 5 * time.Second
+	}
+	if o.Log == nil {
+		o.Log = log.New(os.Stderr, "mixpad_configd: ", log.LstdFlags)
+	}
+	if o.OnChange == nil {
+		o.OnChange = func() {}
+	}
+	if o.OnNamespaceChanged == nil {
+		o.OnNamespaceChanged = func(string, map[string]string) {}
+	}
+	d := &Daemon{
+		o:          o,
+		data:        make(map[string]map[string]string, len(namespaces)),
+		saveTimers: make(map[string]*time.Timer),
+	}
+	d.loadAll()
+	return d
+}
+
+func (d *Daemon) loadAll() {
+	for _, ns := range NamespaceOrder {
+		spec := namespaces[ns]
+		cur := spec.Defaults()
+		if d.o.ConfDir != "" {
+			path := filepath.Join(d.o.ConfDir, spec.File)
+			loaded, err := kvconf.Load(path)
+			if err != nil {
+				d.o.Log.Printf("config %s: %v (using defaults)", path, err)
+			} else if len(loaded) > 0 {
+				candidate := copyMap(cur)
+				for _, k := range spec.Keys {
+					if v, ok := loaded[k]; ok {
+						candidate[k] = v
+					}
+				}
+				if id, ok := pl7211.CurveID(candidate["curve"]); ns == "dimmer" && ok {
+					candidate["curve"] = pl7211.CurveNames[id]
+				}
+				if err := spec.Validate(candidate); err == nil {
+					cur = candidate
+				} else {
+					// Apply valid individual keys on top of defaults.
+					for _, k := range spec.Keys {
+						if v, ok := loaded[k]; ok {
+							try := copyMap(cur)
+							try[k] = v
+							if spec.Validate(try) == nil {
+								cur = try
+							}
+						}
+					}
+				}
+			}
+		}
+		d.data[ns] = cur
+	}
+}
+
+// GetNamespace returns a copy of all key-value pairs in the requested namespace.
+func (d *Daemon) GetNamespace(ns string) (map[string]string, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	m, ok := d.data[ns]
+	if !ok {
+		return nil, invalid("unknown namespace %q", ns)
+	}
+	return copyMap(m), nil
+}
+
+// GetAllNamespaces returns a deep copy of all namespaces.
+func (d *Daemon) GetAllNamespaces() map[string]map[string]string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	out := make(map[string]map[string]string, len(d.data))
+	for ns, m := range d.data {
+		out[ns] = copyMap(m)
+	}
+	return out
+}
+
+// Set validates and updates key-value pairs in a namespace.
+// If emitSignal is true and any configuration key (non-runtime key) changed,
+// NamespaceChanged is broadcast.
+func (d *Daemon) Set(ns string, values map[string]string) error {
+	return d.setInternal(ns, values, true)
+}
+
+func (d *Daemon) setInternal(ns string, values map[string]string, emitSignal bool) error {
+	spec, ok := namespaces[ns]
+	if !ok {
+		return invalid("unknown namespace %q", ns)
+	}
+	allowed := make(map[string]bool, len(spec.Keys))
+	for _, k := range spec.Keys {
+		allowed[k] = true
+	}
+
+	d.mu.Lock()
+	cur := d.data[ns]
+	merged := copyMap(cur)
+	var cfgChanged, rtChanged bool
+
+	for k, v := range values {
+		if !allowed[k] {
+			d.mu.Unlock()
+			return invalid("unknown key %q in namespace %q", k, ns)
+		}
+		if ns == "dimmer" && k == "curve" {
+			if id, valid := pl7211.CurveID(v); valid {
+				v = pl7211.CurveNames[id]
+			}
+		}
+		if merged[k] != v {
+			merged[k] = v
+			if spec.RuntimeKeys[k] {
+				rtChanged = true
+			} else {
+				cfgChanged = true
+			}
+		}
+	}
+
+	if err := spec.Validate(merged); err != nil {
+		d.mu.Unlock()
+		return err
+	}
+
+	if !cfgChanged && !rtChanged {
+		d.mu.Unlock()
+		return nil
+	}
+
+	d.data[ns] = merged
+	snap := copyMap(merged)
+
+	if cfgChanged {
+		if t, ok := d.saveTimers[ns]; ok && t != nil {
+			t.Stop()
+			delete(d.saveTimers, ns)
+		}
+		d.saveNamespaceLocked(ns, snap)
+	} else if rtChanged {
+		d.scheduleSaveLocked(ns)
+	}
+	d.mu.Unlock()
+
+	d.o.OnChange()
+	if emitSignal {
+		d.o.OnNamespaceChanged(ns, snap)
+	}
+	return nil
+}
+
+// ResetNamespace restores a namespace to its schema defaults and saves immediately.
+func (d *Daemon) ResetNamespace(ns string) error {
+	spec, ok := namespaces[ns]
+	if !ok {
+		return invalid("unknown namespace %q", ns)
+	}
+	defaults := spec.Defaults()
+	return d.setInternal(ns, defaults, true)
+}
+
+// Flush immediately writes any pending debounced namespaces to disk.
+func (d *Daemon) Flush() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for ns, t := range d.saveTimers {
+		if t != nil {
+			t.Stop()
+		}
+		delete(d.saveTimers, ns)
+		d.saveNamespaceLocked(ns, copyMap(d.data[ns]))
+	}
+}
+
+func (d *Daemon) scheduleSaveLocked(ns string) {
+	if d.o.ConfDir == "" {
+		return
+	}
+	if _, exists := d.saveTimers[ns]; exists {
+		return
+	}
+	d.saveTimers[ns] = time.AfterFunc(d.o.SaveDelay, func() {
+		d.mu.Lock()
+		delete(d.saveTimers, ns)
+		snap := copyMap(d.data[ns])
+		d.saveNamespaceLocked(ns, snap)
+		d.mu.Unlock()
+	})
+}
+
+func (d *Daemon) saveNamespaceLocked(ns string, snap map[string]string) {
+	if d.o.ConfDir == "" {
+		return
+	}
+	spec := namespaces[ns]
+	path := filepath.Join(d.o.ConfDir, spec.File)
+	if w, err := kvconf.Save(path, spec.Keys, snap); err != nil {
+		d.o.Log.Printf("save %s: %v", path, err)
+	} else if w {
+		d.o.Log.Printf("saved %s", spec.File)
+	}
+}
+
+func copyMap(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+

@@ -53,6 +53,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   // Custom Light / Room Entity Name
   String _entityName = 'Living Room';
+  bool _isDimmerMode = true;
 
   // Touch tracking for edge gestures
   double? _dragStartY;
@@ -79,7 +80,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               setState(() {
                 _entityName = val;
               });
-              break;
+            }
+          } else if (trimmed.startsWith('mode=')) {
+            final modeVal = trimmed.substring(5).trim();
+            if (mounted) {
+              setState(() {
+                _isDimmerMode = modeVal != 'switch';
+              });
             }
           }
         }
@@ -119,6 +126,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           final name = params['name']?.toString();
           if (name != null && name.trim().isNotEmpty) {
             _entityName = name.trim();
+          }
+          final mode = params['mode']?.toString();
+          if (mode != null && mode.isNotEmpty) {
+            _isDimmerMode = mode != 'switch';
           }
           return;
         }
@@ -292,12 +303,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             },
           ),
 
-          // Top Edge Swipe Detector for Notification Shade (Height: 36px)
+          // Top Edge Swipe Detector for Notification Shade (Edge zone: 18px)
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            height: 36,
+            height: 18,
             child: Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: (e) => _dragStartY = e.position.dy,
@@ -328,13 +339,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             ),
           ),
 
-          // Bottom Edge Swipe Detector for Quick Settings (Height: 32px) - only on page 0
+          // Bottom Edge Swipe Detector for Quick Settings (Edge zone: 18px) - only on page 0
           if (_currentPage == 0)
             Positioned(
               bottom: 0,
               left: 0,
               right: 0,
-              height: 32,
+              height: 18,
               child: Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (e) => _dragStartY = e.position.dy,
@@ -398,38 +409,87 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       width: 170,
       height: 320,
       color: Colors.black,
-      padding: const EdgeInsets.only(left: 10.0, right: 10.0, top: 12.0, bottom: 8.0),
+      padding: const EdgeInsets.only(left: 10.0, right: 10.0, top: 12.0, bottom: 12.0),
       child: Column(
         children: [
-          // Room / Entity Title
-          Text(
-            _entityName,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.3,
+          // 1. Top On/Off Button (~1/6 screen height: 52px) with embedded light name & state
+          Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => _onPowerToggle(),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              width: double.infinity,
+              height: 52.0,
+              decoration: BoxDecoration(
+                color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222226),
+                borderRadius: BorderRadius.circular(10.0),
+                border: Border.all(
+                  color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF38383F),
+                  width: 1.5,
+                ),
+                boxShadow: _powerState
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFFFF9500).withOpacity(0.4),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.4),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+              ),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Light Name
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                      child: Text(
+                        _entityName,
+                        style: TextStyle(
+                          color: _powerState ? Colors.black : Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    // Brightness % or ON/OFF State
+                    Text(
+                      _powerState ? (_isDimmerMode ? '$pct%' : 'ON') : 'OFF',
+                      style: TextStyle(
+                        color: _powerState ? Colors.black : Colors.white38,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 2),
-          // Brightness percentage
-          Text(
-            _powerState ? '$pct%' : 'OFF',
-            style: TextStyle(
-              color: _powerState ? Colors.white : Colors.white38,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 6),
-          // Vertical Dimmer Slider (Direct Listener - 0ms latency)
+
+          // 2. Safe gap between button and slider to prevent misclicks (14px)
+          const SizedBox(height: 14.0),
+
+          // 3. Sound mixing console style slider taking the rest of the screen
           Expanded(
             child: Center(
               child: VerticalDimmerSlider(
                 value: _brightness,
+                isPowered: _powerState,
                 onChanged: _onBrightnessChanged,
                 onChangeEnd: _onBrightnessChangeEnd,
                 onDragStateChanged: (isDragging) {
@@ -438,45 +498,6 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          // Power Toggle Pill with instant Listener (zero tap delay)
-          Listener(
-            onPointerDown: (_) => _onPowerToggle(),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: 130,
-              height: 40,
-              decoration: BoxDecoration(
-                color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222222),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF333333),
-                  width: 1.5,
-                ),
-                boxShadow: _powerState
-                    ? [
-                        BoxShadow(
-                          color: const Color(0xFFFF9500).withOpacity(0.4),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ]
-                    : [],
-              ),
-              child: Center(
-                child: Text(
-                  _powerState ? 'ON' : 'OFF',
-                  style: TextStyle(
-                    color: _powerState ? Colors.black : Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
         ],
       ),
     );

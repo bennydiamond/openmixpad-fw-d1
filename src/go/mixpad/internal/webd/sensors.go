@@ -243,15 +243,21 @@ func collectStorageMetrics() (map[string]any, []map[string]any) {
 		}
 		dev, target, fstype, opts := fields[0], fields[1], fields[2], fields[3]
 
+		// Only inspect physical block devices
+		if !strings.HasPrefix(dev, "/dev/") {
+			continue
+		}
+
 		// Skip pseudo/virtual and tmp filesystems
 		switch fstype {
 		case "tmpfs", "devtmpfs", "proc", "sysfs", "debugfs", "pstore", "cgroup",
-			"configfs", "functionfs", "squashfs", "overlay", "overlayfs", "devpts":
+			"configfs", "functionfs", "squashfs", "overlay", "overlayfs", "devpts", "tracefs":
 			continue
 		}
-		// Skip /tmp, /dev, /run, /root
+		// Skip /tmp, /dev, /run, /root, /sys, /proc
 		if strings.HasPrefix(target, "/tmp") || strings.HasPrefix(target, "/dev") ||
-			strings.HasPrefix(target, "/run") || target == "/rom" {
+			strings.HasPrefix(target, "/run") || strings.HasPrefix(target, "/sys") ||
+			strings.HasPrefix(target, "/proc") || target == "/rom" {
 			continue
 		}
 		// Skip read-only mounts
@@ -281,6 +287,9 @@ func collectStorageMetrics() (map[string]any, []map[string]any) {
 		}
 		bsize := uint64(st.Bsize)
 		totalMB := int64((st.Blocks * bsize) / (1024 * 1024))
+		if totalMB <= 0 {
+			continue
+		}
 		availMB := int64((st.Bavail * bsize) / (1024 * 1024))
 		freeMB := int64((st.Bfree * bsize) / (1024 * 1024))
 		usedMB := totalMB - freeMB

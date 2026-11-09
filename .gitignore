@@ -23,6 +23,13 @@ src/drivers/mixpad_backlight/mixpad_backlight
 src/drivers/mixpad_drm_view/mixpad_drm_view
 src/drivers/mixpad_drm_view/mixpad_fb
 
+# Flutter UI build outputs
+src/ui/mixpad_flutter_gui/.dart_tool/
+src/ui/mixpad_flutter_gui/build/
+
+# Local tools and SDKs
+tools/
+
 # Local SSH private keys
 mixpad_d1_ecdsa
 mixpad_d1_id_ed25519

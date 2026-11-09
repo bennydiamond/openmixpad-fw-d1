@@ -73,9 +73,9 @@ protect_critical_services() {
         set_proc_priority "$p" 0 0
     done
 
-    # Tier 4: Userland UI & Graphics - Lowest priority, sacrificial under memory pressure
-    for p in $(pidof mixpad_drm_view mixpad_ui orvibo-gui); do
-        set_proc_priority "$p" 10 400
+    # Tier 4: Userland UI & Graphics - Responsive touch priority, sacrificial under severe memory pressure
+    for p in $(pidof mixpad_gui orvibo-gui); do
+        set_proc_priority "$p" 0 200
         if [ -f "$USERLAND_CGROUP/cgroup.procs" ]; then
             echo "$p" > "$USERLAND_CGROUP/cgroup.procs" 2>/dev/null
         fi

@@ -4,16 +4,15 @@
 # All userland UI processes run inside Tier 4 cgroup bounds (<=50% CPU, memory-capped, OOM +400).
 
 start_user_services() {
-    # 1. Screen Orchestrator Daemon (shows Home Assistant standby screen by default)
-    # Tier 4 Userland UI: nice +10, oom +400, 50% CPU limit (vmem unconstrained for HW video decoding)
-    if [ -x /userdata/mixpad_drm_view ]; then
-        killall -9 mixpad_drm_view 2>/dev/null
+    # 1. Native Flutter Touch UI (Direct DRM/GBM Mali EGL on /dev/dri/card0)
+    if [ -x /userdata/flutter_gui/mixpad_gui ]; then
+        killall -9 mixpad_gui 2>/dev/null
         fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
-        if [ -x /oem/proc_limits.sh ]; then
-            /oem/proc_limits.sh run 0 10 400 /userdata/mixpad_drm_view daemon >/dev/null 2>&1 &
-        else
-            nice -n 10 /userdata/mixpad_drm_view daemon >/dev/null 2>&1 &
-        fi
+        (
+            cd /userdata/flutter_gui
+            export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:$LD_LIBRARY_PATH
+            exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
+        ) >/tmp/mixpad_gui.log 2>&1 &
     fi
 
     # 2. Start the coordinator before the button publisher so its Action
@@ -75,7 +74,7 @@ start_user_services() {
 }
 
 stop_user_services() {
-    killall mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond mixpad_drm_view 2>/dev/null
+    killall mixpad_gui mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
 }
 
 case "$1" in

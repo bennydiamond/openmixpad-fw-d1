@@ -5,12 +5,12 @@
 
 start_user_services() {
     # 1. Screen Orchestrator Daemon (shows Home Assistant standby screen by default)
-    # Tier 4 Userland UI: Bounded to 64MB virtual memory, nice +10, oom +400, 50% CPU limit
+    # Tier 4 Userland UI: nice +10, oom +400, 50% CPU limit (vmem unconstrained for HW video decoding)
     if [ -x /userdata/mixpad_drm_view ]; then
         killall -9 mixpad_drm_view 2>/dev/null
         fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
         if [ -x /oem/proc_limits.sh ]; then
-            /oem/proc_limits.sh run 65536 10 400 /userdata/mixpad_drm_view daemon >/dev/null 2>&1 &
+            /oem/proc_limits.sh run 0 10 400 /userdata/mixpad_drm_view daemon >/dev/null 2>&1 &
         else
             nice -n 10 /userdata/mixpad_drm_view daemon >/dev/null 2>&1 &
         fi

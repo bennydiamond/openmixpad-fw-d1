@@ -7,17 +7,20 @@
  *    - Eliminates screen tearing and release flickers.
  *
  * 2. Priority-Based Display Orchestrator:
- *    - Priority 0  (DEFAULT): Home Assistant Standby Screen (/userdata/home_assistant_screen.raw).
- *    - Priority 1  (DIMMER) : Dimmer state & brightness (/userdata/dimmer_screen.raw), 15s timeout.
+ *    - Priority 0  (DEFAULT) : Home Assistant Standby Screen (/userdata/home_assistant_screen.raw).
+ *    - Priority 1  (DIMMER)  : Dimmer state & brightness (/userdata/dimmer_screen.raw), 15s timeout.
+ *    - Priority 5  (VIDEO)   : Hardware-accelerated Video + Audio playback (Rockchip MPP + ALSA).
  *    - Priority 10 (RECOVERY): Wi-Fi Recovery & Setup (/userdata/recovery_screen.raw), no timeout.
  *
  * 3. IPC Socket & CLI Interface (/tmp/mixpad_screen.sock):
  *    - 'daemon'           : Starts orchestrator daemon loop.
+ *    - 'play <file|url>'  : Plays video with audio using Rockchip MPP and ALSA.
+ *    - 'stop'             : Stops video playback and returns to standby screen.
  *    - 'set recovery'     : Engages Priority 10 Recovery screen.
  *    - 'release recovery' : Disengages recovery, reverts to Home Assistant screen.
  *    - 'set dimmer [sec]' : Engages Priority 1 Dimmer screen for N seconds (default: 15s).
  *    - 'set default'      : Forces default Home Assistant screen.
- *    - 'status'           : Prints current priority and active screen.
+ *    - 'status'           : Prints current priority, active screen, and playback status.
  *    - 'show <file>'      : Direct blit override.
  *    - 'clear [0xHEX]'    : Solid color fill.
  */
@@ -44,6 +47,8 @@
 #include <drm.h>
 #include <drm_fourcc.h>
 
+#include "player.h"
+
 #define DRM_CARD            "/dev/dri/card0"
 #define WIDTH               170
 #define HEIGHT              320
@@ -56,6 +61,7 @@
 enum {
     PRIO_DEFAULT  = 0,
     PRIO_DIMMER   = 1,
+    PRIO_VIDEO    = 5,
     PRIO_RECOVERY = 10
 };
 
@@ -78,6 +84,8 @@ typedef struct {
 } screen_state_t;
 
 static volatile int g_running = 1;
+static app_drm_ctx_t *g_daemon_ctx = NULL;
+static screen_state_t *g_daemon_state = NULL;
 
 static void sig_handler(int sig) {
     (void)sig;
@@ -189,6 +197,12 @@ static void drm_commit(app_drm_ctx_t *ctx) {
     }
 }
 
+static void player_commit_callback(void) {
+    if (g_daemon_ctx) {
+        drm_commit(g_daemon_ctx);
+    }
+}
+
 /* Pitch-aware blit function */
 static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
     FILE *f = fopen(filepath, "rb");
@@ -221,13 +235,28 @@ static void clear_screen(app_drm_ctx_t *ctx, uint32_t color) {
     drm_commit(ctx);
 }
 
+static void orchestrator_revert_default(app_drm_ctx_t *ctx, screen_state_t *state);
+
+static void on_player_playback_complete(void) {
+    if (g_daemon_ctx && g_daemon_state) {
+        if (g_daemon_state->current_prio == PRIO_VIDEO) {
+            syslog(LOG_INFO, "Video ended; reverting to default screen");
+            orchestrator_revert_default(g_daemon_ctx, g_daemon_state);
+        }
+    }
+}
+
 /* Show screen respecting priority levels */
 static int orchestrator_show(app_drm_ctx_t *ctx, screen_state_t *state, int prio, const char *path, uint32_t duration_sec) {
-    /* Reject lower-priority requests while a higher priority screen is active */
     if (prio < state->current_prio) {
         syslog(LOG_WARNING, "Denied screen request: Prio %d < Current %d", prio, state->current_prio);
         printf("[Orchestrator] Denied request: Prio %d < Current %d\n", prio, state->current_prio);
         return -1;
+    }
+
+    /* Stop any active video if transitioning to a higher or equal priority screen */
+    if (player_is_playing() && prio != PRIO_VIDEO) {
+        player_stop();
     }
 
     if (blit_raw_file(ctx, path) == 0) {
@@ -248,6 +277,9 @@ static int orchestrator_show(app_drm_ctx_t *ctx, screen_state_t *state, int prio
 }
 
 static void orchestrator_revert_default(app_drm_ctx_t *ctx, screen_state_t *state) {
+    if (player_is_playing()) {
+        player_stop();
+    }
     const char *def_path = PATH_DEFAULT_RAW;
     if (access(def_path, R_OK) != 0) {
         def_path = "/userdata/orientation_test.raw";
@@ -264,6 +296,9 @@ static void orchestrator_revert_default(app_drm_ctx_t *ctx, screen_state_t *stat
 /* Daemon main loop */
 static int run_daemon(app_drm_ctx_t *ctx) {
     openlog("mixpad_drm_view", LOG_PID | LOG_NDELAY, LOG_DAEMON);
+
+    g_daemon_ctx = ctx;
+
     int sfd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (sfd < 0) {
         perror("socket");
@@ -291,12 +326,16 @@ static int run_daemon(app_drm_ctx_t *ctx) {
 
     screen_state_t state;
     memset(&state, 0, sizeof(state));
+    g_daemon_state = &state;
+
+    /* Initialize Player Subsystem */
+    player_init(ctx->map, WIDTH, HEIGHT, ctx->pitch, player_commit_callback);
 
     /* Initialize to default Home Assistant screen */
     orchestrator_revert_default(ctx, &state);
 
-    syslog(LOG_NOTICE, "Daemon active on %s. Displaying Home Assistant standby.", SOCK_PATH);
-    printf("[Orchestrator] Daemon active on %s. Displaying Home Assistant standby.\n", SOCK_PATH);
+    syslog(LOG_NOTICE, "Daemon active on %s with integrated MPP/ALSA player. Displaying Home Assistant standby.", SOCK_PATH);
+    printf("[Orchestrator] Daemon active on %s with integrated MPP/ALSA player. Displaying Home Assistant standby.\n", SOCK_PATH);
     fflush(stdout);
 
     struct pollfd pfd;
@@ -307,7 +346,7 @@ static int run_daemon(app_drm_ctx_t *ctx) {
         int ret = poll(&pfd, 1, 500); /* 500ms tick */
         if (ret < 0 && errno != EINTR) break;
 
-        /* Check for screen timeout */
+        /* Check for screen timeout (only for non-video timed screens like dimmer) */
         if (state.expiry_ms > 0 && get_time_ms() >= state.expiry_ms) {
             printf("[Orchestrator] Screen timed out after expiry\n");
             orchestrator_revert_default(ctx, &state);
@@ -317,14 +356,53 @@ static int run_daemon(app_drm_ctx_t *ctx) {
         if (ret > 0 && (pfd.revents & POLLIN)) {
             int cfd = accept(sfd, NULL, NULL);
             if (cfd >= 0) {
-                char buf[256] = {0};
+                char buf[576] = {0};
                 ssize_t n = read(cfd, buf, sizeof(buf) - 1);
                 if (n > 0) {
                     buf[n] = '\0';
                     char *nl = strchr(buf, '\n');
                     if (nl) *nl = '\0';
 
-                    if (strncmp(buf, "RECOVERY", 8) == 0) {
+                    if (strncmp(buf, "PLAY ", 5) == 0) {
+                        char path[512] = {0};
+                        int loop = 0;
+                        const char *p = buf + 5;
+                        while (*p == ' ') p++;
+                        size_t pi = 0;
+                        while (*p && *p != ' ' && *p != '\n' && pi < sizeof(path) - 1) {
+                            path[pi++] = *p++;
+                        }
+                        path[pi] = '\0';
+                        while (*p == ' ') p++;
+                        if (*p >= '0' && *p <= '9') {
+                            loop = (*p - '0');
+                        }
+                        if (pi > 0) {
+                            if (state.current_prio <= PRIO_VIDEO) {
+                                state.current_prio = PRIO_VIDEO;
+                                state.expiry_ms = 0;
+                                snprintf(state.current_path, sizeof(state.current_path), "%s", path);
+                                if (player_start(path, loop, on_player_playback_complete) == 0) {
+                                    (void)write(cfd, "OK: PLAYING\n", 12);
+                                } else {
+                                    orchestrator_revert_default(ctx, &state);
+                                    (void)write(cfd, "ERR: PLAY_FAILED\n", 17);
+                                }
+                            } else {
+                                (void)write(cfd, "ERR: BUSY\n", 10);
+                            }
+                        } else {
+                            (void)write(cfd, "ERR: BAD_ARGS\n", 14);
+                        }
+                    } else if (strncmp(buf, "STOP", 4) == 0) {
+                        if (player_is_playing()) {
+                            player_stop();
+                        }
+                        if (state.current_prio == PRIO_VIDEO) {
+                            orchestrator_revert_default(ctx, &state);
+                        }
+                        (void)write(cfd, "OK: STOPPED\n", 12);
+                    } else if (strncmp(buf, "RECOVERY", 8) == 0) {
                         orchestrator_show(ctx, &state, PRIO_RECOVERY, PATH_RECOVERY_RAW, 0);
                         (void)write(cfd, "OK: RECOVERY\n", 13);
                     } else if (strncmp(buf, "RELEASE_RECOVERY", 16) == 0) {
@@ -353,7 +431,9 @@ static int run_daemon(app_drm_ctx_t *ctx) {
                     } else if (strncmp(buf, "STATUS", 6) == 0) {
                         char resp[512];
                         int rem = state.expiry_ms > 0 ? (int)((state.expiry_ms - get_time_ms()) / 1000) : 0;
-                        snprintf(resp, sizeof(resp), "PRIO=%d PATH=%s REMAINING=%ds\n", state.current_prio, state.current_path, rem);
+                        const char *vfile = player_get_current_path();
+                        snprintf(resp, sizeof(resp), "PRIO=%d PATH=%s REMAINING=%ds PLAYING=%s\n",
+                                 state.current_prio, state.current_path, rem, vfile ? vfile : "none");
                         (void)write(cfd, resp, strlen(resp));
                     } else {
                         (void)write(cfd, "ERR: UNKNOWN\n", 13);
@@ -366,8 +446,11 @@ static int run_daemon(app_drm_ctx_t *ctx) {
 
     syslog(LOG_NOTICE, "Daemon shutting down.");
     printf("[Orchestrator] Daemon shutting down.\n");
+    player_cleanup();
     unlink(SOCK_PATH);
     close(sfd);
+    g_daemon_ctx = NULL;
+    g_daemon_state = NULL;
     return 0;
 }
 
@@ -413,7 +496,14 @@ int main(int argc, char *argv[]) {
 
     /* 1. IPC Client Commands */
     if (argc >= 2) {
-        if (strcmp(argv[1], "set") == 0 && argc >= 3) {
+        if (strcmp(argv[1], "play") == 0 && argc >= 3) {
+            char cmd[576];
+            int loop = (argc >= 4 && (strcmp(argv[3], "loop") == 0 || strcmp(argv[3], "1") == 0)) ? 1 : 0;
+            snprintf(cmd, sizeof(cmd), "PLAY %s %d", argv[2], loop);
+            return (send_ipc_cmd(cmd) == 0 ? 0 : 1);
+        } else if (strcmp(argv[1], "stop") == 0) {
+            return (send_ipc_cmd("STOP") == 0 ? 0 : 1);
+        } else if (strcmp(argv[1], "set") == 0 && argc >= 3) {
             if (strcmp(argv[2], "recovery") == 0) {
                 return (send_ipc_cmd("RECOVERY") == 0 ? 0 : 1);
             } else if (strcmp(argv[2], "dimmer") == 0) {

@@ -2,7 +2,7 @@ CC ?= gcc
 CXX ?= g++
 ROOTFS ?= $(abspath ../mixpad_d1_backup/rootfs_tree)
 
-CFLAGS ?= -Wall -Wextra -O2 \
+CFLAGS ?= -Wall -Wextra -O2 -std=gnu11 \
 	-Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
 	-Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
 	-Ilib/liborbdimmer/include
@@ -105,16 +105,29 @@ $(FB_TARGET): drivers/mixpad_drm_view/mixpad_fb.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o
+$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o
 	$(CC) $(CFLAGS) -o $@ $^ \
+	  $(ROOTFS)/rom/usr/lib/libavformat.so \
+	  $(ROOTFS)/rom/usr/lib/libavcodec.so \
+	  $(ROOTFS)/rom/usr/lib/libavutil.so \
+	  $(ROOTFS)/rom/usr/lib/libswscale.so \
+	  $(ROOTFS)/rom/usr/lib/libswresample.so \
+	  $(ROOTFS)/rom/usr/lib/libasound.so.2 \
 	  $(ROOTFS)/rom/usr/lib/libdrm.so.2 \
+	  $(ROOTFS)/lib/libgcc_s.so.1 \
+	  $(ROOTFS)/lib/libm.so.6 \
+	  $(ROOTFS)/lib/libpthread.so.0 \
 	  $(ROOTFS)/lib/libc.so.6 \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_view.c
 	$(CC) $(CFLAGS) -I/usr/include -I/usr/include/libdrm -c $< -o $@
+
+drivers/mixpad_drm_view/player.o: drivers/mixpad_drm_view/player.c
+	$(CC) $(CFLAGS) -I/usr/include/ffmpeg4.4 -I/usr/include -c $< -o $@
 
 $(BLE_IMPROV_TARGET): daemons/mixpad_ble_improv/mixpad_ble_improv.o
 	$(CC) $(CFLAGS) -o $@ $^ \

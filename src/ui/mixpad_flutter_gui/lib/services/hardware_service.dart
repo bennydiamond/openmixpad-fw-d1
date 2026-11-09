@@ -15,6 +15,8 @@ class HardwareService {
   static final HardwareService instance = HardwareService._();
   HardwareService._();
 
+  static final RegExp _uint32RegExp = RegExp(r'uint32\s+(\d+)');
+
   DateTime _lastBrightnessSend = DateTime.fromMillisecondsSinceEpoch(0);
   int? _pendingBrightness;
   Timer? _debounceTimer;
@@ -67,7 +69,7 @@ class HardwareService {
             onStateChanged(_currentPower, _currentBrightness);
           }
         } else if (expectingMode == 'Brightness' && trimmed.contains('uint32')) {
-          final match = RegExp(r'uint32\s+(\d+)').firstMatch(trimmed);
+          final match = _uint32RegExp.firstMatch(trimmed);
           if (match != null) {
             final pct = int.tryParse(match.group(1)!) ?? 50;
             final newB = (pct / 100.0).clamp(0.01, 1.0);

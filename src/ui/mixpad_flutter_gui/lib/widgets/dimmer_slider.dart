@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:flutter/material.dart';
-
 class VerticalDimmerSlider extends StatefulWidget {
   final double value; // 0.0 to 1.0
   final bool isPowered;
@@ -24,7 +22,6 @@ class VerticalDimmerSlider extends StatefulWidget {
 
 class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
   late double _currentVal;
-  final GlobalKey _sliderKey = GlobalKey();
 
   @override
   void initState() {
@@ -40,21 +37,15 @@ class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
     }
   }
 
-  void _updateFromGlobalPosition(Offset globalPos, double maxHeight) {
-    final renderBox = _sliderKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
-
-    final localPos = renderBox.globalToLocal(globalPos);
-    if (maxHeight <= 0) return;
-
+  void _handleTouch(double localY, double totalHeight) {
     const double knobHeight = 26.0;
-    final double travel = maxHeight - knobHeight;
+    final double travel = totalHeight - knobHeight;
     if (travel <= 0) return;
 
-    final double fingerPos = (localPos.dy - (knobHeight / 2)).clamp(0.0, travel);
+    final double fingerPos = (localY - (knobHeight / 2)).clamp(0.0, travel);
     final double progress = (1.0 - (fingerPos / travel)).clamp(0.01, 1.0);
 
-    if ((_currentVal - progress).abs() < 0.002) return;
+    if ((_currentVal - progress).abs() < 0.001) return;
 
     setState(() {
       _currentVal = progress;
@@ -69,129 +60,139 @@ class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
         final double sliderHeight = constraints.maxHeight.isFinite && constraints.maxHeight > 0
             ? constraints.maxHeight
             : 215.0;
-        const double trackWidth = 68.0;
-        const double knobWidth = 78.0; // Protrudes 5.0px on each lateral side
-        const double knobHeight = 26.0;
-        final double maxTravel = sliderHeight - knobHeight;
-        final double knobBottom = (_currentVal * maxTravel).clamp(0.0, maxTravel);
+        const double touchWidth = 100.0;
 
-        return Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (e) {
-            widget.onDragStateChanged?.call(true);
-            _updateFromGlobalPosition(e.position, sliderHeight);
-          },
-          onPointerMove: (e) {
-            _updateFromGlobalPosition(e.position, sliderHeight);
-          },
-          onPointerUp: (e) {
-            _updateFromGlobalPosition(e.position, sliderHeight);
-            widget.onChangeEnd?.call(_currentVal);
-            widget.onDragStateChanged?.call(false);
-          },
-          onPointerCancel: (_) {
-            widget.onDragStateChanged?.call(false);
-          },
-          child: SizedBox(
-            key: _sliderKey,
-            width: knobWidth + 20.0, // Generous hit-test zone for fat fingers
-            height: sliderHeight,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.bottomCenter,
-              children: [
-                // 1. Slider Track Backdrop
-                Container(
-                  width: trackWidth,
-                  height: sliderHeight,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF161618),
-                    borderRadius: BorderRadius.circular(10.0),
-                    border: Border.all(color: const Color(0xFF33333A), width: 1.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.5),
-                        blurRadius: 6,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8.5),
-                    child: Stack(
-                      alignment: Alignment.bottomCenter,
-                      children: [
-                        // Filled yellowish/amber track
-                        FractionallySizedBox(
-                          heightFactor: _currentVal,
-                          widthFactor: 1.0,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.bottomCenter,
-                                end: Alignment.topCenter,
-                                colors: widget.isPowered
-                                    ? const [Color(0xFFFF9500), Color(0xFFFFB340)]
-                                    : const [Color(0xFF422F15), Color(0xFF5E421C)],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+        return RepaintBoundary(
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (e) {
+              widget.onDragStateChanged?.call(true);
+              _handleTouch(e.localPosition.dy, sliderHeight);
+            },
+            onPointerMove: (e) {
+              _handleTouch(e.localPosition.dy, sliderHeight);
+            },
+            onPointerUp: (e) {
+              _handleTouch(e.localPosition.dy, sliderHeight);
+              widget.onChangeEnd?.call(_currentVal);
+              widget.onDragStateChanged?.call(false);
+            },
+            onPointerCancel: (_) {
+              widget.onDragStateChanged?.call(false);
+            },
+            child: SizedBox(
+              width: touchWidth,
+              height: sliderHeight,
+              child: CustomPaint(
+                painter: _DimmerSliderPainter(
+                  value: _currentVal,
+                  isPowered: widget.isPowered,
                 ),
-
-                // 2. Sound Mixing Console Style Fader Knob (Overhangs backdrop)
-                Positioned(
-                  bottom: knobBottom,
-                  child: Container(
-                    width: knobWidth,
-                    height: knobHeight,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0xFFFFFFFF),
-                          Color(0xFFE8E8ED),
-                          Color(0xFFCCCCCC),
-                        ],
-                        stops: [0.0, 0.45, 1.0],
-                      ),
-                      borderRadius: BorderRadius.circular(6.0),
-                      border: Border.all(color: const Color(0xFF888890), width: 1.2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.55),
-                          blurRadius: 6,
-                          offset: const Offset(0, 3),
-                        ),
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.2),
-                          blurRadius: 2,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                    child: Center(
-                      // Recessed center horizontal fader indicator groove
-                      child: Container(
-                        width: 28.0,
-                        height: 3.0,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E1E22),
-                          borderRadius: BorderRadius.circular(1.5),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );
       },
     );
+  }
+}
+
+class _DimmerSliderPainter extends CustomPainter {
+  final double value;
+  final bool isPowered;
+
+  _DimmerSliderPainter({required this.value, required this.isPowered});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double trackWidth = 68.0;
+    const double knobWidth = 78.0;
+    const double knobHeight = 26.0;
+    final double maxTravel = size.height - knobHeight;
+    final double trackLeft = (size.width - trackWidth) / 2;
+    final double knobLeft = (size.width - knobWidth) / 2;
+    final double knobY = size.height - knobHeight - (value * maxTravel);
+
+    final trackRect = Rect.fromLTWH(trackLeft, 0, trackWidth, size.height);
+    final trackRRect = RRect.fromRectAndRadius(trackRect, const Radius.circular(10.0));
+
+    // 1. Draw track backdrop
+    final bgPaint = Paint()..color = const Color(0xFF161618);
+    canvas.drawRRect(trackRRect, bgPaint);
+
+    // 2. Draw amber fill clipped to the track rounded rectangle
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(
+      Rect.fromLTWH(trackLeft + 1.5, 1.5, trackWidth - 3.0, size.height - 3.0),
+      const Radius.circular(8.5),
+    ));
+
+    final double fillTop = knobY + (knobHeight / 2);
+    final fillRect = Rect.fromLTWH(trackLeft, fillTop, trackWidth, size.height - fillTop);
+    final fillGradient = LinearGradient(
+      begin: Alignment.bottomCenter,
+      end: Alignment.topCenter,
+      colors: isPowered
+          ? const [Color(0xFFFF9500), Color(0xFFFFB340)]
+          : const [Color(0xFF422F15), Color(0xFF5E421C)],
+    );
+    final fillPaint = Paint()..shader = fillGradient.createShader(fillRect);
+    canvas.drawRect(fillRect, fillPaint);
+    canvas.restore();
+
+    // 3. Track border
+    final borderPaint = Paint()
+      ..color = const Color(0xFF33333A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawRRect(trackRRect, borderPaint);
+
+    // 4. Draw mixing console style fader knob (with subtle shadow and metallic gradient)
+    final knobRect = Rect.fromLTWH(knobLeft, knobY, knobWidth, knobHeight);
+    final knobRRect = RRect.fromRectAndRadius(knobRect, const Radius.circular(6.0));
+
+    // Knob drop shadow
+    final shadowPaint = Paint()
+      ..color = Colors.black.withOpacity(0.45)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
+    canvas.drawRRect(knobRRect.shift(const Offset(0, 2)), shadowPaint);
+
+    // Knob metallic body
+    final knobGradient = const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        Color(0xFFFFFFFF),
+        Color(0xFFE8E8ED),
+        Color(0xFFCCCCCC),
+      ],
+      stops: [0.0, 0.45, 1.0],
+    );
+    final knobPaint = Paint()..shader = knobGradient.createShader(knobRect);
+    canvas.drawRRect(knobRRect, knobPaint);
+
+    // Knob border
+    final knobBorderPaint = Paint()
+      ..color = const Color(0xFF888890)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    canvas.drawRRect(knobRRect, knobBorderPaint);
+
+    // 5. Recessed center horizontal fader indicator groove
+    const double grooveWidth = 28.0;
+    const double grooveHeight = 3.0;
+    final double grooveLeft = (size.width - grooveWidth) / 2;
+    final double grooveTop = knobY + (knobHeight - grooveHeight) / 2;
+    final grooveRRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(grooveLeft, grooveTop, grooveWidth, grooveHeight),
+      const Radius.circular(1.5),
+    );
+    final groovePaint = Paint()..color = const Color(0xFF1E1E22);
+    canvas.drawRRect(grooveRRect, groovePaint);
+  }
+
+  @override
+  bool shouldRepaint(_DimmerSliderPainter oldDelegate) {
+    return oldDelegate.value != value || oldDelegate.isPowered != isPowered;
   }
 }

@@ -44,6 +44,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   double _brightness = 0.50; // 0.0 to 1.0
   final ValueNotifier<double> _brightnessNotifier = ValueNotifier<double>(0.50);
   bool _isUserDraggingSlider = false;
+  DateTime _lastUserTouchTime = DateTime.fromMillisecondsSinceEpoch(0);
 
   // Layout Configuration
   late UiLayout _layout;
@@ -110,17 +111,19 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     HardwareService.instance.startMonitoring(
       onStateChanged: (isPowered, brightness) {
         if (!mounted) return;
-        if (_isUserDraggingSlider) {
-          // Do not overwrite local interactive slider or cause rebuilds while dragging
-          return;
-        }
+        final msSinceTouch = DateTime.now().difference(_lastUserTouchTime).inMilliseconds;
+        final isRecentTouch = _isUserDraggingSlider || msSinceTouch < 2000;
+
         final powerChanged = _powerState != isPowered;
-        final brightChanged = (_brightness - brightness).abs() >= 0.005;
+        final brightChanged = !isRecentTouch && (_brightness - brightness).abs() >= 0.01;
+
         if (powerChanged || brightChanged) {
           setState(() {
             _powerState = isPowered;
-            _brightness = brightness;
-            _brightnessNotifier.value = brightness;
+            if (!isRecentTouch) {
+              _brightness = brightness;
+              _brightnessNotifier.value = brightness;
+            }
           });
         }
       },
@@ -257,6 +260,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _onBrightnessChanged(double val) {
+    _lastUserTouchTime = DateTime.now();
     _brightness = val;
     _brightnessNotifier.value = val;
     if (!_powerState && val > 0.05) {
@@ -270,6 +274,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _onBrightnessChangeEnd(double val) {
+    _lastUserTouchTime = DateTime.now();
     _brightness = val;
     _brightnessNotifier.value = val;
     HardwareService.instance.setBrightness(val, immediate: true);
@@ -284,7 +289,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           // Master Horizontal PageView
           PageView.builder(
             controller: _pageController,
-            physics: const BouncingScrollPhysics(),
+            physics: _isUserDraggingSlider
+                ? const NeverScrollableScrollPhysics()
+                : const BouncingScrollPhysics(),
             onPageChanged: (idx) {
               setState(() {
                 _currentPage = idx;
@@ -509,7 +516,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 onChanged: _onBrightnessChanged,
                 onChangeEnd: _onBrightnessChangeEnd,
                 onDragStateChanged: (isDragging) {
-                  _isUserDraggingSlider = isDragging;
+                  if (_isUserDraggingSlider != isDragging) {
+                    setState(() {
+                      _isUserDraggingSlider = isDragging;
+                    });
+                  }
+                  if (isDragging) {
+                    _lastUserTouchTime = DateTime.now();
+                  }
                 },
               ),
             ),

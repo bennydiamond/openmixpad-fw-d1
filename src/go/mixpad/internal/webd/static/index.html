@@ -213,6 +213,7 @@
     width: 100%;
     height: 100%;
     transform: rotate(-225deg);
+    pointer-events: none;
   }
 
   .orb-track {
@@ -231,6 +232,8 @@
   }
 
   .power-btn {
+    position: relative;
+    z-index: 10;
     width: 136px;
     height: 136px;
     border-radius: 50%;
@@ -246,6 +249,7 @@
     transition: all 0.22s ease;
     box-shadow: inset 0 2px 6px rgba(255,255,255,0.06), 0 8px 24px rgba(0,0,0,0.45);
     user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .power-btn:hover {
@@ -268,6 +272,7 @@
     font-weight: 800;
     letter-spacing: -0.03em;
     line-height: 1.05;
+    pointer-events: none;
   }
 
   .power-state-label {
@@ -276,6 +281,7 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--text-secondary);
+    pointer-events: none;
   }
 
   .power-btn.on .power-state-label {
@@ -757,7 +763,7 @@
           <circle class="orb-track" cx="100" cy="100" r="84" stroke-dasharray="396 528" />
           <circle class="orb-progress" id="orbArc" cx="100" cy="100" r="84" stroke-dasharray="396 528" stroke-dashoffset="396" />
         </svg>
-        <button class="power-btn" id="btnPowerToggle" title="Click to toggle ON/OFF">
+        <button class="power-btn" id="btnPowerToggle" onclick="togglePower()" title="Click to toggle ON/OFF">
           <div class="power-pct" id="lblBrightnessPct">0%</div>
           <div class="power-state-label" id="lblPowerState">OFF</div>
         </button>
@@ -1249,13 +1255,13 @@
     if (!d) return;
     appState.dimmer = Object.assign(appState.dimmer, d);
     const st = appState.dimmer;
-    const isOn = !!st.State;
-    const bright = Number(st.Brightness ?? 0);
-    const mode = st.Mode || 'dimmer';
-    const curve = st.Curve || 'logarithmic';
+    const isOn = st.State !== undefined ? Boolean(st.State) : (st.state === 'ON' || st.powered === true);
+    const bright = Number(st.Brightness ?? (st.brightness ?? 0));
+    const mode = st.Mode || st.mode || 'dimmer';
+    const curve = st.Curve || st.curve || 'logarithmic';
 
     const btn = document.getElementById('btnPowerToggle');
-    btn.classList.toggle('on', isOn);
+    if (btn) btn.classList.toggle('on', isOn);
     document.getElementById('lblBrightnessPct').textContent = (isOn ? bright : 0) + '%';
     document.getElementById('lblPowerState').textContent = isOn ? 'LIGHT ON' : 'LIGHT OFF';
     document.getElementById('subModeCurve').textContent = `Mode: ${mode} • Curve: ${curve} • Min Floor: ${st.MinOnBrightness ?? 10}%`;
@@ -1455,13 +1461,31 @@
     return data;
   }
 
+  function togglePower() {
+    const st = appState.dimmer || {};
+    const isOn = st.State !== undefined ? Boolean(st.State) : (st.state === 'ON' || st.powered === true);
+    const nextState = !isOn;
+
+    const btn = document.getElementById('btnPowerToggle');
+    if (btn) btn.classList.toggle('on', nextState);
+    const bright = Number(st.Brightness || st.brightness || 25);
+    document.getElementById('lblBrightnessPct').textContent = (nextState ? bright : 0) + '%';
+    document.getElementById('lblPowerState').textContent = nextState ? 'LIGHT ON' : 'LIGHT OFF';
+    const arcLen = 396;
+    const pct = nextState ? Math.max(0, Math.min(100, bright)) : 0;
+    document.getElementById('orbArc').style.strokeDashoffset = (arcLen - (arcLen * pct / 100)).toFixed(1);
+
+    sendDimmerAction({ action: 'toggle' });
+  }
+
   async function sendDimmerAction(payload) {
     if (wsClient && wsClient.readyState === WebSocket.OPEN) {
       wsClient.send(JSON.stringify(Object.assign({ id: ++wsReqId, cmd: 'dimmer' }, payload)));
       return;
     }
     try {
-      await apiPost('/api/dimmer/action', payload);
+      const res = await apiPost('/api/dimmer/action', payload);
+      if (res && res.dimmer) updateDimmerUI(res.dimmer);
     } catch (e) {
       showToast(e.message, true);
     }
@@ -1620,9 +1644,10 @@
   }
 
   // Interactive Controls Wiring
-  document.getElementById('btnPowerToggle').addEventListener('click', () => {
-    sendDimmerAction({ action: 'toggle' });
-  });
+  const powerBtn = document.getElementById('btnPowerToggle');
+  if (powerBtn) {
+    powerBtn.onclick = togglePower;
+  }
 
   const slider = document.getElementById('sliderBrightness');
   slider.addEventListener('pointerdown', () => { sliderDragging = true; });
@@ -1685,6 +1710,9 @@
       }
       if (msg.type === 'result') {
         if (!msg.ok && msg.error) showToast(msg.error, true);
+        if (msg.result && (msg.result.State !== undefined || msg.result.brightness !== undefined)) {
+          updateDimmerUI(msg.result);
+        }
         return;
       }
       const data = msg.data || {};

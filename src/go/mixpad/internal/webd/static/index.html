@@ -491,20 +491,124 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     padding: 10px 13px;
     background: var(--bg-input);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
+    min-height: 44px;
+    box-sizing: border-box;
   }
 
   .toggle-row .toggle-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: 13px;
     font-weight: 600;
   }
 
-  .toggle-row .toggle-desc {
-    font-size: 11px;
+  .field label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 12px;
     color: var(--text-muted);
+  }
+
+  .field label .label-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Help Tooltip & Touch Popup System */
+  .help-tip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  .help-icon {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .help-tip:hover .help-icon,
+  .help-tip.active .help-icon {
+    background: var(--accent);
+    color: #000;
+  }
+
+  .help-bubble {
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #181d27;
+    color: #e6edf3;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.4;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    white-space: normal;
+    width: max-content;
+    max-width: 250px;
+    z-index: 1000;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+  }
+
+  .help-bubble::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border-width: 5px;
+    border-style: solid;
+    border-color: #181d27 transparent transparent transparent;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .help-tip:hover .help-bubble {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-50%) translateY(-2px);
+    }
+  }
+
+  .help-tip.active .help-bubble {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateX(-50%) translateY(-2px);
   }
 
   .switch {
@@ -547,6 +651,43 @@
 
   .switch input:checked + .switch-slider:before {
     transform: translateX(20px);
+  }
+
+  .switch.switch-sm {
+    width: 32px;
+    height: 18px;
+    margin: 0;
+  }
+
+  .switch.switch-sm .switch-slider:before {
+    height: 12px;
+    width: 12px;
+    left: 3px;
+    bottom: 3px;
+  }
+
+  .switch.switch-sm input:checked + .switch-slider:before {
+    transform: translateX(14px);
+  }
+
+  .input-with-addon {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .input-with-addon input {
+    width: 100%;
+    padding-right: 28px;
+  }
+
+  .input-with-addon .input-addon {
+    position: absolute;
+    right: 10px;
+    font-size: 12px;
+    color: var(--text-muted);
+    pointer-events: none;
+    font-weight: 600;
   }
 
   .actions-bar {
@@ -843,7 +984,10 @@
 
       <div class="form-grid">
         <div class="field">
-          <label>Operating Mode <span class="hint">dimmer | switch</span></label>
+          <label>
+            <span class="label-text">Operating Mode <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Continuous phase-cut dimming or binary full-conduction relay ON/OFF switch.</span></span></span>
+            <span class="hint">dimmer | switch</span>
+          </label>
           <select id="cfg_dimmer_mode" onchange="drawCurvePreview()">
             <option value="dimmer">Dimmer (Continuous Phase-Cut)</option>
             <option value="switch">Switch (Full-Sine Relay ON/OFF)</option>
@@ -851,7 +995,10 @@
         </div>
 
         <div class="field">
-          <label>Dimming Curve <span class="hint">5 curves</span></label>
+          <label>
+            <span class="label-text">Dimming Curve <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">5 hardware curves: Logarithmic (human eye linear), Linear, Square, S-Curve, Exponential.</span></span></span>
+            <span class="hint">5 curves</span>
+          </label>
           <select id="cfg_dimmer_curve" onchange="drawCurvePreview()">
             <option value="logarithmic">Logarithmic (CIE Perceptual)</option>
             <option value="linear">Linear</option>
@@ -862,27 +1009,51 @@
         </div>
 
         <div class="field">
-          <label>Min Conduction Step <span class="hint">1..1023</span></label>
+          <label>
+            <span class="label-text">Min Conduction Step <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Lower phase-cut limit (1..1023). Prevents bulb flicker or buzz at low levels.</span></span></span>
+            <span class="hint">1..1023</span>
+          </label>
           <input type="number" id="cfg_dimmer_min_step" min="1" max="1023" value="150" oninput="drawCurvePreview()" />
         </div>
 
         <div class="field">
-          <label>Max Conduction Step <span class="hint">2..1024</span></label>
+          <label>
+            <span class="label-text">Max Conduction Step <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Upper phase-cut limit (2..1024). 1024 is full sine wave conduction.</span></span></span>
+            <span class="hint">2..1024</span>
+          </label>
           <input type="number" id="cfg_dimmer_max_step" min="2" max="1024" value="1024" oninput="drawCurvePreview()" />
         </div>
 
         <div class="field">
-          <label>Min Turn-On Brightness Floor (%) <span class="hint">1..100%</span></label>
+          <label>
+            <span class="label-text">Min Turn-On Floor (%) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Minimum brightness floor when turning ON from OFF (1..100%). Ensures LEDs strike reliably.</span></span></span>
+            <span class="hint">1..100%</span>
+          </label>
           <input type="number" id="cfg_dimmer_min_on" min="1" max="100" value="10" />
         </div>
 
-        <div class="field">
-          <label>Default ON Brightness (%) <span class="hint">0 = restore last</span></label>
-          <input type="number" id="cfg_dimmer_default_on" min="0" max="100" value="0" />
+        <div class="field" id="cfg_dimmer_default_on_group">
+          <label>
+            <span class="label-text">
+              Default ON Brightness
+              <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, turning ON restores the previous brightness. When enabled, turning ON sets this specific level on button/screen toggle.</span></span>
+            </span>
+            <label class="switch switch-sm" title="Enable / Disable Default ON Brightness">
+              <input type="checkbox" id="cfg_dimmer_default_on_enabled" onchange="toggleDefaultOnField()" />
+              <span class="switch-slider"></span>
+            </label>
+          </label>
+          <div class="input-with-addon">
+            <input type="number" id="cfg_dimmer_default_on" min="1" max="100" value="25" />
+            <span class="input-addon">%</span>
+          </div>
         </div>
 
         <div class="field">
-          <label>Power-On Behavior <span class="hint">after AC outage</span></label>
+          <label>
+            <span class="label-text">Power-On Behavior <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Device behavior after AC power loss: restore last state, stay OFF, or turn ON.</span></span></span>
+            <span class="hint">AC recovery</span>
+          </label>
           <select id="cfg_dimmer_power_on">
             <option value="restore">Restore Previous State</option>
             <option value="off">Always Stay OFF</option>
@@ -891,21 +1062,27 @@
         </div>
 
         <div class="field">
-          <label>Fade ON Duration (ms) <span class="hint">0..5000 ms</span></label>
+          <label>
+            <span class="label-text">Fade ON Duration (ms) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Smooth transition time (0..5000ms) when turning ON or increasing brightness.</span></span></span>
+            <span class="hint">0..5000 ms</span>
+          </label>
           <input type="number" id="cfg_dimmer_fade_on_ms" min="0" max="5000" step="50" value="200" />
         </div>
 
         <div class="field">
-          <label>Fade OFF Duration (ms) <span class="hint">0..5000 ms</span></label>
+          <label>
+            <span class="label-text">Fade OFF Duration (ms) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Smooth transition time (0..5000ms) when turning OFF or decreasing brightness.</span></span></span>
+            <span class="hint">0..5000 ms</span>
+          </label>
           <input type="number" id="cfg_dimmer_fade_out_ms" min="0" max="5000" step="50" value="200" />
         </div>
       </div>
 
       <div style="margin-top: 14px;">
         <div class="toggle-row">
-          <div>
-            <div class="toggle-title">Physical Wall Button Controls Dimmer (<code>ListenButton</code>)</div>
-            <div class="toggle-desc">When disabled, <code>mixpad_buttond</code> still broadcasts gestures on D-Bus without toggling the local load.</div>
+          <div class="toggle-title">
+            <span>Physical Wall Button Controls Dimmer (<code>ListenButton</code>)</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, mixpad_buttond broadcasts gestures on D-Bus without toggling the local load.</span></span>
           </div>
           <label class="switch">
             <input type="checkbox" id="cfg_coord_listen_button" checked />
@@ -942,17 +1119,26 @@
 
       <div class="form-grid">
         <div class="field">
-          <label>Multi-Click Window (ms) <span class="hint">150..800 ms</span></label>
+          <label>
+            <span class="label-text">Multi-Click Window (ms) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Maximum interval between clicks (150..800ms) to detect double-click.</span></span></span>
+            <span class="hint">150..800 ms</span>
+          </label>
           <input type="number" id="cfg_btn_click_timeout_ms" min="150" max="800" step="10" value="350" />
         </div>
 
         <div class="field">
-          <label>Hold Detection Threshold (ms) <span class="hint">250..1500 ms</span></label>
+          <label>
+            <span class="label-text">Hold Threshold (ms) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Continuous press duration (250..1500ms) before entering dimming ramp.</span></span></span>
+            <span class="hint">250..1500 ms</span>
+          </label>
           <input type="number" id="cfg_btn_hold_threshold_ms" min="250" max="1500" step="10" value="450" />
         </div>
 
         <div class="field">
-          <label>Hold Ramp Tick Interval (ms) <span class="hint">40..1000 ms</span></label>
+          <label>
+            <span class="label-text">Ramp Tick (ms) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Interval between continuous dimming steps (40..1000ms) while button is held.</span></span></span>
+            <span class="hint">40..1000 ms</span>
+          </label>
           <input type="number" id="cfg_btn_hold_tick_ms" min="40" max="1000" step="10" value="200" />
         </div>
       </div>
@@ -995,11 +1181,11 @@
         </div>
       </div>
 
-      <div style="display:grid; gap:10px; margin-top:14px;">
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:10px; margin-top:14px;">
         <div class="toggle-row">
-          <div>
-            <div class="toggle-title">Ambient Light Auto-Brightness</div>
-            <div class="toggle-desc">Automatically scale LCD backlight using Sitronix STK3311-X ambient light sensor.</div>
+          <div class="toggle-title">
+            <span>Ambient Light Auto-Brightness</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Automatically scale LCD backlight using Sitronix STK3311-X ambient light sensor.</span></span>
           </div>
           <label class="switch">
             <input type="checkbox" id="cfg_disp_auto_brightness" />
@@ -1008,9 +1194,9 @@
         </div>
 
         <div class="toggle-row">
-          <div>
-            <div class="toggle-title">Scheduled Night Mode Dimming</div>
-            <div class="toggle-desc">Dim or turn off the LCD backlight automatically during night hours.</div>
+          <div class="toggle-title">
+            <span>Scheduled Night Mode Dimming</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Dim or turn off the LCD backlight automatically during night hours.</span></span>
           </div>
           <label class="switch">
             <input type="checkbox" id="cfg_disp_night_mode_enabled" />
@@ -1087,9 +1273,9 @@
 
       <div style="margin-top:14px;">
         <div class="toggle-row">
-          <div>
-            <div class="toggle-title">Enable Remote rsyslog Forwarding (<code>syslogd -L -R</code>)</div>
-            <div class="toggle-desc">Forwards all <code>LOG_DAEMON</code> and system logs at or above Max Severity to your rsyslog / Grafana Alloy receiver.</div>
+          <div class="toggle-title">
+            <span>Remote rsyslog Forwarding (<code>syslogd -L -R</code>)</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Forwards all LOG_DAEMON and system logs at or above Max Severity to your rsyslog / Grafana Alloy receiver.</span></span>
           </div>
           <label class="switch">
             <input type="checkbox" id="cfg_syslog_enabled" />
@@ -1306,6 +1492,16 @@
     document.getElementById('pillButtonText').textContent = pressed ? 'Button Pressed' : `Last: ${last}`;
   }
 
+  function toggleDefaultOnField() {
+    const el = document.getElementById('cfg_dimmer_default_on_enabled');
+    const input = document.getElementById('cfg_dimmer_default_on');
+    if (el && input) {
+      input.disabled = !el.checked;
+      input.style.opacity = el.checked ? '1.0' : '0.4';
+      input.style.cursor = el.checked ? 'text' : 'not-allowed';
+    }
+  }
+
   function populateConfigForms(cfg) {
     if (!cfg) return;
     appState.config = Object.assign(appState.config, cfg);
@@ -1317,7 +1513,9 @@
       setVal('cfg_dimmer_min_step', dm.min_step);
       setVal('cfg_dimmer_max_step', dm.max_step);
       setVal('cfg_dimmer_min_on', dm.min_on);
-      setVal('cfg_dimmer_default_on', dm.default_on);
+      document.getElementById('cfg_dimmer_default_on_enabled').checked = (dm.default_on_enabled === 'true');
+      setVal('cfg_dimmer_default_on', dm.default_on || '25');
+      toggleDefaultOnField();
       setVal('cfg_dimmer_power_on', dm.power_on);
       setVal('cfg_dimmer_fade_on_ms', dm.fade_on_ms || dm.fade_ms || 200);
       setVal('cfg_dimmer_fade_out_ms', dm.fade_out_ms || dm.fade_ms || 200);
@@ -1535,7 +1733,8 @@
         min_step: String(document.getElementById('cfg_dimmer_min_step').value),
         max_step: String(document.getElementById('cfg_dimmer_max_step').value),
         min_on: String(document.getElementById('cfg_dimmer_min_on').value),
-        default_on: String(document.getElementById('cfg_dimmer_default_on').value),
+        default_on_enabled: document.getElementById('cfg_dimmer_default_on_enabled').checked ? 'true' : 'false',
+        default_on: String(document.getElementById('cfg_dimmer_default_on').value || '25'),
         power_on: document.getElementById('cfg_dimmer_power_on').value,
         fade_on_ms: String(document.getElementById('cfg_dimmer_fade_on_ms').value),
         fade_out_ms: String(document.getElementById('cfg_dimmer_fade_out_ms').value),
@@ -1745,6 +1944,17 @@
       }
     };
   }
+
+  document.addEventListener('click', function(e) {
+    const tip = e.target.closest('.help-tip');
+    document.querySelectorAll('.help-tip.active').forEach(function(el) {
+      if (el !== tip) el.classList.remove('active');
+    });
+    if (tip) {
+      tip.classList.toggle('active');
+      e.stopPropagation();
+    }
+  });
 
   fetchFullState();
   connectWebSocket();

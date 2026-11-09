@@ -1,0 +1,416 @@
+import 'package:flutter/material.dart';
+import 'models/layout_config.dart';
+import 'services/hardware_service.dart';
+import 'widgets/dimmer_slider.dart';
+import 'widgets/tile_slot_view.dart';
+
+void main() {
+  runApp(const MixPadApp());
+}
+
+class MixPadApp extends StatelessWidget {
+  const MixPadApp({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MixPad D1',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: Colors.black,
+        primaryColor: const Color(0xFFFF9500),
+      ),
+      home: const MixPadHomeScreen(),
+    );
+  }
+}
+
+class MixPadHomeScreen extends StatefulWidget {
+  const MixPadHomeScreen({Key? key}) : super(key: key);
+
+  @override
+  State<MixPadHomeScreen> createState() => _MixPadHomeScreenState();
+}
+
+class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
+  late PageController _pageController;
+  int _currentPage = 0;
+
+  // Dimmer State
+  bool _powerState = false;
+  double _brightness = 0.50; // 0.0 to 1.0
+  bool _isUserDraggingSlider = false;
+
+  // Layout Configuration
+  late UiLayout _layout;
+
+  // Drawer / Overlay States
+  bool _showSettings = false;
+  bool _showNotifications = false;
+
+  // Touch tracking for edge gestures
+  double? _dragStartY;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    _layout = UiLayout.defaultLayout();
+    _initHardwareState();
+  }
+
+  Future<void> _initHardwareState() async {
+    // 1. Initial snapshot
+    final status = await HardwareService.instance.getStatus();
+    if (status != null && mounted) {
+      setState(() {
+        _powerState = status.powerState;
+        _brightness = status.brightness;
+      });
+    }
+
+    // 2. Real-time continuous D-Bus signal monitoring
+    HardwareService.instance.startMonitoring(
+      onStateChanged: (isPowered, brightness) {
+        if (!mounted) return;
+        setState(() {
+          _powerState = isPowered;
+          if (!_isUserDraggingSlider) {
+            _brightness = brightness;
+          }
+        });
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    HardwareService.instance.dispose();
+    super.dispose();
+  }
+
+  void _onPowerToggle() {
+    final newState = !_powerState;
+    setState(() {
+      _powerState = newState;
+    });
+    HardwareService.instance.setPower(newState);
+  }
+
+  void _onBrightnessChanged(double val) {
+    setState(() {
+      _brightness = val;
+      if (!_powerState && val > 0.05) {
+        _powerState = true;
+      }
+    });
+    // Send brightness change directly to D-Bus.
+    // If the bulb was OFF, SetBrightness turns it ON directly to this level
+    // without triggering DefaultOnBrightness.
+    HardwareService.instance.setBrightness(val);
+  }
+
+  void _onBrightnessChangeEnd(double val) {
+    HardwareService.instance.setBrightness(val, immediate: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          // Master Horizontal PageView
+          PageView.builder(
+            controller: _pageController,
+            physics: const BouncingScrollPhysics(),
+            onPageChanged: (idx) {
+              setState(() {
+                _currentPage = idx;
+                _showSettings = false;
+                _showNotifications = false;
+              });
+            },
+            itemCount: 1 + _layout.pages.length,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _buildMainDimmerPage();
+              }
+              // Page 1..N: return home on swipe up
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragEnd: (details) {
+                  if ((details.primaryVelocity ?? 0) < -250) {
+                    _pageController.animateToPage(
+                      0,
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                },
+                child: TileSlotPage(pageConfig: _layout.pages[index - 1]),
+              );
+            },
+          ),
+
+          // Top Edge Swipe Detector for Notification Shade (Height: 36px)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 36,
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (e) => _dragStartY = e.position.dy,
+              onPointerMove: (e) {
+                if (_dragStartY != null && (e.position.dy - _dragStartY!) > 25) {
+                  if (!_showNotifications) {
+                    setState(() {
+                      _showNotifications = true;
+                      _showSettings = false;
+                    });
+                  }
+                }
+              },
+              onPointerUp: (_) => _dragStartY = null,
+              child: Container(
+                color: Colors.transparent,
+                alignment: Alignment.topCenter,
+                padding: const EdgeInsets.only(top: 4),
+                child: Container(
+                  width: 32,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // Bottom Edge Swipe Detector for Quick Settings (Height: 32px) - only on page 0
+          if (_currentPage == 0)
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: 32,
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (e) => _dragStartY = e.position.dy,
+                onPointerMove: (e) {
+                  if (_dragStartY != null && (_dragStartY! - e.position.dy) > 20) {
+                    if (!_showSettings) {
+                      setState(() {
+                        _showSettings = true;
+                        _showNotifications = false;
+                      });
+                    }
+                  }
+                },
+                onPointerUp: (_) => _dragStartY = null,
+                child: Container(
+                  color: Colors.transparent,
+                  alignment: Alignment.bottomCenter,
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Container(
+                    width: 32,
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Top Notification Shade (Animates Down)
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            top: _showNotifications ? 0 : -320,
+            left: 0,
+            right: 0,
+            height: 320,
+            child: _buildNotificationShade(),
+          ),
+
+          // Bottom Quick Settings Overlay (Animates Up)
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            bottom: _showSettings ? 0 : -320,
+            left: 0,
+            right: 0,
+            height: 320,
+            child: _buildQuickSettingsSheet(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMainDimmerPage() {
+    final int pct = (_brightness * 100).round();
+
+    return Container(
+      width: 170,
+      height: 320,
+      color: Colors.black,
+      padding: const EdgeInsets.only(left: 10.0, right: 10.0, top: 12.0, bottom: 8.0),
+      child: Column(
+        children: [
+          // Room / Entity Title
+          const Text(
+            'Living Room',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: 2),
+          // Brightness percentage
+          Text(
+            _powerState ? '$pct%' : 'OFF',
+            style: TextStyle(
+              color: _powerState ? Colors.white : Colors.white38,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          // Vertical Dimmer Slider (Direct Listener - 0ms latency)
+          Expanded(
+            child: Center(
+              child: VerticalDimmerSlider(
+                value: _brightness,
+                onChanged: _onBrightnessChanged,
+                onChangeEnd: _onBrightnessChangeEnd,
+                onDragStateChanged: (isDragging) {
+                  _isUserDraggingSlider = isDragging;
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          // Power Toggle Pill with instant Listener (zero tap delay)
+          Listener(
+            onPointerDown: (_) => _onPowerToggle(),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              width: 130,
+              height: 40,
+              decoration: BoxDecoration(
+                color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222222),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF333333),
+                  width: 1.5,
+                ),
+                boxShadow: _powerState
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFFFF9500).withOpacity(0.4),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : [],
+              ),
+              child: Center(
+                child: Text(
+                  _powerState ? 'ON' : 'OFF',
+                  style: TextStyle(
+                    color: _powerState ? Colors.black : Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotificationShade() {
+    return Container(
+      color: const Color(0xF2121212),
+      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Notifications',
+                style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              GestureDetector(
+                onTap: () => setState(() => _showNotifications = false),
+                child: const Icon(Icons.keyboard_arrow_up, color: Colors.white70, size: 22),
+              ),
+            ],
+          ),
+          const Divider(color: Colors.white24, height: 16),
+          const Expanded(
+            child: Center(
+              child: Text(
+                'No new alerts\n\nAll devices normal',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white38, fontSize: 12),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickSettingsSheet() {
+    return Container(
+      color: const Color(0xF2121212),
+      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Quick Settings',
+                style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              GestureDetector(
+                onTap: () => setState(() => _showSettings = false),
+                child: const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 22),
+              ),
+            ],
+          ),
+          const Divider(color: Colors.white24, height: 16),
+          const Text('IP: 192.168.1.231', style: TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 6),
+          const Text('Wi-Fi: Connected', style: TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 6),
+          const Text('Display: 170x320 60Hz', style: TextStyle(color: Colors.white70, fontSize: 12)),
+          const Spacer(),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => _showSettings = false),
+              icon: const Icon(Icons.close, color: Colors.white70, size: 16),
+              label: const Text('Close', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

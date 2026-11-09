@@ -15,14 +15,9 @@ class HardwareService {
   static final HardwareService instance = HardwareService._();
   HardwareService._();
 
-  static final RegExp _uint32RegExp = RegExp(r'uint32\s+(\d+)');
-
   DateTime _lastBrightnessSend = DateTime.fromMillisecondsSinceEpoch(0);
   int? _pendingBrightness;
   Timer? _debounceTimer;
-
-  Process? _monitorProcess;
-  bool _isMonitoring = false;
 
   bool _currentPower = false;
   double _currentBrightness = 0.5;
@@ -30,76 +25,22 @@ class HardwareService {
   bool get currentPower => _currentPower;
   double get currentBrightness => _currentBrightness;
 
-  /// Starts continuous real-time D-Bus signal monitoring.
-  /// Fires whenever physical buttons, dimmer coordinator, HA, or web UI update state.
+  void Function(bool isPowered, double brightness)? _onStateChanged;
+
+  /// Registers listener for dimmer state changes (driven by in-process IPC from mixpad_uid).
   void startMonitoring({
     required Function(bool isPowered, double brightness) onStateChanged,
   }) {
-    if (_isMonitoring) return;
-    _isMonitoring = true;
-    _startDbusMonitor(onStateChanged);
+    _onStateChanged = onStateChanged;
   }
 
-  void _startDbusMonitor(Function(bool isPowered, double brightness) onStateChanged) async {
-    try {
-      _monitorProcess?.kill();
-      // Listen to both DimmerCoordinator and direct Dimmer paths
-      _monitorProcess = await Process.start('/usr/bin/dbus-monitor', [
-        '--system',
-        "type='signal',path='/org/mixpad/DimmerCoordinator'",
-        "type='signal',path='/org/mixpad/Dimmer'",
-      ]);
-
-      String? expectingMode;
-
-      _monitorProcess!.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((line) {
-        final trimmed = line.trim();
-        if (trimmed.startsWith('string "State"')) {
-          expectingMode = 'State';
-        } else if (trimmed.startsWith('string "Brightness"')) {
-          expectingMode = 'Brightness';
-        } else if (expectingMode == 'State' && trimmed.contains('boolean')) {
-          final isTrue = trimmed.contains('true');
-          expectingMode = null;
-          if (_currentPower != isTrue) {
-            _currentPower = isTrue;
-            onStateChanged(_currentPower, _currentBrightness);
-          }
-        } else if (expectingMode == 'Brightness' && trimmed.contains('uint32')) {
-          final match = _uint32RegExp.firstMatch(trimmed);
-          if (match != null) {
-            final pct = int.tryParse(match.group(1)!) ?? 50;
-            final newB = (pct / 100.0).clamp(0.01, 1.0);
-            expectingMode = null;
-            if ((_currentBrightness - newB).abs() >= 0.005) {
-              _currentBrightness = newB;
-              onStateChanged(_currentPower, _currentBrightness);
-            }
-          } else {
-            expectingMode = null;
-          }
-        }
-      }, onError: (_) {
-        _reconnect(onStateChanged);
-      }, onDone: () {
-        _reconnect(onStateChanged);
-      });
-    } catch (_) {
-      // In host dev environment
-    }
+  void updateState(bool isPowered, double brightness) {
+    _currentPower = isPowered;
+    _currentBrightness = brightness;
+    _onStateChanged?.call(isPowered, brightness);
   }
 
-  void _reconnect(Function(bool isPowered, double brightness) onStateChanged) {
-    if (!_isMonitoring) return;
-    Future.delayed(const Duration(seconds: 2), () {
-      _startDbusMonitor(onStateChanged);
-    });
-  }
-
-  /// Queries the current dimmer state directly from mixpad_dimmer CLI.
+  /// Queries the current dimmer state directly from mixpad_dimmer CLI at initial boot.
   Future<HardwareDimmerStatus?> getStatus() async {
     try {
       final res = await Process.run('/oem/mixpad_dimmer', ['status']);
@@ -174,8 +115,7 @@ class HardwareService {
   }
 
   void dispose() {
-    _isMonitoring = false;
-    _monitorProcess?.kill();
     _debounceTimer?.cancel();
+    _onStateChanged = null;
   }
 }

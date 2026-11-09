@@ -360,6 +360,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 			"cmd":  "set_entity_name",
 			"name": currName,
 		})
+		go d.sendInitialDimmerState(client)
 
 		go d.handleClient(conn)
 	}
@@ -477,6 +478,54 @@ func (d *Daemon) handleClient(conn net.Conn) {
 			}
 			_ = d.Navigate(cmd)
 		}
+	}
+}
+
+// HandleDimmerProperties extracts dimmer state changes and broadcasts them to UI clients.
+func (d *Daemon) HandleDimmerProperties(props map[string]dbus.Variant) {
+	msg := map[string]any{"cmd": "dimmer_state"}
+	hasData := false
+	if stateVar, ok := props["State"]; ok {
+		if b, ok := stateVar.Value().(bool); ok {
+			msg["state"] = b
+			hasData = true
+		}
+	}
+	if brightVar, ok := props["Brightness"]; ok {
+		if u, ok := brightVar.Value().(uint32); ok {
+			msg["brightness"] = u
+			hasData = true
+		}
+	}
+	if hasData {
+		d.broadcast(msg)
+	}
+}
+
+func (d *Daemon) sendInitialDimmerState(client *clientConn) {
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return
+	}
+	obj := conn.Object("org.mixpad.DimmerCoordinator", "/org/mixpad/DimmerCoordinator")
+	var props map[string]dbus.Variant
+	if err := obj.Call("org.freedesktop.DBus.Properties.GetAll", 0, "org.mixpad.DimmerCoordinator").Store(&props); err == nil {
+		msg := map[string]any{"cmd": "dimmer_state"}
+		if stateVar, ok := props["State"]; ok {
+			if b, ok := stateVar.Value().(bool); ok {
+				msg["state"] = b
+			}
+		}
+		if brightVar, ok := props["Brightness"]; ok {
+			if u, ok := brightVar.Value().(uint32); ok {
+				msg["brightness"] = u
+			}
+		}
+		d.mu.Lock()
+		_ = client.enc.Encode(msg)
+		d.mu.Unlock()
 	}
 }
 

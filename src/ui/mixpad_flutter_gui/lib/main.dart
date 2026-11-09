@@ -134,6 +134,24 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (!mounted) return;
       setState(() {
         final target = (params['target']?.toString() ?? cmd).toLowerCase();
+        if (target == 'dimmer_state' || cmd == 'dimmer_state') {
+          final isPowered = params['state'] as bool?;
+          final pct = (params['brightness'] as num?)?.toInt();
+          final msSinceTouch = DateTime.now().difference(_lastUserTouchTime).inMilliseconds;
+          final isRecentTouch = _isUserDraggingSlider || msSinceTouch < 2000;
+
+          if (isPowered != null) {
+            _powerState = isPowered;
+          }
+          if (pct != null && !isRecentTouch) {
+            final b = (pct / 100.0).clamp(0.01, 1.0);
+            if ((_brightness - b).abs() >= 0.005) {
+              _brightness = b;
+              _brightnessNotifier.value = b;
+            }
+          }
+          return;
+        }
         if (target == 'set_entity_name' || target == 'config' || cmd == 'set_entity_name') {
           final name = params['name']?.toString();
           if (name != null && name.trim().isNotEmpty) {

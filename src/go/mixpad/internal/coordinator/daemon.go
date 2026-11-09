@@ -229,14 +229,21 @@ func (d *Daemon) setAvailability(name string, available bool) {
 
 func (d *Daemon) setProperties(props map[string]dbus.Variant) {
 	d.mu.Lock()
+	changed := false
 	for k, v := range props {
 		if k != "ListenButton" && k != "RampDirection" {
-			d.props[k] = v
+			old, exists := d.props[k]
+			if !exists || old.Value() != v.Value() {
+				d.props[k] = v
+				changed = true
+			}
 		}
 	}
 	d.synced = true
 	d.mu.Unlock()
-	d.onChange()
+	if changed {
+		d.onChange()
+	}
 }
 
 func (d *Daemon) GetDimmerState(ctx context.Context, c *dbus.Conn) error {
@@ -273,8 +280,10 @@ func (d *Daemon) invoke(method string, args ...any) (*dbus.Call, error) {
 	if call.Err != nil {
 		return call, fmt.Errorf("%s: %w", method, call.Err)
 	}
-	if err := d.GetDimmerState(ctx, c); err != nil {
-		d.logger.Printf("warning: command %s succeeded but status refresh failed: %v", method, err)
+	if method != "SetBrightness" && method != "TurnOn" && method != "TurnOff" && method != "Toggle" {
+		if err := d.GetDimmerState(ctx, c); err != nil {
+			d.logger.Printf("warning: command %s succeeded but status refresh failed: %v", method, err)
+		}
 	}
 	return call, nil
 }

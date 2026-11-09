@@ -151,8 +151,26 @@ func (m *Manager) subscribeSignals(ctx context.Context) error {
 func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 	switch sig.Path {
 	case coordinator.Path, dimmerd.Path:
-		if sig.Name == coordinator.Iface+".StateChanged" || sig.Name == dimmerd.Iface+".StateChanged" {
-			dim := m.fetchDimmerMap()
+		if sig.Name == coordinator.Iface+".StateChanged" {
+			var dim map[string]any
+			if len(sig.Body) > 0 {
+				if props, ok := sig.Body[0].(map[string]dbus.Variant); ok {
+					dim = make(map[string]any, len(props)+1)
+					for k, v := range props {
+						dim[k] = v.Value()
+					}
+					if n, ok := dim["Name"].(string); !ok || strings.TrimSpace(n) == "" {
+						if cfgs := m.fetchConfigNamespaces(); cfgs != nil {
+							if cfg, ok := cfgs["dimmer"]; ok && strings.TrimSpace(cfg["name"]) != "" {
+								dim["Name"] = strings.TrimSpace(cfg["name"])
+							}
+						}
+					}
+				}
+			}
+			if dim == nil {
+				dim = m.fetchDimmerMap()
+			}
 			m.broadcast(Event{
 				Type: "dimmer",
 				Data: formatDimmerEntity(dim),

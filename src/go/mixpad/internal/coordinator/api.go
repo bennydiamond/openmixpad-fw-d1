@@ -147,7 +147,6 @@ func (d *Daemon) OnReady(conn *dbus.Conn) error {
 	matchRules := [][]dbus.MatchOption{
 		{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged")},
 		{dbus.WithMatchSender(dimmerName), dbus.WithMatchObjectPath(dimmerPath), dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")},
-		{dbus.WithMatchSender(dimmerName), dbus.WithMatchObjectPath(dimmerPath), dbus.WithMatchInterface(dimmerIface), dbus.WithMatchMember("StateChanged")},
 		{dbus.WithMatchSender(buttonName), dbus.WithMatchObjectPath(dbus.ObjectPath("/org/mixpad/Button")), dbus.WithMatchInterface(buttonName), dbus.WithMatchMember("Action")},
 		{dbus.WithMatchSender(configd.BusName), dbus.WithMatchObjectPath(configd.Path), dbus.WithMatchInterface(configd.Iface), dbus.WithMatchMember("NamespaceChanged")},
 	}
@@ -255,14 +254,6 @@ func (d *Daemon) handleSignal(conn *dbus.Conn, sig *dbus.Signal) {
 			return
 		}
 		props, _ := sig.Body[1].(map[string]dbus.Variant)
-		if len(props) > 0 {
-			d.setProperties(props)
-		}
-	case dimmerIface + ".StateChanged":
-		if len(sig.Body) == 0 {
-			return
-		}
-		props, _ := sig.Body[0].(map[string]dbus.Variant)
 		if len(props) > 0 {
 			d.setProperties(props)
 		}

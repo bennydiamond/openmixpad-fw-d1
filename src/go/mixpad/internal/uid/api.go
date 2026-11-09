@@ -110,7 +110,15 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 				dbus.WithMatchInterface("org.mixpad.Button"),
 				dbus.WithMatchMember("Action"),
 			)
-			signals := make(chan *dbus.Signal, 10)
+
+			// Subscribe to org.mixpad.DimmerCoordinator PropertiesChanged
+			_ = conn.AddMatchSignal(
+				dbus.WithMatchSender("org.mixpad.DimmerCoordinator"),
+				dbus.WithMatchObjectPath("/org/mixpad/DimmerCoordinator"),
+				dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
+				dbus.WithMatchMember("PropertiesChanged"),
+			)
+			signals := make(chan *dbus.Signal, 20)
 			conn.Signal(signals)
 
 			go func() {
@@ -119,6 +127,10 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 						gesture, _ := sig.Body[0].(string)
 						dur, _ := sig.Body[1].(uint32)
 						d.HandleButtonAction(gesture, dur)
+					} else if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
+						if props, ok := sig.Body[1].(map[string]dbus.Variant); ok {
+							d.HandleDimmerProperties(props)
+						}
 					}
 				}
 			}()

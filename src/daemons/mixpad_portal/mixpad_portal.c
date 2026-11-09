@@ -134,6 +134,31 @@ static void urldecode(char *dst, const char *src, size_t dst_size) {
     dst[d] = '\0';
 }
 
+/* Extract and decode a key from a URL-encoded query or form body */
+static int get_url_param(const char *body, const char *key, char *dst, size_t dst_size) {
+    if (!body || !key || !dst || dst_size == 0) return 0;
+    dst[0] = '\0';
+    size_t klen = strlen(key);
+    const char *p = body;
+    while ((p = strstr(p, key)) != NULL) {
+        if (p == body || *(p - 1) == '&') {
+            if (*(p + klen) == '=') {
+                const char *val = p + klen + 1;
+                const char *end = strchr(val, '&');
+                size_t raw_len = end ? (size_t)(end - val) : strlen(val);
+                char raw[256];
+                if (raw_len >= sizeof(raw)) raw_len = sizeof(raw) - 1;
+                memcpy(raw, val, raw_len);
+                raw[raw_len] = '\0';
+                urldecode(dst, raw, dst_size);
+                return 1;
+            }
+        }
+        p += klen;
+    }
+    return 0;
+}
+
 typedef struct {
     char ssid[MAX_SSID_LEN];
     int rssi;
@@ -273,8 +298,11 @@ static int scan_wifi_networks(char *json_out, size_t max_len, int force_refresh)
     return net_count;
 }
 
-/* Save credentials to wpa_supplicant.conf */
-static int save_wifi_credentials(const char *ssid, const char *pass) {
+/* Save credentials to wpa_supplicant.conf and configure network.conf */
+static int save_wifi_credentials(const char *ssid, const char *pass,
+                                int is_static, const char *ip,
+                                const char *netmask, const char *gw,
+                                const char *dns) {
     char clean_ssid[MAX_SSID_LEN] = {0};
     char clean_pass[MAX_PASS_LEN] = {0};
 
@@ -310,6 +338,45 @@ static int save_wifi_credentials(const char *ssid, const char *pass) {
     fprintf(f, "}\n");
     fclose(f);
     sync();
+
+    /* Read existing hostname from network.conf */
+    char hostname[64] = "mixpad-d1";
+    FILE *rf = fopen("/userdata/cfg/network.conf", "r");
+    if (rf) {
+        char line[128];
+        while (fgets(line, sizeof(line), rf)) {
+            if (strncmp(line, "hostname=", 9) == 0) {
+                char *val = line + 9;
+                size_t len = strlen(val);
+                while (len > 0 && (val[len-1] == '\r' || val[len-1] == '\n')) val[--len] = '\0';
+                if (len > 0 && len < sizeof(hostname)) {
+                    snprintf(hostname, sizeof(hostname), "%s", val);
+                }
+            }
+        }
+        fclose(rf);
+    }
+
+    FILE *wf = fopen("/userdata/cfg/network.conf", "w");
+    if (wf) {
+        fprintf(wf, "hostname=%s\n", hostname);
+        if (is_static && ip && strlen(ip) > 0) {
+            fprintf(wf, "dhcp=false\n");
+            fprintf(wf, "ip_address=%s\n", ip);
+            fprintf(wf, "netmask=%s\n", (netmask && strlen(netmask) > 0) ? netmask : "255.255.255.0");
+            fprintf(wf, "gateway=%s\n", gw ? gw : "");
+            fprintf(wf, "dns=%s\n", dns ? dns : "");
+        } else {
+            /* If DHCP is selected or default, reset network addressing back to DHCP */
+            fprintf(wf, "dhcp=true\n");
+            fprintf(wf, "ip_address=\n");
+            fprintf(wf, "netmask=\n");
+            fprintf(wf, "gateway=\n");
+            fprintf(wf, "dns=\n");
+        }
+        fclose(wf);
+        sync();
+    }
 
     return 0;
 }
@@ -393,6 +460,33 @@ static const char *PORTAL_HTML =
 "    </div>\n"
 "  </div>\n"
 "\n"
+"  <div class=\"form-group\">\n"
+"    <label for=\"ip-mode\">IPv4 Addressing</label>\n"
+"    <select id=\"ip-mode\" onchange=\"onIPModeChange()\">\n"
+"      <option value=\"dhcp\" selected>Automatic (DHCP)</option>\n"
+"      <option value=\"static\">Static IP</option>\n"
+"    </select>\n"
+"  </div>\n"
+"\n"
+"  <div id=\"static-fields\" style=\"display:none;\">\n"
+"    <div class=\"form-group\">\n"
+"      <label for=\"static-ip\">IP Address</label>\n"
+"      <input type=\"text\" id=\"static-ip\" placeholder=\"e.g. 192.168.1.100\" autocomplete=\"off\">\n"
+"    </div>\n"
+"    <div class=\"form-group\">\n"
+"      <label for=\"static-mask\">Subnet Mask</label>\n"
+"      <input type=\"text\" id=\"static-mask\" placeholder=\"255.255.255.0\" value=\"255.255.255.0\" autocomplete=\"off\">\n"
+"    </div>\n"
+"    <div class=\"form-group\">\n"
+"      <label for=\"static-gw\">Default Gateway</label>\n"
+"      <input type=\"text\" id=\"static-gw\" placeholder=\"e.g. 192.168.1.1\" autocomplete=\"off\">\n"
+"    </div>\n"
+"    <div class=\"form-group\">\n"
+"      <label for=\"static-dns\">DNS Server</label>\n"
+"      <input type=\"text\" id=\"static-dns\" placeholder=\"e.g. 192.168.1.1 or 1.1.1.1\" autocomplete=\"off\">\n"
+"    </div>\n"
+"  </div>\n"
+"\n"
 "  <button type=\"button\" class=\"btn-primary\" id=\"btn-submit\" onclick=\"submitConfig()\">Save &amp; Connect</button>\n"
 "  \n"
 "  <div id=\"status\" class=\"status-box\"></div>\n"
@@ -425,6 +519,11 @@ static const char *PORTAL_HTML =
 "  } else {\n"
 "    manual.style.display = 'none';\n"
 "  }\n"
+"}\n"
+"\n"
+"function onIPModeChange() {\n"
+"  const mode = document.getElementById('ip-mode').value;\n"
+"  document.getElementById('static-fields').style.display = (mode === 'static') ? 'block' : 'none';\n"
 "}\n"
 "\n"
 "async function loadScan(refresh) {\n"
@@ -467,6 +566,12 @@ static const char *PORTAL_HTML =
 "  const sel = document.getElementById('ssid-select');\n"
 "  const manual = document.getElementById('ssid-manual');\n"
 "  const pass = document.getElementById('pass-input').value;\n"
+"  const ipMode = document.getElementById('ip-mode').value;\n"
+"  const isStatic = (ipMode === 'static');\n"
+"  const ip = document.getElementById('static-ip').value.trim();\n"
+"  const mask = document.getElementById('static-mask').value.trim() || '255.255.255.0';\n"
+"  const gw = document.getElementById('static-gw').value.trim();\n"
+"  const dns = document.getElementById('static-dns').value.trim();\n"
 "  const btn = document.getElementById('btn-submit');\n"
 "  const status = document.getElementById('status');\n"
 "  \n"
@@ -481,15 +586,28 @@ static const char *PORTAL_HTML =
 "    return;\n"
 "  }\n"
 "  \n"
+"  if (isStatic && !ip) {\n"
+"    status.className = 'status-box error';\n"
+"    status.textContent = 'Please enter a valid Static IP address.';\n"
+"    return;\n"
+"  }\n"
+"  \n"
 "  btn.disabled = true;\n"
 "  status.className = 'status-box info';\n"
 "  status.textContent = 'Saving Wi-Fi settings & connecting...';\n"
+"  \n"
+"  let body = `ssid=${encodeURIComponent(ssid)}&password=${encodeURIComponent(pass)}`;\n"
+"  if (isStatic) {\n"
+"    body += `&dhcp=false&ip=${encodeURIComponent(ip)}&netmask=${encodeURIComponent(mask)}&gw=${encodeURIComponent(gw)}&dns=${encodeURIComponent(dns)}`;\n"
+"  } else {\n"
+"    body += `&dhcp=true`;\n"
+"  }\n"
 "  \n"
 "  try {\n"
 "    const res = await fetch('/api/connect', {\n"
 "      method: 'POST',\n"
 "      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n"
-"      body: `ssid=${encodeURIComponent(ssid)}&password=${encodeURIComponent(pass)}`\n"
+"      body: body\n"
 "    });\n"
 "    const data = await res.json();\n"
 "    if (data.status === 'ok') {\n"
@@ -616,50 +734,34 @@ static void handle_client(int client_fd) {
         char *body = strstr(buffer, "\r\n\r\n");
         if (body) {
             body += 4;
-            char raw_ssid[MAX_SSID_LEN * 3] = {0};
-            char raw_pass[MAX_PASS_LEN * 3] = {0};
             char decoded_ssid[MAX_SSID_LEN] = {0};
             char decoded_pass[MAX_PASS_LEN] = {0};
+            char dhcp_val[16] = {0};
+            char ip_val[64] = {0};
+            char mask_val[64] = {0};
+            char gw_val[64] = {0};
+            char dns_val[64] = {0};
 
-            /* Check URL-encoded form: ssid=...&password=... */
-            char *s_ptr = strstr(body, "ssid=");
-            char *p_ptr = strstr(body, "password=");
-            if (s_ptr) {
-                s_ptr += 5;
-                char *amp = strchr(s_ptr, '&');
-                if (amp) {
-                    size_t len = amp - s_ptr;
-                    if (len < sizeof(raw_ssid)) {
-                        strncpy(raw_ssid, s_ptr, len);
-                        raw_ssid[len] = '\0';
-                    }
-                } else {
-                    strncpy(raw_ssid, s_ptr, sizeof(raw_ssid) - 1);
-                }
-                urldecode(decoded_ssid, raw_ssid, sizeof(decoded_ssid));
-            }
+            get_url_param(body, "ssid", decoded_ssid, sizeof(decoded_ssid));
+            get_url_param(body, "password", decoded_pass, sizeof(decoded_pass));
+            get_url_param(body, "dhcp", dhcp_val, sizeof(dhcp_val));
+            get_url_param(body, "ip", ip_val, sizeof(ip_val));
+            get_url_param(body, "netmask", mask_val, sizeof(mask_val));
+            get_url_param(body, "gw", gw_val, sizeof(gw_val));
+            get_url_param(body, "dns", dns_val, sizeof(dns_val));
 
-            if (p_ptr) {
-                p_ptr += 9;
-                char *amp = strchr(p_ptr, '&');
-                if (amp) {
-                    size_t len = amp - p_ptr;
-                    if (len < sizeof(raw_pass)) {
-                        strncpy(raw_pass, p_ptr, len);
-                        raw_pass[len] = '\0';
-                    }
-                } else {
-                    strncpy(raw_pass, p_ptr, sizeof(raw_pass) - 1);
-                }
-                urldecode(decoded_pass, raw_pass, sizeof(decoded_pass));
-            }
+            int is_static = (strcmp(dhcp_val, "false") == 0 && strlen(ip_val) > 0);
 
             if (strlen(decoded_ssid) > 0) {
                 char msg[256];
-                snprintf(msg, sizeof(msg), "Received Wi-Fi credentials for SSID: '%s'", decoded_ssid);
+                if (is_static) {
+                    snprintf(msg, sizeof(msg), "Received Wi-Fi credentials for SSID: '%s' (Static IP: %s)", decoded_ssid, ip_val);
+                } else {
+                    snprintf(msg, sizeof(msg), "Received Wi-Fi credentials for SSID: '%s' (DHCP)", decoded_ssid);
+                }
                 log_kmsg(msg);
 
-                if (save_wifi_credentials(decoded_ssid, decoded_pass) == 0) {
+                if (save_wifi_credentials(decoded_ssid, decoded_pass, is_static, ip_val, mask_val, gw_val, dns_val) == 0) {
                     send_json(client_fd, "{\"status\":\"ok\",\"message\":\"Connecting to Wi-Fi...\"}");
                     close(client_fd);
                     play_success_sound();

@@ -401,7 +401,7 @@ static gboolean start_wifi_connect_async(gpointer user_data) {
            "ifconfig p2p0 down 2>/dev/null; ifconfig wlan0 down 2>/dev/null; sleep 1; "
            "ifconfig wlan0 0.0.0.0 up 2>/dev/null; "
            "/usr/sbin/wpa_supplicant -u -B -i wlan0 -c /userdata/cfg/wpa_supplicant.conf 2>/dev/null; "
-           "/sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &");
+           "if [ -x /oem/apply_network.sh ]; then /oem/apply_network.sh; else /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &; fi");
 
     /* Start connection check loop (every 1 second) */
     g_timeout_add_seconds(1, check_wifi_connection, NULL);
@@ -579,6 +579,35 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
         fprintf(f, "}\n");
         fclose(f);
         sync();
+
+        /* Reset network addressing back to DHCP when user re-attaches via BLE Improv */
+        char hostname[64] = "mixpad-d1";
+        FILE *rf = fopen("/userdata/cfg/network.conf", "r");
+        if (rf) {
+            char line[128];
+            while (fgets(line, sizeof(line), rf)) {
+                if (strncmp(line, "hostname=", 9) == 0) {
+                    char *val = line + 9;
+                    size_t len = strlen(val);
+                    while (len > 0 && (val[len-1] == '\r' || val[len-1] == '\n')) val[--len] = '\0';
+                    if (len > 0 && len < sizeof(hostname)) {
+                        snprintf(hostname, sizeof(hostname), "%s", val);
+                    }
+                }
+            }
+            fclose(rf);
+        }
+        FILE *wf = fopen("/userdata/cfg/network.conf", "w");
+        if (wf) {
+            fprintf(wf, "hostname=%s\n", hostname);
+            fprintf(wf, "dhcp=true\n");
+            fprintf(wf, "ip_address=\n");
+            fprintf(wf, "netmask=\n");
+            fprintf(wf, "gateway=\n");
+            fprintf(wf, "dns=\n");
+            fclose(wf);
+            sync();
+        }
     }
 
     /* Schedule station connection asynchronously so D-Bus WriteValue returns immediately */

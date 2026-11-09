@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'models/layout_config.dart';
@@ -50,6 +51,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _showSettings = false;
   bool _showNotifications = false;
 
+  // Custom Light / Room Entity Name
+  String _entityName = 'Living Room';
+
   // Touch tracking for edge gestures
   double? _dragStartY;
 
@@ -58,7 +62,29 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     super.initState();
     _pageController = PageController();
     _layout = UiLayout.defaultLayout();
+    _loadInitialConfig();
     _initHardwareState();
+  }
+
+  Future<void> _loadInitialConfig() async {
+    try {
+      final file = File('/userdata/cfg/dimmer.conf');
+      if (await file.exists()) {
+        final lines = await file.readAsLines();
+        for (final line in lines) {
+          final trimmed = line.trim();
+          if (trimmed.startsWith('name=')) {
+            final val = trimmed.substring(5).trim();
+            if (val.isNotEmpty && mounted) {
+              setState(() {
+                _entityName = val;
+              });
+              break;
+            }
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _initHardwareState() async {
@@ -89,6 +115,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (!mounted) return;
       setState(() {
         final target = (params['target']?.toString() ?? cmd).toLowerCase();
+        if (target == 'set_entity_name' || target == 'config' || cmd == 'set_entity_name') {
+          final name = params['name']?.toString();
+          if (name != null && name.trim().isNotEmpty) {
+            _entityName = name.trim();
+          }
+          return;
+        }
         switch (target) {
           case 'home':
             _showNotifications = false;
@@ -369,14 +402,17 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       child: Column(
         children: [
           // Room / Entity Title
-          const Text(
-            'Living Room',
-            style: TextStyle(
+          Text(
+            _entityName,
+            style: const TextStyle(
               color: Colors.white,
               fontSize: 14,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.3,
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
           ),
           const SizedBox(height: 2),
           // Brightness percentage

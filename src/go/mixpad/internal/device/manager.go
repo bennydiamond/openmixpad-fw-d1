@@ -314,10 +314,19 @@ func (m *Manager) fetchDimmerMap() map[string]any {
 		"DspRunning":        true,
 		"DspVersion":        "unknown",
 		"FaultActive":       false,
+		"Name":              "Living Room",
 	}
 	if m.conn == nil {
 		return out
 	}
+
+	dimName := "Living Room"
+	if cfg, ok := m.GetConfigNamespace("dimmer"); ok {
+		if n, ok := cfg["name"]; ok && strings.TrimSpace(n) != "" {
+			dimName = strings.TrimSpace(n)
+		}
+	}
+	out["Name"] = dimName
 
 	obj := m.conn.Object(coordinator.BusName, coordinator.Path)
 	var props map[string]dbus.Variant

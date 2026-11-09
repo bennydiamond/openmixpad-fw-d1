@@ -1077,6 +1077,14 @@
       <div class="form-grid">
         <div class="field">
           <label>
+            <span class="label-text">Light / Entity Name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Friendly display name shown at the top of the MixPad LCD dimmer screen and Home Assistant.</span></span></span>
+            <span class="hint">1..40 chars</span>
+          </label>
+          <input type="text" id="cfg_dimmer_name" maxlength="40" placeholder="Living Room" value="Living Room" />
+        </div>
+
+        <div class="field">
+          <label>
             <span class="label-text">Operating Mode <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Continuous phase-cut dimming or binary full-conduction relay ON/OFF switch.</span></span></span>
             <span class="hint">dimmer | switch</span>
           </label>
@@ -2153,6 +2161,7 @@
 
     if (cfg.dimmer) {
       const dm = cfg.dimmer;
+      setVal('cfg_dimmer_name', dm.name || 'Living Room');
       setVal('cfg_dimmer_mode', dm.mode);
       setVal('cfg_dimmer_curve', dm.curve);
       setVal('cfg_dimmer_min_step', dm.min_step);
@@ -2379,6 +2388,7 @@
   async function saveDimmerAndCoord() {
     try {
       await apiPost('/api/config/dimmer', {
+        name: document.getElementById('cfg_dimmer_name').value.trim() || 'Living Room',
         mode: document.getElementById('cfg_dimmer_mode').value,
         curve: document.getElementById('cfg_dimmer_curve').value,
         min_step: String(document.getElementById('cfg_dimmer_min_step').value),

@@ -41,6 +41,20 @@ func TestUIDaemonNavigateAndBroadcast(t *testing.T) {
 		t.Fatalf("expected 1 connected client, got %d", d.st.ConnectedClients)
 	}
 
+	scanner := bufio.NewScanner(conn)
+
+	// Initial greeting from daemon
+	if !scanner.Scan() {
+		t.Fatalf("expected initial greeting on client socket")
+	}
+	var initMsg map[string]any
+	if err := json.Unmarshal([]byte(scanner.Text()), &initMsg); err != nil {
+		t.Fatalf("failed to parse initial message: %v", err)
+	}
+	if initMsg["cmd"] != "set_entity_name" || initMsg["name"] != "Living Room" {
+		t.Fatalf("unexpected initial greeting: %v", initMsg)
+	}
+
 	// 1. Send navigate "home"
 	if err := d.Navigate("home"); err != nil {
 		t.Fatalf("Navigate home failed: %v", err)
@@ -50,7 +64,6 @@ func TestUIDaemonNavigateAndBroadcast(t *testing.T) {
 	}
 
 	// Read message from client
-	scanner := bufio.NewScanner(conn)
 	if !scanner.Scan() {
 		t.Fatalf("expected message on client socket")
 	}

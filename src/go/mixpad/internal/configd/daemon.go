@@ -43,10 +43,11 @@ type NamespaceSpec struct {
 var namespaces = map[string]NamespaceSpec{
 	"dimmer": {
 		File:        "dimmer.conf",
-		Keys:        []string{"mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness"},
+		Keys:        []string{"name", "mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness"},
 		RuntimeKeys: map[string]bool{"state": true, "brightness": true},
 		Defaults: func() map[string]string {
 			return map[string]string{
+				"name":               "Living Room",
 				"mode":               "switch",
 				"curve":              "logarithmic",
 				"min_step":           "150",
@@ -151,6 +152,12 @@ var namespaces = map[string]NamespaceSpec{
 var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "network", "mqtt", "syslog"}
 
 func validateDimmer(m map[string]string) error {
+	if v, ok := m["name"]; ok && v != "" {
+		trimmed := strings.TrimSpace(v)
+		if len(trimmed) == 0 || len(trimmed) > 64 {
+			return invalid("dimmer.name must be between 1 and 64 characters")
+		}
+	}
 	if m["mode"] != "switch" && m["mode"] != "dimmer" {
 		return invalid("dimmer.mode must be switch|dimmer")
 	}

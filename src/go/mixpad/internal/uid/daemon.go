@@ -33,6 +33,7 @@ type State struct {
 	SettingsOpen      bool
 	ListenButton      bool
 	ConnectedClients  int32
+	EntityName        string
 }
 
 // Options configures the UI daemon.
@@ -75,6 +76,7 @@ func New(opts Options) *Daemon {
 			SettingsOpen:      false,
 			ListenButton:      opts.ListenButton,
 			ConnectedClients:  0,
+			EntityName:        "Living Room",
 		},
 		clients: make(map[net.Conn]*clientConn),
 	}
@@ -90,6 +92,7 @@ func (d *Daemon) Snapshot() map[string]dbus.Variant {
 		"SettingsOpen":      dbus.MakeVariant(d.st.SettingsOpen),
 		"ListenButton":      dbus.MakeVariant(d.st.ListenButton),
 		"ConnectedClients":  dbus.MakeVariant(d.st.ConnectedClients),
+		"EntityName":        dbus.MakeVariant(d.st.EntityName),
 	}
 }
 
@@ -112,9 +115,36 @@ func (d *Daemon) SetProperty(key string, val any) error {
 			return nil
 		}
 		return fmt.Errorf("CurrentPage must be uint32")
+	case "EntityName":
+		if s, ok := val.(string); ok && strings.TrimSpace(s) != "" {
+			d.SetEntityName(s)
+			return nil
+		}
+		return fmt.Errorf("EntityName must be non-empty string")
 	default:
 		return fmt.Errorf("property %s is not writable", key)
 	}
+}
+
+// SetEntityName sets the entity name and broadcasts it to all UI clients.
+func (d *Daemon) SetEntityName(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "Living Room"
+	}
+	d.mu.Lock()
+	if d.st.EntityName == name {
+		d.mu.Unlock()
+		return
+	}
+	d.st.EntityName = name
+	d.mu.Unlock()
+
+	d.notifyChange()
+	d.broadcast(map[string]any{
+		"cmd":  "set_entity_name",
+		"name": name,
+	})
 }
 
 func (d *Daemon) notifyChange() {
@@ -279,8 +309,15 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		d.clients[conn] = client
 		d.st.ConnectedClients = int32(len(d.clients))
+		currName := d.st.EntityName
 		d.mu.Unlock()
 		d.notifyChange()
+
+		// Send initial config to newly connected client
+		_ = client.enc.Encode(map[string]any{
+			"cmd":  "set_entity_name",
+			"name": currName,
+		})
 
 		go d.handleClient(conn)
 	}

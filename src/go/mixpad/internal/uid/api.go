@@ -6,6 +6,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"mixpad/internal/busutil"
+	"mixpad/internal/configd"
 )
 
 const introspectXML = `<interface name="org.mixpad.UI">
@@ -37,6 +38,7 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<property name="SettingsOpen" type="b" access="read"/>
 	<property name="ListenButton" type="b" access="readwrite"/>
 	<property name="ConnectedClients" type="i" access="read"/>
+	<property name="EntityName" type="s" access="readwrite"/>
 </interface>`
 
 // API exposes the org.mixpad.UI D-Bus methods.
@@ -80,7 +82,7 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 		Iface:    Iface,
 		XML:      introspectXML,
 		Methods:  api,
-		Writable: map[string]bool{"ListenButton": true, "CurrentPage": true},
+		Writable: map[string]bool{"ListenButton": true, "CurrentPage": true, "EntityName": true},
 		Snapshot: d.Snapshot,
 		Set: func(props map[string]dbus.Variant) *dbus.Error {
 			for k, v := range props {
@@ -91,6 +93,15 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 			return nil
 		},
 		OnReady: func(conn *dbus.Conn) error {
+			// Watch configd for dimmer entity name updates
+			go func() {
+				_ = configd.WatchNamespace(conn, "dimmer", logger, func(values map[string]string, fromSync bool) {
+					if n, ok := values["name"]; ok && n != "" {
+						d.SetEntityName(n)
+					}
+				})
+			}()
+
 			// Subscribe to org.mixpad.Button.Action
 			_ = conn.AddMatchSignal(
 				dbus.WithMatchSender("org.mixpad.Button"),

@@ -94,6 +94,7 @@ func defaultDimmerProperties() map[string]dbus.Variant {
 		"FadeMs":              dbus.MakeVariant(uint32(200)),
 		"PowerOnBehavior":     dbus.MakeVariant("restore"),
 		"DefaultOnBrightness": dbus.MakeVariant(uint32(0)),
+		"DefaultOnEnabled":    dbus.MakeVariant(false),
 		"MinOnBrightness":     dbus.MakeVariant(uint32(10)),
 		"RawConductionStep":   dbus.MakeVariant(uint32(0)),
 		"RelayClosed":         dbus.MakeVariant(false),

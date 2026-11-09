@@ -171,6 +171,8 @@ func (d *Daemon) handleBusSignal(sig *dbus.Signal) {
 				}
 			case "DefaultOnBrightness":
 				updates["default_on"] = fmt.Sprint(v.Value())
+			case "DefaultOnEnabled":
+				updates["default_on_enabled"] = fmt.Sprint(v.Value())
 			case "MinOnBrightness":
 				updates["min_on"] = fmt.Sprint(v.Value())
 			case "State":

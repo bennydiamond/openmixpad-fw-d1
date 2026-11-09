@@ -42,22 +42,23 @@ type NamespaceSpec struct {
 var namespaces = map[string]NamespaceSpec{
 	"dimmer": {
 		File:        "dimmer.conf",
-		Keys:        []string{"mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"},
+		Keys:        []string{"mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness"},
 		RuntimeKeys: map[string]bool{"state": true, "brightness": true},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"mode":        "switch",
-				"curve":       "logarithmic",
-				"min_step":    "150",
-				"max_step":    "1024",
-				"fade_on_ms":  "200",
-				"fade_out_ms": "200",
-				"fade_ms":     "200",
-				"power_on":    "restore",
-				"default_on":  "0",
-				"min_on":      "10",
-				"state":       "off",
-				"brightness":  "100",
+				"mode":               "switch",
+				"curve":              "logarithmic",
+				"min_step":           "150",
+				"max_step":           "1024",
+				"fade_on_ms":         "200",
+				"fade_out_ms":        "200",
+				"fade_ms":            "200",
+				"power_on":           "restore",
+				"default_on":         "25",
+				"default_on_enabled": "false",
+				"min_on":             "10",
+				"state":              "off",
+				"brightness":         "100",
 			}
 		},
 		Validate: validateDimmer,
@@ -186,6 +187,11 @@ func validateDimmer(m map[string]string) error {
 	}
 	if _, err := checkRange(m["default_on"], 0, 100, "dimmer.default_on"); err != nil {
 		return err
+	}
+	if v, ok := m["default_on_enabled"]; ok && v != "" {
+		if v != "true" && v != "false" {
+			return invalid("dimmer.default_on_enabled must be true|false")
+		}
 	}
 	if _, err := checkRange(m["min_on"], 1, 100, "dimmer.min_on"); err != nil {
 		return err

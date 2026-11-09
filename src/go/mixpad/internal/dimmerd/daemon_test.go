@@ -166,7 +166,7 @@ func TestToggleAndStep(t *testing.T) {
 func TestDefaultOnBrightness(t *testing.T) {
 	r := newRig(t, nil)
 	mustOK(t, r.d.exec(func() error {
-		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)), "DefaultOnBrightness": v(uint32(30))})
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)), "DefaultOnBrightness": v(uint32(30)), "DefaultOnEnabled": v(true)})
 	}))
 	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
 	if b := r.d.snapshot().Brightness; b != 30 {
@@ -482,7 +482,7 @@ func TestResetChip(t *testing.T) {
 func TestSnapshotHasEveryDocumentedProperty(t *testing.T) {
 	r := newRig(t, nil)
 	want := []string{"Mode", "State", "Brightness", "MinBrightnessStep", "MaxBrightnessStep", "Curve", "FadeOnMs", "FadeOutMs", "FadeMs",
-		"PowerOnBehavior", "DefaultOnBrightness", "MinOnBrightness", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
+		"PowerOnBehavior", "DefaultOnBrightness", "DefaultOnEnabled", "MinOnBrightness", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
 		"VoltageRms", "PowerWatts", "AlarmRaw", "AlarmStatus"}
 	snap := r.d.Snapshot()
 	for _, k := range want {

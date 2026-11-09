@@ -36,7 +36,7 @@ func (d *Daemon) opSetOn(on bool) error {
 	s := d.snapshot()
 	b := s.Brightness
 	if on && !s.On {
-		if s.DefaultOn > 0 {
+		if s.DefaultOnEnabled && s.DefaultOn > 0 {
 			b = s.DefaultOn
 		} else if b < s.MinOn {
 			b = s.MinOn
@@ -226,6 +226,12 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 				return invalid("DefaultOnBrightness must be 0..100")
 			}
 			ns.DefaultOn, cfgChanged = x, true
+		case "DefaultOnEnabled":
+			x, ok := v.Value().(bool)
+			if !ok {
+				return invalid("DefaultOnEnabled must be boolean")
+			}
+			ns.DefaultOnEnabled, cfgChanged = x, true
 		case "MinOnBrightness":
 			x, ok := toU32(v)
 			if !ok || x < 1 || x > 100 {
@@ -314,6 +320,7 @@ func (d *Daemon) Snapshot() map[string]dbus.Variant {
 		"FadeMs":              dbus.MakeVariant(s.FadeMs),
 		"PowerOnBehavior":     dbus.MakeVariant(s.PowerOn),
 		"DefaultOnBrightness": dbus.MakeVariant(s.DefaultOn),
+		"DefaultOnEnabled":    dbus.MakeVariant(s.DefaultOnEnabled),
 		"MinOnBrightness":     dbus.MakeVariant(s.MinOn),
 		"RawConductionStep":   dbus.MakeVariant(s.RawStep),
 		"RelayClosed":         dbus.MakeVariant(s.RelayClosed),

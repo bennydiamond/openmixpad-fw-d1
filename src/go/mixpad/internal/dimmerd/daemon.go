@@ -29,9 +29,10 @@ type Settings struct {
 	FadeOnMs  uint32 // 0..5000: fade duration when turning ON or brightening
 	FadeOutMs uint32 // 0..5000: fade duration when turning OFF or dimming
 	FadeMs    uint32 // 0..5000: legacy alias (syncs FadeOnMs and FadeOutMs)
-	PowerOn   string // "restore" | "on" | "off"
-	DefaultOn uint32 // 0 (= restore last) or 1..100
-	MinOn     uint32 // 1..100: minimum brightness floor when turning ON from OFF
+	PowerOn          string // "restore" | "on" | "off"
+	DefaultOn        uint32 // 0 (= restore last) or 1..100
+	DefaultOnEnabled bool   // toggle whether DefaultOn is used on button/onscreen toggle
+	MinOn            uint32 // 1..100: minimum brightness floor when turning ON from OFF
 }
 
 // DefaultSettings are used when no config exists.
@@ -590,7 +591,7 @@ func (d *Daemon) recover() error {
 
 // ---------------------------------------------------------------- persistence
 
-var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"}
+var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness"}
 
 type confData struct {
 	Settings
@@ -639,6 +640,7 @@ func parseConfigMap(m map[string]string) confData {
 		c.PowerOn = v
 	}
 	c.DefaultOn = atou32(m["default_on"], 0, 100, 0)
+	c.DefaultOnEnabled = m["default_on_enabled"] == "true"
 	c.MinOn = atou32(m["min_on"], 1, 100, c.MinOn)
 	c.On = m["state"] == "on"
 	c.Brightness = atou32(m["brightness"], 1, 100, 100)
@@ -674,7 +676,7 @@ func (d *Daemon) save() {
 		"mode": s.Mode, "curve": pl7211.CurveNames[s.Curve],
 		"min_step": fmt.Sprint(s.MinStep), "max_step": fmt.Sprint(s.MaxStep),
 		"fade_on_ms": fmt.Sprint(s.FadeOnMs), "fade_out_ms": fmt.Sprint(s.FadeOutMs), "fade_ms": fmt.Sprint(s.FadeMs),
-		"power_on": s.PowerOn, "default_on": fmt.Sprint(s.DefaultOn), "min_on": fmt.Sprint(s.MinOn),
+		"power_on": s.PowerOn, "default_on": fmt.Sprint(s.DefaultOn), "default_on_enabled": fmt.Sprint(s.DefaultOnEnabled), "min_on": fmt.Sprint(s.MinOn),
 		"state": state, "brightness": fmt.Sprint(s.Brightness),
 	}
 	if w, err := kvconf.Save(d.o.ConfPath, confKeys, m); err != nil {

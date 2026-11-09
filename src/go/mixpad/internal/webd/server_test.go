@@ -314,4 +314,57 @@ func TestEnergyAndDisplayAndStorageMetrics(t *testing.T) {
 	}
 }
 
+func TestWiFiEndpoints(t *testing.T) {
+	s := newTestServer(t, Options{})
+	defer s.Close()
+
+	// 1. GET /api/wifi/status
+	req := httptest.NewRequest(http.MethodGet, "/api/wifi/status", nil)
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/wifi/status failed: status %d", rr.Code)
+	}
+	var status map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &status); err != nil {
+		t.Fatalf("failed to decode wifi status: %v", err)
+	}
+	if status["connected"] != true || status["ssid"] != "MockWiFi" {
+		t.Fatalf("unexpected status values: %v", status)
+	}
+
+	// 2. GET /api/wifi/scan
+	reqScan := httptest.NewRequest(http.MethodGet, "/api/wifi/scan?refresh=1", nil)
+	rrScan := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrScan, reqScan)
+	if rrScan.Code != http.StatusOK {
+		t.Fatalf("GET /api/wifi/scan failed: status %d", rrScan.Code)
+	}
+	var nets []map[string]any
+	if err := json.Unmarshal(rrScan.Body.Bytes(), &nets); err != nil {
+		t.Fatalf("failed to decode scan results: %v", err)
+	}
+	if len(nets) != 2 || nets[0]["ssid"] != "MockWiFi" {
+		t.Fatalf("unexpected scan results: %v", nets)
+	}
+
+	// 3. POST /api/wifi/connect empty SSID -> 400
+	reqConnErr := httptest.NewRequest(http.MethodPost, "/api/wifi/connect", strings.NewReader(`{"ssid":"","password":"123"}`))
+	reqConnErr.Header.Set("Content-Type", "application/json")
+	rrConnErr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrConnErr, reqConnErr)
+	if rrConnErr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on empty ssid, got %d", rrConnErr.Code)
+	}
+
+	// 4. POST /api/wifi/connect valid SSID -> 200
+	reqConnOk := httptest.NewRequest(http.MethodPost, "/api/wifi/connect", strings.NewReader(`{"ssid":"MyNewNetwork","password":"secretpassword"}`))
+	reqConnOk.Header.Set("Content-Type", "application/json")
+	rrConnOk := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrConnOk, reqConnOk)
+	if rrConnOk.Code != http.StatusOK {
+		t.Fatalf("expected 200 on valid ssid, got %d", rrConnOk.Code)
+	}
+}
+
 

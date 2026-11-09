@@ -55,6 +55,8 @@ func TestDefaultsAndValidation(t *testing.T) {
 		{"syslog", map[string]string{"max_severity": "bogus"}},
 		{"syslog", map[string]string{"port": "70000"}},
 		{"network", map[string]string{"hostname": "bad host!"}},
+		{"network", map[string]string{"dhcp": "false", "ip_address": "999.999.999.999"}},
+		{"network", map[string]string{"dhcp": "false", "ip_address": "192.168.1.50", "netmask": "invalid"}},
 	}
 	for _, tc := range bad {
 		if err := d.Set(tc.ns, tc.m); err == nil {

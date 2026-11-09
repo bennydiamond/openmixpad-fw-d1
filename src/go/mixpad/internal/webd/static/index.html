@@ -846,6 +846,9 @@
     z-index: 100;
   }
 
+  @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  .spinning { display: inline-block; animation: spin 1s linear infinite; }
+
   #toast.show {
     transform: translateY(0);
     opacity: 1;
@@ -876,6 +879,7 @@
     <div class="status-pills">
       <div class="pill live" id="pillSSE"><span class="dot"></span><span id="pillSSEText">Live SSE</span></div>
       <div class="pill live" id="pillDSP"><span class="dot"></span><span id="pillDSPText">PL7211 Ready</span></div>
+      <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
     </div>
@@ -968,6 +972,7 @@
       <button class="tab-btn active" onclick="switchTab('dimmer')">Dimmer &amp; Curve</button>
       <button class="tab-btn" onclick="switchTab('button')">Button Timing</button>
       <button class="tab-btn" onclick="switchTab('display')">LCD &amp; Night Mode</button>
+      <button class="tab-btn" onclick="switchTab('wifi')">Wi-Fi Network</button>
       <button class="tab-btn" onclick="switchTab('syslog')">Hostname &amp; rsyslog</button>
       <button class="tab-btn" onclick="switchTab('logs')">Live Syslog</button>
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
@@ -1221,7 +1226,135 @@
       </div>
     </div>
 
-    <!-- TAB 4: Network Hostname & Remote Syslog (rsyslog) -->
+    <!-- TAB 4: Wi-Fi Station Configuration -->
+    <div class="tab-panel" id="tab-wifi">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Wi-Fi Station Configuration</div>
+          <div class="card-subtitle">Managed by <code>wpa_supplicant</code> (<code>/userdata/cfg/wpa_supplicant.conf</code>) • 2.4 GHz 802.11b/g/n</div>
+        </div>
+        <button class="btn btn-secondary" id="btnRescanWiFi" onclick="loadWiFiScan(true)" style="display:inline-flex;align-items:center;gap:6px;">
+          <span id="wifiScanSpinner" style="display:none;">↻</span>
+          <span>Rescan Networks</span>
+        </button>
+      </div>
+
+      <!-- Current Link Status -->
+      <div class="telemetry-grid" style="margin-bottom:18px;">
+        <div class="metric-card">
+          <div class="metric-label">Connection Status</div>
+          <div class="metric-val" id="wifiStatusBadge" style="font-size:16px;display:flex;align-items:center;gap:8px;">
+            <span class="dot" id="wifiStatusDot" style="width:10px;height:10px;border-radius:50%;background:var(--text-muted);"></span>
+            <span id="wifiStatusText">Checking...</span>
+          </div>
+          <div class="metric-sub" id="wifiStatusSub">SSID: --</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-label">Signal Strength (RSSI)</div>
+          <div class="metric-val" id="wifiRssiVal">-- dBm</div>
+          <div class="metric-sub" id="wifiQualitySub">Quality: --%</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-label">IP Address (wlan0)</div>
+          <div class="metric-val" id="wifiIpVal" style="font-size:16px;">--</div>
+          <div class="metric-sub" id="wifiMacSub">MAC: --</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-label">Link Speed &amp; Frequency</div>
+          <div class="metric-val" id="wifiSpeedVal" style="font-size:16px;">-- Mbps</div>
+          <div class="metric-sub" id="wifiFreqSub">Freq: -- MHz</div>
+        </div>
+      </div>
+
+      <!-- Wi-Fi Connect Form -->
+      <div class="form-grid">
+        <div class="field" style="grid-column: 1 / -1;">
+          <label>
+            Available Wi-Fi Networks (2.4 GHz)
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Scanned via <code>wpa_cli scan</code>. Select your network from the list, or choose 'Enter Hidden or Other Network' to type an SSID manually.</span></span>
+          </label>
+          <select id="wifi_ssid_select" onchange="onWiFiSelectChange()">
+            <option value="">-- Scanning for networks... --</option>
+          </select>
+        </div>
+
+        <div class="field" id="wifi_manual_group" style="display:none; grid-column: 1 / -1;">
+          <label>Custom / Hidden Network Name (SSID) <span class="hint">exact SSID name</span></label>
+          <input type="text" id="wifi_ssid_manual" placeholder="e.g. MyHomeNetwork" autocomplete="off" />
+        </div>
+
+        <div class="field" style="grid-column: 1 / -1;">
+          <label>
+            Wi-Fi Password / Passphrase
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">WPA/WPA2/WPA3 pre-shared key (PSK). Leave completely blank for unencrypted/open Wi-Fi networks.</span></span>
+          </label>
+          <div class="input-with-addon">
+            <input type="password" id="wifi_password" placeholder="Enter network password (leave blank for open networks)" autocomplete="current-password" />
+            <button type="button" class="addon-btn" onclick="toggleWiFiPassword()" id="btnToggleWiFiPw" style="background:rgba(255,255,255,0.06);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-secondary);padding:6px 12px;cursor:pointer;font-size:12px;font-weight:600;">Show</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="wifi_connect_status" style="display:none; margin-top:14px; padding:12px 16px; border-radius:var(--radius-md); font-size:13px; line-height:1.4;"></div>
+
+      <div class="actions-bar" style="margin-bottom:20px;">
+        <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+          <span>🛡️ 3-minute failover: fallback AP <code>MixPad-D1-Recovery</code> (10.201.126.1)</span>
+        </div>
+        <button class="btn btn-primary" id="btnSaveWiFi" onclick="submitWiFiConnect()">Save &amp; Connect to Wi-Fi</button>
+      </div>
+
+      <!-- IPv4 Addressing Mode (DHCP vs Static IP) -->
+      <div class="card-header" style="margin-top:20px; padding-top:18px; border-top:1px solid var(--border);">
+        <div>
+          <div class="card-title" style="font-size:15px;">IPv4 Addressing Mode (DHCP / Static IP)</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/network.conf</code>)</div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field" style="grid-column: 1 / -1;">
+          <label>
+            IP Assignment Mode
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Select DHCP for automatic configuration by your router, or Static IP to assign a fixed IP, subnet mask, gateway, and DNS.</span></span>
+          </label>
+          <select id="cfg_net_dhcp" onchange="onIPModeChange()">
+            <option value="true">DHCP — Automatic IP (Default)</option>
+            <option value="false">Static IP — Manual Addressing</option>
+          </select>
+        </div>
+
+        <div class="field ip-static-field" style="display:none;">
+          <label>IP Address <span class="hint">e.g. 192.168.1.50</span></label>
+          <input type="text" id="cfg_net_ip_address" placeholder="192.168.1.50" autocomplete="off" />
+        </div>
+
+        <div class="field ip-static-field" style="display:none;">
+          <label>Subnet Mask <span class="hint">default 255.255.255.0</span></label>
+          <input type="text" id="cfg_net_netmask" placeholder="255.255.255.0" value="255.255.255.0" autocomplete="off" />
+        </div>
+
+        <div class="field ip-static-field" style="display:none;">
+          <label>Default Gateway <span class="hint">e.g. 192.168.1.1</span></label>
+          <input type="text" id="cfg_net_gateway" placeholder="192.168.1.1" autocomplete="off" />
+        </div>
+
+        <div class="field ip-static-field" style="display:none;">
+          <label>DNS Server <span class="hint">e.g. 1.1.1.1 or 8.8.8.8</span></label>
+          <input type="text" id="cfg_net_dns" placeholder="1.1.1.1" autocomplete="off" />
+        </div>
+      </div>
+
+      <div class="actions-bar" style="margin-top:14px;">
+        <button class="btn btn-secondary" onclick="resetNamespace('network')">Reset Network Defaults</button>
+        <button class="btn btn-primary" onclick="saveIPConfigOnly()">Save IP Addressing</button>
+      </div>
+    </div>
+
+    <!-- TAB 5: Network Hostname & Remote Syslog (rsyslog) -->
     <div class="tab-panel" id="tab-syslog">
       <div class="card-header">
         <div>
@@ -1344,6 +1477,8 @@
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/dimmer')">GET /api/dimmer</button>
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/display')">GET /api/display</button>
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/button')">GET /api/button</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/wifi/status')">GET /api/wifi/status</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/wifi/scan')">GET /api/wifi/scan</button>
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/config')">GET /api/config</button>
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/metrics')">GET /metrics</button>
       </div>
@@ -1380,8 +1515,8 @@
   }
 
   function switchTab(name) {
+    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
-      const tabs = ['dimmer', 'button', 'display', 'syslog', 'logs', 'api'];
       btn.classList.toggle('active', tabs[idx] === name);
     });
     document.querySelectorAll('.tab-panel').forEach(p => {
@@ -1390,6 +1525,275 @@
     if (name === 'logs') loadLogs();
     if (name === 'dimmer') drawCurvePreview();
     if (name === 'api') probeApiEndpoint('/api/sensors');
+    if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
+  }
+
+  function onWiFiSelectChange() {
+    const sel = document.getElementById('wifi_ssid_select');
+    const manual = document.getElementById('wifi_manual_group');
+    if (sel.value === '__manual__') {
+      manual.style.display = 'block';
+      document.getElementById('wifi_ssid_manual').focus();
+    } else {
+      manual.style.display = 'none';
+    }
+  }
+
+  function onIPModeChange() {
+    const isDHCP = document.getElementById('cfg_net_dhcp').value === 'true';
+    document.querySelectorAll('.ip-static-field').forEach(el => {
+      el.style.display = isDHCP ? 'none' : 'block';
+    });
+  }
+
+  async function saveIPConfigOnly() {
+    const isDHCP = document.getElementById('cfg_net_dhcp').value === 'true';
+    const ip = document.getElementById('cfg_net_ip_address').value.trim();
+    const mask = document.getElementById('cfg_net_netmask').value.trim() || '255.255.255.0';
+    const gw = document.getElementById('cfg_net_gateway').value.trim();
+    const dns = document.getElementById('cfg_net_dns').value.trim();
+
+    if (!isDHCP && !ip) {
+      showToast('Error: Static IP address is required', true);
+      return;
+    }
+
+    const payload = {
+      dhcp: isDHCP ? 'true' : 'false',
+      ip_address: isDHCP ? '' : ip,
+      netmask: isDHCP ? '' : mask,
+      gateway: isDHCP ? '' : gw,
+      dns: isDHCP ? '' : dns
+    };
+
+    try {
+      await apiPost('/api/config/network', payload);
+      showToast(isDHCP ? 'DHCP mode enabled and applied live' : `Static IP ${ip} applied live!`);
+      setTimeout(loadWiFiStatus, 2000);
+    } catch(e) {
+      showToast(e.message || 'Failed to apply network configuration', true);
+    }
+  }
+
+  function toggleWiFiPassword() {
+    const inp = document.getElementById('wifi_password');
+    const btn = document.getElementById('btnToggleWiFiPw');
+    if (inp.type === 'password') {
+      inp.type = 'text';
+      btn.textContent = 'Hide';
+    } else {
+      inp.type = 'password';
+      btn.textContent = 'Show';
+    }
+  }
+
+  async function loadWiFiStatus() {
+    try {
+      const res = await fetch('/api/wifi/status');
+      if (!res.ok) return;
+      const st = await res.json();
+      const isConn = st.connected && st.wpa_state === 'COMPLETED';
+
+      const dot = document.getElementById('wifiStatusDot');
+      if (dot) {
+        dot.style.background = isConn ? 'var(--success)' : 'var(--danger)';
+        dot.style.boxShadow = isConn ? '0 0 8px var(--success)' : 'none';
+      }
+      const stText = document.getElementById('wifiStatusText');
+      if (stText) stText.textContent = isConn ? 'Connected' : (st.wpa_state || 'Disconnected');
+
+      const stSub = document.getElementById('wifiStatusSub');
+      if (stSub) stSub.textContent = isConn ? `SSID: ${st.ssid || '--'}` : `State: ${st.wpa_state}`;
+
+      const rssiVal = document.getElementById('wifiRssiVal');
+      if (rssiVal) rssiVal.textContent = isConn ? `${st.rssi} dBm` : '-- dBm';
+
+      const qualSub = document.getElementById('wifiQualitySub');
+      if (qualSub) qualSub.textContent = isConn ? `Quality: ${st.quality_pct}%` : 'Quality: --%';
+
+      const ipVal = document.getElementById('wifiIpVal');
+      if (ipVal) ipVal.textContent = st.ip || '--';
+
+      const macSub = document.getElementById('wifiMacSub');
+      if (macSub) macSub.textContent = `MAC: ${st.mac || '--'}`;
+
+      const speedVal = document.getElementById('wifiSpeedVal');
+      if (speedVal) speedVal.textContent = isConn && st.speed_mbps ? `${st.speed_mbps} Mbps` : '-- Mbps';
+
+      const freqSub = document.getElementById('wifiFreqSub');
+      if (freqSub) freqSub.textContent = isConn && st.freq ? `Freq: ${st.freq} MHz` : 'Freq: 2.4 GHz';
+
+      const pillDot = document.getElementById('pillWiFiDot');
+      const pillText = document.getElementById('pillWiFiText');
+      const pill = document.getElementById('pillWiFi');
+      if (pillText && pillDot) {
+        if (isConn) {
+          pill.className = 'pill live';
+          pillDot.style.background = 'var(--success)';
+          pillDot.style.boxShadow = '0 0 8px var(--success)';
+          pillText.textContent = `Wi-Fi: ${st.ssid}`;
+        } else {
+          pill.className = 'pill warn';
+          pillDot.style.background = 'var(--warning)';
+          pillDot.style.boxShadow = 'none';
+          pillText.textContent = `Wi-Fi: ${st.wpa_state || 'Offline'}`;
+        }
+      }
+      const hdrNet = document.getElementById('hdrNetwork');
+      if (hdrNet && isConn && st.ssid) {
+        hdrNet.textContent = `${st.ssid} • ${st.ip || ''}`;
+      }
+    } catch(e) {
+      console.error('Failed to load Wi-Fi status:', e);
+    }
+  }
+
+  async function loadWiFiScan(refresh) {
+    const sel = document.getElementById('wifi_ssid_select');
+    const spinner = document.getElementById('wifiScanSpinner');
+    const btn = document.getElementById('btnRescanWiFi');
+    if (!sel) return;
+
+    if (refresh) {
+      if (spinner) {
+        spinner.className = 'spinning';
+        spinner.style.display = 'inline-block';
+      }
+      if (btn) btn.disabled = true;
+      sel.innerHTML = '<option value="">-- Scanning for 2.4 GHz networks... --</option>';
+    }
+
+    try {
+      const res = await fetch(refresh ? '/api/wifi/scan?refresh=1' : '/api/wifi/scan');
+      const nets = await res.json();
+      sel.innerHTML = '';
+
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = '-- Choose a Network --';
+      sel.appendChild(defOpt);
+
+      let currentSSID = '';
+      const stSub = document.getElementById('wifiStatusSub');
+      if (stSub && stSub.textContent.startsWith('SSID: ')) {
+        currentSSID = stSub.textContent.replace('SSID: ', '').trim();
+      }
+
+      if (Array.isArray(nets) && nets.length > 0) {
+        nets.forEach(n => {
+          const opt = document.createElement('option');
+          opt.value = n.ssid;
+          const barSymbols = ['    ', '▂   ', '▂▄  ', '▂▄▆ ', '▂▄▆█'];
+          const barStr = barSymbols[n.bars] || '    ';
+          opt.textContent = `${barStr} ${n.ssid} (${n.rssi} dBm, ${n.security || 'WPA2'})`;
+          if (n.ssid === currentSSID) {
+            opt.selected = true;
+            opt.textContent += '  [Current]';
+          }
+          sel.appendChild(opt);
+        });
+      } else {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = '-- No wireless networks found (enter manually) --';
+        sel.appendChild(emptyOpt);
+      }
+
+      const manOpt = document.createElement('option');
+      manOpt.value = '__manual__';
+      manOpt.textContent = '➕ Enter Hidden or Other Network...';
+      sel.appendChild(manOpt);
+    } catch(e) {
+      sel.innerHTML = '<option value="">-- Scan failed (enter manually) --</option><option value="__manual__">➕ Enter Hidden or Other Network...</option>';
+    } finally {
+      if (spinner) {
+        spinner.className = '';
+        spinner.style.display = 'none';
+      }
+      if (btn) btn.disabled = false;
+      onWiFiSelectChange();
+    }
+  }
+
+  async function submitWiFiConnect() {
+    const sel = document.getElementById('wifi_ssid_select');
+    const manual = document.getElementById('wifi_ssid_manual');
+    const pass = document.getElementById('wifi_password').value;
+    const statusBox = document.getElementById('wifi_connect_status');
+    const btn = document.getElementById('btnSaveWiFi');
+
+    let ssid = sel.value;
+    if (ssid === '__manual__' || !ssid) {
+      ssid = manual.value.trim();
+    }
+
+    if (!ssid) {
+      statusBox.style.display = 'block';
+      statusBox.style.background = 'rgba(239, 68, 68, 0.16)';
+      statusBox.style.border = '1px solid rgba(239, 68, 68, 0.4)';
+      statusBox.style.color = '#fca5a5';
+      statusBox.innerHTML = '<strong>Error:</strong> Please select a network from the dropdown or type an SSID.';
+      return;
+    }
+
+    const isDHCP = document.getElementById('cfg_net_dhcp').value === 'true';
+    const ip = document.getElementById('cfg_net_ip_address').value.trim();
+    if (!isDHCP && !ip) {
+      statusBox.style.display = 'block';
+      statusBox.style.background = 'rgba(239, 68, 68, 0.16)';
+      statusBox.style.border = '1px solid rgba(239, 68, 68, 0.4)';
+      statusBox.style.color = '#fca5a5';
+      statusBox.innerHTML = '<strong>Error:</strong> Static IP address is required when Static IP mode is selected.';
+      return;
+    }
+
+    btn.disabled = true;
+    statusBox.style.display = 'block';
+    statusBox.style.background = 'rgba(56, 189, 248, 0.16)';
+    statusBox.style.border = '1px solid rgba(56, 189, 248, 0.4)';
+    statusBox.style.color = '#38bdf8';
+    statusBox.innerHTML = `<strong>Saving & Connecting...</strong> Reconfiguring Wi-Fi for SSID <strong>${escapeHtml(ssid)}</strong> (${isDHCP ? 'DHCP' : 'Static ' + ip}). If switching networks, your device IP address may change.`;
+
+    try {
+      // Apply network addressing mode
+      await apiPost('/api/config/network', {
+        dhcp: isDHCP ? 'true' : 'false',
+        ip_address: isDHCP ? '' : ip,
+        netmask: isDHCP ? '' : (document.getElementById('cfg_net_netmask').value.trim() || '255.255.255.0'),
+        gateway: isDHCP ? '' : document.getElementById('cfg_net_gateway').value.trim(),
+        dns: isDHCP ? '' : document.getElementById('cfg_net_dns').value.trim()
+      }).catch(e => console.warn('Could not save IP addressing ahead of connect:', e));
+      const res = await fetch('/api/wifi/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ssid: ssid, password: pass })
+      });
+      const data = await res.json();
+      if (res.ok && data.status === 'ok') {
+        statusBox.style.background = 'rgba(16, 185, 129, 0.16)';
+        statusBox.style.border = '1px solid rgba(16, 185, 129, 0.4)';
+        statusBox.style.color = '#86efac';
+        statusBox.innerHTML = `<strong>Success!</strong> ${data.message}<br><small style="color:var(--text-muted);">Re-querying status in 5 seconds...</small>`;
+        showToast('Wi-Fi settings applied! Connecting...');
+        setTimeout(() => {
+          loadWiFiStatus();
+          loadWiFiScan(false);
+        }, 5000);
+      } else {
+        statusBox.style.background = 'rgba(239, 68, 68, 0.16)';
+        statusBox.style.border = '1px solid rgba(239, 68, 68, 0.4)';
+        statusBox.style.color = '#fca5a5';
+        statusBox.innerHTML = `<strong>Failed:</strong> ${data.error || data.message || 'Unknown error'}`;
+        showToast(data.error || 'Wi-Fi configuration failed', true);
+      }
+    } catch(e) {
+      statusBox.style.background = 'rgba(239, 68, 68, 0.16)';
+      statusBox.style.border = '1px solid rgba(239, 68, 68, 0.4)';
+      statusBox.style.color = '#fca5a5';
+      statusBox.innerHTML = `<strong>Network or Timeout Error:</strong> The device may be renegotiating Wi-Fi or changing IP addresses.`;
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   async function probeApiEndpoint(url) {
@@ -1542,6 +1946,12 @@
       if (cfg.network.hostname) {
         document.getElementById('hdrHostname').textContent = cfg.network.hostname;
       }
+      setVal('cfg_net_dhcp', cfg.network.dhcp || 'true');
+      setVal('cfg_net_ip_address', cfg.network.ip_address || '');
+      setVal('cfg_net_netmask', cfg.network.netmask || '255.255.255.0');
+      setVal('cfg_net_gateway', cfg.network.gateway || '');
+      setVal('cfg_net_dns', cfg.network.dns || '');
+      onIPModeChange();
     }
     if (cfg.syslog) {
       setVal('cfg_syslog_max_severity', cfg.syslog.max_severity);
@@ -1957,6 +2367,7 @@
   });
 
   fetchFullState();
+  loadWiFiStatus();
   connectWebSocket();
 </script>
 </body>

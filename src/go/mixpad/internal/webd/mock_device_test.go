@@ -153,6 +153,49 @@ func (m *mockDevice) Reboot() error {
 	return nil
 }
 
+func (m *mockDevice) GetWiFiStatus() map[string]any {
+	return map[string]any{
+		"connected":   true,
+		"ssid":        "MockWiFi",
+		"bssid":       "02:11:22:33:44:01",
+		"ip":          "192.168.1.100",
+		"mac":         "00:11:22:12:34:56",
+		"wpa_state":   "COMPLETED",
+		"rssi":        -52,
+		"quality_pct": 96,
+		"speed_mbps":  72,
+		"freq":        2412,
+		"key_mgmt":    "WPA2-PSK",
+	}
+}
+
+func (m *mockDevice) ScanWiFi(refresh bool) ([]map[string]any, error) {
+	return []map[string]any{
+		{
+			"ssid":      "MockWiFi",
+			"bssid":     "02:11:22:33:44:01",
+			"rssi":      -52,
+			"bars":      4,
+			"flags":     "[WPA2-PSK-CCMP][ESS]",
+			"security":  "WPA2",
+			"frequency": 2412,
+		},
+		{
+			"ssid":      "GuestNetwork",
+			"bssid":     "02:11:22:33:44:02",
+			"rssi":      -70,
+			"bars":      2,
+			"flags":     "[WPA2-PSK-CCMP][ESS]",
+			"security":  "WPA2",
+			"frequency": 2437,
+		},
+	}, nil
+}
+
+func (m *mockDevice) ConnectWiFi(ssid, password string) error {
+	return nil
+}
+
 func (m *mockDevice) ExecuteWSCommand(cmd device.WSCommand) (any, error) {
 	if cmd.Cmd == "ping" {
 		return map[string]any{"pong": int64(123456789)}, nil

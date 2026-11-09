@@ -6,6 +6,7 @@ package configd
 import (
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -262,6 +263,24 @@ func validateNetwork(m map[string]string) error {
 	}
 	if m["dhcp"] != "true" && m["dhcp"] != "false" {
 		return invalid("network.dhcp must be true|false")
+	}
+	if m["dhcp"] == "false" {
+		ip := strings.TrimSpace(m["ip_address"])
+		if ip == "" || net.ParseIP(ip) == nil || net.ParseIP(ip).To4() == nil {
+			return invalid("network.ip_address must be a valid IPv4 address when dhcp is false")
+		}
+		mask := strings.TrimSpace(m["netmask"])
+		if mask != "" && (net.ParseIP(mask) == nil || net.ParseIP(mask).To4() == nil) {
+			return invalid("network.netmask must be a valid IPv4 subnet mask")
+		}
+		gw := strings.TrimSpace(m["gateway"])
+		if gw != "" && (net.ParseIP(gw) == nil || net.ParseIP(gw).To4() == nil) {
+			return invalid("network.gateway must be a valid IPv4 address")
+		}
+		dns := strings.TrimSpace(m["dns"])
+		if dns != "" && (net.ParseIP(dns) == nil || net.ParseIP(dns).To4() == nil) {
+			return invalid("network.dns must be a valid IPv4 address")
+		}
 	}
 	return nil
 }

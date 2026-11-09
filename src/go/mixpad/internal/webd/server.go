@@ -204,6 +204,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/config", s.handleConfigRoot)
 	s.mux.HandleFunc("/api/config/", s.handleConfig)
 	s.mux.HandleFunc("/api/logs", s.handleLogs)
+
+	// Wi-Fi Configuration REST endpoints
+	s.mux.HandleFunc("/api/wifi/status", s.handleWiFiStatus)
+	s.mux.HandleFunc("/api/wifi/scan", s.handleWiFiScan)
+	s.mux.HandleFunc("/api/wifi/connect", s.handleWiFiConnect)
 }
 
 func (s *Server) buildMiddlewareChain(next http.Handler) http.Handler {
@@ -976,6 +981,73 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		entries = entries[:limit]
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+}
+
+func (s *Server) handleWiFiStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.dev.GetWiFiStatus())
+}
+
+func (s *Server) handleWiFiScan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	refresh := r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("refresh") == "true"
+	results, err := s.dev.ScanWiFi(refresh)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, results)
+}
+
+func (s *Server) handleWiFiConnect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req struct {
+		SSID     string `json:"ssid"`
+		Password string `json:"password"`
+	}
+
+	ct := r.Header.Get("Content-Type")
+	if strings.Contains(ct, "application/json") {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid json body")
+			return
+		}
+	} else {
+		if err := r.ParseForm(); err != nil {
+			writeError(w, http.StatusBadRequest, "failed to parse form")
+			return
+		}
+		req.SSID = r.FormValue("ssid")
+		req.Password = r.FormValue("password")
+	}
+
+	req.SSID = strings.TrimSpace(req.SSID)
+	if req.SSID == "" {
+		writeError(w, http.StatusBadRequest, "SSID cannot be empty")
+		return
+	}
+
+	if err := s.dev.ConnectWiFi(req.SSID, req.Password); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"message": fmt.Sprintf("Wi-Fi credentials saved. Connecting to '%s'...", req.SSID),
+		"ssid":    req.SSID,
+	})
 }
 
 func readLastLogEntries(path string, limit int) []LogEntry {

@@ -76,6 +76,8 @@ type Device interface {
 	GetButton() map[string]any
 	GetConfig() map[string]map[string]string
 	GetConfigNamespace(ns string) (map[string]string, bool)
+	GetWiFiStatus() map[string]any
+	ScanWiFi(refresh bool) ([]map[string]any, error)
 
 	// Controls
 	SetDimmer(ctrl DimmerControl) (map[string]any, error)
@@ -86,6 +88,7 @@ type Device interface {
 	ResetConfigNamespace(namespace string) error
 	SendScreenCommand(command string) error
 	ExecuteWSCommand(cmd WSCommand) (any, error)
+	ConnectWiFi(ssid, password string) error
 	Reboot() error
 
 	// Pub/Sub

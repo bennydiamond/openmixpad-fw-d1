@@ -68,6 +68,14 @@ func (d *Daemon) applySystemSettings() {
 		_ = os.WriteFile(hostnameTmpPath, []byte(hostname+"\n"), 0644)
 	}
 
+	if st, err := os.Stat("/oem/apply_network.sh"); err == nil && !st.IsDir() {
+		if err := exec.Command("/oem/apply_network.sh").Run(); err != nil {
+			d.o.Log.Printf("warning: apply_network.sh failed: %v", err)
+		} else {
+			d.o.Log.Printf("notice: network IP configuration applied live")
+		}
+	}
+
 	args := BuildSyslogdArgs(syslogCfg)
 	envContent := fmt.Sprintf("SYSLOGD_ARGS=%q\n", args)
 	_ = os.WriteFile(syslogEnvPath, []byte(envContent), 0644)

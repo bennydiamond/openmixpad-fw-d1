@@ -42,8 +42,22 @@ func (d *Daemon) opSetOn(on bool) error {
 			b = s.MinOn
 		}
 	}
+	var fadeDur uint32
+	if on {
+		fromB := uint32(0)
+		if s.On {
+			fromB = s.Brightness
+		}
+		fadeDur = scaleFade(s.FadeOnMs, fromB, b)
+	} else {
+		fromB := uint32(0)
+		if s.On {
+			fromB = s.Brightness
+		}
+		fadeDur = scaleFade(s.FadeOutMs, fromB, 0)
+	}
 	d.mutate(func(s *state) { s.On = on; s.Brightness = b })
-	err := d.applyFaded(s.FadeMs)
+	err := d.applyFaded(fadeDur)
 	d.scheduleSave()
 	return hwErr(err)
 }
@@ -55,8 +69,18 @@ func (d *Daemon) opSetBrightness(b uint32) error {
 	if b > 100 {
 		return invalid("brightness %d out of range 0..100", b)
 	}
+	s := d.snapshot()
+	fromB := uint32(0)
+	if s.On {
+		fromB = s.Brightness
+	}
+	baseFade := s.FadeOnMs
+	if s.On && b < fromB {
+		baseFade = s.FadeOutMs
+	}
+	fadeDur := scaleFade(baseFade, fromB, b)
 	d.mutate(func(s *state) { s.Brightness = b; s.On = true })
-	err := d.applyFaded(d.snapshot().FadeMs)
+	err := d.applyFaded(fadeDur)
 	d.scheduleSave()
 	return hwErr(err)
 }
@@ -77,12 +101,20 @@ func (d *Daemon) opStep(delta int32) (uint32, error) {
 	} else if uint32(nb) == s.Brightness {
 		return s.Brightness, nil
 	}
-	d.mutate(func(s *state) { s.Brightness = uint32(nb); s.On = true })
-	fade := s.FadeMs
-	if fade > 100 {
-		fade = 100 // keep hold-ramps continuous
+	fromB := uint32(0)
+	if s.On {
+		fromB = s.Brightness
 	}
-	err := d.applyFaded(fade)
+	baseFade := s.FadeOnMs
+	if delta < 0 {
+		baseFade = s.FadeOutMs
+	}
+	fadeDur := scaleFade(baseFade, fromB, uint32(nb))
+	if fadeDur > 100 {
+		fadeDur = 100 // keep hold-ramps continuous
+	}
+	d.mutate(func(s *state) { s.Brightness = uint32(nb); s.On = true })
+	err := d.applyFaded(fadeDur)
 	d.scheduleSave()
 	return uint32(nb), hwErr(err)
 }
@@ -124,6 +156,7 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 	cur := d.snapshot()
 	ns, on, br := cur.Settings, cur.On, cur.Brightness
 	var cfgChanged, outChanged, rtChanged, explicitBr bool
+	var fadeOnVal, fadeOffVal, fadeLegacyVal *uint32
 
 	for k, v := range in {
 		switch k {
@@ -163,12 +196,24 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 				return invalid("unknown curve %v (use %v or 0..5)", v.Value(), pl7211.CurveNames)
 			}
 			ns.Curve, cfgChanged, outChanged = id, true, true
+		case "FadeOnMs":
+			x, ok := toU32(v)
+			if !ok || x > 5000 {
+				return invalid("FadeOnMs must be 0..5000")
+			}
+			fadeOnVal = &x
+		case "FadeOutMs":
+			x, ok := toU32(v)
+			if !ok || x > 5000 {
+				return invalid("FadeOutMs must be 0..5000")
+			}
+			fadeOffVal = &x
 		case "FadeMs":
 			x, ok := toU32(v)
 			if !ok || x > 5000 {
 				return invalid("FadeMs must be 0..5000")
 			}
-			ns.FadeMs, cfgChanged = x, true
+			fadeLegacyVal = &x
 		case "PowerOnBehavior":
 			x, ok := v.Value().(string)
 			if !ok || (x != "restore" && x != "on" && x != "off") {
@@ -191,6 +236,25 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 			return invalid("unknown or read-only property %q", k)
 		}
 	}
+	if fadeLegacyVal != nil {
+		ns.FadeMs = *fadeLegacyVal
+		if fadeOnVal == nil {
+			fadeOnVal = fadeLegacyVal
+		}
+		if fadeOffVal == nil {
+			fadeOffVal = fadeLegacyVal
+		}
+		cfgChanged = true
+	}
+	if fadeOnVal != nil {
+		ns.FadeOnMs = *fadeOnVal
+		ns.FadeMs = *fadeOnVal
+		cfgChanged = true
+	}
+	if fadeOffVal != nil {
+		ns.FadeOutMs = *fadeOffVal
+		cfgChanged = true
+	}
 	if ns.MinStep > ns.MaxStep {
 		return invalid("MinBrightnessStep (%d) must be <= MaxBrightnessStep (%d)", ns.MinStep, ns.MaxStep)
 	}
@@ -207,7 +271,25 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 	d.mutate(func(s *state) { s.Settings, s.On, s.Brightness = ns, on, br })
 	var err error
 	if outChanged {
-		err = d.applyFaded(ns.FadeMs)
+		var fadeDur uint32
+		if on != cur.On {
+			if on {
+				fadeDur = scaleFade(ns.FadeOnMs, 0, br)
+			} else {
+				fromB := uint32(0)
+				if cur.On {
+					fromB = cur.Brightness
+				}
+				fadeDur = scaleFade(ns.FadeOutMs, fromB, 0)
+			}
+		} else if on {
+			if br >= cur.Brightness {
+				fadeDur = scaleFade(ns.FadeOnMs, cur.Brightness, br)
+			} else {
+				fadeDur = scaleFade(ns.FadeOutMs, cur.Brightness, br)
+			}
+		}
+		err = d.applyFaded(fadeDur)
 	}
 	if cfgChanged {
 		d.save()
@@ -227,6 +309,8 @@ func (d *Daemon) Snapshot() map[string]dbus.Variant {
 		"MinBrightnessStep":   dbus.MakeVariant(uint32(s.MinStep)),
 		"MaxBrightnessStep":   dbus.MakeVariant(uint32(s.MaxStep)),
 		"Curve":               dbus.MakeVariant(pl7211.CurveNames[s.Curve]),
+		"FadeOnMs":            dbus.MakeVariant(s.FadeOnMs),
+		"FadeOutMs":           dbus.MakeVariant(s.FadeOutMs),
 		"FadeMs":              dbus.MakeVariant(s.FadeMs),
 		"PowerOnBehavior":     dbus.MakeVariant(s.PowerOn),
 		"DefaultOnBrightness": dbus.MakeVariant(s.DefaultOn),

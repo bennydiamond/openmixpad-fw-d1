@@ -172,6 +172,33 @@ func runDBus(conn *dbus.Conn, busName string, objPath dbus.ObjectPath, cmd strin
 		}
 		fmt.Printf("[SUCCESS] MinOnBrightness set to %d%% (via D-Bus)\n", val)
 
+	case "fade":
+		if len(args) < 2 {
+			variantOn, _ := obj.GetProperty(busName + ".FadeOnMs")
+			variantOff, _ := obj.GetProperty(busName + ".FadeOutMs")
+			fmt.Printf("Current fade: ON %v ms, OFF %v ms\n", variantOn.Value(), variantOff.Value())
+			return
+		}
+		onVal, err := strconv.Atoi(args[1])
+		if err != nil || onVal < 0 || onVal > 5000 {
+			fatalf("Fade ON duration must be 0 to 5000 ms")
+		}
+		offVal := onVal
+		if len(args) >= 3 {
+			offVal, err = strconv.Atoi(args[2])
+			if err != nil || offVal < 0 || offVal > 5000 {
+				fatalf("Fade OFF duration must be 0 to 5000 ms")
+			}
+		}
+		var ok bool
+		if err := obj.CallWithContext(ctx, busName+".Configure", 0, map[string]dbus.Variant{
+			"FadeOnMs":  dbus.MakeVariant(uint32(onVal)),
+			"FadeOutMs": dbus.MakeVariant(uint32(offVal)),
+		}).Store(&ok); err != nil {
+			fatalf("Configure Fade failed: %v", err)
+		}
+		fmt.Printf("[SUCCESS] Transition fade set to ON %d ms / OFF %d ms (via D-Bus)\n", onVal, offVal)
+
 	case "range":
 		if len(args) < 3 {
 			fatalf("Usage: mixpad_dimmer range <min_step: 1-1024> <max_step: 1-1024>")
@@ -207,7 +234,13 @@ func runDBus(conn *dbus.Conn, busName string, objPath dbus.ObjectPath, cmd strin
 		fmt.Printf("Min Conduction Step  : %d / 1024\n", getU(props, "MinBrightnessStep"))
 		fmt.Printf("Max Conduction Step  : %d / 1024\n", getU(props, "MaxBrightnessStep"))
 		fmt.Printf("Dimmer Curve         : %s\n", getStr(props, "Curve"))
-		fmt.Printf("Transition Fade      : %d ms\n", getU(props, "FadeMs"))
+		fadeOn := getU(props, "FadeOnMs")
+		fadeOff := getU(props, "FadeOutMs")
+		if fadeOn == 0 && fadeOff == 0 {
+			fadeOn = getU(props, "FadeMs")
+			fadeOff = fadeOn
+		}
+		fmt.Printf("Transition Fade      : ON %d ms / OFF %d ms\n", fadeOn, fadeOff)
 		fmt.Printf("Min Turn-On Level    : %d%%\n", getU(props, "MinOnBrightness"))
 		fmt.Printf("Power-On Behavior    : %s\n", getStr(props, "PowerOnBehavior"))
 
@@ -323,6 +356,7 @@ Commands:
   mixpad_dimmer brightness <1-100>    Set brightness level
   mixpad_dimmer mode [switch|dimmer]  Get or set operating mode
   mixpad_dimmer curve [0-5|name]      Get or set dimming transfer curve
+  mixpad_dimmer fade [on_ms] [off_ms] Get or set soft fade transition durations (0-5000ms)
   mixpad_dimmer range <min> <max>     Set min/max conduction step (1-1024)
   mixpad_dimmer min-on [1-100]        Get or set min brightness when turning ON from OFF
   mixpad_dimmer status                Display live status and telemetry

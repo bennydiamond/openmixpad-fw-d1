@@ -207,7 +207,7 @@ func TestMinOnBrightnessFloorWhenTurningOnFromOff(t *testing.T) {
 func TestFadeRampsMonotonicallyAndTurnsOffRelayAtEnd(t *testing.T) {
 	r := newRig(t, nil)
 	mustOK(t, r.d.exec(func() error {
-		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(120)), "Curve": v("linear")})
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeOnMs": v(uint32(120)), "FadeOutMs": v(uint32(120)), "Curve": v("linear")})
 	}))
 	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(100) }))
 	// fade in progress: relay must already be closed
@@ -219,13 +219,59 @@ func TestFadeRampsMonotonicallyAndTurnsOffRelayAtEnd(t *testing.T) {
 	if top < 1000 {
 		t.Fatalf("fade did not complete, step=%d", top)
 	}
-	if r.hw.StepWrites < 3 {
-		t.Fatalf("expected several intermediate steps, got %d", r.hw.StepWrites)
+	writesUp := r.hw.StepWrites
+	if writesUp < 3 {
+		t.Fatalf("expected several intermediate steps, got %d", writesUp)
 	}
 	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(false) }))
 	time.Sleep(300 * time.Millisecond)
 	if step, relay := r.hw.State(); step != 0 || relay {
 		t.Fatalf("fade-out must end at 0 and open relay, got %d/%v", step, relay)
+	}
+	writesDown := r.hw.StepWrites - writesUp
+	if writesDown < 3 {
+		t.Fatalf("expected several intermediate fade-out steps, got %d", writesDown)
+	}
+}
+
+func TestFadeScalingAndDistinctOnOff(t *testing.T) {
+	// 1. Verify scaleFade math
+	if dur := scaleFade(1000, 0, 100); dur != 1000 {
+		t.Fatalf("full 100%% span should take base 1000ms, got %d", dur)
+	}
+	if dur := scaleFade(1000, 0, 10); dur != 100 {
+		t.Fatalf("10%% span should scale to 100ms, got %d", dur)
+	}
+	if dur := scaleFade(1000, 0, 1); dur != 50 {
+		t.Fatalf("1%% span should clamp to floor 50ms, got %d", dur)
+	}
+	if dur := scaleFade(0, 0, 100); dur != 0 {
+		t.Fatalf("baseMs=0 should be 0ms, got %d", dur)
+	}
+	if dur := scaleFade(1000, 50, 50); dur != 0 {
+		t.Fatalf("same brightness should take 0ms, got %d", dur)
+	}
+
+	// 2. Test distinct FadeOnMs vs FadeOutMs
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{
+			"Mode":      v("dimmer"),
+			"FadeOnMs":  v(uint32(800)),
+			"FadeOutMs": v(uint32(1200)),
+		})
+	}))
+	s := r.d.snapshot()
+	if s.FadeOnMs != 800 || s.FadeOutMs != 1200 {
+		t.Fatalf("expected FadeOnMs=800 FadeOutMs=1200, got on=%d off=%d", s.FadeOnMs, s.FadeOutMs)
+	}
+	// Setting legacy FadeMs syncs both
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"FadeMs": v(uint32(300))})
+	}))
+	s = r.d.snapshot()
+	if s.FadeOnMs != 300 || s.FadeOutMs != 300 || s.FadeMs != 300 {
+		t.Fatalf("setting FadeMs should sync both: on=%d off=%d legacy=%d", s.FadeOnMs, s.FadeOutMs, s.FadeMs)
 	}
 }
 
@@ -435,7 +481,7 @@ func TestResetChip(t *testing.T) {
 
 func TestSnapshotHasEveryDocumentedProperty(t *testing.T) {
 	r := newRig(t, nil)
-	want := []string{"Mode", "State", "Brightness", "MinBrightnessStep", "MaxBrightnessStep", "Curve", "FadeMs",
+	want := []string{"Mode", "State", "Brightness", "MinBrightnessStep", "MaxBrightnessStep", "Curve", "FadeOnMs", "FadeOutMs", "FadeMs",
 		"PowerOnBehavior", "DefaultOnBrightness", "MinOnBrightness", "RawConductionStep", "RelayClosed", "DspRunning", "DspVersion",
 		"VoltageRms", "PowerWatts", "AlarmRaw", "AlarmStatus"}
 	snap := r.d.Snapshot()

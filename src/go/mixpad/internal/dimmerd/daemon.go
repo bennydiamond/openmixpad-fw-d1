@@ -26,7 +26,9 @@ type Settings struct {
 	Curve     int    // 0..5
 	MinStep   uint16 // 1..1024
 	MaxStep   uint16 // 1..1024
-	FadeMs    uint32 // 0..5000
+	FadeOnMs  uint32 // 0..5000: fade duration when turning ON or brightening
+	FadeOutMs uint32 // 0..5000: fade duration when turning OFF or dimming
+	FadeMs    uint32 // 0..5000: legacy alias (syncs FadeOnMs and FadeOutMs)
 	PowerOn   string // "restore" | "on" | "off"
 	DefaultOn uint32 // 0 (= restore last) or 1..100
 	MinOn     uint32 // 1..100: minimum brightness floor when turning ON from OFF
@@ -35,13 +37,15 @@ type Settings struct {
 // DefaultSettings are used when no config exists.
 func DefaultSettings() Settings {
 	return Settings{
-		Mode:    "switch",
-		Curve:   1,
-		MinStep: 150,
-		MaxStep: 1024,
-		FadeMs:  200,
-		PowerOn: "restore",
-		MinOn:   10,
+		Mode:      "switch",
+		Curve:     1,
+		MinStep:   150,
+		MaxStep:   1024,
+		FadeOnMs:  200,
+		FadeOutMs: 200,
+		FadeMs:    200,
+		PowerOn:   "restore",
+		MinOn:     10,
 	}
 }
 
@@ -299,15 +303,40 @@ func (d *Daemon) applyNow() error {
 	return nil
 }
 
+// scaleFade scales a base transition duration (in ms) proportionally to the
+// brightness delta (|toB - fromB| on 0..100 scale). When baseMs > 0 and
+// fromB != toB, it ensures a minimum floor of min(baseMs, 50ms) so that small
+// adjustments still ramp smoothly without taking an unnecessarily long time.
+func scaleFade(baseMs uint32, fromB, toB uint32) uint32 {
+	if baseMs == 0 || fromB == toB {
+		return 0
+	}
+	var delta uint32
+	if toB > fromB {
+		delta = toB - fromB
+	} else {
+		delta = fromB - toB
+	}
+	dur := uint32((uint64(baseMs)*uint64(delta) + 50) / 100)
+	floor := uint32(50)
+	if baseMs < floor {
+		floor = baseMs
+	}
+	if dur < floor {
+		dur = floor
+	}
+	return dur
+}
+
 // applyFaded moves to the target, fading in dimmer mode when fadeMs > 0.
 // Never close or hold the relay at conduction steps below MinStep (which trips PL7211 power_fault).
 func (d *Daemon) applyFaded(fadeMs uint32) error {
 	s := d.snapshot()
 	t := d.target()
-	if s.Mode != "dimmer" || fadeMs == 0 || !s.On || t == d.curStep {
+	if s.Mode != "dimmer" || fadeMs == 0 || (!s.On && !d.relay && d.curStep == 0) || t == d.curStep {
 		return d.applyNow()
 	}
-	if !d.relay {
+	if s.On && !d.relay {
 		// Close the relay at MinStep (never at 0) before ramping up to target.
 		startStep := s.MinStep
 		if t < startStep {
@@ -561,7 +590,7 @@ func (d *Daemon) recover() error {
 
 // ---------------------------------------------------------------- persistence
 
-var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"}
+var confKeys = []string{"mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"}
 
 type confData struct {
 	Settings
@@ -603,7 +632,9 @@ func parseConfigMap(m map[string]string) confData {
 	if c.MinStep > c.MaxStep {
 		c.MinStep, c.MaxStep = DefaultSettings().MinStep, DefaultSettings().MaxStep
 	}
-	c.FadeMs = atou32(m["fade_ms"], 0, 5000, c.FadeMs)
+	c.FadeOnMs = atou32(m["fade_on_ms"], 0, 5000, atou32(m["fade_ms"], 0, 5000, c.FadeOnMs))
+	c.FadeOutMs = atou32(m["fade_out_ms"], 0, 5000, atou32(m["fade_ms"], 0, 5000, c.FadeOutMs))
+	c.FadeMs = c.FadeOnMs
 	if v, ok := m["power_on"]; ok && (v == "restore" || v == "on" || v == "off") {
 		c.PowerOn = v
 	}
@@ -624,7 +655,7 @@ func (d *Daemon) ApplyNamespace(m map[string]string, fromSync bool) {
 			s.Settings = c.Settings
 		})
 		if outChanged && cur.On {
-			_ = d.applyFaded(c.FadeMs)
+			_ = d.applyFaded(c.FadeOnMs)
 		}
 	})
 }
@@ -642,8 +673,8 @@ func (d *Daemon) save() {
 	m := map[string]string{
 		"mode": s.Mode, "curve": pl7211.CurveNames[s.Curve],
 		"min_step": fmt.Sprint(s.MinStep), "max_step": fmt.Sprint(s.MaxStep),
-		"fade_ms": fmt.Sprint(s.FadeMs), "power_on": s.PowerOn,
-		"default_on": fmt.Sprint(s.DefaultOn), "min_on": fmt.Sprint(s.MinOn),
+		"fade_on_ms": fmt.Sprint(s.FadeOnMs), "fade_out_ms": fmt.Sprint(s.FadeOutMs), "fade_ms": fmt.Sprint(s.FadeMs),
+		"power_on": s.PowerOn, "default_on": fmt.Sprint(s.DefaultOn), "min_on": fmt.Sprint(s.MinOn),
 		"state": state, "brightness": fmt.Sprint(s.Brightness),
 	}
 	if w, err := kvconf.Save(d.o.ConfPath, confKeys, m); err != nil {

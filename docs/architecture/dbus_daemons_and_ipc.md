@@ -157,7 +157,9 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 | **`MinBrightnessStep`** | `u` | R/W | `150` | Minimum PL7211 conduction step (`1..1024`, where `1024` = 100%) mapped to `Brightness = 1%`. Prevents LED low-end flicker/dropout. |
 | **`MaxBrightnessStep`** | `u` | R/W | `1024` | Maximum PL7211 conduction step (`1..1024`) mapped to `Brightness = 100%`. High-end trim ceiling. |
 | **`Curve`** | `s` | R/W | `"logarithmic"` | Active dimming transfer curve: `"led_cutin"` (`0`), `"logarithmic"` (`1`), `"linear"` (`2`), `"incandescent"` (`3`), `"high_thresh"` (`4`), or `"scurve"` (`5`). |
-| **`FadeMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when changing brightness in `"dimmer"` mode (`0` = instant step). |
+| **`FadeOnMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when turning ON or brightening in `"dimmer"` mode (`0` = instant step). Duration scales proportionally to brightness delta. |
+| **`FadeOutMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when turning OFF or dimming down in `"dimmer"` mode (`0` = instant step). Ramps down smoothly before opening the relay. Duration scales proportionally to brightness delta. |
+| **`FadeMs`** | `u` | R/W | `200` | Legacy transition ramp alias (`0..5000` ms). Writing updates both `FadeOnMs` and `FadeOutMs`. |
 | **`PowerOnBehavior`** | `s` | R/W | `"restore"` | Action on cold boot after AC power loss: `"restore"` (restore last saved `State` & `Brightness`), `"off"` (always boot OFF), or `"on"` (always boot ON). |
 | **`DefaultOnBrightness`** | `u` | R/W | `0` | Brightness (`1..100`) to apply when turned on via `TurnOn()`/`Toggle()`. If `0`, restores the last active `Brightness`. |
 | **`RawConductionStep`** | `u` | Read-Only | `0` | Actual 10-bit conduction step (`0..1024`) currently latched in PL7211 register `0x3825`. |
@@ -472,6 +474,8 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
     <property name="MinBrightnessStep"   type="u" access="readwrite"/>
     <property name="MaxBrightnessStep"   type="u" access="readwrite"/>
     <property name="Curve"               type="s" access="readwrite"/>
+    <property name="FadeOnMs"            type="u" access="readwrite"/>
+    <property name="FadeOutMs"           type="u" access="readwrite"/>
     <property name="FadeMs"              type="u" access="readwrite"/>
     <property name="PowerOnBehavior"     type="s" access="readwrite"/>
     <property name="DefaultOnBrightness" type="u" access="readwrite"/>
@@ -521,6 +525,8 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
     <property name="MinBrightnessStep"   type="u" access="readwrite"/>
     <property name="MaxBrightnessStep"   type="u" access="readwrite"/>
     <property name="Curve"               type="s" access="readwrite"/>
+    <property name="FadeOnMs"            type="u" access="readwrite"/>
+    <property name="FadeOutMs"           type="u" access="readwrite"/>
     <property name="FadeMs"              type="u" access="readwrite"/>
     <property name="PowerOnBehavior"     type="s" access="readwrite"/>
     <property name="DefaultOnBrightness" type="u" access="readwrite"/>

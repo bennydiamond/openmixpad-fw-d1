@@ -159,6 +159,10 @@ func (d *Daemon) handleBusSignal(sig *dbus.Signal) {
 				updates["min_step"] = fmt.Sprint(v.Value())
 			case "MaxBrightnessStep":
 				updates["max_step"] = fmt.Sprint(v.Value())
+			case "FadeOnMs":
+				updates["fade_on_ms"] = fmt.Sprint(v.Value())
+			case "FadeOutMs":
+				updates["fade_out_ms"] = fmt.Sprint(v.Value())
 			case "FadeMs":
 				updates["fade_ms"] = fmt.Sprint(v.Value())
 			case "PowerOnBehavior":
@@ -180,6 +184,12 @@ func (d *Daemon) handleBusSignal(sig *dbus.Signal) {
 			case "Brightness":
 				updates["brightness"] = fmt.Sprint(v.Value())
 			}
+		}
+		if _, ok := updates["fade_on_ms"]; !ok && updates["fade_ms"] != "" {
+			updates["fade_on_ms"] = updates["fade_ms"]
+		}
+		if _, ok := updates["fade_out_ms"]; !ok && updates["fade_ms"] != "" {
+			updates["fade_out_ms"] = updates["fade_ms"]
 		}
 		if len(updates) > 0 {
 			_ = d.setInternal("dimmer", updates, false)

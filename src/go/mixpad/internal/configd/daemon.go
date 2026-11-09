@@ -42,20 +42,22 @@ type NamespaceSpec struct {
 var namespaces = map[string]NamespaceSpec{
 	"dimmer": {
 		File:        "dimmer.conf",
-		Keys:        []string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"},
+		Keys:        []string{"mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "min_on", "state", "brightness"},
 		RuntimeKeys: map[string]bool{"state": true, "brightness": true},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"mode":       "switch",
-				"curve":      "logarithmic",
-				"min_step":   "150",
-				"max_step":   "1024",
-				"fade_ms":    "200",
-				"power_on":   "restore",
-				"default_on": "0",
-				"min_on":     "10",
-				"state":      "off",
-				"brightness": "100",
+				"mode":        "switch",
+				"curve":       "logarithmic",
+				"min_step":    "150",
+				"max_step":    "1024",
+				"fade_on_ms":  "200",
+				"fade_out_ms": "200",
+				"fade_ms":     "200",
+				"power_on":    "restore",
+				"default_on":  "0",
+				"min_on":      "10",
+				"state":       "off",
+				"brightness":  "100",
 			}
 		},
 		Validate: validateDimmer,
@@ -164,8 +166,20 @@ func validateDimmer(m map[string]string) error {
 	if minStep > maxStep {
 		return invalid("dimmer.min_step (%d) must be <= dimmer.max_step (%d)", minStep, maxStep)
 	}
-	if _, err := checkRange(m["fade_ms"], 0, 5000, "dimmer.fade_ms"); err != nil {
-		return err
+	if v, ok := m["fade_on_ms"]; ok && v != "" {
+		if _, err := checkRange(v, 0, 5000, "dimmer.fade_on_ms"); err != nil {
+			return err
+		}
+	}
+	if v, ok := m["fade_out_ms"]; ok && v != "" {
+		if _, err := checkRange(v, 0, 5000, "dimmer.fade_out_ms"); err != nil {
+			return err
+		}
+	}
+	if v, ok := m["fade_ms"]; ok && v != "" {
+		if _, err := checkRange(v, 0, 5000, "dimmer.fade_ms"); err != nil {
+			return err
+		}
 	}
 	if m["power_on"] != "restore" && m["power_on"] != "on" && m["power_on"] != "off" {
 		return invalid("dimmer.power_on must be restore|on|off")

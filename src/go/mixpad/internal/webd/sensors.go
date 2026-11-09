@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 var (
@@ -120,25 +121,22 @@ func collectDisplayHardware() map[string]any {
 	} else if pct > 100 {
 		pct = 100
 	}
-	powered := blPower == 0 && rawBr > 0
 	stateStr := "OFF"
-	if powered {
+	if blPower == 0 && rawBr > 0 {
 		stateStr = "ON"
 	}
 
 	return map[string]any{
-		"state":          stateStr,
-		"powered":        powered,
-		"brightness":     pct,
-		"brightness_255": rawBr,
+		"state":          stateStr, // Home Assistant light state string ("ON" | "OFF")
+		"brightness":     rawBr,    // Home Assistant standard brightness (0..255)
+		"brightness_pct": pct,      // Percentage brightness (0..100)
 		"max_brightness": maxBr,
-		"bl_power":       blPower,
 	}
 }
 
-// normalizePowerMeter converts PL7211 dimmer state values into structured telemetry
-// for Home Assistant and REST clients.
-func normalizePowerMeter(dim map[string]any) map[string]any {
+// normalizePowerMeter converts PL7211 dimmer state values and org.mixpad.Energy
+// readings into structured telemetry for Home Assistant and REST clients.
+func normalizePowerMeter(dim map[string]any, energy map[string]any) map[string]any {
 	voltageV, _ := toFloat64(dim["VoltageRms"])
 	powerW, _ := toFloat64(dim["PowerWatts"])
 	step, _ := toFloat64(dim["RawConductionStep"])
@@ -155,18 +153,42 @@ func normalizePowerMeter(dim map[string]any) map[string]any {
 		currentEstA = roundFloat(powerW/voltageV, 3)
 	}
 
+	// Apparent Power (VA) and Power Factor estimations:
+	// The PL7211 hardware directly measures RMS Voltage (0x3078) and Active Real Power (0x3090).
+	// For resistive loads, PF ≈ 1.0, Reactive Power Q ≈ 0 VAR, Apparent Power S ≈ P.
+	apparentVA := roundFloat(powerW, 1)
+	if currentEstA > 0 && voltageV > 0 {
+		apparentVA = roundFloat(voltageV*currentEstA, 1)
+	}
+	var pf float64 = 0.0
+	if relayClosed && powerW > 0 {
+		pf = 1.0
+	}
+
+	todayKWh, _ := toFloat64(energy["EnergyTodayKwh"])
+	yesterdayKWh, _ := toFloat64(energy["EnergyYesterdayKwh"])
+	totalKWh, _ := toFloat64(energy["EnergyTotalKwh"])
+	todayWh, _ := toFloat64(energy["EnergyTodayWh"])
+
 	return map[string]any{
-		"voltage_v":          voltageV,
-		"active_power_w":     powerW,
-		"estimated_current_a": currentEstA,
-		"conduction_step":    int64(step),
-		"conduction_pct":     roundFloat(step*100.0/1024.0, 1),
-		"relay_closed":       relayClosed,
-		"dsp_running":        dspRunning,
-		"dsp_version":        dspVer,
-		"alarm_raw":          int64(alarmRaw),
-		"alarm_status":       alarmStatus,
-		"fault_active":       int64(alarmRaw) != 0 || (alarmStatus != "ok" && alarmStatus != "normal"),
+		"voltage_v":             voltageV,
+		"active_power_w":        powerW,
+		"apparent_power_va":     apparentVA,
+		"reactive_power_var":    0.0, // PL7211 hardware does not measure phase angle
+		"power_factor":          pf,
+		"estimated_current_a":   currentEstA,
+		"conduction_step":       int64(step),
+		"conduction_pct":        roundFloat(step*100.0/1024.0, 1),
+		"relay_closed":          relayClosed,
+		"dsp_running":           dspRunning,
+		"dsp_version":           dspVer,
+		"alarm_raw":             int64(alarmRaw),
+		"alarm_status":          alarmStatus,
+		"fault_active":          int64(alarmRaw) != 0 || (alarmStatus != "ok" && alarmStatus != "normal"),
+		"energy_today_kwh":      todayKWh,
+		"energy_yesterday_kwh":  yesterdayKWh,
+		"energy_total_kwh":      totalKWh,
+		"energy_today_wh":       todayWh,
 	}
 }
 
@@ -200,8 +222,111 @@ func formatDimmerEntity(dim map[string]any) map[string]any {
 	return out
 }
 
+// collectStorageMetrics reads /proc/mounts to identify all writable (non-ro),
+// non-tmp persistent filesystems on the device (such as /userdata and /orb_data)
+// and queries statfs for capacity and available space.
+func collectStorageMetrics() (map[string]any, []map[string]any) {
+	mounts := []map[string]any{}
+	b, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return map[string]any{}, mounts
+	}
+
+	seen := map[string]bool{}
+	var userdataTotalMB, userdataAvailMB, userdataUsedMB int64
+	var userdataUsedPct float64
+
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		dev, target, fstype, opts := fields[0], fields[1], fields[2], fields[3]
+
+		// Skip pseudo/virtual and tmp filesystems
+		switch fstype {
+		case "tmpfs", "devtmpfs", "proc", "sysfs", "debugfs", "pstore", "cgroup",
+			"configfs", "functionfs", "squashfs", "overlay", "overlayfs", "devpts":
+			continue
+		}
+		// Skip /tmp, /dev, /run, /root
+		if strings.HasPrefix(target, "/tmp") || strings.HasPrefix(target, "/dev") ||
+			strings.HasPrefix(target, "/run") || target == "/rom" {
+			continue
+		}
+		// Skip read-only mounts
+		optList := strings.Split(opts, ",")
+		isRO := false
+		for _, o := range optList {
+			if o == "ro" {
+				isRO = true
+				break
+			}
+		}
+		if isRO {
+			continue
+		}
+		// Skip if target is a file rather than directory (e.g. bind mounts)
+		if fi, err := os.Stat(target); err != nil || !fi.IsDir() {
+			continue
+		}
+		if seen[target] {
+			continue
+		}
+		seen[target] = true
+
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(target, &st); err != nil {
+			continue
+		}
+		bsize := uint64(st.Bsize)
+		totalMB := int64((st.Blocks * bsize) / (1024 * 1024))
+		availMB := int64((st.Bavail * bsize) / (1024 * 1024))
+		freeMB := int64((st.Bfree * bsize) / (1024 * 1024))
+		usedMB := totalMB - freeMB
+		if usedMB < 0 {
+			usedMB = 0
+		}
+		var usedPct float64
+		if totalMB > 0 {
+			usedPct = roundFloat(float64(usedMB)*100.0/float64(totalMB), 1)
+		}
+
+		item := map[string]any{
+			"mount":      target,
+			"filesystem": dev,
+			"fstype":     fstype,
+			"total_mb":   totalMB,
+			"avail_mb":   availMB,
+			"used_mb":    usedMB,
+			"used_pct":   usedPct,
+		}
+		mounts = append(mounts, item)
+
+		if target == "/userdata" {
+			userdataTotalMB = totalMB
+			userdataAvailMB = availMB
+			userdataUsedMB = usedMB
+			userdataUsedPct = usedPct
+		}
+	}
+
+	summary := map[string]any{
+		"disk_total_mb": userdataTotalMB,
+		"disk_avail_mb": userdataAvailMB,
+		"disk_used_mb":  userdataUsedMB,
+		"disk_used_pct": userdataUsedPct,
+	}
+	return summary, mounts
+}
+
 func collectSystemMetrics() map[string]any {
 	m := map[string]any{}
+	diskSummary, storageMounts := collectStorageMetrics()
+	for k, v := range diskSummary {
+		m[k] = v
+	}
+	m["storage"] = storageMounts
 	if h, err := os.Hostname(); err == nil {
 		m["hostname"] = h
 	}
@@ -257,45 +382,84 @@ func collectSystemMetrics() map[string]any {
 			}
 		}
 	}
+	// Wi-Fi metrics: 1) Try wpa_cli signal_poll & status (authoritative dBm & SSID)
+	wpaCliPath := "wpa_cli"
+	if p, err := exec.LookPath("wpa_cli"); err == nil {
+		wpaCliPath = p
+	} else if _, err := os.Stat("/usr/sbin/wpa_cli"); err == nil {
+		wpaCliPath = "/usr/sbin/wpa_cli"
+	}
+
+	if out, err := exec.Command(wpaCliPath, "-i", "wlan0", "signal_poll").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "RSSI=") {
+				if rssi, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "RSSI="))); err == nil && rssi >= -110 && rssi <= -10 {
+					m["wifi_rssi_dbm"] = rssi
+				}
+			} else if strings.HasPrefix(line, "LINKSPEED=") {
+				if spd, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "LINKSPEED="))); err == nil {
+					m["wifi_link_speed_mbps"] = spd
+				}
+			}
+		}
+	}
+	if out, err := exec.Command(wpaCliPath, "-i", "wlan0", "status").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "ssid=") {
+				m["ssid"] = strings.TrimSpace(strings.TrimPrefix(line, "ssid="))
+				break
+			}
+		}
+	}
+
+	// 2) Parse /proc/net/wireless for link quality and as RSSI fallback
 	if b, err := os.ReadFile("/proc/net/wireless"); err == nil {
 		for _, line := range strings.Split(string(b), "\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "wlan0:") {
 				fields := strings.Fields(strings.TrimPrefix(line, "wlan0:"))
+				// columns: 0:status, 1:link quality (0..100), 2:signal level, 3:noise
 				if len(fields) >= 3 {
 					qualStr := strings.TrimSuffix(fields[1], ".")
 					lvlStr := strings.TrimSuffix(fields[2], ".")
-					if q, err := strconv.Atoi(qualStr); err == nil {
+					if q, err := strconv.Atoi(qualStr); err == nil && q >= 0 && q <= 100 {
 						m["wifi_link_quality"] = q
+						m["wifi_signal_pct"] = q
 					}
-					if lvl, err := strconv.Atoi(lvlStr); err == nil {
-						if lvl < 0 {
-							m["wifi_rssi_dbm"] = lvl
-						} else if lvl <= 100 {
-							m["wifi_signal_pct"] = lvl
-							// Approximate dBm from 0..100% scale if wpa_cli signal_poll doesn't override
-							m["wifi_rssi_dbm"] = -100 + (lvl / 2)
+					if _, hasRssi := m["wifi_rssi_dbm"]; !hasRssi {
+						if lvl, err := strconv.Atoi(lvlStr); err == nil {
+							if lvl >= -110 && lvl <= -10 {
+								// Directly negative dBm
+								m["wifi_rssi_dbm"] = lvl
+							} else if lvl > 100 && lvl <= 256 {
+								// Unsigned byte dBm (e.g. 206 -> -50 dBm)
+								dbm := lvl - 256
+								if dbm >= -110 && dbm <= -10 {
+									m["wifi_rssi_dbm"] = dbm
+								}
+							} else if lvl >= 0 && lvl <= 100 {
+								// 0..100 quality/strength percentage, approximate to -100..-40 dBm
+								m["wifi_rssi_dbm"] = -100 + (lvl * 60 / 100)
+							}
 						}
 					}
 				}
 			}
 		}
 	}
-	if out, err := exec.Command("wpa_cli", "-i", "wlan0", "signal_poll").Output(); err == nil {
-		for _, line := range strings.Split(string(out), "\n") {
-			if strings.HasPrefix(line, "RSSI=") {
-				if rssi, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "RSSI="))); err == nil && rssi < 0 {
-					m["wifi_rssi_dbm"] = rssi
-				}
+
+	// 3) Calculate wifi_signal_pct from wifi_rssi_dbm if not provided by link quality
+	if rssi, ok := m["wifi_rssi_dbm"].(int); ok {
+		if _, hasPct := m["wifi_signal_pct"]; !hasPct {
+			pct := int((float64(rssi) + 100.0) * 100.0 / 70.0)
+			if pct < 0 {
+				pct = 0
+			} else if pct > 100 {
+				pct = 100
 			}
-		}
-	}
-	if out, err := exec.Command("wpa_cli", "-i", "wlan0", "status").Output(); err == nil {
-		for _, line := range strings.Split(string(out), "\n") {
-			if strings.HasPrefix(line, "ssid=") {
-				m["ssid"] = strings.TrimSpace(strings.TrimPrefix(line, "ssid="))
-				break
-			}
+			m["wifi_signal_pct"] = pct
 		}
 	}
 	return m

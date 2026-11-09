@@ -65,6 +65,12 @@ type Server struct {
 	mu      sync.Mutex
 	clients map[chan sseEvent]struct{}
 
+	btnMu              sync.RWMutex
+	lastButtonGesture  string
+	lastButtonDuration uint32
+	lastButtonTime     time.Time
+	pressCount         uint32
+
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
 	sseActive atomic.Int64
@@ -415,11 +421,23 @@ func (s *Server) handleDBusSignal(sig *dbus.Signal) {
 		if len(sig.Body) >= 2 {
 			gesture, _ := sig.Body[0].(string)
 			dur, _ := sig.Body[1].(uint32)
+			now := time.Now()
+			s.btnMu.Lock()
+			s.lastButtonGesture = gesture
+			s.lastButtonDuration = dur
+			s.lastButtonTime = now
+			if gesture == "single_click" || gesture == "double_click" || gesture == "press" {
+				s.pressCount++
+			}
+			s.btnMu.Unlock()
+
 			s.broadcast("button", map[string]any{
-				"LastGesture":      gesture,
-				"DurationMs":       dur,
-				"last_gesture":     gesture,
-				"last_duration_ms": dur,
+				"LastGesture":           gesture,
+				"DurationMs":            dur,
+				"last_gesture":          gesture,
+				"last_duration_ms":      dur,
+				"last_gesture_time":     now.Format(time.RFC3339),
+				"last_gesture_epoch_ms": now.UnixMilli(),
 			})
 		}
 	case configd.Iface + ".NamespaceChanged":
@@ -603,25 +621,47 @@ func (s *Server) handleSensors(w http.ResponseWriter, r *http.Request) {
 func (s *Server) collectSensors() map[string]any {
 	dim := s.fetchDimmerMap()
 	btn := s.fetchButtonMap()
-	return s.buildSensorsMap(dim, btn)
+	energy := s.fetchEnergyMap()
+	return s.buildSensorsMap(dim, btn, energy)
 }
 
-func (s *Server) buildSensorsMap(dim, btn map[string]any) map[string]any {
+func (s *Server) buildSensorsMap(dim, btn, energy map[string]any) map[string]any {
 	pressed, _ := btn["Pressed"].(bool)
 	lastGesture, _ := btn["LastGesture"].(string)
 	lastDur, _ := toFloat64(btn["LastDurationMs"])
 	pressCount, _ := toFloat64(btn["PressCount"])
 
+	s.btnMu.RLock()
+	if s.lastButtonGesture != "" {
+		lastGesture = s.lastButtonGesture
+		lastDur = float64(s.lastButtonDuration)
+	}
+	btnTime := s.lastButtonTime
+	localPressCount := s.pressCount
+	s.btnMu.RUnlock()
+
+	var timeStr string
+	var epochMs int64
+	var secAgo int64 = -1
+	if !btnTime.IsZero() {
+		timeStr = btnTime.Format(time.RFC3339)
+		epochMs = btnTime.UnixMilli()
+		secAgo = int64(time.Since(btnTime).Seconds())
+	}
+
 	return map[string]any{
-		"power_meter":   normalizePowerMeter(dim),
+		"power_meter":   normalizePowerMeter(dim, energy),
 		"ambient_light": collectAmbientLight(),
 		"thermal":       collectThermal(),
 		"display":       collectDisplayHardware(),
 		"button": map[string]any{
-			"pressed":          pressed,
-			"last_gesture":     lastGesture,
-			"last_duration_ms": int64(lastDur),
-			"press_count":      int64(pressCount),
+			"pressed":               pressed,
+			"last_gesture":          lastGesture,
+			"last_duration_ms":      int64(lastDur),
+			"press_count":           int64(pressCount) + int64(localPressCount),
+			"last_gesture_time":     timeStr,
+			"last_gesture_epoch_ms": epochMs,
+			"last_gesture_sec_ago":  secAgo,
 		},
 		"system": collectSystemMetrics(),
 	}
@@ -677,6 +717,20 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if sensors, ok := state["sensors"].(map[string]any); ok {
+		if pm, ok := sensors["power_meter"].(map[string]any); ok {
+			if v, ok := toFloat64(pm["energy_today_kwh"]); ok {
+				writeMetric("mixpad_energy_today_kwh", "gauge", "Daily energy consumption in kilowatt-hours (resets at midnight).", v)
+			}
+			if v, ok := toFloat64(pm["energy_total_kwh"]); ok {
+				writeMetric("mixpad_energy_total_kwh", "counter", "Total lifetime energy consumption in kilowatt-hours.", v)
+			}
+			if v, ok := toFloat64(pm["apparent_power_va"]); ok {
+				writeMetric("mixpad_power_apparent_volt_amperes", "gauge", "Apparent load power in volt-amperes.", v)
+			}
+			if v, ok := toFloat64(pm["power_factor"]); ok {
+				writeMetric("mixpad_power_factor", "gauge", "Estimated power factor (0.0 to 1.0).", v)
+			}
+		}
 		if als, ok := sensors["ambient_light"].(map[string]any); ok {
 			if avail, _ := als["available"].(bool); avail {
 				if v, ok := toFloat64(als["illuminance_lux"]); ok {
@@ -696,16 +750,17 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if disp, ok := sensors["display"].(map[string]any); ok {
-			if v, ok := toFloat64(disp["brightness"]); ok {
+			if v, ok := toFloat64(disp["brightness_pct"]); ok {
 				writeMetric("mixpad_display_brightness_pct", "gauge", "LCD backlight brightness percentage (0-100).", v)
 			}
-			if b, ok := disp["powered"].(bool); ok {
-				p := 0
-				if b {
-					p = 1
-				}
-				writeMetric("mixpad_display_powered", "gauge", "Whether LCD backlight is powered on (1=on, 0=off).", p)
+			if v, ok := toFloat64(disp["brightness"]); ok {
+				writeMetric("mixpad_display_brightness", "gauge", "LCD backlight brightness (0-255).", v)
 			}
+			p := 0
+			if s, ok := disp["state"].(string); ok && s == "ON" {
+				p = 1
+			}
+			writeMetric("mixpad_display_powered", "gauge", "Whether LCD backlight is powered on (1=on, 0=off).", p)
 		}
 	}
 
@@ -721,6 +776,18 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		if v, ok := toFloat64(sys["wifi_rssi_dbm"]); ok {
 			writeMetric("mixpad_wifi_rssi_dbm", "gauge", "Wi-Fi signal strength (RSSI) in dBm.", v)
+		}
+		if v, ok := toFloat64(sys["wifi_signal_pct"]); ok {
+			writeMetric("mixpad_wifi_signal_percent", "gauge", "Wi-Fi link quality / signal strength percent (0-100).", v)
+		}
+		if v, ok := toFloat64(sys["disk_total_mb"]); ok {
+			writeMetric("mixpad_storage_userdata_total_megabytes", "gauge", "Total persistent storage on /userdata in MiB.", v)
+		}
+		if v, ok := toFloat64(sys["disk_avail_mb"]); ok {
+			writeMetric("mixpad_storage_userdata_available_megabytes", "gauge", "Available persistent storage on /userdata in MiB.", v)
+		}
+		if v, ok := toFloat64(sys["disk_used_pct"]); ok {
+			writeMetric("mixpad_storage_userdata_used_percent", "gauge", "Storage used percentage on /userdata (0-100).", v)
 		}
 	}
 
@@ -775,6 +842,34 @@ func (s *Server) fetchButtonMap() map[string]any {
 	return map[string]any{}
 }
 
+func (s *Server) fetchEnergyMap() map[string]any {
+	if s.conn != nil {
+		var energyRaw map[string]dbus.Variant
+		if err := s.conn.Object("org.mixpad.Energy", "/org/mixpad/Energy").
+			Call("org.mixpad.Energy.GetState", 0).Store(&energyRaw); err == nil {
+			return variantsToMap(energyRaw)
+		}
+	}
+	// Fallback to reading /userdata/cfg/energy.json directly
+	if b, err := os.ReadFile("/userdata/cfg/energy.json"); err == nil {
+		var rec struct {
+			Date              string  `json:"date"`
+			EnergyTodayWh     float64 `json:"energy_today_wh"`
+			EnergyYesterdayWh float64 `json:"energy_yesterday_wh"`
+			EnergyTotalKWh    float64 `json:"energy_total_kwh"`
+		}
+		if err := json.Unmarshal(b, &rec); err == nil {
+			return map[string]any{
+				"EnergyTodayKwh":     roundFloat(rec.EnergyTodayWh/1000.0, 3),
+				"EnergyTodayWh":      roundFloat(rec.EnergyTodayWh, 1),
+				"EnergyYesterdayKwh": roundFloat(rec.EnergyYesterdayWh/1000.0, 3),
+				"EnergyTotalKwh":     roundFloat(rec.EnergyTotalKWh, 3),
+			}
+		}
+	}
+	return map[string]any{}
+}
+
 func (s *Server) fetchAllConfig() map[string]map[string]string {
 	if s.conn == nil {
 		return map[string]map[string]string{}
@@ -810,8 +905,9 @@ func (s *Server) collectDisplayEntity(dispCfg map[string]string) map[string]any 
 func (s *Server) collectState() map[string]any {
 	dim := s.fetchDimmerMap()
 	btn := s.fetchButtonMap()
+	energy := s.fetchEnergyMap()
 	allCfg := s.fetchAllConfig()
-	sensors := s.buildSensorsMap(dim, btn)
+	sensors := s.buildSensorsMap(dim, btn, energy)
 	disp := s.collectDisplayEntity(allCfg["display"])
 
 	return map[string]any{
@@ -903,7 +999,7 @@ func (s *Server) handleDimmer(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		dim := s.fetchDimmerMap()
-		dim["power_meter"] = normalizePowerMeter(dim)
+		dim["power_meter"] = normalizePowerMeter(dim, s.fetchEnergyMap())
 		writeJSON(w, http.StatusOK, dim)
 	case http.MethodPost, http.MethodPut, http.MethodPatch:
 		s.applyDimmerControl(w, r)
@@ -1073,9 +1169,8 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost, http.MethodPut, http.MethodPatch:
 		var req struct {
 			State            string  `json:"state"` // "ON" | "OFF"
-			Powered          *bool   `json:"powered"`
-			Brightness       *uint32 `json:"brightness"`     // 0..100
-			Brightness255    *uint32 `json:"brightness_255"` // 0..255
+			Brightness       *uint32 `json:"brightness"`     // 0..255 (HA light brightness standard) or 0..100
+			BrightnessPct    *uint32 `json:"brightness_pct"` // 0..100 percentage
 			AutoBrightness   *bool   `json:"auto_brightness"`
 			NightModeEnabled *bool   `json:"night_mode_enabled"`
 			NightStart       string  `json:"night_start"`
@@ -1090,32 +1185,30 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 
 		updates := map[string]string{}
 		stateUpper := strings.ToUpper(strings.TrimSpace(req.State))
-		if req.Powered != nil {
-			if *req.Powered {
-				stateUpper = "ON"
-			} else {
-				stateUpper = "OFF"
-			}
-		}
 
-		if req.Brightness != nil {
-			v := *req.Brightness
+		if req.BrightnessPct != nil {
+			v := *req.BrightnessPct
 			if v > 100 {
 				v = 100
 			}
 			updates["brightness"] = strconv.FormatUint(uint64(v), 10)
-		} else if req.Brightness255 != nil {
-			v255 := *req.Brightness255
-			if v255 > 255 {
-				v255 = 255
+		} else if req.Brightness != nil {
+			v := *req.Brightness
+			var pct uint32
+			if v > 100 {
+				if v > 255 {
+					v = 255
+				}
+				pct = uint32(math.Round(float64(v) * 100.0 / 255.0))
+			} else {
+				pct = v
 			}
-			pct := uint32(math.Round(float64(v255) * 100.0 / 255.0))
 			updates["brightness"] = strconv.FormatUint(uint64(pct), 10)
 		} else if stateUpper == "OFF" {
 			updates["brightness"] = "0"
 		} else if stateUpper == "ON" {
 			hw := collectDisplayHardware()
-			if curPct, _ := toFloat64(hw["brightness"]); curPct == 0 {
+			if curPct, _ := toFloat64(hw["brightness_pct"]); curPct == 0 {
 				updates["brightness"] = "80"
 			}
 		}

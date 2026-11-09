@@ -255,3 +255,59 @@ func TestWebSocketAndRESTInfoSensors(t *testing.T) {
 	}
 }
 
+func TestEnergyAndDisplayAndStorageMetrics(t *testing.T) {
+	// 1. Test normalizePowerMeter with energy
+	energy := map[string]any{
+		"EnergyTodayKwh":     0.125,
+		"EnergyYesterdayKwh": 0.350,
+		"EnergyTotalKwh":     12.450,
+		"EnergyTodayWh":      125.0,
+	}
+	dim := map[string]any{
+		"VoltageRms":  uint32(120),
+		"PowerWatts":  uint32(60),
+		"RelayClosed": true,
+	}
+	pm := normalizePowerMeter(dim, energy)
+	if pm["energy_today_kwh"] != 0.125 {
+		t.Fatalf("expected 0.125 today kWh, got %v", pm["energy_today_kwh"])
+	}
+	if pm["energy_total_kwh"] != 12.450 {
+		t.Fatalf("expected 12.450 total kWh, got %v", pm["energy_total_kwh"])
+	}
+	if pm["power_factor"] != 1.0 {
+		t.Fatalf("expected 1.0 PF, got %v", pm["power_factor"])
+	}
+
+	// 2. Test collectDisplayHardware fields
+	dh := collectDisplayHardware()
+	if _, ok := dh["brightness_pct"]; !ok {
+		t.Fatalf("expected brightness_pct in display hardware")
+	}
+	if _, ok := dh["brightness"]; !ok {
+		t.Fatalf("expected brightness in display hardware")
+	}
+	if _, ok := dh["state"]; !ok {
+		t.Fatalf("expected state in display hardware")
+	}
+	if _, ok := dh["brightness_255"]; ok {
+		t.Fatalf("display.brightness_255 should be removed")
+	}
+	if _, ok := dh["bl_power"]; ok {
+		t.Fatalf("display.bl_power should be removed")
+	}
+	if _, ok := dh["backlight_blanked"]; ok {
+		t.Fatalf("display.backlight_blanked should be removed")
+	}
+	if _, ok := dh["powered"]; ok {
+		t.Fatalf("display.powered should be removed")
+	}
+
+	// 3. Test collectStorageMetrics
+	summary, mounts := collectStorageMetrics()
+	if summary == nil || mounts == nil {
+		t.Fatalf("unexpected nil storage return")
+	}
+}
+
+

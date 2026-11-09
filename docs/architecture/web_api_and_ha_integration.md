@@ -52,7 +52,7 @@ Immediately upon connection, the server sends a full `state` message, followed b
 | **`state`** | Initial WebSocket connect | Complete state dictionary (`dimmer`, `button`, `display`, `sensors`, `config`, `system`). |
 | **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118, "PowerWatts": 42, "RawConductionStep": 768, "RelayClosed": true }` |
 | **`button`** | `org.mixpad.Button.Action` / `StateChanged` | `{"Pressed": false, "LastGesture": "single_click", "DurationMs": 135, "last_gesture": "single_click", "last_duration_ms": 135}` |
-| **`display`** | `org.mixpad.Config.NamespaceChanged("display")` | `{"state": "ON", "powered": true, "brightness": 80, "brightness_255": 204, "bl_power": 0, "auto_brightness": true, "night_mode_enabled": false}` |
+| **`display`** | `org.mixpad.Config.NamespaceChanged("display")` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false}` |
 | **`sensors`** | Every 5 seconds | Full normalized hardware telemetry (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
 | **`config`** | `org.mixpad.Config.NamespaceChanged` | `{"namespace": "dimmer", "settings": {"mode": "dimmer", "curve": "logarithmic", ...}}` |
 | **`fault`** | `org.mixpad.Dimmer.HardwareFault` | `{"alarm_raw": 1, "alarm_status": "over_current"}` |
@@ -109,7 +109,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness":75}` or `brightness_255`) or action payload. |
 | `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
 | `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.conf` settings. |
-| `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..100` or `brightness_255`), `auto_brightness`, `night_mode_enabled`, or `screen_command`. |
+| `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, or `screen_command`. |
 | `GET /api/button` | Physical wall pushbutton state (`Pressed`, `LastGesture`) and gesture timing configuration. |
 | `POST /api/screen` | Send IPC command (`{"command": "DEFAULT" \| "DIMMER 15" \| "RECOVERY" \| "RELEASE_RECOVERY"}`) to `/tmp/mixpad_screen.sock`. |
 | `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
@@ -132,34 +132,46 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
     "unit": "lx"
   },
   "button": {
-    "last_duration_ms": 0,
-    "last_gesture": "none",
-    "press_count": 0,
+    "last_duration_ms": 135,
+    "last_gesture": "single_click",
+    "last_gesture_epoch_ms": 1794183900000,
+    "last_gesture_sec_ago": 14,
+    "last_gesture_time": "2026-11-08T20:25:00-05:00",
+    "press_count": 5,
     "pressed": false
   },
   "display": {
-    "bl_power": 0,
-    "brightness": 80,
-    "brightness_255": 204,
+    "brightness": 204,
+    "brightness_pct": 80,
     "max_brightness": 255,
-    "powered": true,
     "state": "ON"
   },
   "power_meter": {
-    "active_power_w": 0,
+    "active_power_w": 42,
     "alarm_raw": 0,
     "alarm_status": "ok",
-    "conduction_pct": 0,
-    "conduction_step": 0,
+    "apparent_power_va": 42.0,
+    "conduction_pct": 75.0,
+    "conduction_step": 768,
     "dsp_running": true,
     "dsp_version": "2024-03-05:0x2A",
-    "estimated_current_a": 0,
+    "energy_today_kwh": 0.142,
+    "energy_today_wh": 142.0,
+    "energy_total_kwh": 12.450,
+    "energy_yesterday_kwh": 0.310,
+    "estimated_current_a": 0.356,
     "fault_active": false,
-    "relay_closed": false,
+    "power_factor": 1.0,
+    "reactive_power_var": 0.0,
+    "relay_closed": true,
     "voltage_v": 118
   },
   "system": {
     "device_id": "mixpad_d1_001122123456",
+    "disk_avail_mb": 169,
+    "disk_total_mb": 183,
+    "disk_used_mb": 14,
+    "disk_used_pct": 7.6,
     "hostname": "mixpad-d1",
     "ip_addr": "192.168.1.231",
     "load_avg_1m": 1.07,
@@ -169,9 +181,31 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
     "mem_total_mb": 471,
     "mem_used_pct": 13.3,
     "ssid": "my-wifi-iot",
+    "storage": [
+      {
+        "avail_mb": 169,
+        "filesystem": "/dev/rkflash0p13",
+        "fstype": "ext4",
+        "mount": "/userdata",
+        "total_mb": 183,
+        "used_mb": 14,
+        "used_pct": 7.6
+      },
+      {
+        "avail_mb": 39,
+        "filesystem": "/dev/rkflash0p10",
+        "fstype": "ext4",
+        "mount": "/orb_data",
+        "total_mb": 42,
+        "used_mb": 3,
+        "used_pct": 7.1
+      }
+    ],
     "uptime_sec": 169462,
     "wifi_link_quality": 98,
-    "wifi_rssi_dbm": -55
+    "wifi_link_speed_mbps": 72,
+    "wifi_rssi_dbm": -53,
+    "wifi_signal_pct": 98
   },
   "thermal": {
     "gpu_temp_c": 49.6,

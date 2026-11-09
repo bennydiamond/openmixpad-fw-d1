@@ -229,8 +229,9 @@ type wsCommand struct {
 	Action           string            `json:"action,omitempty"`     // Dimmer action ("on", "off", "toggle", "brightness", "step", "mode", "curve", "reset_chip")
 	State            string            `json:"state,omitempty"`      // "ON" | "OFF" | "TOGGLE"
 	Powered          *bool             `json:"powered,omitempty"`    // true | false
-	Value            *uint32           `json:"value,omitempty"`      // 0..100
-	Brightness       *uint32           `json:"brightness,omitempty"` // 0..100
+	Value            *uint32           `json:"value,omitempty"`          // 0..100
+	Brightness       *uint32           `json:"brightness,omitempty"`     // 0..255 (HA) or 0..100
+	BrightnessPct    *uint32           `json:"brightness_pct,omitempty"` // 0..100
 	Brightness255    *uint32           `json:"brightness_255,omitempty"`
 	Delta            *int32            `json:"delta,omitempty"`
 	Mode             string            `json:"mode,omitempty"`
@@ -493,31 +494,29 @@ func (s *Server) executeWSCommand(cmd wsCommand) (any, error) {
 		}
 		updates := map[string]string{}
 		stateUpper := strings.ToUpper(strings.TrimSpace(cmd.State))
-		if cmd.Powered != nil {
-			if *cmd.Powered {
-				stateUpper = "ON"
-			} else {
-				stateUpper = "OFF"
-			}
-		}
-		if cmd.Brightness != nil {
-			v := *cmd.Brightness
+		if cmd.BrightnessPct != nil {
+			v := *cmd.BrightnessPct
 			if v > 100 {
 				v = 100
 			}
 			updates["brightness"] = strconv.FormatUint(uint64(v), 10)
-		} else if cmd.Brightness255 != nil {
-			v255 := *cmd.Brightness255
-			if v255 > 255 {
-				v255 = 255
+		} else if cmd.Brightness != nil {
+			v := *cmd.Brightness
+			var pct uint32
+			if v > 100 {
+				if v > 255 {
+					v = 255
+				}
+				pct = uint32(math.Round(float64(v) * 100.0 / 255.0))
+			} else {
+				pct = v
 			}
-			pct := uint32(math.Round(float64(v255) * 100.0 / 255.0))
 			updates["brightness"] = strconv.FormatUint(uint64(pct), 10)
 		} else if stateUpper == "OFF" {
 			updates["brightness"] = "0"
 		} else if stateUpper == "ON" {
 			hw := collectDisplayHardware()
-			if curPct, _ := toFloat64(hw["brightness"]); curPct == 0 {
+			if curPct, _ := toFloat64(hw["brightness_pct"]); curPct == 0 {
 				updates["brightness"] = "80"
 			}
 		}

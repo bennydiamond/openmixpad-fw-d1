@@ -52,7 +52,18 @@ start_user_services() {
         ) >/dev/null 2>&1 &
     fi
 
-    # 4. Web Control & Configuration Daemon (HTTP/SSE on :80 and :8080, Tier 3: nice 0, OOM 0)
+    # 4. Energy Monitoring Daemon (Tier 3: nice 0, OOM 0)
+    # Integrates real-time power (W -> Wh/kWh) independently of webd or UI restarts.
+    if [ -x /oem/mixpad_energyd ]; then
+        killall mixpad_energyd 2>/dev/null
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n 0 /oem/mixpad_energyd
+        ) >/dev/null 2>&1 &
+    fi
+
+    # 5. Web Control & Configuration Daemon (HTTP/SSE on :80 and :8080, Tier 3: nice 0, OOM 0)
     if [ -x /oem/mixpad_webd ]; then
         killall mixpad_webd 2>/dev/null
         (
@@ -64,7 +75,7 @@ start_user_services() {
 }
 
 stop_user_services() {
-    killall mixpad_webd mixpad_dimmer_coordinator mixpad_buttond mixpad_drm_view 2>/dev/null
+    killall mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond mixpad_drm_view 2>/dev/null
 }
 
 case "$1" in

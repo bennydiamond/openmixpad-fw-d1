@@ -1226,7 +1226,11 @@
       document.getElementById('valThermal').textContent = `${s.thermal.soc_temp_c} °C`;
     }
     if (s.system && s.system.wifi_rssi_dbm !== undefined) {
-      document.getElementById('valWifiRssi').textContent = `RSSI: ${s.system.wifi_rssi_dbm} dBm`;
+      let rssiText = `RSSI: ${s.system.wifi_rssi_dbm} dBm`;
+      if (s.system.wifi_signal_pct !== undefined && s.system.wifi_signal_pct > 0) {
+        rssiText += ` (${s.system.wifi_signal_pct}%)`;
+      }
+      document.getElementById('valWifiRssi').textContent = rssiText;
     }
   }
 

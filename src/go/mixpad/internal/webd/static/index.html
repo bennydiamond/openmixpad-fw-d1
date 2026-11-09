@@ -1321,7 +1321,7 @@
             IP Assignment Mode
             <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Select DHCP for automatic configuration by your router, or Static IP to assign a fixed IP, subnet mask, gateway, and DNS.</span></span>
           </label>
-          <select id="cfg_net_dhcp" onchange="onIPModeChange()">
+          <select id="cfg_net_dhcp" onchange="onIPModeChange(true)">
             <option value="true">DHCP — Automatic IP (Default)</option>
             <option value="false">Static IP — Manual Addressing</option>
           </select>
@@ -1539,11 +1539,47 @@
     }
   }
 
-  function onIPModeChange() {
+  function onIPModeChange(userTriggered = false) {
     const isDHCP = document.getElementById('cfg_net_dhcp').value === 'true';
     document.querySelectorAll('.ip-static-field').forEach(el => {
       el.style.display = isDHCP ? 'none' : 'block';
     });
+
+    if (!isDHCP) {
+      const ipInp = document.getElementById('cfg_net_ip_address');
+      const maskInp = document.getElementById('cfg_net_netmask');
+      const gwInp = document.getElementById('cfg_net_gateway');
+      const dnsInp = document.getElementById('cfg_net_dns');
+
+      const applyLiveLease = (source) => {
+        if (!source) return;
+        const liveIP = source.ip || (appState.system && appState.system.ip_addr) || '';
+        const liveMask = source.netmask || (appState.system && appState.system.netmask) || '255.255.255.0';
+        const liveGW = source.gateway || (appState.system && appState.system.gateway) || '';
+        const liveDNS = source.dns || (appState.system && appState.system.dns) || liveGW || '';
+
+        if (liveIP && liveIP !== '127.0.0.1' && (userTriggered || !ipInp.value)) {
+          ipInp.value = liveIP;
+        }
+        if (liveMask && (userTriggered || !maskInp.value || maskInp.value === '255.255.255.0')) {
+          maskInp.value = liveMask;
+        }
+        if (liveGW && (userTriggered || !gwInp.value)) {
+          gwInp.value = liveGW;
+        }
+        if (liveDNS && (userTriggered || !dnsInp.value)) {
+          dnsInp.value = liveDNS;
+        }
+      };
+
+      if (appState.wifi && appState.wifi.ip) {
+        applyLiveLease(appState.wifi);
+      } else {
+        loadWiFiStatus().then(() => {
+          applyLiveLease(appState.wifi);
+        });
+      }
+    }
   }
 
   async function saveIPConfigOnly() {
@@ -1592,6 +1628,7 @@
       const res = await fetch('/api/wifi/status');
       if (!res.ok) return;
       const st = await res.json();
+      appState.wifi = st;
       const isConn = st.connected && st.wpa_state === 'COMPLETED';
 
       const dot = document.getElementById('wifiStatusDot');

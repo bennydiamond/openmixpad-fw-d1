@@ -1,6 +1,8 @@
 package device
 
 import (
+	"encoding/hex"
+	"fmt"
 	"math"
 	"net"
 	"os"
@@ -159,24 +161,92 @@ func readWiFiStats() (rssiDbm int, qualityPct int, speedMbps int) {
 	return rssiDbm, qualityPct, speedMbps
 }
 
-// readNetworkInterfaces returns the active IP and MAC address of wlan0 or default interface.
-func readNetworkInterfaces() (ip string, mac string) {
+// readNetworkDetails returns the active IPv4 address, MAC address, and subnet mask.
+func readNetworkDetails() (ip string, mac string, netmask string) {
 	ip = "127.0.0.1"
 	mac = ""
+	netmask = "255.255.255.0"
 	if iface, err := net.InterfaceByName("wlan0"); err == nil {
 		mac = iface.HardwareAddr.String()
 		if addrs, err := iface.Addrs(); err == nil {
 			for _, addr := range addrs {
 				if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
-					if ipnet.IP.To4() != nil {
-						ip = ipnet.IP.String()
+					if ip4 := ipnet.IP.To4(); ip4 != nil {
+						ip = ip4.String()
+						if len(ipnet.Mask) == 4 {
+							netmask = net.IP(ipnet.Mask).String()
+						}
 						break
 					}
 				}
 			}
 		}
 	}
-	return ip, strings.ToUpper(mac)
+	return ip, strings.ToUpper(mac), netmask
+}
+
+// readNetworkInterfaces returns the active IP and MAC address of wlan0 or default interface.
+func readNetworkInterfaces() (ip string, mac string) {
+	ip, mac, _ = readNetworkDetails()
+	return ip, mac
+}
+
+// parseGatewayHex decodes an 8-character little-endian IPv4 hex string from /proc/net/route.
+func parseGatewayHex(gwHex string) string {
+	if len(gwHex) == 8 {
+		if d, err := hex.DecodeString(gwHex); err == nil && len(d) == 4 {
+			return fmt.Sprintf("%d.%d.%d.%d", d[3], d[2], d[1], d[0])
+		}
+	}
+	return ""
+}
+
+// readDefaultGateway parses /proc/net/route to find the active default gateway IP.
+func readDefaultGateway() string {
+	b, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return ""
+	}
+	var bestGW string
+	lines := strings.Split(string(b), "\n")
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) >= 4 && fields[1] == "00000000" {
+			gw := parseGatewayHex(fields[2])
+			if gw != "" && gw != "0.0.0.0" {
+				if fields[0] == "wlan0" {
+					return gw
+				}
+				if bestGW == "" {
+					bestGW = gw
+				}
+			}
+		}
+	}
+	return bestGW
+}
+
+// readDNSServers parses /tmp/resolv.conf and /etc/resolv.conf for the active primary DNS resolver.
+func readDNSServers() string {
+	for _, p := range []string{"/tmp/resolv.conf", "/etc/resolv.conf"} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "nameserver") {
+				fields := strings.Fields(line)
+				if len(fields) >= 2 {
+					ns := fields[1]
+					if ip := net.ParseIP(ns); ip != nil && !ip.IsLoopback() {
+						return ns
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // CollectDisplayHardware reads current hardware backlight state directly.
@@ -377,7 +447,9 @@ func collectSystemMetrics() map[string]any {
 		memUsedPct = roundFloat(float64(memTotalMB-memAvailMB)*100.0/float64(memTotalMB), 1)
 	}
 
-	ip, mac := readNetworkInterfaces()
+	ip, mac, netmask := readNetworkDetails()
+	gw := readDefaultGateway()
+	dns := readDNSServers()
 	rssi, qual, speed := readWiFiStats()
 	hostname, _ := os.Hostname()
 	if hostname == "" {
@@ -402,6 +474,9 @@ func collectSystemMetrics() map[string]any {
 		"mem_used_pct":         memUsedPct,
 		"ip_addr":              ip,
 		"mac_addr":             mac,
+		"netmask":              netmask,
+		"gateway":              gw,
+		"dns":                  dns,
 		"wifi_rssi_dbm":        rssi,
 		"wifi_signal_pct":      qual,
 		"wifi_link_quality":    qual,

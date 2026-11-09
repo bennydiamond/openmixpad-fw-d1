@@ -88,6 +88,9 @@ func (m *Manager) GetWiFiStatus() map[string]any {
 		"bssid":       "",
 		"ip":          "",
 		"mac":         "",
+		"netmask":     "255.255.255.0",
+		"gateway":     "",
+		"dns":         "",
 		"rssi":        -100,
 		"quality_pct": 0,
 		"speed_mbps":  0,
@@ -95,9 +98,12 @@ func (m *Manager) GetWiFiStatus() map[string]any {
 		"key_mgmt":    "",
 	}
 
-	ip, mac := readNetworkInterfaces()
+	ip, mac, netmask := readNetworkDetails()
 	res["ip"] = ip
 	res["mac"] = mac
+	res["netmask"] = netmask
+	res["gateway"] = readDefaultGateway()
+	res["dns"] = readDNSServers()
 
 	rssi, qual, speed := readWiFiStats()
 	res["rssi"] = rssi

@@ -56,3 +56,15 @@ func TestParseSecurity(t *testing.T) {
 	}
 }
 
+func TestParseGatewayHex(t *testing.T) {
+	if parseGatewayHex("0101A8C0") != "192.168.1.1" {
+		t.Errorf("expected 192.168.1.1, got %q", parseGatewayHex("0101A8C0"))
+	}
+	if parseGatewayHex("0300A8C0") != "192.168.0.3" {
+		t.Errorf("expected 192.168.0.3, got %q", parseGatewayHex("0300A8C0"))
+	}
+	if parseGatewayHex("invalid") != "" {
+		t.Errorf("expected empty string for invalid hex, got %q", parseGatewayHex("invalid"))
+	}
+}
+

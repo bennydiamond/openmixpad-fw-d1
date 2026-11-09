@@ -743,7 +743,6 @@
         <div class="card-title">Live Load Dimmer Control</div>
         <div class="card-subtitle" id="subModeCurve">Mode: dimmer • Curve: logarithmic</div>
       </div>
-      <span class="pill" id="pillRelay">Relay OPEN</span>
     </div>
 
     <div class="dimmer-hero">
@@ -1275,11 +1274,6 @@
     document.querySelectorAll('.preset-chip').forEach(chip => {
       chip.classList.toggle('active', isOn && chip.textContent === bright + '%');
     });
-
-    const relayClosed = !!st.RelayClosed;
-    const pillRelay = document.getElementById('pillRelay');
-    pillRelay.textContent = relayClosed ? 'Relay CLOSED' : 'Relay OPEN';
-    pillRelay.className = relayClosed ? 'pill live' : 'pill';
 
     document.getElementById('valVoltage').textContent = (st.VoltageRms ?? 0) + ' V';
     document.getElementById('valPower').textContent = (st.PowerWatts ?? 0) + ' W';

@@ -54,6 +54,8 @@ type WSCommand struct {
 	Command          string            `json:"command,omitempty"`
 	AutoBrightness   *bool             `json:"auto_brightness,omitempty"`
 	NightModeEnabled *bool             `json:"night_mode_enabled,omitempty"`
+	X                *int32            `json:"x,omitempty"`
+	Y                *int32            `json:"y,omitempty"`
 }
 
 // Options configures the Device Manager.
@@ -87,6 +89,7 @@ type Device interface {
 	SetConfigNamespace(namespace string, settings map[string]string) error
 	ResetConfigNamespace(namespace string) error
 	SendScreenCommand(command string) error
+	SendScreenClick(x, y int32) error
 	ExecuteWSCommand(cmd WSCommand) (any, error)
 	ConnectWiFi(ssid, password string) error
 	Reboot() error

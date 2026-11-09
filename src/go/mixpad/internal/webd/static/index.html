@@ -809,6 +809,25 @@
     font-weight: 600;
   }
 
+  .lcd-click-ripple {
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    margin-left: -12px;
+    margin-top: -12px;
+    border-radius: 50%;
+    background: rgba(56, 189, 248, 0.45);
+    border: 2px solid #38bdf8;
+    pointer-events: none;
+    transform: scale(0.4);
+    animation: lcdRipple 0.35s ease-out forwards;
+    z-index: 10;
+  }
+  @keyframes lcdRipple {
+    0% { transform: scale(0.4); opacity: 1; }
+    100% { transform: scale(2.0); opacity: 0; }
+  }
+
   /* Curve Preview SVG Box */
   .curve-box {
     margin-top: 16px;
@@ -1593,6 +1612,31 @@
             <button class="btn btn-secondary btn-sm" onclick="setScreenScale(1)" id="btnScale1">1x</button>
             <button class="btn btn-secondary btn-sm active" onclick="setScreenScale(1.5)" id="btnScale15">1.5x</button>
             <button class="btn btn-secondary btn-sm" onclick="setScreenScale(2)" id="btnScale2">2x</button>
+          </div>
+
+          <!-- Remote Navigation Controls -->
+          <div style="margin-top:16px; width:100%; max-width:260px; display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-secondary);">
+              <span>Remote Controls</span>
+              <span id="remoteCtrlFeedback" style="font-size:10px; color:var(--accent); text-transform:none; font-weight:500;"></span>
+            </div>
+            
+            <!-- Quick Drawers -->
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('settings')" title="Toggle Quick Settings roll tab">⚙ Settings</button>
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('notifications')" title="Toggle Notifications roll tab">🔔 Notifications</button>
+            </div>
+
+            <!-- Page Navigation -->
+            <div style="display:grid; grid-template-columns: 1fr 1.2fr 1fr; gap:6px;">
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('prev')" title="Previous Page">◀ Prev</button>
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('home')" title="Go to Home Screen">🏠 Home</button>
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('next')" title="Next Page">Next ▶</button>
+            </div>
+
+            <div style="font-size:11px; color:var(--text-secondary); text-align:center; margin-top:2px; opacity:0.8;">
+              🖱 Click LCD mirror directly to tap coordinates
+            </div>
           </div>
         </div>
 
@@ -2637,6 +2681,61 @@
     tempImg.src = nextUrl;
   }
 
+  async function sendScreenCmd(cmd, x = null, y = null) {
+    const feedback = document.getElementById('remoteCtrlFeedback');
+    if (feedback) {
+      feedback.textContent = cmd === 'click' ? `Tap (${x},${y})` : `Cmd: ${cmd}`;
+      setTimeout(() => { if (feedback) feedback.textContent = ''; }, 1200);
+    }
+    try {
+      const payload = { command: cmd };
+      if (cmd === 'click' && x !== null && y !== null) {
+        payload.x = parseInt(x, 10);
+        payload.y = parseInt(y, 10);
+      }
+      const res = await fetch('/api/screen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast('Screen command failed: ' + (err.error || res.statusText), true);
+        return;
+      }
+      setTimeout(() => refreshScreenMirror(true), 300);
+    } catch (err) {
+      showToast('Screen error: ' + err.message, true);
+    }
+  }
+
+  function setupScreenTouch() {
+    const container = document.getElementById('lcdScreenContainer');
+    const imgEl = document.getElementById('screenMirrorImg');
+    if (!container || !imgEl) return;
+
+    imgEl.style.cursor = 'crosshair';
+    imgEl.addEventListener('click', function(e) {
+      const rect = imgEl.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const normX = Math.max(0, Math.min(169, Math.round((clickX / rect.width) * 170)));
+      const normY = Math.max(0, Math.min(319, Math.round((clickY / rect.height) * 320)));
+
+      // Visual feedback ripple
+      const ripple = document.createElement('div');
+      ripple.className = 'lcd-click-ripple';
+      ripple.style.left = clickX + 'px';
+      ripple.style.top = clickY + 'px';
+      container.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 400);
+
+      sendScreenCmd('click', normX, normY);
+    });
+  }
+
   document.addEventListener('click', function(e) {
     const tip = e.target.closest('.help-tip');
     document.querySelectorAll('.help-tip.active').forEach(function(el) {
@@ -2651,6 +2750,7 @@
   fetchFullState();
   loadWiFiStatus();
   connectWebSocket();
+  setupScreenTouch();
 </script>
 </body>
 </html>

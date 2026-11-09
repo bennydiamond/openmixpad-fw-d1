@@ -396,4 +396,26 @@ func TestScreenShotEndpoint(t *testing.T) {
 	}
 }
 
+func TestScreenCommandAndClickEndpoints(t *testing.T) {
+	s := newTestServer(t, Options{})
+
+	// 1. POST /api/screen navigation command
+	reqNav := httptest.NewRequest(http.MethodPost, "/api/screen", strings.NewReader(`{"command":"settings"}`))
+	reqNav.Header.Set("Content-Type", "application/json")
+	rrNav := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrNav, reqNav)
+	if rrNav.Code != http.StatusOK {
+		t.Fatalf("POST /api/screen settings failed: %d: %s", rrNav.Code, rrNav.Body.String())
+	}
+
+	// 2. POST /api/screen click coordinate
+	reqClick := httptest.NewRequest(http.MethodPost, "/api/screen", strings.NewReader(`{"command":"click","x":85,"y":160}`))
+	reqClick.Header.Set("Content-Type", "application/json")
+	rrClick := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrClick, reqClick)
+	if rrClick.Code != http.StatusOK {
+		t.Fatalf("POST /api/screen click failed: %d: %s", rrClick.Code, rrClick.Body.String())
+	}
+}
+
 

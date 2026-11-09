@@ -149,6 +149,10 @@ func (m *mockDevice) SendScreenCommand(command string) error {
 	return nil
 }
 
+func (m *mockDevice) SendScreenClick(x, y int32) error {
+	return nil
+}
+
 func (m *mockDevice) Reboot() error {
 	return nil
 }

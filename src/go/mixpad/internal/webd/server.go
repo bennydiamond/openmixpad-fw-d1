@@ -815,20 +815,42 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Command string `json:"command"`
+		Cmd     string `json:"cmd"`
+		X       *int32 `json:"x"`
+		Y       *int32 `json:"y"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON payload")
 		return
 	}
-	if strings.TrimSpace(req.Command) == "" {
+	cmd := strings.TrimSpace(req.Command)
+	if cmd == "" {
+		cmd = strings.TrimSpace(req.Cmd)
+	}
+	if strings.EqualFold(cmd, "click") {
+		x, y := int32(0), int32(0)
+		if req.X != nil {
+			x = *req.X
+		}
+		if req.Y != nil {
+			y = *req.Y
+		}
+		if err := s.dev.SendScreenClick(x, y); err != nil {
+			writeError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "command": "click", "x": x, "y": y})
+		return
+	}
+	if cmd == "" {
 		writeError(w, http.StatusBadRequest, "command required")
 		return
 	}
-	if err := s.dev.SendScreenCommand(req.Command); err != nil {
+	if err := s.dev.SendScreenCommand(cmd); err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "command": req.Command})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "command": cmd})
 }
 
 var (

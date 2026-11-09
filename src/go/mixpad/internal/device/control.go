@@ -15,6 +15,7 @@ import (
 
 	"mixpad/internal/configd"
 	"mixpad/internal/coordinator"
+	"mixpad/internal/uid"
 )
 
 // SetDimmer controls the dimmer using high-level state, brightness, or mode parameters.
@@ -255,15 +256,36 @@ func (m *Manager) ResetConfigNamespace(namespace string) error {
 	return nil
 }
 
-// SendScreenCommand writes a control string to the screen orchestrator UNIX socket.
+// SendScreenCommand sends a navigation command to the UI coordinator via D-Bus or socket.
 func (m *Manager) SendScreenCommand(command string) error {
 	cmd := strings.TrimSpace(command)
 	if cmd == "" {
 		return errors.New("empty command")
 	}
-	conn, err := net.DialTimeout("unix", m.o.ScreenSock, 2*time.Second)
+
+	// 1. D-Bus: org.mixpad.UI.Navigate
+	if m.conn != nil {
+		obj := m.conn.Object(uid.BusName, uid.Path)
+		var ok bool
+		call := obj.Call(uid.Iface+".Navigate", 0, cmd)
+		if call.Err == nil {
+			_ = call.Store(&ok)
+			return nil
+		}
+	}
+
+	// 2. Unix socket fallback (uid.UnixSocket or m.o.ScreenSock)
+	sockPath := uid.UnixSocket
+	if m.o.ScreenSock != "" {
+		sockPath = m.o.ScreenSock
+	}
+	conn, err := net.DialTimeout("unix", sockPath, 2*time.Second)
 	if err != nil {
-		return fmt.Errorf("screen socket unavailable (%s): %w", m.o.ScreenSock, err)
+		// 3. Fallback to TCP :9090
+		conn, err = net.DialTimeout("tcp", "127.0.0.1:9090", 2*time.Second)
+		if err != nil {
+			return fmt.Errorf("screen service unavailable: %w", err)
+		}
 	}
 	defer conn.Close()
 
@@ -273,6 +295,41 @@ func (m *Manager) SendScreenCommand(command string) error {
 	}
 	if _, err := conn.Write([]byte(cmd)); err != nil {
 		return fmt.Errorf("screen socket write: %w", err)
+	}
+	return nil
+}
+
+// SendScreenClick sends simulated touch coordinates to the UI coordinator via D-Bus or socket.
+func (m *Manager) SendScreenClick(x, y int32) error {
+	// 1. D-Bus: org.mixpad.UI.Click
+	if m.conn != nil {
+		obj := m.conn.Object(uid.BusName, uid.Path)
+		var ok bool
+		call := obj.Call(uid.Iface+".Click", 0, x, y)
+		if call.Err == nil {
+			_ = call.Store(&ok)
+			return nil
+		}
+	}
+
+	// 2. Unix socket fallback / TCP :9090
+	sockPath := uid.UnixSocket
+	if m.o.ScreenSock != "" {
+		sockPath = m.o.ScreenSock
+	}
+	conn, err := net.DialTimeout("unix", sockPath, 2*time.Second)
+	if err != nil {
+		conn, err = net.DialTimeout("tcp", "127.0.0.1:9090", 2*time.Second)
+		if err != nil {
+			return fmt.Errorf("screen service unavailable: %w", err)
+		}
+	}
+	defer conn.Close()
+
+	payload := fmt.Sprintf(`{"cmd":"click","x":%d,"y":%d}`+"\n", x, y)
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Write([]byte(payload)); err != nil {
+		return fmt.Errorf("screen click write: %w", err)
 	}
 	return nil
 }
@@ -355,6 +412,20 @@ func (m *Manager) ExecuteWSCommand(cmd WSCommand) (any, error) {
 	case "screen":
 		if cmd.Command == "" {
 			return nil, errors.New("missing command")
+		}
+		if strings.EqualFold(cmd.Command, "click") {
+			x := int32(0)
+			y := int32(0)
+			if cmd.X != nil {
+				x = *cmd.X
+			}
+			if cmd.Y != nil {
+				y = *cmd.Y
+			}
+			if err := m.SendScreenClick(x, y); err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true, "command": "click", "x": x, "y": y}, nil
 		}
 		if err := m.SendScreenCommand(cmd.Command); err != nil {
 			return nil, err

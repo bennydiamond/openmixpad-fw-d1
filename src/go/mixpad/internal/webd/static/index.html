@@ -813,10 +813,6 @@
         </div>
       </div>
     </div>
-
-    <div class="actions-bar" style="justify-content: flex-end;">
-      <button class="btn btn-danger" onclick="resetChip()">Reset PL7211 Chip</button>
-    </div>
   </section>
 
   <!-- RIGHT COLUMN: Configuration Studio & Live Syslog -->
@@ -921,8 +917,11 @@
       </div>
 
       <div class="actions-bar">
-        <button class="btn btn-secondary" onclick="resetNamespace('dimmer')">Reset Dimmer Defaults</button>
-        <button class="btn btn-primary" onclick="saveDimmerAndCoord()">Save Dimmer &amp; Coordinator Settings</button>
+        <button class="btn btn-danger" onclick="resetChip()" title="Hardware GPIO reset & reload microcode into PL7211 MCU">Reset PL7211 Chip</button>
+        <div style="display:flex; gap:10px;">
+          <button class="btn btn-secondary" onclick="resetNamespace('dimmer')">Reset Dimmer Defaults</button>
+          <button class="btn btn-primary" onclick="saveDimmerAndCoord()">Save Dimmer &amp; Coordinator Settings</button>
+        </div>
       </div>
     </div>
 

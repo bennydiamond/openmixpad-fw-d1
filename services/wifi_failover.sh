@@ -107,7 +107,11 @@ start_station_mode() {
     killall -9 wpa_supplicant dhcpcd 2>/dev/null
     /usr/sbin/wpa_supplicant -u -B -i wlan0 -c /userdata/cfg/wpa_supplicant.conf 2>/dev/null
     sleep 2
-    /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &
+    if [ -x /oem/apply_network.sh ]; then
+        /oem/apply_network.sh
+    else
+        /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &
+    fi
 
     # Ensure mixpad_webd is running on :80/:8080 in Station mode
     if [ -x /oem/mixpad_webd ] && ! pidof mixpad_webd >/dev/null 2>&1; then

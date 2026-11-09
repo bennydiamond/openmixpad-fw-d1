@@ -114,3 +114,4 @@ func (s *Store) save() error {
 	}
 	return nil
 }
+

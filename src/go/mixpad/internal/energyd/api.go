@@ -52,3 +52,4 @@ func NewService(d *Daemon, bus string, logger *log.Logger) *busutil.Service {
 		},
 	}
 }
+

@@ -87,3 +87,4 @@ func TestMidnightRollover(t *testing.T) {
 		t.Fatalf("expected 0 today energy after rollover, got %v", today)
 	}
 }
+

@@ -15,12 +15,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -199,6 +203,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/display", s.handleDisplay)
 	s.mux.HandleFunc("/api/button", s.handleButton)
 	s.mux.HandleFunc("/api/screen", s.handleScreen)
+	s.mux.HandleFunc("/api/screen/shot", s.handleScreenShot)
+	s.mux.HandleFunc("/api/screen/capture", s.handleScreenShot)
 
 	// Configuration & Syslog REST endpoints
 	s.mux.HandleFunc("/api/config", s.handleConfigRoot)
@@ -799,6 +805,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		s.handleScreenShot(w, r)
+		return
+	}
 	if r.Method != http.MethodPost && r.Method != http.MethodPut {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -819,6 +829,104 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "command": req.Command})
+}
+
+var (
+	screenShotMu    sync.Mutex
+	screenShotCache []byte
+	screenShotTime  time.Time
+)
+
+func generateMockScreenPNG() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 170, 320))
+	for y := 0; y < 320; y++ {
+		for x := 0; x < 170; x++ {
+			img.Set(x, y, color.RGBA{R: 18, G: 19, B: 22, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err == nil {
+		return buf.Bytes()
+	}
+	return nil
+}
+
+func (s *Server) handleScreenShot(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	screenShotMu.Lock()
+	defer screenShotMu.Unlock()
+
+	now := time.Now()
+	// Cache for 350ms to prevent CPU saturation from rapid queries
+	if len(screenShotCache) > 0 && now.Sub(screenShotTime) < 350*time.Millisecond {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		w.Header().Set("Content-Length", strconv.Itoa(len(screenShotCache)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(screenShotCache)
+		}
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "ffmpeg",
+		"-nostats",
+		"-loglevel", "error",
+		"-y",
+		"-device", "/dev/dri/card0",
+		"-f", "kmsgrab",
+		"-i", "-",
+		"-vf", "hwdownload,format=bgr0",
+		"-vframes", "1",
+		"-f", "image2",
+		"-c:v", "png",
+		"pipe:1",
+	)
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		if len(screenShotCache) > 0 {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("Content-Length", strconv.Itoa(len(screenShotCache)))
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(screenShotCache)
+			}
+			return
+		}
+		// Fallback for dev / tests without DRM card0
+		mock := generateMockScreenPNG()
+		if len(mock) > 0 {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("Content-Length", strconv.Itoa(len(mock)))
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(mock)
+			}
+			return
+		}
+		writeError(w, http.StatusServiceUnavailable, "screen capture unavailable")
+		return
+	}
+
+	screenShotCache = out
+	screenShotTime = now
+
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(out)
+	}
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {

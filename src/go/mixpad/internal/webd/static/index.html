@@ -743,6 +743,72 @@
     background: rgba(239, 68, 68, 0.24);
   }
 
+  .btn-sm {
+    padding: 5px 11px;
+    font-size: 11px;
+    border-radius: 6px;
+  }
+
+  .btn.active {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: var(--accent);
+  }
+
+  /* LCD Device Mirror Frame */
+  .lcd-device-frame {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    background: #0d1117;
+    border-radius: 26px;
+    padding: 16px 14px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+    border: 2px solid #21262d;
+    position: relative;
+  }
+
+  .lcd-device-bezel {
+    border-radius: 10px;
+    background: #000;
+    padding: 6px 5px;
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.95);
+    border: 1px solid #161b22;
+  }
+
+  .lcd-screen-container {
+    position: relative;
+    width: 255px; /* 1.5x scale default: 170 * 1.5 */
+    height: 480px; /* 320 * 1.5 */
+    background: #000;
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.15);
+    transition: width 0.2s ease, height 0.2s ease;
+  }
+
+  .lcd-screen-container img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: crisp-edges;
+    image-rendering: pixelated;
+  }
+
+  .lcd-screen-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
   /* Curve Preview SVG Box */
   .curve-box {
     margin-top: 16px;
@@ -879,6 +945,7 @@
     <div class="status-pills">
       <div class="pill live" id="pillSSE"><span class="dot"></span><span id="pillSSEText">Live SSE</span></div>
       <div class="pill live" id="pillDSP"><span class="dot"></span><span id="pillDSPText">PL7211 Ready</span></div>
+      <div class="pill live" id="pillScreen" onclick="switchTab('screen')" style="cursor:pointer;" title="Click to view Live LCD Mirror &amp; UI Editor"><span class="dot"></span><span id="pillScreenText">LCD Mirror</span></div>
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
@@ -976,6 +1043,7 @@
       <button class="tab-btn" onclick="switchTab('syslog')">Hostname &amp; rsyslog</button>
       <button class="tab-btn" onclick="switchTab('logs')">Live Syslog</button>
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
+      <button class="tab-btn" onclick="switchTab('screen')">LCD UI Editor</button>
     </div>
 
     <!-- TAB 1: Dimmer & Coordinator Settings -->
@@ -1480,10 +1548,101 @@
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/wifi/status')">GET /api/wifi/status</button>
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/wifi/scan')">GET /api/wifi/scan</button>
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/config')">GET /api/config</button>
+        <button class="btn btn-secondary" onclick="probeApiEndpoint('/api/screen')">GET /api/screen</button>
         <button class="btn btn-secondary" onclick="probeApiEndpoint('/metrics')">GET /metrics</button>
       </div>
 
       <div class="log-viewer" id="apiExplorerOutput" style="white-space:pre-wrap; font-family:monospace; font-size:12px; padding:14px;">Click any endpoint button above to inspect its live response...</div>
+    </div>
+
+    <!-- TAB 8: LCD UI Editor & Display Mirror -->
+    <div class="tab-panel" id="tab-screen">
+      <div class="card-header">
+        <div>
+          <div class="card-title">LCD Display Mirror &amp; UI Studio</div>
+          <div class="card-subtitle">Real-time DRM scanout grab from <code>/dev/dri/card0</code> • 170×320 portrait LCD</div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+          <div style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary);">
+            <label class="switch" style="width:36px; height:20px;">
+              <input type="checkbox" id="screenAutoRefresh" checked onchange="toggleScreenAutoRefresh()" />
+              <span class="switch-slider"></span>
+            </label>
+            <span>Live Auto-Refresh (1.5s)</span>
+          </div>
+          <button class="btn btn-secondary" onclick="refreshScreenMirror(true)" id="btnScreenRefresh">↻ Refresh Now</button>
+          <a class="btn btn-secondary" id="btnDownloadScreen" href="/api/screen/shot" download="mixpad_screen.png">⬇ Download PNG</a>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: minmax(260px, 340px) 1fr; gap:24px; align-items:start; margin-top:8px;">
+        <!-- Left: Device Frame Mockup -->
+        <div style="display:flex; flex-direction:column; align-items:center;">
+          <div class="lcd-device-frame" id="lcdDeviceFrame">
+            <div class="lcd-device-bezel">
+              <div class="lcd-screen-container" id="lcdScreenContainer">
+                <img id="screenMirrorImg" src="/api/screen/shot" alt="MixPad D1 LCD Mirror" />
+                <div class="lcd-screen-overlay" id="screenMirrorOverlay" style="display:none;">Capturing...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Zoom Scale Selector -->
+          <div style="display:flex; align-items:center; gap:6px; margin-top:14px; font-size:12px; color:var(--text-secondary);">
+            <span>Scale:</span>
+            <button class="btn btn-secondary btn-sm" onclick="setScreenScale(1)" id="btnScale1">1x</button>
+            <button class="btn btn-secondary btn-sm active" onclick="setScreenScale(1.5)" id="btnScale15">1.5x</button>
+            <button class="btn btn-secondary btn-sm" onclick="setScreenScale(2)" id="btnScale2">2x</button>
+          </div>
+        </div>
+
+        <!-- Right: Screen Telemetry & UI Layout Inspection Info -->
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="metric-card" style="padding:16px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+              <span style="font-weight:700; font-size:14px;">Screen Stream Telemetry</span>
+              <span class="pill live" id="screenStatusPill"><span class="dot"></span><span id="screenStatusText">Syncing</span></span>
+            </div>
+            <div class="metrics-grid" style="grid-template-columns: repeat(2, 1fr); gap:12px;">
+              <div class="metric-item">
+                <div class="metric-label">Native Resolution</div>
+                <div class="metric-value">170 × 320</div>
+                <div class="metric-sub">Portrait Mode • 9:16.9 Aspect</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-label">Color Space</div>
+                <div class="metric-value">XR24 / RGB32</div>
+                <div class="metric-sub">32-bit Direct Framebuffer</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-label">Capture Pipeline</div>
+                <div class="metric-value" style="font-size:15px;">kmsgrab (DRM)</div>
+                <div class="metric-sub">Plane 58 • CRTC 60 • Direct Scanout</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-label">Capture Latency</div>
+                <div class="metric-value" id="screenLatencyVal">-- ms</div>
+                <div class="metric-sub" id="screenCaptureTime">Last: Just now</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:12px; padding:16px; font-size:13px; line-height:1.6; color:var(--text-secondary);">
+            <div style="font-weight:700; color:var(--text-primary); margin-bottom:6px; display:flex; align-items:center; gap:8px;">
+              <span>💡 UI Layout &amp; Visual Verification</span>
+            </div>
+            <p style="margin:0 0 8px;">
+              This mirror captures the live DRM plane directly from Rockchip PX30 scanout memory with zero disk writes.
+              Any UI layout adjustments, font sizes, margins, or color tweaks made in the Flutter application will be reflected here in real time.
+            </p>
+            <ul style="margin:0; padding-left:18px;">
+              <li><strong>Real-time validation:</strong> Check text truncation, paddings, and alignment without needing physical access to the device.</li>
+              <li><strong>Dark / Night Mode:</strong> Observe dimmer slider updates, night mode color shifts, and brightness levels.</li>
+              <li><strong>Non-intrusive:</strong> Read-only capture that runs safely alongside the running Flutter eLinux compositor.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -1515,7 +1674,7 @@
   }
 
   function switchTab(name) {
-    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api'];
+    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });
@@ -1526,6 +1685,7 @@
     if (name === 'dimmer') drawCurvePreview();
     if (name === 'api') probeApiEndpoint('/api/sensors');
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
+    if (name === 'screen') { startScreenPolling(); } else { stopScreenPolling(); }
   }
 
   function onWiFiSelectChange() {
@@ -2390,6 +2550,91 @@
           break;
       }
     };
+  }
+
+  // LCD Screen Mirror & UI Studio
+  let screenRefreshTimer = null;
+  let screenFetching = false;
+  let currentScreenScale = 1.5;
+
+  function setScreenScale(scale) {
+    currentScreenScale = scale;
+    const container = document.getElementById('lcdScreenContainer');
+    if (!container) return;
+    const w = Math.round(170 * scale);
+    const h = Math.round(320 * scale);
+    container.style.width = w + 'px';
+    container.style.height = h + 'px';
+
+    const b1 = document.getElementById('btnScale1');
+    const b15 = document.getElementById('btnScale15');
+    const b2 = document.getElementById('btnScale2');
+    if (b1) b1.className = 'btn btn-secondary btn-sm' + (scale === 1 ? ' active' : '');
+    if (b15) b15.className = 'btn btn-secondary btn-sm' + (scale === 1.5 ? ' active' : '');
+    if (b2) b2.className = 'btn btn-secondary btn-sm' + (scale === 2 ? ' active' : '');
+  }
+
+  function toggleScreenAutoRefresh() {
+    const enabled = document.getElementById('screenAutoRefresh')?.checked;
+    if (enabled) {
+      startScreenPolling();
+    } else {
+      stopScreenPolling();
+    }
+  }
+
+  function startScreenPolling() {
+    stopScreenPolling();
+    refreshScreenMirror(true);
+  }
+
+  function stopScreenPolling() {
+    if (screenRefreshTimer) {
+      clearTimeout(screenRefreshTimer);
+      screenRefreshTimer = null;
+    }
+  }
+
+  function refreshScreenMirror(manual = false) {
+    if (screenFetching && !manual) return;
+    screenFetching = true;
+    const t0 = performance.now();
+    const imgEl = document.getElementById('screenMirrorImg');
+    const statusPill = document.getElementById('screenStatusPill');
+    const statusText = document.getElementById('screenStatusText');
+    const latencyVal = document.getElementById('screenLatencyVal');
+    const captureTime = document.getElementById('screenCaptureTime');
+    const downloadBtn = document.getElementById('btnDownloadScreen');
+    const nextUrl = '/api/screen/shot?t=' + Date.now();
+
+    const tempImg = new Image();
+    tempImg.onload = () => {
+      const elapsed = Math.round(performance.now() - t0);
+      if (imgEl) imgEl.src = tempImg.src;
+      if (downloadBtn) downloadBtn.href = tempImg.src;
+      if (latencyVal) latencyVal.textContent = elapsed + ' ms';
+      if (captureTime) captureTime.textContent = 'Last: ' + new Date().toLocaleTimeString();
+      if (statusPill) statusPill.className = 'pill live';
+      if (statusText) statusText.textContent = 'Live Feed';
+      screenFetching = false;
+
+      const autoEl = document.getElementById('screenAutoRefresh');
+      const isTabActive = document.getElementById('tab-screen')?.classList.contains('active');
+      if (autoEl && autoEl.checked && isTabActive) {
+        screenRefreshTimer = setTimeout(() => refreshScreenMirror(false), 1500);
+      }
+    };
+    tempImg.onerror = () => {
+      screenFetching = false;
+      if (statusPill) statusPill.className = 'pill err';
+      if (statusText) statusText.textContent = 'Capture Error';
+      const autoEl = document.getElementById('screenAutoRefresh');
+      const isTabActive = document.getElementById('tab-screen')?.classList.contains('active');
+      if (autoEl && autoEl.checked && isTabActive) {
+        screenRefreshTimer = setTimeout(() => refreshScreenMirror(false), 3000);
+      }
+    };
+    tempImg.src = nextUrl;
   }
 
   document.addEventListener('click', function(e) {

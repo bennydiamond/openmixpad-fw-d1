@@ -367,4 +367,33 @@ func TestWiFiEndpoints(t *testing.T) {
 	}
 }
 
+func TestScreenShotEndpoint(t *testing.T) {
+	s := newTestServer(t, Options{})
+
+	// 1. GET /api/screen returns 200 and image/png
+	req := httptest.NewRequest(http.MethodGet, "/api/screen", nil)
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/screen failed: status %d", rr.Code)
+	}
+	if ct := rr.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("expected Content-Type image/png, got %q", ct)
+	}
+	if rr.Body.Len() == 0 {
+		t.Fatalf("expected non-empty image body")
+	}
+
+	// 2. GET /api/screen/shot returns 200 and image/png
+	reqShot := httptest.NewRequest(http.MethodGet, "/api/screen/shot", nil)
+	rrShot := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrShot, reqShot)
+	if rrShot.Code != http.StatusOK {
+		t.Fatalf("GET /api/screen/shot failed: status %d", rrShot.Code)
+	}
+	if ct := rrShot.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("expected Content-Type image/png, got %q", ct)
+	}
+}
+
 

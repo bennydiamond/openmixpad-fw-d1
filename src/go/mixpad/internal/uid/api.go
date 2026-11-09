@@ -1,0 +1,138 @@
+package uid
+
+import (
+	"log"
+
+	"github.com/godbus/dbus/v5"
+
+	"mixpad/internal/busutil"
+)
+
+const introspectXML = `<interface name="org.mixpad.UI">
+	<method name="Navigate">
+		<arg name="command" type="s" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
+	<method name="Click">
+		<arg name="x" type="i" direction="in"/>
+		<arg name="y" type="i" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
+	<method name="SetPage">
+		<arg name="page" type="u" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
+	<method name="GetState">
+		<arg name="state" type="a{sv}" direction="out"/>
+	</method>
+	<signal name="Navigated">
+		<arg name="command" type="s"/>
+	</signal>
+	<signal name="Clicked">
+		<arg name="x" type="i"/>
+		<arg name="y" type="i"/>
+	</signal>
+	<property name="CurrentPage" type="u" access="readwrite"/>
+	<property name="NotificationsOpen" type="b" access="read"/>
+	<property name="SettingsOpen" type="b" access="read"/>
+	<property name="ListenButton" type="b" access="readwrite"/>
+	<property name="ConnectedClients" type="i" access="read"/>
+</interface>`
+
+// API exposes the org.mixpad.UI D-Bus methods.
+type API struct {
+	d *Daemon
+}
+
+func (a *API) Navigate(cmd string) (bool, *dbus.Error) {
+	if err := a.d.Navigate(cmd); err != nil {
+		return false, busutil.Err("InvalidArgument", "%v", err)
+	}
+	return true, nil
+}
+
+func (a *API) Click(x, y int32) (bool, *dbus.Error) {
+	if err := a.d.Click(x, y); err != nil {
+		return false, busutil.Err("InvalidArgument", "%v", err)
+	}
+	return true, nil
+}
+
+func (a *API) SetPage(page uint32) (bool, *dbus.Error) {
+	if err := a.d.SetPage(page); err != nil {
+		return false, busutil.Err("InvalidArgument", "%v", err)
+	}
+	return true, nil
+}
+
+func (a *API) GetState() (map[string]dbus.Variant, *dbus.Error) {
+	return a.d.Snapshot(), nil
+}
+
+// NewService builds the busutil.Service for org.mixpad.UI.
+func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service {
+	api := &API{d: d}
+
+	svc := &busutil.Service{
+		Bus:      busType,
+		Name:     BusName,
+		Path:     Path,
+		Iface:    Iface,
+		XML:      introspectXML,
+		Methods:  api,
+		Writable: map[string]bool{"ListenButton": true, "CurrentPage": true},
+		Snapshot: d.Snapshot,
+		Set: func(props map[string]dbus.Variant) *dbus.Error {
+			for k, v := range props {
+				if err := d.SetProperty(k, v.Value()); err != nil {
+					return busutil.Err("InvalidArgument", "%v", err)
+				}
+			}
+			return nil
+		},
+		OnReady: func(conn *dbus.Conn) error {
+			// Subscribe to org.mixpad.Button.Action
+			_ = conn.AddMatchSignal(
+				dbus.WithMatchSender("org.mixpad.Button"),
+				dbus.WithMatchInterface("org.mixpad.Button"),
+				dbus.WithMatchMember("Action"),
+			)
+			signals := make(chan *dbus.Signal, 10)
+			conn.Signal(signals)
+
+			go func() {
+				for sig := range signals {
+					if sig.Name == "org.mixpad.Button.Action" && len(sig.Body) >= 2 {
+						gesture, _ := sig.Body[0].(string)
+						dur, _ := sig.Body[1].(uint32)
+						d.HandleButtonAction(gesture, dur)
+					}
+				}
+			}()
+			return nil
+		},
+		Log: logger,
+	}
+
+	return svc
+}
+
+// BusHooks binds D-Bus signals for Navigated and Clicked to service.
+func BusHooks(getSvc func() *busutil.Service) (onChange func(), onNavigated func(string), onClicked func(int32, int32)) {
+	onChange = func() {
+		if s := getSvc(); s != nil {
+			s.Notify()
+		}
+	}
+	onNavigated = func(cmd string) {
+		if s := getSvc(); s != nil {
+			s.EmitSignal("Navigated", cmd)
+		}
+	}
+	onClicked = func(x, y int32) {
+		if s := getSvc(); s != nil {
+			s.EmitSignal("Clicked", x, y)
+		}
+	}
+	return
+}

@@ -1,0 +1,392 @@
+// Package uid implements mixpad_uid: the user interface and navigation coordinator
+// daemon on D-Bus (org.mixpad.UI). It coordinates remote navigation inputs (TCP, Web,
+// D-Bus, and physical button gestures) and pipes them into the native Flutter UI.
+package uid
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+)
+
+const (
+	BusName    = "org.mixpad.UI"
+	Path       = dbus.ObjectPath("/org/mixpad/UI")
+	Iface      = "org.mixpad.UI"
+	UnixSocket = "/tmp/mixpad_ui.sock"
+)
+
+// State represents the live D-Bus properties of org.mixpad.UI.
+type State struct {
+	CurrentPage       uint32
+	NotificationsOpen bool
+	SettingsOpen      bool
+	ListenButton      bool
+	ConnectedClients  int32
+}
+
+// Options configures the UI daemon.
+type Options struct {
+	TCPAddr      string // e.g. ":9090"
+	UnixPath     string // e.g. "/tmp/mixpad_ui.sock"
+	ListenButton bool
+	Log          *log.Logger
+	OnChange     func()
+	OnNavigated  func(command string)
+	OnClicked    func(x, y int32)
+}
+
+type clientConn struct {
+	conn net.Conn
+	enc  *json.Encoder
+}
+
+// Daemon is the UI navigation coordinator.
+type Daemon struct {
+	o       Options
+	mu      sync.RWMutex
+	st      State
+	clients map[net.Conn]*clientConn
+}
+
+// New constructs a Daemon.
+func New(opts Options) *Daemon {
+	if opts.UnixPath == "" {
+		opts.UnixPath = UnixSocket
+	}
+	if opts.Log == nil {
+		opts.Log = log.New(io.Discard, "", 0)
+	}
+	return &Daemon{
+		o: opts,
+		st: State{
+			CurrentPage:       0,
+			NotificationsOpen: false,
+			SettingsOpen:      false,
+			ListenButton:      opts.ListenButton,
+			ConnectedClients:  0,
+		},
+		clients: make(map[net.Conn]*clientConn),
+	}
+}
+
+// Snapshot returns the D-Bus properties.
+func (d *Daemon) Snapshot() map[string]dbus.Variant {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return map[string]dbus.Variant{
+		"CurrentPage":       dbus.MakeVariant(d.st.CurrentPage),
+		"NotificationsOpen": dbus.MakeVariant(d.st.NotificationsOpen),
+		"SettingsOpen":      dbus.MakeVariant(d.st.SettingsOpen),
+		"ListenButton":      dbus.MakeVariant(d.st.ListenButton),
+		"ConnectedClients":  dbus.MakeVariant(d.st.ConnectedClients),
+	}
+}
+
+// SetProperty updates a writable D-Bus property.
+func (d *Daemon) SetProperty(key string, val any) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch key {
+	case "ListenButton":
+		if b, ok := val.(bool); ok {
+			d.st.ListenButton = b
+			d.notifyChange()
+			return nil
+		}
+		return fmt.Errorf("ListenButton must be boolean")
+	case "CurrentPage":
+		if p, ok := val.(uint32); ok {
+			d.st.CurrentPage = p
+			d.notifyChange()
+			return nil
+		}
+		return fmt.Errorf("CurrentPage must be uint32")
+	default:
+		return fmt.Errorf("property %s is not writable", key)
+	}
+}
+
+func (d *Daemon) notifyChange() {
+	if d.o.OnChange != nil {
+		d.o.OnChange()
+	}
+}
+
+// Navigate executes a named navigation command, forwarding it to all connected UI clients.
+func (d *Daemon) Navigate(cmd string) error {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return fmt.Errorf("command required")
+	}
+
+	d.mu.Lock()
+	switch cmd {
+	case "home":
+		d.st.CurrentPage = 0
+		d.st.NotificationsOpen = false
+		d.st.SettingsOpen = false
+	case "notifications_show":
+		d.st.NotificationsOpen = true
+		d.st.SettingsOpen = false
+	case "notifications_hide":
+		d.st.NotificationsOpen = false
+	case "notifications":
+		d.st.NotificationsOpen = !d.st.NotificationsOpen
+		d.st.SettingsOpen = false
+	case "settings_show":
+		d.st.SettingsOpen = true
+		d.st.NotificationsOpen = false
+	case "settings_hide":
+		d.st.SettingsOpen = false
+	case "settings":
+		d.st.SettingsOpen = !d.st.SettingsOpen
+		d.st.NotificationsOpen = false
+	case "next":
+		d.st.CurrentPage++
+		d.st.NotificationsOpen = false
+		d.st.SettingsOpen = false
+	case "prev":
+		if d.st.CurrentPage > 0 {
+			d.st.CurrentPage--
+		}
+		d.st.NotificationsOpen = false
+		d.st.SettingsOpen = false
+	}
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{
+		"cmd":    "navigate",
+		"target": cmd,
+	})
+
+	if d.o.OnNavigated != nil {
+		d.o.OnNavigated(cmd)
+	}
+	d.notifyChange()
+	return nil
+}
+
+// Click forwards coordinate tap to connected UI clients.
+func (d *Daemon) Click(x, y int32) error {
+	d.broadcast(map[string]any{
+		"cmd": "click",
+		"x":   x,
+		"y":   y,
+	})
+	if d.o.OnClicked != nil {
+		d.o.OnClicked(x, y)
+	}
+	return nil
+}
+
+// SetPage jumps directly to a specific page index.
+func (d *Daemon) SetPage(page uint32) error {
+	d.mu.Lock()
+	d.st.CurrentPage = page
+	d.st.NotificationsOpen = false
+	d.st.SettingsOpen = false
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{
+		"cmd":  "set_page",
+		"page": page,
+	})
+	d.notifyChange()
+	return nil
+}
+
+func (d *Daemon) broadcast(msg any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for c, client := range d.clients {
+		if err := client.enc.Encode(msg); err != nil {
+			d.o.Log.Printf("client write error: %v; closing", err)
+			c.Close()
+			delete(d.clients, c)
+			d.st.ConnectedClients = int32(len(d.clients))
+			go d.notifyChange()
+		}
+	}
+}
+
+// Run starts the Unix and TCP server listeners until ctx is cancelled.
+func (d *Daemon) Run(ctx context.Context) {
+	// 1. Remove old unix socket if present
+	_ = os.Remove(d.o.UnixPath)
+
+	unixListener, err := net.Listen("unix", d.o.UnixPath)
+	if err != nil {
+		d.o.Log.Printf("error listening on unix socket %s: %v", d.o.UnixPath, err)
+	} else {
+		_ = os.Chmod(d.o.UnixPath, 0666)
+		go d.acceptLoop(ctx, unixListener, "unix")
+		defer func() {
+			unixListener.Close()
+			_ = os.Remove(d.o.UnixPath)
+		}()
+	}
+
+	// 2. TCP listener for remote control units (default :9090)
+	if d.o.TCPAddr != "" {
+		tcpListener, err := net.Listen("tcp", d.o.TCPAddr)
+		if err != nil {
+			d.o.Log.Printf("error listening on tcp %s: %v", d.o.TCPAddr, err)
+		} else {
+			d.o.Log.Printf("tcp remote control listening on %s", d.o.TCPAddr)
+			go d.acceptLoop(ctx, tcpListener, "tcp")
+			defer tcpListener.Close()
+		}
+	}
+
+	<-ctx.Done()
+	d.mu.Lock()
+	for c := range d.clients {
+		c.Close()
+	}
+	d.clients = make(map[net.Conn]*clientConn)
+	d.mu.Unlock()
+}
+
+func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string) {
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return
+			default:
+				d.o.Log.Printf("%s accept error: %v", network, err)
+				time.Sleep(100 * time.Millisecond)
+				continue
+			}
+		}
+
+		d.mu.Lock()
+		client := &clientConn{
+			conn: conn,
+			enc:  json.NewEncoder(conn),
+		}
+		d.clients[conn] = client
+		d.st.ConnectedClients = int32(len(d.clients))
+		d.mu.Unlock()
+		d.notifyChange()
+
+		go d.handleClient(conn)
+	}
+}
+
+func (d *Daemon) handleClient(conn net.Conn) {
+	defer func() {
+		conn.Close()
+		d.mu.Lock()
+		delete(d.clients, conn)
+		d.st.ConnectedClients = int32(len(d.clients))
+		d.mu.Unlock()
+		d.notifyChange()
+	}()
+
+	scanner := bufio.NewScanner(conn)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+
+		// Support both plain text commands: "home", "next", "prev", "settings", "notifications"
+		// and JSON payloads: {"cmd": "navigate", "target": "home"}
+		if strings.HasPrefix(line, "{") {
+			var msg struct {
+				Type          string `json:"type"`
+				Cmd           string `json:"cmd"`
+				Target        string `json:"target"`
+				X             *int32 `json:"x"`
+				Y             *int32 `json:"y"`
+				Page          *uint32 `json:"page"`
+				Notifications *bool  `json:"notifications"`
+				Settings      *bool  `json:"settings"`
+			}
+			if err := json.Unmarshal([]byte(line), &msg); err == nil {
+				if msg.Type == "state" {
+					d.mu.Lock()
+					if msg.Page != nil {
+						d.st.CurrentPage = *msg.Page
+					}
+					if msg.Notifications != nil {
+						d.st.NotificationsOpen = *msg.Notifications
+					}
+					if msg.Settings != nil {
+						d.st.SettingsOpen = *msg.Settings
+					}
+					d.mu.Unlock()
+					d.notifyChange()
+					continue
+				}
+
+				cmd := msg.Cmd
+				if cmd == "navigate" && msg.Target != "" {
+					cmd = msg.Target
+				}
+				if cmd == "click" && msg.X != nil && msg.Y != nil {
+					_ = d.Click(*msg.X, *msg.Y)
+					continue
+				}
+				if cmd == "set_page" && msg.Page != nil {
+					_ = d.SetPage(*msg.Page)
+					continue
+				}
+				if cmd != "" {
+					_ = d.Navigate(cmd)
+				}
+			}
+		} else {
+			// Plain string command
+			parts := strings.Fields(line)
+			if len(parts) == 0 {
+				continue
+			}
+			cmd := strings.ToLower(parts[0])
+			if cmd == "click" && len(parts) >= 3 {
+				var x, y int32
+				if _, err := fmt.Sscanf(parts[1], "%d", &x); err == nil {
+					if _, err := fmt.Sscanf(parts[2], "%d", &y); err == nil {
+						_ = d.Click(x, y)
+						continue
+					}
+				}
+			}
+			_ = d.Navigate(cmd)
+		}
+	}
+}
+
+// HandleButtonAction is invoked when an org.mixpad.Button.Action signal is received.
+func (d *Daemon) HandleButtonAction(gesture string, durationMs uint32) {
+	d.mu.RLock()
+	listen := d.st.ListenButton
+	d.mu.RUnlock()
+
+	if !listen {
+		return
+	}
+
+	d.o.Log.Printf("Button gesture received for UI: %s (duration %d ms)", gesture, durationMs)
+	switch gesture {
+	case "double_click":
+		_ = d.Navigate("next")
+	case "triple_click":
+		_ = d.Navigate("prev")
+	case "hold_start":
+		_ = d.Navigate("settings")
+	}
+}

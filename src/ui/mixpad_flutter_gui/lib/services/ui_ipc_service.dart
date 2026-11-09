@@ -1,0 +1,95 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+class UiIpcService {
+  static final UiIpcService instance = UiIpcService._();
+  UiIpcService._();
+
+  Socket? _socket;
+  bool _running = false;
+  Timer? _reconnectTimer;
+
+  void start({
+    required Function(String cmd, Map<String, dynamic> params) onCommand,
+  }) {
+    if (_running) return;
+    _running = true;
+    _connect(onCommand);
+  }
+
+  void stop() {
+    _running = false;
+    _reconnectTimer?.cancel();
+    _socket?.destroy();
+    _socket = null;
+  }
+
+  void sendState(int page, bool notifications, bool settings) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'type': 'state',
+          'page': page,
+          'notifications': notifications,
+          'settings': settings,
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
+    if (!_running) return;
+
+    try {
+      Socket socket;
+      // Try Unix domain socket first, fallback to loopback TCP :9090
+      try {
+        socket = await Socket.connect(
+          InternetAddress('/tmp/mixpad_ui.sock', type: InternetAddressType.unix),
+          0,
+          timeout: const Duration(seconds: 2),
+        );
+      } catch (_) {
+        socket = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          9090,
+          timeout: const Duration(seconds: 2),
+        );
+      }
+
+      _socket = socket;
+
+      socket
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty) return;
+        try {
+          final data = jsonDecode(trimmed) as Map<String, dynamic>;
+          final cmd = data['cmd']?.toString() ?? data['target']?.toString() ?? '';
+          onCommand(cmd, data);
+        } catch (_) {}
+      }, onDone: () {
+        _socket = null;
+        _scheduleReconnect(onCommand);
+      }, onError: (_) {
+        _socket = null;
+        _scheduleReconnect(onCommand);
+      });
+    } catch (_) {
+      _scheduleReconnect(onCommand);
+    }
+  }
+
+  void _scheduleReconnect(Function(String cmd, Map<String, dynamic> params) onCommand) {
+    if (!_running) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(const Duration(seconds: 2), () {
+      _connect(onCommand);
+    });
+  }
+}

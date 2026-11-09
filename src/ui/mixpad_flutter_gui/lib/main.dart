@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'models/layout_config.dart';
 import 'services/hardware_service.dart';
+import 'services/ui_ipc_service.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/tile_slot_view.dart';
 
@@ -81,12 +83,114 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         });
       },
     );
+
+    // 3. UI Remote IPC bridge (D-Bus, TCP :9090, Web UI commands)
+    UiIpcService.instance.start(onCommand: (cmd, params) {
+      if (!mounted) return;
+      setState(() {
+        final target = (params['target']?.toString() ?? cmd).toLowerCase();
+        switch (target) {
+          case 'home':
+            _showNotifications = false;
+            _showSettings = false;
+            if (_currentPage != 0) {
+              _pageController.animateToPage(
+                0,
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+              );
+            }
+            break;
+          case 'next':
+            _showNotifications = false;
+            _showSettings = false;
+            if (_currentPage < _layout.pages.length) {
+              _pageController.nextPage(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+              );
+            }
+            break;
+          case 'prev':
+            _showNotifications = false;
+            _showSettings = false;
+            if (_currentPage > 0) {
+              _pageController.previousPage(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+              );
+            }
+            break;
+          case 'set_page':
+            final p = (params['page'] as num?)?.toInt() ?? 0;
+            _showNotifications = false;
+            _showSettings = false;
+            _pageController.animateToPage(
+              p,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+            );
+            break;
+          case 'notifications':
+            _showNotifications = !_showNotifications;
+            _showSettings = false;
+            break;
+          case 'notifications_show':
+            _showNotifications = true;
+            _showSettings = false;
+            break;
+          case 'notifications_hide':
+            _showNotifications = false;
+            break;
+          case 'settings':
+            _showSettings = !_showSettings;
+            _showNotifications = false;
+            break;
+          case 'settings_show':
+            _showSettings = true;
+            _showNotifications = false;
+            break;
+          case 'settings_hide':
+            _showSettings = false;
+            break;
+          case 'click':
+            final x = (params['x'] as num?)?.toDouble() ?? 85.0;
+            final y = (params['y'] as num?)?.toDouble() ?? 160.0;
+            _simulateClick(x, y);
+            break;
+        }
+      });
+      _reportUiState();
+    });
+  }
+
+  void _reportUiState() {
+    UiIpcService.instance.sendState(_currentPage, _showNotifications, _showSettings);
+  }
+
+  void _simulateClick(double x, double y) {
+    final pos = Offset(x, y);
+    WidgetsBinding.instance.handlePointerEvent(
+      PointerDownEvent(
+        pointer: 99,
+        position: pos,
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 60), () {
+      WidgetsBinding.instance.handlePointerEvent(
+        PointerUpEvent(
+          pointer: 99,
+          position: pos,
+        ),
+      );
+    });
   }
 
   @override
   void dispose() {
     _pageController.dispose();
     HardwareService.instance.dispose();
+    UiIpcService.instance.stop();
     super.dispose();
   }
 
@@ -131,6 +235,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 _showSettings = false;
                 _showNotifications = false;
               });
+              _reportUiState();
             },
             itemCount: 1 + _layout.pages.length,
             itemBuilder: (context, index) {

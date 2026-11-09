@@ -62,7 +62,17 @@ start_user_services() {
         ) >/dev/null 2>&1 &
     fi
 
-    # 5. Web Control & Configuration Daemon (HTTP/SSE on :80 and :8080, Tier 3: nice 0, OOM 0)
+    # 5. UI Coordinator & Remote Control Daemon (Tier 3: nice 0, D-Bus org.mixpad.UI & :9090)
+    if [ -x /oem/mixpad_uid ]; then
+        killall mixpad_uid 2>/dev/null
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n 0 /oem/mixpad_uid
+        ) >/dev/null 2>&1 &
+    fi
+
+    # 6. Web Control & Configuration Daemon (HTTP/SSE on :80 and :8080, Tier 3: nice 0, OOM 0)
     if [ -x /oem/mixpad_webd ]; then
         killall mixpad_webd 2>/dev/null
         (
@@ -74,7 +84,7 @@ start_user_services() {
 }
 
 stop_user_services() {
-    killall mixpad_gui mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
+    killall mixpad_gui mixpad_uid mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
 }
 
 case "$1" in

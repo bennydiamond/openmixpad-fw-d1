@@ -1,0 +1,477 @@
+package device
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"mixpad/internal/configd"
+	"mixpad/internal/coordinator"
+	"mixpad/internal/dimmerd"
+	"mixpad/internal/energyd"
+)
+
+// Manager implements the Device interface, aggregating D-Bus daemons, hardware sensors,
+// and state subscriptions.
+type Manager struct {
+	o    Options
+	conn *dbus.Conn
+
+	btnMu              sync.RWMutex
+	lastButtonGesture  string
+	lastButtonDuration uint32
+	lastButtonTime     time.Time
+	pressCount         uint32
+
+	subMu       sync.Mutex
+	subscribers map[chan Event]struct{}
+}
+
+// NewManager creates an initialized Device Manager connected to D-Bus.
+func NewManager(ctx context.Context, o Options) (*Manager, error) {
+	if o.Log == nil {
+		o.Log = log.Default()
+	}
+	if o.ScreenSock == "" {
+		o.ScreenSock = "/tmp/mixpad_screen.sock"
+	}
+	if o.LogPath == "" {
+		o.LogPath = "/var/log/messages"
+	}
+
+	var conn *dbus.Conn
+	var err error
+	if o.Bus == "session" {
+		conn, err = dbus.ConnectSessionBus()
+	} else {
+		conn, err = dbus.ConnectSystemBus()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("connect dbus: %w", err)
+	}
+
+	m := &Manager{
+		o:           o,
+		conn:        conn,
+		subscribers: make(map[chan Event]struct{}),
+	}
+
+	if err := m.subscribeSignals(ctx); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+
+	return m, nil
+}
+
+// Close closes the underlying D-Bus connection.
+func (m *Manager) Close() error {
+	if m.conn != nil {
+		return m.conn.Close()
+	}
+	return nil
+}
+
+// Subscribe returns an Event channel receiving all normalized state changes and a cancel function.
+func (m *Manager) Subscribe() (<-chan Event, func()) {
+	ch := make(chan Event, 32)
+	m.subMu.Lock()
+	m.subscribers[ch] = struct{}{}
+	m.subMu.Unlock()
+
+	cancel := func() {
+		m.subMu.Lock()
+		delete(m.subscribers, ch)
+		m.subMu.Unlock()
+	}
+	return ch, cancel
+}
+
+func (m *Manager) broadcast(ev Event) {
+	m.subMu.Lock()
+	defer m.subMu.Unlock()
+	for ch := range m.subscribers {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+}
+
+func (m *Manager) subscribeSignals(ctx context.Context) error {
+	if m.conn == nil {
+		return nil
+	}
+
+	rules := []string{
+		"type='signal',sender='" + coordinator.BusName + "',interface='" + coordinator.Iface + "',member='StateChanged'",
+		"type='signal',sender='" + dimmerd.BusName + "',interface='" + dimmerd.Iface + "',member='StateChanged'",
+		"type='signal',sender='" + dimmerd.BusName + "',interface='" + dimmerd.Iface + "',member='HardwareFault'",
+		"type='signal',sender='org.mixpad.Button',interface='org.mixpad.Button',member='Action'",
+		"type='signal',sender='org.mixpad.Button',interface='org.mixpad.Button',member='StateChanged'",
+		"type='signal',sender='" + energyd.BusName + "',interface='" + energyd.Iface + "',member='StateChanged'",
+		"type='signal',sender='" + configd.BusName + "',interface='" + configd.Iface + "',member='NamespaceChanged'",
+	}
+
+	for _, rule := range rules {
+		call := m.conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, rule)
+		if call.Err != nil {
+			m.o.Log.Printf("warning: dbus AddMatch %q failed: %v", rule, call.Err)
+		}
+	}
+
+	dbusChan := make(chan *dbus.Signal, 64)
+	m.conn.Signal(dbusChan)
+
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case sig, ok := <-dbusChan:
+				if !ok || sig == nil {
+					return
+				}
+				m.handleDBusSignal(sig)
+			}
+		}
+	}()
+
+	return nil
+}
+
+func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
+	switch sig.Path {
+	case coordinator.Path, dimmerd.Path:
+		if sig.Name == coordinator.Iface+".StateChanged" || sig.Name == dimmerd.Iface+".StateChanged" {
+			dim := m.fetchDimmerMap()
+			m.broadcast(Event{
+				Type: "dimmer",
+				Data: formatDimmerEntity(dim),
+			})
+		} else if sig.Name == dimmerd.Iface+".HardwareFault" && len(sig.Body) >= 2 {
+			alarmRaw, _ := sig.Body[0].(uint32)
+			alarmStatus, _ := sig.Body[1].(string)
+			m.broadcast(Event{
+				Type: "fault",
+				Data: map[string]any{
+					"alarm_raw":    alarmRaw,
+					"alarm_status": alarmStatus,
+				},
+			})
+		}
+
+	case dbus.ObjectPath("/org/mixpad/Button"):
+		if sig.Name == "org.mixpad.Button.Action" && len(sig.Body) >= 2 {
+			gesture, _ := sig.Body[0].(string)
+			dur, _ := sig.Body[1].(uint32)
+			m.btnMu.Lock()
+			m.lastButtonGesture = gesture
+			m.lastButtonDuration = dur
+			m.lastButtonTime = time.Now()
+			m.pressCount++
+			m.btnMu.Unlock()
+
+			m.broadcast(Event{
+				Type: "button",
+				Data: map[string]any{
+					"last_gesture":     gesture,
+					"last_duration_ms": dur,
+					"press_count":      m.pressCount,
+					"pressed":          false,
+				},
+			})
+		}
+
+	case energyd.Path:
+		if sig.Name == energyd.Iface+".StateChanged" {
+			energy := m.fetchEnergyMap()
+			m.broadcast(Event{
+				Type: "energy",
+				Data: energy,
+			})
+		}
+
+	case configd.Path:
+		if sig.Name == configd.Iface+".NamespaceChanged" && len(sig.Body) >= 1 {
+			ns, _ := sig.Body[0].(string)
+			if ns == "display" {
+				disp := m.fetchDisplayMap()
+				m.broadcast(Event{
+					Type: "display",
+					Data: formatDisplayEntity(disp),
+				})
+			} else {
+				if vals, ok := m.GetConfigNamespace(ns); ok {
+					m.broadcast(Event{
+						Type: "config",
+						Data: map[string]any{
+							"namespace": ns,
+							"settings":  vals,
+						},
+					})
+				}
+			}
+		}
+	}
+}
+
+// GetSensors returns the complete aggregated sensor snapshot across all physical subsystems.
+func (m *Manager) GetSensors() map[string]any {
+	dim := m.fetchDimmerMap()
+	energy := m.fetchEnergyMap()
+	disp := m.fetchDisplayMap()
+	btn := m.fetchButtonMap()
+
+	return map[string]any{
+		"power_meter":   normalizePowerMeter(dim, energy),
+		"ambient_light": readALS(),
+		"thermal":       readThermal(),
+		"display":       formatDisplayEntity(disp),
+		"button":        btn,
+		"system":        collectSystemMetrics(),
+	}
+}
+
+// GetState returns the full state snapshot for initial client sync.
+func (m *Manager) GetState() map[string]any {
+	dim := m.fetchDimmerMap()
+	energy := m.fetchEnergyMap()
+	disp := m.fetchDisplayMap()
+	btn := m.fetchButtonMap()
+	cfgs := m.fetchConfigNamespaces()
+
+	return map[string]any{
+		"dimmer":  formatDimmerEntity(dim),
+		"energy":  energy,
+		"button":  btn,
+		"display": formatDisplayEntity(disp),
+		"sensors": map[string]any{
+			"power_meter":   normalizePowerMeter(dim, energy),
+			"ambient_light": readALS(),
+			"thermal":       readThermal(),
+		},
+		"config": cfgs,
+		"system": collectSystemMetrics(),
+	}
+}
+
+// GetInfo returns system discovery and network telemetry.
+func (m *Manager) GetInfo() map[string]any {
+	return collectSystemMetrics()
+}
+
+// GetDimmer returns the dimmer state map.
+func (m *Manager) GetDimmer() map[string]any {
+	dim := m.fetchDimmerMap()
+	dim["power_meter"] = normalizePowerMeter(dim, m.fetchEnergyMap())
+	return dim
+}
+
+// GetDisplay returns the display state map.
+func (m *Manager) GetDisplay() map[string]any {
+	return m.fetchDisplayMap()
+}
+
+// GetButton returns the button state map.
+func (m *Manager) GetButton() map[string]any {
+	return m.fetchButtonMap()
+}
+
+// GetConfig returns all configuration namespaces.
+func (m *Manager) GetConfig() map[string]map[string]string {
+	return m.fetchConfigNamespaces()
+}
+
+// GetConfigNamespace returns a single configuration namespace.
+func (m *Manager) GetConfigNamespace(ns string) (map[string]string, bool) {
+	if m.conn == nil {
+		return nil, false
+	}
+	return configd.FetchNamespaceConn(m.conn, ns)
+}
+
+func (m *Manager) fetchDimmerMap() map[string]any {
+	out := map[string]any{
+		"State":             false,
+		"Brightness":        uint32(0),
+		"Mode":              "dimmer",
+		"Curve":             "logarithmic",
+		"VoltageRms":        uint32(120),
+		"PowerWatts":        uint32(0),
+		"RawConductionStep": uint32(0),
+		"RelayClosed":       false,
+		"AlarmRaw":          uint32(0),
+		"AlarmStatus":       "ok",
+		"DspRunning":        true,
+		"DspVersion":        "unknown",
+		"FaultActive":       false,
+	}
+	if m.conn == nil {
+		return out
+	}
+
+	obj := m.conn.Object(coordinator.BusName, coordinator.Path)
+	var props map[string]dbus.Variant
+	err := obj.Call("org.freedesktop.DBus.Properties.GetAll", 0, coordinator.Iface).Store(&props)
+	if err != nil {
+		dimObj := m.conn.Object(dimmerd.BusName, dimmerd.Path)
+		_ = dimObj.Call("org.freedesktop.DBus.Properties.GetAll", 0, dimmerd.Iface).Store(&props)
+	}
+	for k, v := range props {
+		out[k] = v.Value()
+	}
+	return out
+}
+
+func (m *Manager) fetchEnergyMap() map[string]any {
+	out := map[string]any{
+		"EnergyTodayWh":      0.0,
+		"EnergyTodayKwh":     0.0,
+		"EnergyYesterdayKwh": 0.0,
+		"EnergyTotalKwh":     0.0,
+	}
+	if m.conn == nil {
+		return out
+	}
+	obj := m.conn.Object(energyd.BusName, energyd.Path)
+	var props map[string]dbus.Variant
+	if err := obj.Call("org.freedesktop.DBus.Properties.GetAll", 0, energyd.Iface).Store(&props); err == nil {
+		for k, v := range props {
+			out[k] = v.Value()
+		}
+	}
+	return out
+}
+
+func (m *Manager) fetchButtonMap() map[string]any {
+	m.btnMu.RLock()
+	lastGesture := m.lastButtonGesture
+	lastDur := m.lastButtonDuration
+	lastTime := m.lastButtonTime
+	pressCnt := m.pressCount
+	m.btnMu.RUnlock()
+
+	if lastGesture == "" {
+		lastGesture = "none"
+	}
+	var lastTimeStr string
+	var lastEpochMs int64
+	var lastSecAgo int64 = -1
+	if !lastTime.IsZero() {
+		lastTimeStr = lastTime.Format(time.RFC3339)
+		lastEpochMs = lastTime.UnixMilli()
+		lastSecAgo = int64(time.Since(lastTime).Seconds())
+	}
+
+	out := map[string]any{
+		"pressed":               false,
+		"last_gesture":          lastGesture,
+		"last_duration_ms":      lastDur,
+		"press_count":           pressCnt,
+		"last_gesture_time":     lastTimeStr,
+		"last_gesture_epoch_ms": lastEpochMs,
+		"last_gesture_sec_ago":  lastSecAgo,
+	}
+
+	if m.conn != nil {
+		obj := m.conn.Object("org.mixpad.Button", dbus.ObjectPath("/org/mixpad/Button"))
+		var props map[string]dbus.Variant
+		if err := obj.Call("org.freedesktop.DBus.Properties.GetAll", 0, "org.mixpad.Button").Store(&props); err == nil {
+			if v, ok := props["Pressed"]; ok {
+				if p, ok := v.Value().(bool); ok {
+					out["pressed"] = p
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (m *Manager) fetchDisplayMap() map[string]any {
+	curBrightness255 := uint32(204)
+	if b, err := os.ReadFile(backlightDir + "/brightness"); err == nil {
+		if val, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			curBrightness255 = uint32(val)
+		}
+	}
+	maxBrightness := uint32(255)
+	if b, err := os.ReadFile(backlightDir + "/max_brightness"); err == nil {
+		if val, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			maxBrightness = uint32(val)
+		}
+	}
+
+	autoBrightness := true
+	nightEnabled := false
+	nightBrightness := 0
+	nightStart := "22:00"
+	nightEnd := "07:00"
+	cfgBrightness := 80
+
+	if vals, ok := m.GetConfigNamespace("display"); ok {
+		if v, ok := vals["auto_brightness"]; ok {
+			autoBrightness = strings.EqualFold(v, "true") || v == "1"
+		}
+		if v, ok := vals["night_mode_enabled"]; ok {
+			nightEnabled = strings.EqualFold(v, "true") || v == "1"
+		}
+		if v, ok := vals["night_brightness"]; ok {
+			if n, err := strconv.Atoi(v); err == nil {
+				nightBrightness = n
+			}
+		}
+		if v, ok := vals["night_start"]; ok && v != "" {
+			nightStart = v
+		}
+		if v, ok := vals["night_end"]; ok && v != "" {
+			nightEnd = v
+		}
+		if v, ok := vals["brightness"]; ok {
+			if n, err := strconv.Atoi(v); err == nil {
+				cfgBrightness = n
+			}
+		}
+	}
+
+	curPct := uint32(math.Round(float64(curBrightness255) * 100.0 / 255.0))
+	state := "ON"
+	if curBrightness255 == 0 {
+		state = "OFF"
+	}
+
+	return map[string]any{
+		"state":                 state,
+		"brightness":            curBrightness255,
+		"brightness_pct":        curPct,
+		"max_brightness":        maxBrightness,
+		"auto_brightness":       autoBrightness,
+		"night_mode_enabled":    nightEnabled,
+		"night_brightness":      nightBrightness,
+		"night_start":           nightStart,
+		"night_end":             nightEnd,
+		"configured_brightness": cfgBrightness,
+	}
+}
+
+func (m *Manager) fetchConfigNamespaces() map[string]map[string]string {
+	out := make(map[string]map[string]string)
+	if m.conn == nil {
+		return out
+	}
+	for _, ns := range []string{"dimmer", "coordinator", "button", "display", "syslog", "network"} {
+		if vals, ok := configd.FetchNamespaceConn(m.conn, ns); ok {
+			out[ns] = vals
+		}
+	}
+	return out
+}
+

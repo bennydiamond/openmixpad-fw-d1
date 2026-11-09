@@ -4,9 +4,34 @@ This document specifies the production HTTP/WebSocket/SSE server (**`mixpad_webd
 
 ---
 
-## 1. `mixpad_webd` Architecture Overview
+## 1. `mixpad_webd` Architecture & Decoupled Design
 
-- **Binary**: `/oem/mixpad_webd` (compiled from [`src/go/mixpad/cmd/mixpad_webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_webd/main.go) and [`src/go/mixpad/internal/webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/webd/server.go))
+The daemon is internally decoupled into two distinct architectural layers:
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                   Transport Layer (mixpad/internal/webd)               │
+│  - HTTP Route Multiplexer & Middleware (Auth, Gzip, Recovery, Limits)  │
+│  - RFC 6455 WebSocket Engine (/api/ws) & JSON-RPC Dispatcher           │
+│  - Server-Sent Events Engine (/api/events)                             │
+│  - Prometheus Text-Format Exporter (/metrics)                          │
+│  - Static Asset File Server (embed.FS + /oem/www ETag Caching)         │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │ Calls Go device.Device interface
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│              Core Domain & State Engine (mixpad/internal/device)       │
+│  - System D-Bus Coordination (Dimmer, Energy, Button, Config daemons)  │
+│  - In-Memory State Cache & Button Gesture Aggregator                   │
+│  - Hardware Sysfs Telemetry (STK3311-X ALS, TSADC Thermal, BCT3220 LCD)│
+│  - Network & Physical Block Storage Poller (wpa_cli, /proc/mounts)     │
+│  - Event Pub/Sub Engine (Subscribe() -> <-chan Event, Broadcast())     │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Binary**: `/oem/mixpad_webd` (compiled from [`src/go/mixpad/cmd/mixpad_webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_webd/main.go))
+- **Core Engine**: [`src/go/mixpad/internal/device`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/device) defines the protocol-agnostic `Device` interface, handles D-Bus method calls, subscribes to signals, monitors sysfs hardware, and manages event pub/sub.
+- **HTTP Transport**: [`src/go/mixpad/internal/webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/webd) handles pure transport concerns (HTTP request decoding, status codes, WebSocket framing, and SSE streaming).
 - **Listeners**:
   - `:8080` (always active)
   - `:80` (active in Wi-Fi Station mode; gracefully yielded to `mixpad_portal` during Wi-Fi Recovery SoftAP mode via [`services/wifi_failover.sh`](file:///home/bennyboy/dev/mixpad_rea/services/wifi_failover.sh))
@@ -15,12 +40,12 @@ This document specifies the production HTTP/WebSocket/SSE server (**`mixpad_webd
   - Hybrid static filesystem: serves files from `/oem/www` (`-webroot /oem/www`) first if present on disk, and falls back transparently to the compiled-in `embed.FS` ([`internal/webd/static/index.html`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/webd/static/index.html)).
   - Supports SHA-256 `ETag` conditional caching (`304 Not Modified`) and transparent `gzip` compression for HTML, JSON, JS, CSS, and text responses.
 - **System Bus & Hardware Integration**:
-  - Subscribes to System D-Bus signals on `org.mixpad.DimmerCoordinator`, `org.mixpad.Dimmer`, `org.mixpad.Button`, and `org.mixpad.Config`.
+  - Subscribes to System D-Bus signals on `org.mixpad.DimmerCoordinator`, `org.mixpad.Dimmer`, `org.mixpad.Button`, `org.mixpad.Energy`, and `org.mixpad.Config`.
   - Reads hardware sysfs sensors directly:
     - **Sensortek STK3311-X Ambient Light Sensor**: `/sys/class/sensor_class/light_value` (16-bit raw ADC count at Gain $\times 64 \rightarrow 0.100\text{ lx/count}$).
     - **Rockchip PX30/RK3326 TSADC Thermal Zones**: `/sys/class/thermal/thermal_zone0/temp` (`soc_temp_c`) and `thermal_zone1/temp` (`gpu_temp_c`).
-    - **Broadchip BCT3220 LCD Backlight**: `/sys/class/backlight/backlight/{brightness,actual_brightness,max_brightness,bl_power}`.
-    - **Realtek RTL8723DS Wi-Fi Telemetry**: `/proc/net/wireless`, `wpa_cli -i wlan0 signal_poll`, and `/sys/class/net/wlan0/address`.
+    - **Broadchip BCT3220 LCD Backlight**: `/sys/class/backlight/backlight/{brightness,actual_brightness,max_brightness}`.
+    - **Realtek RTL8723DS Wi-Fi Telemetry**: `wpa_cli -i wlan0 signal_poll` (true RF dBm, link speed, quality).
   - Structured access and error logging to `LOG_DAEMON` (`mixpad_webd` tag) respecting `syslog.max_severity`.
 
 ---

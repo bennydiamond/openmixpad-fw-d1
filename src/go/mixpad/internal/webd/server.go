@@ -1,6 +1,7 @@
 // Package webd implements the MixPad D1 HTTP + Server-Sent Events (SSE)
-// control, sensor telemetry, and configuration REST API + web console
-// backed by the System D-Bus and Linux hardware sysfs interfaces.
+// control, sensor telemetry, and configuration REST API + web console.
+// It is strictly decoupled from D-Bus and hardware sysfs, which are managed
+// by the internal/device package.
 package webd
 
 import (
@@ -17,7 +18,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"math"
 	"net"
 	"net/http"
 	"os"
@@ -29,12 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
-	"mixpad/internal/buttond"
-	"mixpad/internal/configd"
-	"mixpad/internal/coordinator"
-	"mixpad/internal/dimmerd"
+	"mixpad/internal/device"
 	"mixpad/internal/logx"
 )
 
@@ -43,20 +38,32 @@ var embeddedStatic embed.FS
 
 const maxRequestBodyBytes = 64 * 1024 // 64 KiB
 
-// Options configures the web daemon.
-type Options struct {
-	Bus        string
-	WebRoot    string // Optional disk override directory (e.g. "/oem/www")
-	BasicAuth  string // Optional "user:password" for HTTP Basic Auth
-	LogPath    string
-	ScreenSock string
-	Log        *log.Logger
+// LogEntry represents a structured syslog record parsed from /var/log/messages.
+type LogEntry struct {
+	Timestamp string `json:"timestamp"`
+	Hostname  string `json:"hostname"`
+	Facility  string `json:"facility"`
+	Severity  string `json:"severity"`
+	Tag       string `json:"tag"`
+	PID       string `json:"pid,omitempty"`
+	Message   string `json:"message"`
 }
 
-// Server bridges HTTP/REST/SSE clients (including Home Assistant) to the MixPad D-Bus services and hardware sensors.
+// Options configures the web daemon.
+type Options struct {
+	Device     device.Device // Optional custom device engine (e.g. for testing)
+	Bus        string        // D-Bus address: "system" | "session" | address
+	WebRoot    string        // Optional disk override directory (e.g. "/oem/www")
+	BasicAuth  string        // Optional "user:password" for HTTP Basic Auth
+	LogPath    string        // Path to syslog file
+	ScreenSock string        // Path to mixpad_drm_view UNIX socket
+	Log        *log.Logger   // Logger instance
+}
+
+// Server bridges HTTP/REST/SSE clients to the device engine.
 type Server struct {
 	o         Options
-	conn      *dbus.Conn
+	dev       device.Device
 	mux       *http.ServeMux
 	handler   http.Handler
 	staticFS  fs.FS
@@ -64,12 +71,6 @@ type Server struct {
 
 	mu      sync.Mutex
 	clients map[chan sseEvent]struct{}
-
-	btnMu              sync.RWMutex
-	lastButtonGesture  string
-	lastButtonDuration uint32
-	lastButtonTime     time.Time
-	pressCount         uint32
 
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
@@ -82,7 +83,7 @@ type sseEvent struct {
 	Data  []byte
 }
 
-// New creates and initializes a new webd Server connected to D-Bus.
+// New creates and initializes a new webd Server.
 func New(ctx context.Context, o Options) (*Server, error) {
 	if o.Log == nil {
 		o.Log = log.Default()
@@ -97,20 +98,23 @@ func New(ctx context.Context, o Options) (*Server, error) {
 		o.ScreenSock = "/tmp/mixpad_screen.sock"
 	}
 
-	var conn *dbus.Conn
-	var err error
-	if o.Bus == "session" {
-		conn, err = dbus.ConnectSessionBus()
-	} else {
-		conn, err = dbus.ConnectSystemBus()
-	}
-	if err != nil {
-		return nil, fmt.Errorf("connect dbus: %w", err)
+	dev := o.Device
+	if dev == nil {
+		var err error
+		dev, err = device.NewManager(ctx, device.Options{
+			Bus:        o.Bus,
+			ScreenSock: o.ScreenSock,
+			LogPath:    o.LogPath,
+			Log:        o.Log,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init device manager: %w", err)
+		}
 	}
 
 	subFS, err := fs.Sub(embeddedStatic, "static")
 	if err != nil {
-		_ = conn.Close()
+		_ = dev.Close()
 		return nil, fmt.Errorf("embedded static fs: %w", err)
 	}
 
@@ -122,7 +126,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 
 	s := &Server{
 		o:         o,
-		conn:      conn,
+		dev:       dev,
 		mux:       http.NewServeMux(),
 		staticFS:  subFS,
 		indexETag: indexETag,
@@ -132,29 +136,48 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	s.registerRoutes()
 	s.handler = s.buildMiddlewareChain(s.mux)
 
-	if err := s.subscribeSignals(ctx); err != nil {
-		_ = conn.Close()
-		return nil, err
-	}
-	if syslogVals, ok := configd.FetchNamespaceConn(conn, "syslog"); ok {
-		if sev := syslogVals["max_severity"]; sev != "" {
+	s.startEventForwarder(ctx)
+
+	if vals, ok := dev.GetConfigNamespace("syslog"); ok {
+		if sev := vals["max_severity"]; sev != "" {
 			logx.SetMaxSeverity(sev)
 		}
 	}
 	return s, nil
 }
 
-// Handler returns the production middleware-wrapped HTTP handler for the server.
+// Handler returns the production middleware-wrapped HTTP handler.
 func (s *Server) Handler() http.Handler {
 	return s.handler
 }
 
-// Close closes the underlying D-Bus connection.
+// Close closes the underlying device engine.
 func (s *Server) Close() error {
-	if s.conn != nil {
-		return s.conn.Close()
+	if s.dev != nil {
+		return s.dev.Close()
 	}
 	return nil
+}
+
+func (s *Server) startEventForwarder(ctx context.Context) {
+	if s.dev == nil {
+		return
+	}
+	ch, cancel := s.dev.Subscribe()
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ev, ok := <-ch:
+				if !ok {
+					return
+				}
+				s.broadcast(ev.Type, ev.Data)
+			}
+		}
+	}()
 }
 
 func (s *Server) registerRoutes() {
@@ -183,9 +206,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/logs", s.handleLogs)
 }
 
-// buildMiddlewareChain wraps the ServeMux with panic recovery, security headers,
-// optional Basic Auth, request body size limits, write deadlines, gzip compression,
-// and structured syslog access logging.
 func (s *Server) buildMiddlewareChain(next http.Handler) http.Handler {
 	h := s.withCompression(next)
 	if s.o.BasicAuth != "" {
@@ -250,51 +270,37 @@ func (s *Server) withRecovery(next http.Handler) http.Handler {
 func (s *Server) withAccessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w}
 		s.reqTotal.Add(1)
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+
 		next.ServeHTTP(rec, r)
 
-		if (r.URL.Path == "/api/events" || r.URL.Path == "/api/ws") && rec.status < 400 {
-			return
+		status := rec.status
+		if status == 0 {
+			status = http.StatusOK
 		}
-		durMs := time.Since(start).Milliseconds()
-		clientIP := r.RemoteAddr
-		if host, _, err := net.SplitHostPort(clientIP); err == nil {
-			clientIP = host
+		if status >= 400 {
+			s.reqErrors.Add(1)
 		}
 
-		switch {
-		case rec.status >= 500:
-			s.reqErrors.Add(1)
-			s.o.Log.Printf("error: http %s %s -> %d (%dB, %dms) from %s", r.Method, r.URL.Path, rec.status, rec.bytes, durMs, clientIP)
-		case rec.status >= 400:
-			s.reqErrors.Add(1)
-			s.o.Log.Printf("warning: http %s %s -> %d (%dB, %dms) from %s", r.Method, r.URL.Path, rec.status, rec.bytes, durMs, clientIP)
-		case r.Method != http.MethodGet && r.Method != http.MethodHead:
-			s.o.Log.Printf("info: http %s %s -> %d (%dB, %dms) from %s", r.Method, r.URL.Path, rec.status, rec.bytes, durMs, clientIP)
-		default:
-			s.o.Log.Printf("debug: http %s %s -> %d (%dB, %dms) from %s", r.Method, r.URL.Path, rec.status, rec.bytes, durMs, clientIP)
+		if r.URL.Path != "/healthz" && r.URL.Path != "/metrics" {
+			dur := time.Since(start)
+			s.o.Log.Printf("info: %s %s %d %dB in %v (remote=%s)",
+				r.Method, r.URL.Path, status, rec.bytes, dur, r.RemoteAddr)
 		}
 	})
 }
 
 func (s *Server) withLimitsAndSecurity(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "SAMEORIGIN")
-		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Server", "mixpad_webd")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Server", "mixpad_webd/1.1.0")
 
-		if r.Body != nil && r.ContentLength != 0 {
+		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 		}
-
-		if r.URL.Path != "/api/events" && r.URL.Path != "/api/ws" {
-			rc := http.NewResponseController(w)
-			_ = rc.SetWriteDeadline(time.Now().Add(15 * time.Second))
-		}
-
 		next.ServeHTTP(w, r)
 	})
 }
@@ -366,107 +372,6 @@ func (s *Server) withCompression(next http.Handler) http.Handler {
 		gzw := &gzipResponseWriter{ResponseWriter: w, gw: gw}
 		next.ServeHTTP(gzw, r)
 	})
-}
-
-func (s *Server) subscribeSignals(ctx context.Context) error {
-	rules := [][]dbus.MatchOption{
-		{dbus.WithMatchObjectPath(coordinator.Path), dbus.WithMatchInterface(coordinator.Iface)},
-		{dbus.WithMatchObjectPath(buttond.Path), dbus.WithMatchInterface(buttond.Iface)},
-		{dbus.WithMatchObjectPath(configd.Path), dbus.WithMatchInterface(configd.Iface)},
-		{dbus.WithMatchObjectPath(dimmerd.Path), dbus.WithMatchInterface(dimmerd.Iface)},
-	}
-	for _, r := range rules {
-		if err := s.conn.AddMatchSignal(r...); err != nil {
-			return fmt.Errorf("subscribe dbus signal: %w", err)
-		}
-	}
-
-	sigCh := make(chan *dbus.Signal, 64)
-	s.conn.Signal(sigCh)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				s.conn.RemoveSignal(sigCh)
-				return
-			case sig, ok := <-sigCh:
-				if !ok {
-					return
-				}
-				if sig != nil {
-					s.handleDBusSignal(sig)
-				}
-			}
-		}
-	}()
-	return nil
-}
-
-func (s *Server) handleDBusSignal(sig *dbus.Signal) {
-	switch sig.Name {
-	case coordinator.Iface + ".StateChanged":
-		if len(sig.Body) >= 1 {
-			if raw, ok := sig.Body[0].(map[string]dbus.Variant); ok {
-				m := variantsToMap(raw)
-				s.broadcast("dimmer", formatDimmerEntity(m))
-			}
-		}
-	case buttond.Iface + ".StateChanged":
-		if len(sig.Body) >= 1 {
-			if raw, ok := sig.Body[0].(map[string]dbus.Variant); ok {
-				s.broadcast("button", variantsToMap(raw))
-			}
-		}
-	case buttond.Iface + ".Action":
-		if len(sig.Body) >= 2 {
-			gesture, _ := sig.Body[0].(string)
-			dur, _ := sig.Body[1].(uint32)
-			now := time.Now()
-			s.btnMu.Lock()
-			s.lastButtonGesture = gesture
-			s.lastButtonDuration = dur
-			s.lastButtonTime = now
-			if gesture == "single_click" || gesture == "double_click" || gesture == "press" {
-				s.pressCount++
-			}
-			s.btnMu.Unlock()
-
-			s.broadcast("button", map[string]any{
-				"LastGesture":           gesture,
-				"DurationMs":            dur,
-				"last_gesture":          gesture,
-				"last_duration_ms":      dur,
-				"last_gesture_time":     now.Format(time.RFC3339),
-				"last_gesture_epoch_ms": now.UnixMilli(),
-			})
-		}
-	case configd.Iface + ".NamespaceChanged":
-		if len(sig.Body) >= 2 {
-			ns, _ := sig.Body[0].(string)
-			vals, _ := sig.Body[1].(map[string]string)
-			if ns == "syslog" {
-				if sev := vals["max_severity"]; sev != "" {
-					logx.SetMaxSeverity(sev)
-				}
-			}
-			if ns == "display" {
-				s.broadcast("display", s.collectDisplayEntity(vals))
-			}
-			s.broadcast("config", map[string]any{
-				"namespace": ns,
-				"settings":  vals,
-			})
-		}
-	case dimmerd.Iface + ".HardwareFault":
-		if len(sig.Body) >= 2 {
-			raw, _ := sig.Body[0].(uint32)
-			status, _ := sig.Body[1].(string)
-			s.broadcast("fault", map[string]any{
-				"alarm_raw":    raw,
-				"alarm_status": status,
-			})
-		}
-	}
 }
 
 func (s *Server) broadcast(event string, payload any) {
@@ -554,13 +459,12 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleInfo returns device discovery metadata for Home Assistant integrations.
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	sys := collectSystemMetrics()
+	sys := s.dev.GetInfo()
 	deviceID, _ := sys["device_id"].(string)
 	if deviceID == "" {
 		h, _ := sys["hostname"].(string)
@@ -600,16 +504,35 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 			"screen":  "/api/screen",
 			"config":  "/api/config",
 			"logs":    "/api/logs",
+			"metrics": "/metrics",
 			"ws":      "/api/ws",
 			"events":  "/api/events",
-			"metrics": "/metrics",
-			"healthz": "/healthz",
 		},
 	})
 }
 
-// handleSensors returns all hardware and system sensor readings in normalized SI units
-// alongside raw hardware units for Home Assistant polling or automation scripts.
+func (s *Server) collectState() map[string]any {
+	if s.dev == nil {
+		return map[string]any{}
+	}
+	return s.dev.GetState()
+}
+
+func (s *Server) collectSensors() map[string]any {
+	if s.dev == nil {
+		return map[string]any{}
+	}
+	return s.dev.GetSensors()
+}
+
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.collectState())
+}
+
 func (s *Server) handleSensors(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -618,56 +541,281 @@ func (s *Server) handleSensors(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.collectSensors())
 }
 
-func (s *Server) collectSensors() map[string]any {
-	dim := s.fetchDimmerMap()
-	btn := s.fetchButtonMap()
-	energy := s.fetchEnergyMap()
-	return s.buildSensorsMap(dim, btn, energy)
-}
-
-func (s *Server) buildSensorsMap(dim, btn, energy map[string]any) map[string]any {
-	pressed, _ := btn["Pressed"].(bool)
-	lastGesture, _ := btn["LastGesture"].(string)
-	lastDur, _ := toFloat64(btn["LastDurationMs"])
-	pressCount, _ := toFloat64(btn["PressCount"])
-
-	s.btnMu.RLock()
-	if s.lastButtonGesture != "" {
-		lastGesture = s.lastButtonGesture
-		lastDur = float64(s.lastButtonDuration)
-	}
-	btnTime := s.lastButtonTime
-	localPressCount := s.pressCount
-	s.btnMu.RUnlock()
-
-	var timeStr string
-	var epochMs int64
-	var secAgo int64 = -1
-	if !btnTime.IsZero() {
-		timeStr = btnTime.Format(time.RFC3339)
-		epochMs = btnTime.UnixMilli()
-		secAgo = int64(time.Since(btnTime).Seconds())
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
 	}
 
-	return map[string]any{
-		"power_meter":   normalizePowerMeter(dim, energy),
-		"ambient_light": collectAmbientLight(),
-		"thermal":       collectThermal(),
-		"display":       collectDisplayHardware(),
-		"button": map[string]any{
-			"pressed":               pressed,
-			"last_gesture":          lastGesture,
-			"last_duration_ms":      int64(lastDur),
-			"press_count":           int64(pressCount) + int64(localPressCount),
-			"last_gesture_time":     timeStr,
-			"last_gesture_epoch_ms": epochMs,
-			"last_gesture_sec_ago":  secAgo,
-		},
-		"system": collectSystemMetrics(),
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch := make(chan sseEvent, 32)
+	s.mu.Lock()
+	s.clients[ch] = struct{}{}
+	s.mu.Unlock()
+	s.sseActive.Add(1)
+	defer func() {
+		s.sseActive.Add(-1)
+		s.mu.Lock()
+		delete(s.clients, ch)
+		s.mu.Unlock()
+	}()
+
+	_ = s.writeSSE(w, flusher, "state", s.collectState())
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-ch:
+			if err := s.writeSSEBytes(w, flusher, ev.Event, ev.Data); err != nil {
+				return
+			}
+		case <-ticker.C:
+			if _, err := fmt.Fprintf(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
 	}
 }
 
-// handleMetrics exposes Prometheus text-format metrics for Grafana Alloy / Prometheus scraping.
+func (s *Server) writeSSE(w http.ResponseWriter, flusher http.Flusher, event string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return s.writeSSEBytes(w, flusher, event, b)
+}
+
+func (s *Server) writeSSEBytes(w http.ResponseWriter, flusher http.Flusher, event string, b []byte) error {
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, string(b)); err != nil {
+		return err
+	}
+	flusher.Flush()
+	return nil
+}
+
+func (s *Server) handleDimmer(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		writeJSON(w, http.StatusOK, s.dev.GetDimmer())
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		s.applyDimmerControl(w, r)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleDimmerAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodPut {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	s.applyDimmerControl(w, r)
+}
+
+func (s *Server) applyDimmerControl(w http.ResponseWriter, r *http.Request) {
+	if s.dev == nil {
+		writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+		return
+	}
+	var req struct {
+		Action        string  `json:"action"`
+		Value         *uint32 `json:"value"`
+		State         string  `json:"state"`
+		Powered       *bool   `json:"powered"`
+		Brightness    *uint32 `json:"brightness"`
+		BrightnessPct *uint32 `json:"brightness_pct"`
+		Delta         *int32  `json:"delta"`
+		Mode          string  `json:"mode"`
+		Curve         string  `json:"curve"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+
+	if req.Action != "" {
+		res, err := s.dev.ExecuteDimmerAction(req.Action, req.Value, req.Delta, req.Mode, req.Curve)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dimmer": res})
+		return
+	}
+
+	ctrl := device.DimmerControl{
+		State:         req.State,
+		Powered:       req.Powered,
+		Brightness:    req.Brightness,
+		BrightnessPct: req.BrightnessPct,
+		Delta:         req.Delta,
+		Mode:          req.Mode,
+		Curve:         req.Curve,
+	}
+	res, err := s.dev.SetDimmer(ctrl)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dimmer": res})
+}
+
+func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		writeJSON(w, http.StatusOK, s.dev.GetDisplay())
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		if s.dev == nil {
+			writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+			return
+		}
+		var req struct {
+			State            string  `json:"state"`
+			Brightness       *uint32 `json:"brightness"`
+			BrightnessPct    *uint32 `json:"brightness_pct"`
+			AutoBrightness   *bool   `json:"auto_brightness"`
+			NightModeEnabled *bool   `json:"night_mode_enabled"`
+			NightStart       string  `json:"night_start"`
+			NightEnd         string  `json:"night_end"`
+			NightBrightness  *int    `json:"night_brightness"`
+			ScreenCommand    string  `json:"screen_command"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+
+		ctrl := device.DisplayControl{
+			State:            req.State,
+			Brightness:       req.Brightness,
+			BrightnessPct:    req.BrightnessPct,
+			AutoBrightness:   req.AutoBrightness,
+			NightModeEnabled: req.NightModeEnabled,
+			NightStart:       req.NightStart,
+			NightEnd:         req.NightEnd,
+			NightBrightness:  req.NightBrightness,
+			ScreenCommand:    req.ScreenCommand,
+		}
+		res, err := s.dev.SetDisplay(ctrl)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "display": res})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleButton(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	btn := s.dev.GetButton()
+	if cfg, ok := s.dev.GetConfigNamespace("button"); ok {
+		btn["config"] = cfg
+	}
+	writeJSON(w, http.StatusOK, btn)
+}
+
+func (s *Server) handleConfigRoot(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.dev.GetConfig())
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	trimmed := strings.TrimPrefix(r.URL.Path, "/api/config/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			writeJSON(w, http.StatusOK, s.dev.GetConfig())
+			return
+		}
+		writeError(w, http.StatusBadRequest, "missing configuration namespace")
+		return
+	}
+	if s.dev == nil {
+		writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+		return
+	}
+	ns := parts[0]
+
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		vals, ok := s.dev.GetConfigNamespace(ns)
+		if !ok {
+			writeError(w, http.StatusNotFound, "namespace not found: "+ns)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"namespace": ns,
+			"settings":  vals,
+		})
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		if len(parts) == 2 && parts[1] == "reset" {
+			if err := s.dev.ResetConfigNamespace(ns); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			vals, _ := s.dev.GetConfigNamespace(ns)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "namespace": ns, "settings": vals})
+			return
+		}
+
+		var values map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&values); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON key-value map")
+			return
+		}
+
+		if err := s.dev.SetConfigNamespace(ns, values); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		vals, _ := s.dev.GetConfigNamespace(ns)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "namespace": ns, "settings": vals})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodPut {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Command string `json:"command"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.Command) == "" {
+		writeError(w, http.StatusBadRequest, "command required")
+		return
+	}
+	if err := s.dev.SendScreenCommand(req.Command); err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "command": req.Command})
+}
+
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -793,606 +941,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, buf.String())
-}
-
-func toFloat64(v any) (float64, bool) {
-	switch x := v.(type) {
-	case uint32:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	case int:
-		return float64(x), true
-	case int32:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case float64:
-		return x, true
-	default:
-		return 0, false
-	}
-}
-
-func (s *Server) fetchDimmerMap() map[string]any {
-	if s.conn == nil {
-		return map[string]any{}
-	}
-	var dimmerRaw map[string]dbus.Variant
-	if err := s.conn.Object(coordinator.BusName, coordinator.Path).
-		Call(coordinator.Iface+".GetState", 0).Store(&dimmerRaw); err == nil {
-		return formatDimmerEntity(variantsToMap(dimmerRaw))
-	} else if err := s.conn.Object(dimmerd.BusName, dimmerd.Path).
-		Call(dimmerd.Iface+".GetState", 0).Store(&dimmerRaw); err == nil {
-		return formatDimmerEntity(variantsToMap(dimmerRaw))
-	}
-	return map[string]any{}
-}
-
-func (s *Server) fetchButtonMap() map[string]any {
-	if s.conn == nil {
-		return map[string]any{}
-	}
-	var buttonRaw map[string]dbus.Variant
-	if err := s.conn.Object(buttond.BusName, buttond.Path).
-		Call(buttond.Iface+".GetState", 0).Store(&buttonRaw); err == nil {
-		return variantsToMap(buttonRaw)
-	}
-	return map[string]any{}
-}
-
-func (s *Server) fetchEnergyMap() map[string]any {
-	if s.conn != nil {
-		var energyRaw map[string]dbus.Variant
-		if err := s.conn.Object("org.mixpad.Energy", "/org/mixpad/Energy").
-			Call("org.mixpad.Energy.GetState", 0).Store(&energyRaw); err == nil {
-			return variantsToMap(energyRaw)
-		}
-	}
-	// Fallback to reading /userdata/cfg/energy.json directly
-	if b, err := os.ReadFile("/userdata/cfg/energy.json"); err == nil {
-		var rec struct {
-			Date              string  `json:"date"`
-			EnergyTodayWh     float64 `json:"energy_today_wh"`
-			EnergyYesterdayWh float64 `json:"energy_yesterday_wh"`
-			EnergyTotalKWh    float64 `json:"energy_total_kwh"`
-		}
-		if err := json.Unmarshal(b, &rec); err == nil {
-			return map[string]any{
-				"EnergyTodayKwh":     roundFloat(rec.EnergyTodayWh/1000.0, 3),
-				"EnergyTodayWh":      roundFloat(rec.EnergyTodayWh, 1),
-				"EnergyYesterdayKwh": roundFloat(rec.EnergyYesterdayWh/1000.0, 3),
-				"EnergyTotalKwh":     roundFloat(rec.EnergyTotalKWh, 3),
-			}
-		}
-	}
-	return map[string]any{}
-}
-
-func (s *Server) fetchAllConfig() map[string]map[string]string {
-	if s.conn == nil {
-		return map[string]map[string]string{}
-	}
-	var allCfg map[string]map[string]string
-	if err := s.conn.Object(configd.BusName, configd.Path).
-		Call(configd.Iface+".GetAllNamespaces", 0).Store(&allCfg); err == nil {
-		return allCfg
-	}
-	return map[string]map[string]string{}
-}
-
-func (s *Server) collectDisplayEntity(dispCfg map[string]string) map[string]any {
-	hw := collectDisplayHardware()
-	if dispCfg == nil && s.conn != nil {
-		dispCfg, _ = configd.FetchNamespaceConn(s.conn, "display")
-	}
-	if dispCfg != nil {
-		hw["auto_brightness"] = dispCfg["auto_brightness"] == "true"
-		hw["night_mode_enabled"] = dispCfg["night_mode_enabled"] == "true"
-		hw["night_start"] = dispCfg["night_start"]
-		hw["night_end"] = dispCfg["night_end"]
-		if nb, err := strconv.Atoi(dispCfg["night_brightness"]); err == nil {
-			hw["night_brightness"] = nb
-		}
-		if cb, err := strconv.Atoi(dispCfg["brightness"]); err == nil {
-			hw["configured_brightness"] = cb
-		}
-	}
-	return hw
-}
-
-func (s *Server) collectState() map[string]any {
-	dim := s.fetchDimmerMap()
-	btn := s.fetchButtonMap()
-	energy := s.fetchEnergyMap()
-	allCfg := s.fetchAllConfig()
-	sensors := s.buildSensorsMap(dim, btn, energy)
-	disp := s.collectDisplayEntity(allCfg["display"])
-
-	return map[string]any{
-		"dimmer":  dim,
-		"button":  btn,
-		"display": disp,
-		"sensors": sensors,
-		"config":  allCfg,
-		"system":  sensors["system"],
-	}
-}
-
-func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	writeJSON(w, http.StatusOK, s.collectState())
-}
-
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-
-	ch := make(chan sseEvent, 32)
-	s.mu.Lock()
-	s.clients[ch] = struct{}{}
-	s.mu.Unlock()
-	s.sseActive.Add(1)
-	defer func() {
-		s.sseActive.Add(-1)
-		s.mu.Lock()
-		delete(s.clients, ch)
-		s.mu.Unlock()
-	}()
-
-	if b, err := json.Marshal(s.collectState()); err == nil {
-		_, _ = fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
-		flusher.Flush()
-	}
-
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case ev := <-ch:
-			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Event, ev.Data)
-			flusher.Flush()
-		case <-ticker.C:
-			sensors := s.collectSensors()
-			if b, err := json.Marshal(sensors); err == nil {
-				_, _ = fmt.Fprintf(w, "event: sensors\ndata: %s\n\n", b)
-				flusher.Flush()
-			}
-			if b, err := json.Marshal(map[string]any{"system": sensors["system"], "sensors": sensors}); err == nil {
-				_, _ = fmt.Fprintf(w, "event: state\ndata: %s\n\n", b)
-				flusher.Flush()
-			}
-		}
-	}
-}
-
-type dimmerControlRequest struct {
-	Action        string  `json:"action"`
-	State         string  `json:"state"`          // Home Assistant style: "ON" | "OFF" | "TOGGLE"
-	Powered       *bool   `json:"powered"`        // Boolean style: true | false
-	Value         *uint32 `json:"value"`          // Action style brightness (0..100)
-	Brightness    *uint32 `json:"brightness"`     // Declarative brightness (0..100)
-	Brightness255 *uint32 `json:"brightness_255"` // Home Assistant 0..255 brightness scale
-	Delta         *int32  `json:"delta"`
-	Mode          string  `json:"mode"`
-	Curve         string  `json:"curve"`
-}
-
-// handleDimmer supports GET /api/dimmer (retrieve dimmer + power telemetry)
-// and POST/PUT /api/dimmer (control dimmer using either Home Assistant light JSON or action JSON).
-func (s *Server) handleDimmer(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet, http.MethodHead:
-		dim := s.fetchDimmerMap()
-		dim["power_meter"] = normalizePowerMeter(dim, s.fetchEnergyMap())
-		writeJSON(w, http.StatusOK, dim)
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
-		s.applyDimmerControl(w, r)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-
-func (s *Server) handleDimmerAction(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost && r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	s.applyDimmerControl(w, r)
-}
-
-func (s *Server) applyDimmerControl(w http.ResponseWriter, r *http.Request) {
-	if s.conn == nil {
-		writeError(w, http.StatusServiceUnavailable, "dbus unavailable")
-		return
-	}
-	var req dimmerControlRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON payload")
-		return
-	}
-
-	obj := s.conn.Object(coordinator.BusName, coordinator.Path)
-
-	// 1. Explicit action style: {"action": "on"|"off"|"toggle"|"brightness"|"step"|"mode"|"curve"|"reset_chip", ...}
-	if req.Action != "" {
-		var call *dbus.Call
-		switch strings.ToLower(req.Action) {
-		case "on", "turn_on":
-			call = obj.Call(coordinator.Iface+".TurnOn", 0)
-		case "off", "turn_off":
-			call = obj.Call(coordinator.Iface+".TurnOff", 0)
-		case "toggle":
-			call = obj.Call(coordinator.Iface+".Toggle", 0)
-		case "brightness", "set_brightness":
-			val := uint32(0)
-			if req.Value != nil {
-				val = *req.Value
-			} else if req.Brightness != nil {
-				val = *req.Brightness
-			}
-			call = obj.Call(coordinator.Iface+".SetBrightness", 0, val)
-		case "step", "step_brightness":
-			delta := int32(0)
-			if req.Delta != nil {
-				delta = *req.Delta
-			}
-			call = obj.Call(coordinator.Iface+".StepBrightness", 0, delta)
-		case "mode", "set_mode":
-			call = obj.Call(coordinator.Iface+".SetMode", 0, req.Mode)
-		case "curve", "set_curve":
-			call = obj.Call(coordinator.Iface+".SetCurve", 0, req.Curve)
-		case "reset_chip":
-			call = obj.Call(coordinator.Iface+".ResetChip", 0)
-		default:
-			writeError(w, http.StatusBadRequest, "unknown dimmer action: "+req.Action)
-			return
-		}
-		if call.Err != nil {
-			writeError(w, http.StatusBadRequest, call.Err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dimmer": s.fetchDimmerMap()})
-		return
-	}
-
-	// 2. Declarative / Home Assistant light entity style:
-	// {"state": "ON"|"OFF"|"TOGGLE", "brightness": 75, "brightness_255": 191, "mode": "dimmer", "curve": "logarithmic"}
-	if req.Mode != "" {
-		if call := obj.Call(coordinator.Iface+".SetMode", 0, req.Mode); call.Err != nil {
-			writeError(w, http.StatusBadRequest, call.Err.Error())
-			return
-		}
-	}
-	if req.Curve != "" {
-		if call := obj.Call(coordinator.Iface+".SetCurve", 0, req.Curve); call.Err != nil {
-			writeError(w, http.StatusBadRequest, call.Err.Error())
-			return
-		}
-	}
-
-	var targetPct *uint32
-	if req.Brightness != nil {
-		v := *req.Brightness
-		if v > 100 {
-			v = 100
-		}
-		targetPct = &v
-	} else if req.Brightness255 != nil {
-		v255 := *req.Brightness255
-		if v255 > 255 {
-			v255 = 255
-		}
-		pct := uint32(math.Round(float64(v255) * 100.0 / 255.0))
-		targetPct = &pct
-	} else if req.Value != nil {
-		v := *req.Value
-		if v > 100 {
-			v = 100
-		}
-		targetPct = &v
-	}
-
-	stateUpper := strings.ToUpper(strings.TrimSpace(req.State))
-	if req.Powered != nil {
-		if *req.Powered {
-			stateUpper = "ON"
-		} else {
-			stateUpper = "OFF"
-		}
-	}
-
-	switch stateUpper {
-	case "OFF":
-		if call := obj.Call(coordinator.Iface+".TurnOff", 0); call.Err != nil {
-			writeError(w, http.StatusBadRequest, call.Err.Error())
-			return
-		}
-	case "TOGGLE":
-		if call := obj.Call(coordinator.Iface+".Toggle", 0); call.Err != nil {
-			writeError(w, http.StatusBadRequest, call.Err.Error())
-			return
-		}
-	case "ON":
-		if targetPct != nil {
-			if call := obj.Call(coordinator.Iface+".SetBrightness", 0, *targetPct); call.Err != nil {
-				writeError(w, http.StatusBadRequest, call.Err.Error())
-				return
-			}
-		} else {
-			if call := obj.Call(coordinator.Iface+".TurnOn", 0); call.Err != nil {
-				writeError(w, http.StatusBadRequest, call.Err.Error())
-				return
-			}
-		}
-	default:
-		if targetPct != nil {
-			if call := obj.Call(coordinator.Iface+".SetBrightness", 0, *targetPct); call.Err != nil {
-				writeError(w, http.StatusBadRequest, call.Err.Error())
-				return
-			}
-		} else if req.Delta != nil {
-			if call := obj.Call(coordinator.Iface+".StepBrightness", 0, *req.Delta); call.Err != nil {
-				writeError(w, http.StatusBadRequest, call.Err.Error())
-				return
-			}
-		} else if req.Mode == "" && req.Curve == "" {
-			writeError(w, http.StatusBadRequest, "no dimmer action or state specified")
-			return
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dimmer": s.fetchDimmerMap()})
-}
-
-// handleDisplay supports GET /api/display and POST/PUT /api/display to read or control
-// the LCD BCT3220 backlight and display settings.
-func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet, http.MethodHead:
-		writeJSON(w, http.StatusOK, s.collectDisplayEntity(nil))
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
-		var req struct {
-			State            string  `json:"state"` // "ON" | "OFF"
-			Brightness       *uint32 `json:"brightness"`     // 0..255 (HA light brightness standard) or 0..100
-			BrightnessPct    *uint32 `json:"brightness_pct"` // 0..100 percentage
-			AutoBrightness   *bool   `json:"auto_brightness"`
-			NightModeEnabled *bool   `json:"night_mode_enabled"`
-			NightStart       string  `json:"night_start"`
-			NightEnd         string  `json:"night_end"`
-			NightBrightness  *uint32 `json:"night_brightness"`
-			ScreenCommand    string  `json:"screen_command"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON payload")
-			return
-		}
-
-		updates := map[string]string{}
-		stateUpper := strings.ToUpper(strings.TrimSpace(req.State))
-
-		if req.BrightnessPct != nil {
-			v := *req.BrightnessPct
-			if v > 100 {
-				v = 100
-			}
-			updates["brightness"] = strconv.FormatUint(uint64(v), 10)
-		} else if req.Brightness != nil {
-			v := *req.Brightness
-			var pct uint32
-			if v > 100 {
-				if v > 255 {
-					v = 255
-				}
-				pct = uint32(math.Round(float64(v) * 100.0 / 255.0))
-			} else {
-				pct = v
-			}
-			updates["brightness"] = strconv.FormatUint(uint64(pct), 10)
-		} else if stateUpper == "OFF" {
-			updates["brightness"] = "0"
-		} else if stateUpper == "ON" {
-			hw := collectDisplayHardware()
-			if curPct, _ := toFloat64(hw["brightness_pct"]); curPct == 0 {
-				updates["brightness"] = "80"
-			}
-		}
-
-		if req.AutoBrightness != nil {
-			updates["auto_brightness"] = strconv.FormatBool(*req.AutoBrightness)
-		}
-		if req.NightModeEnabled != nil {
-			updates["night_mode_enabled"] = strconv.FormatBool(*req.NightModeEnabled)
-		}
-		if req.NightStart != "" {
-			updates["night_start"] = req.NightStart
-		}
-		if req.NightEnd != "" {
-			updates["night_end"] = req.NightEnd
-		}
-		if req.NightBrightness != nil {
-			updates["night_brightness"] = strconv.FormatUint(uint64(*req.NightBrightness), 10)
-		}
-
-		if len(updates) > 0 && s.conn != nil {
-			var ok bool
-			obj := s.conn.Object(configd.BusName, configd.Path)
-			if err := obj.Call(configd.Iface+".Set", 0, "display", updates).Store(&ok); err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-		}
-
-		var screenResp string
-		if strings.TrimSpace(req.ScreenCommand) != "" {
-			resp, err := s.sendScreenCommand(req.ScreenCommand)
-			if err != nil {
-				writeError(w, http.StatusServiceUnavailable, err.Error())
-				return
-			}
-			screenResp = resp
-		}
-
-		res := map[string]any{
-			"ok":      true,
-			"display": s.collectDisplayEntity(nil),
-		}
-		if screenResp != "" {
-			res["screen_response"] = screenResp
-		}
-		writeJSON(w, http.StatusOK, res)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-
-// handleButton returns physical button state and gesture timing settings.
-func (s *Server) handleButton(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	btn := s.fetchButtonMap()
-	if s.conn != nil {
-		if cfg, ok := configd.FetchNamespaceConn(s.conn, "button"); ok {
-			btn["config"] = cfg
-		}
-	}
-	writeJSON(w, http.StatusOK, btn)
-}
-
-// handleConfigRoot returns all configuration namespaces on GET /api/config.
-func (s *Server) handleConfigRoot(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	writeJSON(w, http.StatusOK, s.fetchAllConfig())
-}
-
-// handleConfig supports GET /api/config/<ns>, POST/PUT /api/config/<ns>, and POST /api/config/<ns>/reset.
-func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
-	trimmed := strings.TrimPrefix(r.URL.Path, "/api/config/")
-	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
-	if len(parts) == 0 || parts[0] == "" {
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			writeJSON(w, http.StatusOK, s.fetchAllConfig())
-			return
-		}
-		writeError(w, http.StatusBadRequest, "missing configuration namespace")
-		return
-	}
-	if s.conn == nil {
-		writeError(w, http.StatusServiceUnavailable, "dbus unavailable")
-		return
-	}
-	ns := parts[0]
-	obj := s.conn.Object(configd.BusName, configd.Path)
-
-	switch r.Method {
-	case http.MethodGet, http.MethodHead:
-		var vals map[string]string
-		if err := obj.Call(configd.Iface+".GetNamespace", 0, ns).Store(&vals); err != nil {
-			writeError(w, http.StatusNotFound, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"namespace": ns,
-			"settings":  vals,
-		})
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
-		if len(parts) == 2 && parts[1] == "reset" {
-			var ok bool
-			if err := obj.Call(configd.Iface+".ResetNamespace", 0, ns).Store(&ok); err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			vals, _ := configd.FetchNamespaceConn(s.conn, ns)
-			writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "namespace": ns, "settings": vals})
-			return
-		}
-
-		var values map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&values); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON key-value map")
-			return
-		}
-
-		var ok bool
-		if err := obj.Call(configd.Iface+".Set", 0, ns, values).Store(&ok); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		vals, _ := configd.FetchNamespaceConn(s.conn, ns)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "namespace": ns, "settings": vals})
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-
-func (s *Server) sendScreenCommand(cmd string) (string, error) {
-	conn, err := net.DialTimeout("unix", s.o.ScreenSock, 2*time.Second)
-	if err != nil {
-		return "", fmt.Errorf("screen orchestrator unavailable: %w", err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-	if _, err := fmt.Fprintf(conn, "%s\n", strings.TrimSpace(cmd)); err != nil {
-		return "", err
-	}
-	buf := make([]byte, 256)
-	n, _ := conn.Read(buf)
-	return strings.TrimSpace(string(buf[:n])), nil
-}
-
-func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost && r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	var req struct {
-		Command string `json:"command"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Command) == "" {
-		writeError(w, http.StatusBadRequest, "missing screen command")
-		return
-	}
-
-	resp, err := s.sendScreenCommand(req.Command)
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"response": resp,
-	})
-}
-
-// LogEntry represents a parsed syslog line from /var/log/messages.
-type LogEntry struct {
-	Timestamp string `json:"timestamp"`
-	Hostname  string `json:"hostname"`
-	Facility  string `json:"facility"`
-	Severity  string `json:"severity"`
-	Tag       string `json:"tag"`
-	PID       string `json:"pid,omitempty"`
-	Message   string `json:"message"`
+	_, _ = w.Write([]byte(buf.String()))
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -1455,8 +1004,6 @@ func readLastLogEntries(path string, limit int) []LogEntry {
 	return out
 }
 
-// parseSyslogLine parses BusyBox syslogd lines of the form:
-// "Nov  8 14:14:25 mixpad-d1 daemon.notice mixpad_configd[6405]: on system bus as org.mixpad.Config"
 func parseSyslogLine(line string) LogEntry {
 	fields := strings.Fields(line)
 	if len(fields) < 5 || len(line) < 16 {
@@ -1503,14 +1050,6 @@ func parseSyslogLine(line string) LogEntry {
 	}
 }
 
-func variantsToMap(in map[string]dbus.Variant) map[string]any {
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		out[k] = v.Value()
-	}
-	return out
-}
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -1519,4 +1058,25 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
+}
+
+func toFloat64(v any) (float64, bool) {
+	switch x := v.(type) {
+	case uint32:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case int32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	default:
+		return 0, false
+	}
 }

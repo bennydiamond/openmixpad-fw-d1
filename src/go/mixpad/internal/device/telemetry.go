@@ -1,0 +1,586 @@
+package device
+
+import (
+	"math"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+var (
+	lightSensorPaths = []string{
+		"/sys/class/sensor_class/light_value",
+		"/sys/sensor_class/light_value",
+	}
+	backlightDir = "/sys/class/backlight/backlight"
+)
+
+// roundFloat rounds a float64 to the specified number of decimal places.
+func roundFloat(val float64, decimals int) float64 {
+	pow := math.Pow(10, float64(decimals))
+	return math.Round(val*pow) / pow
+}
+
+// readALS reads the ambient light level from the STK3311 driver sysfs node.
+func readALS() map[string]any {
+	var rawStr string
+	for _, p := range lightSensorPaths {
+		if b, err := os.ReadFile(p); err == nil {
+			rawStr = strings.TrimSpace(string(b))
+			break
+		}
+	}
+	if rawStr == "" {
+		return map[string]any{"available": false}
+	}
+	rawVal, err := strconv.ParseFloat(rawStr, 64)
+	if err != nil {
+		return map[string]any{"available": false, "raw": rawStr}
+	}
+
+	lux := roundFloat(rawVal*0.1, 1)
+	cat := "normal"
+	switch {
+	case rawVal < 10:
+		cat = "pitch_dark"
+	case rawVal < 50:
+		cat = "dim"
+	case rawVal < 300:
+		cat = "indoor"
+	case rawVal < 1000:
+		cat = "bright"
+	default:
+		cat = "very_bright"
+	}
+	return map[string]any{
+		"available":       true,
+		"illuminance_lux": lux,
+		"raw_adc":         int64(rawVal),
+		"category":        cat,
+		"unit":            "lx",
+	}
+}
+
+// readThermal reads the SoC temperature from sysfs thermal zones.
+func readThermal() map[string]any {
+	var socTemp float64
+	var found bool
+	if matches, err := filepath.Glob("/sys/class/thermal/thermal_zone*/temp"); err == nil {
+		for _, m := range matches {
+			if b, err := os.ReadFile(m); err == nil {
+				if t, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64); err == nil {
+					socTemp = roundFloat(t/1000.0, 1)
+					found = true
+					break
+				}
+			}
+		}
+	}
+	if !found {
+		return map[string]any{"available": false}
+	}
+	return map[string]any{
+		"soc_temp_c": socTemp,
+		"gpu_temp_c": socTemp,
+		"unit":       "°C",
+	}
+}
+
+// readWiFiStats reads the current Wi-Fi link parameters.
+// Uses wpa_cli -i wlan0 signal_poll for true RF values, falling back to /proc/net/wireless.
+func readWiFiStats() (rssiDbm int, qualityPct int, speedMbps int) {
+	qualityPct = 100
+	rssiDbm = -50
+	speedMbps = 0
+
+	out, err := exec.Command("wpa_cli", "-i", "wlan0", "signal_poll").Output()
+	if err == nil && len(out) > 0 {
+		var foundRSSI bool
+		for _, line := range strings.Split(string(out), "\n") {
+			parts := strings.SplitN(line, "=", 2)
+			if len(parts) == 2 {
+				k := strings.TrimSpace(parts[0])
+				v := strings.TrimSpace(parts[1])
+				switch k {
+				case "RSSI":
+					if val, err := strconv.Atoi(v); err == nil {
+						rssiDbm = val
+						foundRSSI = true
+					}
+				case "LINKSPEED":
+					if val, err := strconv.Atoi(v); err == nil {
+						speedMbps = val
+					}
+				}
+			}
+		}
+		if foundRSSI {
+			switch {
+			case rssiDbm <= -100:
+				qualityPct = 0
+			case rssiDbm >= -50:
+				qualityPct = 100
+			default:
+				qualityPct = 2 * (rssiDbm + 100)
+			}
+			return rssiDbm, qualityPct, speedMbps
+		}
+	}
+
+	b, err := os.ReadFile("/proc/net/wireless")
+	if err != nil {
+		return rssiDbm, qualityPct, speedMbps
+	}
+	lines := strings.Split(string(b), "\n")
+	for _, l := range lines {
+		if strings.Contains(l, "wlan0:") {
+			fields := strings.Fields(l)
+			if len(fields) >= 4 {
+				qualStr := strings.TrimSuffix(fields[2], ".")
+				levelStr := strings.TrimSuffix(fields[3], ".")
+				if q, err := strconv.ParseFloat(qualStr, 64); err == nil {
+					qualityPct = int(math.Round(q))
+				}
+				if lvl, err := strconv.ParseFloat(levelStr, 64); err == nil {
+					if lvl > 0 && lvl <= 100 {
+						rssiDbm = int(math.Round(lvl/2.0)) - 100
+					} else {
+						rssiDbm = int(math.Round(lvl))
+					}
+				}
+			}
+			break
+		}
+	}
+	return rssiDbm, qualityPct, speedMbps
+}
+
+// readNetworkInterfaces returns the active IP and MAC address of wlan0 or default interface.
+func readNetworkInterfaces() (ip string, mac string) {
+	ip = "127.0.0.1"
+	mac = ""
+	if iface, err := net.InterfaceByName("wlan0"); err == nil {
+		mac = iface.HardwareAddr.String()
+		if addrs, err := iface.Addrs(); err == nil {
+			for _, addr := range addrs {
+				if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
+					if ipnet.IP.To4() != nil {
+						ip = ipnet.IP.String()
+						break
+					}
+				}
+			}
+		}
+	}
+	return ip, strings.ToUpper(mac)
+}
+
+// CollectDisplayHardware reads current hardware backlight state directly.
+func CollectDisplayHardware() map[string]any {
+	curBrightness255 := uint32(204)
+	if b, err := os.ReadFile(backlightDir + "/brightness"); err == nil {
+		if val, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			curBrightness255 = uint32(val)
+		}
+	}
+	curPct := uint32(math.Round(float64(curBrightness255) * 100.0 / 255.0))
+	state := "ON"
+	if curBrightness255 == 0 {
+		state = "OFF"
+	}
+	return map[string]any{
+		"state":          state,
+		"brightness":     curBrightness255,
+		"brightness_pct": curPct,
+		"max_brightness": uint32(255),
+	}
+}
+
+// CollectStorageMetrics reads /proc/mounts to identify all writable (non-ro),
+// persistent physical block filesystems on the device (such as /userdata and /orb_data)
+// and queries statfs for capacity and available space.
+func CollectStorageMetrics() (map[string]any, []map[string]any) {
+	return collectStorageMetrics()
+}
+
+// CollectSystemMetrics returns overall system health, storage, and wireless telemetry.
+func CollectSystemMetrics() map[string]any {
+	return collectSystemMetrics()
+}
+
+// NormalizePowerMeter converts PL7211 dimmer state values and org.mixpad.Energy
+// into a normalized power meter entity compliant with Home Assistant energy and sensor schemas.
+func NormalizePowerMeter(dim map[string]any, energy map[string]any) map[string]any {
+	return normalizePowerMeter(dim, energy)
+}
+
+// FormatDimmerEntity formats the dimmer state with Home Assistant friendly fields.
+func FormatDimmerEntity(dim map[string]any) map[string]any {
+	return formatDimmerEntity(dim)
+}
+
+// FormatDisplayEntity formats the BCT3220 display and backlight settings for Home Assistant.
+func FormatDisplayEntity(disp map[string]any) map[string]any {
+	return formatDisplayEntity(disp)
+}
+
+func collectStorageMetrics() (map[string]any, []map[string]any) {
+	mounts := []map[string]any{}
+	b, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return map[string]any{}, mounts
+	}
+
+	seen := map[string]bool{}
+	var userdataTotalMB, userdataAvailMB, userdataUsedMB int64
+	var userdataUsedPct float64
+
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		dev, target, fstype, opts := fields[0], fields[1], fields[2], fields[3]
+
+		// Only inspect physical block devices
+		if !strings.HasPrefix(dev, "/dev/") {
+			continue
+		}
+
+		// Skip pseudo/virtual and tmp filesystems
+		switch fstype {
+		case "tmpfs", "devtmpfs", "proc", "sysfs", "debugfs", "pstore", "cgroup",
+			"configfs", "functionfs", "squashfs", "overlay", "overlayfs", "devpts", "tracefs":
+			continue
+		}
+		// Skip /tmp, /dev, /run, /root, /sys, /proc
+		if strings.HasPrefix(target, "/tmp") || strings.HasPrefix(target, "/dev") ||
+			strings.HasPrefix(target, "/run") || strings.HasPrefix(target, "/sys") ||
+			strings.HasPrefix(target, "/proc") || target == "/rom" {
+			continue
+		}
+		// Skip read-only mounts
+		optList := strings.Split(opts, ",")
+		isRO := false
+		for _, o := range optList {
+			if o == "ro" {
+				isRO = true
+				break
+			}
+		}
+		if isRO {
+			continue
+		}
+		// Skip if target is a file rather than directory (e.g. bind mounts)
+		if fi, err := os.Stat(target); err != nil || !fi.IsDir() {
+			continue
+		}
+		if seen[target] {
+			continue
+		}
+		seen[target] = true
+
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(target, &st); err != nil {
+			continue
+		}
+		bsize := uint64(st.Bsize)
+		totalMB := int64((st.Blocks * bsize) / (1024 * 1024))
+		if totalMB <= 0 {
+			continue
+		}
+		availMB := int64((st.Bavail * bsize) / (1024 * 1024))
+		freeMB := int64((st.Bfree * bsize) / (1024 * 1024))
+		usedMB := totalMB - freeMB
+		if usedMB < 0 {
+			usedMB = 0
+		}
+		var usedPct float64
+		if totalMB > 0 {
+			usedPct = roundFloat(float64(usedMB)*100.0/float64(totalMB), 1)
+		}
+
+		item := map[string]any{
+			"mount":      target,
+			"filesystem": dev,
+			"fstype":     fstype,
+			"total_mb":   totalMB,
+			"avail_mb":   availMB,
+			"used_mb":    usedMB,
+			"used_pct":   usedPct,
+		}
+		mounts = append(mounts, item)
+
+		if target == "/userdata" {
+			userdataTotalMB = totalMB
+			userdataAvailMB = availMB
+			userdataUsedMB = usedMB
+			userdataUsedPct = usedPct
+		}
+	}
+
+	summary := map[string]any{
+		"disk_total_mb": userdataTotalMB,
+		"disk_avail_mb": userdataAvailMB,
+		"disk_used_mb":  userdataUsedMB,
+		"disk_used_pct": userdataUsedPct,
+	}
+	return summary, mounts
+}
+
+// collectSystemMetrics returns overall system health, storage, and wireless telemetry.
+func collectSystemMetrics() map[string]any {
+	var uptimeSec int64
+	if b, err := os.ReadFile("/proc/uptime"); err == nil {
+		fields := strings.Fields(string(b))
+		if len(fields) > 0 {
+			if up, err := strconv.ParseFloat(fields[0], 64); err == nil {
+				uptimeSec = int64(up)
+			}
+		}
+	}
+
+	var load1, load5 float64
+	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
+		fields := strings.Fields(string(b))
+		if len(fields) >= 2 {
+			load1, _ = strconv.ParseFloat(fields[0], 64)
+			load5, _ = strconv.ParseFloat(fields[1], 64)
+		}
+	}
+
+	var memTotal, memAvail int64
+	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
+		lines := strings.Split(string(b), "\n")
+		for _, l := range lines {
+			if strings.HasPrefix(l, "MemTotal:") {
+				fields := strings.Fields(l)
+				if len(fields) >= 2 {
+					memTotal, _ = strconv.ParseInt(fields[1], 10, 64)
+				}
+			} else if strings.HasPrefix(l, "MemAvailable:") {
+				fields := strings.Fields(l)
+				if len(fields) >= 2 {
+					memAvail, _ = strconv.ParseInt(fields[1], 10, 64)
+				}
+			}
+		}
+	}
+	memTotalMB := memTotal / 1024
+	memAvailMB := memAvail / 1024
+	memUsedPct := float64(0)
+	if memTotalMB > 0 {
+		memUsedPct = roundFloat(float64(memTotalMB-memAvailMB)*100.0/float64(memTotalMB), 1)
+	}
+
+	ip, mac := readNetworkInterfaces()
+	rssi, qual, speed := readWiFiStats()
+	hostname, _ := os.Hostname()
+	if hostname == "" {
+		hostname = "mixpad-d1"
+	}
+
+	cleanMac := strings.ToLower(strings.ReplaceAll(mac, ":", ""))
+	deviceID := "mixpad_d1_" + cleanMac
+	if cleanMac == "" {
+		deviceID = "mixpad_d1"
+	}
+
+	diskSummary, storageList := collectStorageMetrics()
+
+	out := map[string]any{
+		"hostname":             hostname,
+		"uptime_sec":           uptimeSec,
+		"load_avg_1m":          roundFloat(load1, 2),
+		"load_avg_5m":          roundFloat(load5, 2),
+		"mem_total_mb":         memTotalMB,
+		"mem_avail_mb":         memAvailMB,
+		"mem_used_pct":         memUsedPct,
+		"ip_addr":              ip,
+		"mac_addr":             mac,
+		"wifi_rssi_dbm":        rssi,
+		"wifi_signal_pct":      qual,
+		"wifi_link_quality":    qual,
+		"wifi_link_speed_mbps": speed,
+		"ssid":                 "my-wifi-iot",
+		"device_id":            deviceID,
+		"disk_total_mb":        diskSummary["disk_total_mb"],
+		"disk_avail_mb":        diskSummary["disk_avail_mb"],
+		"disk_used_mb":         diskSummary["disk_used_mb"],
+		"disk_used_pct":        diskSummary["disk_used_pct"],
+		"storage":              storageList,
+	}
+	return out
+}
+
+// normalizePowerMeter converts PL7211 dimmer state values and org.mixpad.Energy
+// into a normalized power meter entity compliant with Home Assistant energy and sensor schemas.
+func normalizePowerMeter(dim map[string]any, energy map[string]any) map[string]any {
+	v, _ := toFloat64(dim["VoltageRms"])
+	p, _ := toFloat64(dim["PowerWatts"])
+	step, _ := toFloat64(dim["RawConductionStep"])
+	relay, _ := dim["RelayClosed"].(bool)
+	alarm, _ := toFloat64(dim["AlarmRaw"])
+	alarmStatus, _ := dim["AlarmStatus"].(string)
+	dspRunning, _ := dim["DspRunning"].(bool)
+	dspVersion, _ := dim["DspVersion"].(string)
+	faultActive, _ := dim["FaultActive"].(bool)
+
+	condPct := roundFloat((step/1024.0)*100.0, 1)
+	if condPct > 100.0 {
+		condPct = 100.0
+	}
+
+	var estCurrent float64
+	if v > 0 && p > 0 {
+		estCurrent = roundFloat(p/v, 3)
+	}
+
+	apparentPower := roundFloat(p, 1)
+	powerFactor := 1.0
+	reactivePower := 0.0
+
+	var todayWh, todayKWh, yesterdayKWh, totalKWh float64
+	if energy != nil {
+		todayWh, _ = toFloat64(energy["EnergyTodayWh"])
+		todayKWh, _ = toFloat64(energy["EnergyTodayKwh"])
+		yesterdayKWh, _ = toFloat64(energy["EnergyYesterdayKwh"])
+		totalKWh, _ = toFloat64(energy["EnergyTotalKwh"])
+	}
+	todayWh = roundFloat(todayWh, 1)
+	todayKWh = roundFloat(todayKWh, 3)
+	yesterdayKWh = roundFloat(yesterdayKWh, 3)
+	totalKWh = roundFloat(totalKWh, 3)
+
+	return map[string]any{
+		"voltage_v":             v,
+		"active_power_w":        p,
+		"apparent_power_va":     apparentPower,
+		"reactive_power_var":    reactivePower,
+		"power_factor":          powerFactor,
+		"estimated_current_a":   estCurrent,
+		"relay_closed":          relay,
+		"conduction_step":       int(step),
+		"conduction_pct":        condPct,
+		"alarm_raw":             int(alarm),
+		"alarm_status":          alarmStatus,
+		"dsp_running":           dspRunning,
+		"dsp_version":           dspVersion,
+		"fault_active":          faultActive,
+		"energy_today_kwh":      todayKWh,
+		"energy_yesterday_kwh":  yesterdayKWh,
+		"energy_total_kwh":      totalKWh,
+		"energy_today_wh":       todayWh,
+	}
+}
+
+// formatDimmerEntity formats the dimmer state with Home Assistant friendly fields
+// (state: "ON"|"OFF", powered: bool, brightness: 0..100, brightness_255: 0..255) alongside all native fields.
+func formatDimmerEntity(dim map[string]any) map[string]any {
+	out := make(map[string]any, len(dim)+8)
+	for k, v := range dim {
+		out[k] = v
+	}
+	powered, ok := dim["State"].(bool)
+	if !ok {
+		powered, _ = dim["Powered"].(bool)
+	}
+	brPct, _ := toFloat64(dim["Brightness"])
+	br255 := int(math.Round(brPct * 255.0 / 100.0))
+	stateStr := "OFF"
+	if powered {
+		stateStr = "ON"
+	}
+	out["state"] = stateStr
+	out["powered"] = powered
+	out["brightness"] = int(brPct)
+	out["brightness_255"] = br255
+	if mode, ok := dim["Mode"].(string); ok {
+		out["mode"] = mode
+	}
+	if curve, ok := dim["Curve"].(string); ok {
+		out["curve"] = curve
+	}
+	return out
+}
+
+// formatDisplayEntity formats the BCT3220 display and backlight settings for Home Assistant.
+func formatDisplayEntity(disp map[string]any) map[string]any {
+	out := make(map[string]any)
+	state := "ON"
+	if s, ok := disp["state"].(string); ok && strings.EqualFold(s, "OFF") {
+		state = "OFF"
+	}
+	out["state"] = state
+
+	br255 := uint32(204)
+	if b, ok := disp["brightness"].(uint32); ok {
+		br255 = b
+	} else if bf, ok := disp["brightness"].(float64); ok {
+		br255 = uint32(bf)
+	} else if bi, ok := disp["brightness"].(int); ok {
+		br255 = uint32(bi)
+	}
+	out["brightness"] = br255
+
+	brPct := uint32(math.Round(float64(br255) * 100.0 / 255.0))
+	if bp, ok := disp["brightness_pct"].(uint32); ok {
+		brPct = bp
+	} else if bpf, ok := disp["brightness_pct"].(float64); ok {
+		brPct = uint32(bpf)
+	} else if bpi, ok := disp["brightness_pct"].(int); ok {
+		brPct = uint32(bpi)
+	}
+	out["brightness_pct"] = brPct
+	out["max_brightness"] = uint32(255)
+
+	if ab, ok := disp["auto_brightness"].(bool); ok {
+		out["auto_brightness"] = ab
+	}
+	if nm, ok := disp["night_mode_enabled"].(bool); ok {
+		out["night_mode_enabled"] = nm
+	}
+	if nb, ok := disp["night_brightness"].(int); ok {
+		out["night_brightness"] = nb
+	}
+	if ns, ok := disp["night_start"].(string); ok {
+		out["night_start"] = ns
+	}
+	if ne, ok := disp["night_end"].(string); ok {
+		out["night_end"] = ne
+	}
+	if cb, ok := disp["configured_brightness"].(int); ok {
+		out["configured_brightness"] = cb
+	}
+	return out
+}
+
+func toFloat64(val any) (float64, bool) {
+	switch v := val.(type) {
+	case float64:
+		return v, true
+	case float32:
+		return float64(v), true
+	case int:
+		return float64(v), true
+	case int32:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case uint:
+		return float64(v), true
+	case uint32:
+		return float64(v), true
+	case uint64:
+		return float64(v), true
+	case string:
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f, true
+		}
+	}
+	return 0, false
+}

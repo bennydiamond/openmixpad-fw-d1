@@ -11,18 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
-	"mixpad/internal/configd"
-	"mixpad/internal/coordinator"
+	"mixpad/internal/device"
 )
 
 const (
@@ -362,226 +357,26 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) executeWSCommand(cmd wsCommand) (any, error) {
-	switch strings.ToLower(strings.TrimSpace(cmd.Cmd)) {
-	case "ping":
-		return map[string]any{"pong": time.Now().UnixMilli()}, nil
-
-	case "get_state", "state":
-		return s.collectState(), nil
-
-	case "get_sensors", "sensors":
-		return s.collectSensors(), nil
-
-	case "get_info", "info":
-		sys := collectSystemMetrics()
-		return sys, nil
-
-	case "dimmer":
-		if s.conn == nil {
-			return nil, errors.New("dbus unavailable")
-		}
-		obj := s.conn.Object(coordinator.BusName, coordinator.Path)
-		if cmd.Action != "" {
-			var call *dbus.Call
-			switch strings.ToLower(cmd.Action) {
-			case "on", "turn_on":
-				call = obj.Call(coordinator.Iface+".TurnOn", 0)
-			case "off", "turn_off":
-				call = obj.Call(coordinator.Iface+".TurnOff", 0)
-			case "toggle":
-				call = obj.Call(coordinator.Iface+".Toggle", 0)
-			case "brightness", "set_brightness":
-				val := uint32(0)
-				if cmd.Value != nil {
-					val = *cmd.Value
-				} else if cmd.Brightness != nil {
-					val = *cmd.Brightness
-				}
-				call = obj.Call(coordinator.Iface+".SetBrightness", 0, val)
-			case "step", "step_brightness":
-				delta := int32(0)
-				if cmd.Delta != nil {
-					delta = *cmd.Delta
-				}
-				call = obj.Call(coordinator.Iface+".StepBrightness", 0, delta)
-			case "mode", "set_mode":
-				call = obj.Call(coordinator.Iface+".SetMode", 0, cmd.Mode)
-			case "curve", "set_curve":
-				call = obj.Call(coordinator.Iface+".SetCurve", 0, cmd.Curve)
-			case "reset_chip":
-				call = obj.Call(coordinator.Iface+".ResetChip", 0)
-			default:
-				return nil, fmt.Errorf("unknown dimmer action %q", cmd.Action)
-			}
-			if call.Err != nil {
-				return nil, call.Err
-			}
-			return s.fetchDimmerMap(), nil
-		}
-
-		// Declarative HA style over WebSocket
-		if cmd.Mode != "" {
-			if call := obj.Call(coordinator.Iface+".SetMode", 0, cmd.Mode); call.Err != nil {
-				return nil, call.Err
-			}
-		}
-		if cmd.Curve != "" {
-			if call := obj.Call(coordinator.Iface+".SetCurve", 0, cmd.Curve); call.Err != nil {
-				return nil, call.Err
-			}
-		}
-		var targetPct *uint32
-		if cmd.Brightness != nil {
-			v := *cmd.Brightness
-			if v > 100 {
-				v = 100
-			}
-			targetPct = &v
-		} else if cmd.Brightness255 != nil {
-			v255 := *cmd.Brightness255
-			if v255 > 255 {
-				v255 = 255
-			}
-			pct := uint32(math.Round(float64(v255) * 100.0 / 255.0))
-			targetPct = &pct
-		} else if cmd.Value != nil {
-			v := *cmd.Value
-			if v > 100 {
-				v = 100
-			}
-			targetPct = &v
-		}
-
-		stateUpper := strings.ToUpper(strings.TrimSpace(cmd.State))
-		if cmd.Powered != nil {
-			if *cmd.Powered {
-				stateUpper = "ON"
-			} else {
-				stateUpper = "OFF"
-			}
-		}
-		switch stateUpper {
-		case "OFF":
-			if call := obj.Call(coordinator.Iface+".TurnOff", 0); call.Err != nil {
-				return nil, call.Err
-			}
-		case "TOGGLE":
-			if call := obj.Call(coordinator.Iface+".Toggle", 0); call.Err != nil {
-				return nil, call.Err
-			}
-		case "ON":
-			if targetPct != nil {
-				if call := obj.Call(coordinator.Iface+".SetBrightness", 0, *targetPct); call.Err != nil {
-					return nil, call.Err
-				}
-			} else {
-				if call := obj.Call(coordinator.Iface+".TurnOn", 0); call.Err != nil {
-					return nil, call.Err
-				}
-			}
-		default:
-			if targetPct != nil {
-				if call := obj.Call(coordinator.Iface+".SetBrightness", 0, *targetPct); call.Err != nil {
-					return nil, call.Err
-				}
-			}
-		}
-		return s.fetchDimmerMap(), nil
-
-	case "display":
-		if s.conn == nil {
-			return nil, errors.New("dbus unavailable")
-		}
-		updates := map[string]string{}
-		stateUpper := strings.ToUpper(strings.TrimSpace(cmd.State))
-		if cmd.BrightnessPct != nil {
-			v := *cmd.BrightnessPct
-			if v > 100 {
-				v = 100
-			}
-			updates["brightness"] = strconv.FormatUint(uint64(v), 10)
-		} else if cmd.Brightness != nil {
-			v := *cmd.Brightness
-			var pct uint32
-			if v > 100 {
-				if v > 255 {
-					v = 255
-				}
-				pct = uint32(math.Round(float64(v) * 100.0 / 255.0))
-			} else {
-				pct = v
-			}
-			updates["brightness"] = strconv.FormatUint(uint64(pct), 10)
-		} else if stateUpper == "OFF" {
-			updates["brightness"] = "0"
-		} else if stateUpper == "ON" {
-			hw := collectDisplayHardware()
-			if curPct, _ := toFloat64(hw["brightness_pct"]); curPct == 0 {
-				updates["brightness"] = "80"
-			}
-		}
-		if cmd.AutoBrightness != nil {
-			updates["auto_brightness"] = strconv.FormatBool(*cmd.AutoBrightness)
-		}
-		if cmd.NightModeEnabled != nil {
-			updates["night_mode_enabled"] = strconv.FormatBool(*cmd.NightModeEnabled)
-		}
-		if len(updates) > 0 {
-			var ok bool
-			obj := s.conn.Object(configd.BusName, configd.Path)
-			if err := obj.Call(configd.Iface+".Set", 0, "display", updates).Store(&ok); err != nil {
-				return nil, err
-			}
-		}
-		if cmd.Command != "" {
-			if _, err := s.sendScreenCommand(cmd.Command); err != nil {
-				return nil, err
-			}
-		}
-		return s.collectDisplayEntity(nil), nil
-
-	case "config.set", "config":
-		if s.conn == nil {
-			return nil, errors.New("dbus unavailable")
-		}
-		if cmd.Namespace == "" || len(cmd.Settings) == 0 {
-			return nil, errors.New("namespace and settings required")
-		}
-		var ok bool
-		obj := s.conn.Object(configd.BusName, configd.Path)
-		if err := obj.Call(configd.Iface+".Set", 0, cmd.Namespace, cmd.Settings).Store(&ok); err != nil {
-			return nil, err
-		}
-		vals, _ := configd.FetchNamespaceConn(s.conn, cmd.Namespace)
-		return map[string]any{"namespace": cmd.Namespace, "settings": vals}, nil
-
-	case "config.reset":
-		if s.conn == nil {
-			return nil, errors.New("dbus unavailable")
-		}
-		if cmd.Namespace == "" {
-			return nil, errors.New("namespace required")
-		}
-		var ok bool
-		obj := s.conn.Object(configd.BusName, configd.Path)
-		if err := obj.Call(configd.Iface+".ResetNamespace", 0, cmd.Namespace).Store(&ok); err != nil {
-			return nil, err
-		}
-		vals, _ := configd.FetchNamespaceConn(s.conn, cmd.Namespace)
-		return map[string]any{"namespace": cmd.Namespace, "settings": vals}, nil
-
-	case "screen":
-		if strings.TrimSpace(cmd.Command) == "" {
-			return nil, errors.New("command required")
-		}
-		resp, err := s.sendScreenCommand(cmd.Command)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"response": resp}, nil
-
-	default:
-		return nil, fmt.Errorf("unknown websocket cmd %q", cmd.Cmd)
+	if s.dev == nil {
+		return nil, errors.New("device unavailable")
 	}
+	devCmd := device.WSCommand{
+		ID:               cmd.ID,
+		Cmd:              cmd.Cmd,
+		Action:           cmd.Action,
+		State:            cmd.State,
+		Powered:          cmd.Powered,
+		Value:            cmd.Value,
+		Brightness:       cmd.Brightness,
+		BrightnessPct:    cmd.BrightnessPct,
+		Delta:            cmd.Delta,
+		Mode:             cmd.Mode,
+		Curve:            cmd.Curve,
+		Namespace:        cmd.Namespace,
+		Settings:         cmd.Settings,
+		Command:          cmd.Command,
+		AutoBrightness:   cmd.AutoBrightness,
+		NightModeEnabled: cmd.NightModeEnabled,
+	}
+	return s.dev.ExecuteWSCommand(devCmd)
 }
-

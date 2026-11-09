@@ -1,0 +1,180 @@
+package webd
+
+import (
+	"mixpad/internal/device"
+	"sync"
+)
+
+type mockDevice struct {
+	mu          sync.Mutex
+	subscribers map[chan device.Event]struct{}
+}
+
+func newMockDevice() *mockDevice {
+	return &mockDevice{
+		subscribers: make(map[chan device.Event]struct{}),
+	}
+}
+
+func (m *mockDevice) GetSensors() map[string]any {
+	return map[string]any{
+		"power_meter": map[string]any{
+			"voltage_v":            120.0,
+			"active_power_w":       42.0,
+			"energy_today_kwh":     0.142,
+			"energy_today_wh":      142.0,
+			"energy_yesterday_kwh": 0.310,
+			"energy_total_kwh":     12.450,
+			"power_factor":         1.0,
+			"relay_closed":         true,
+		},
+		"ambient_light": map[string]any{
+			"available":       true,
+			"illuminance_lux": 150.0,
+			"raw_adc":         1500,
+			"category":        "indoor",
+		},
+		"thermal": map[string]any{
+			"soc_temp_c": 50.0,
+			"gpu_temp_c": 50.0,
+			"unit":       "°C",
+		},
+		"display": map[string]any{
+			"state":          "ON",
+			"brightness":     uint32(204),
+			"brightness_pct": uint32(80),
+			"max_brightness": uint32(255),
+		},
+		"button": map[string]any{
+			"pressed":          false,
+			"last_gesture":     "single_click",
+			"last_duration_ms": 120,
+			"press_count":      1,
+		},
+		"system": collectSystemMetrics(),
+	}
+}
+
+func (m *mockDevice) GetState() map[string]any {
+	return map[string]any{
+		"dimmer": map[string]any{
+			"state":          "ON",
+			"brightness":     75,
+			"brightness_255": 191,
+			"mode":           "dimmer",
+			"curve":          "logarithmic",
+			"voltage_v":      120,
+			"power_w":        42,
+		},
+		"button":  m.GetButton(),
+		"display": m.GetDisplay(),
+		"sensors": m.GetSensors(),
+		"config":  m.GetConfig(),
+		"system":  collectSystemMetrics(),
+	}
+}
+
+func (m *mockDevice) GetInfo() map[string]any {
+	return collectSystemMetrics()
+}
+
+func (m *mockDevice) GetDimmer() map[string]any {
+	return map[string]any{
+		"state":          "ON",
+		"brightness":     75,
+		"brightness_255": 191,
+		"power_meter": map[string]any{
+			"voltage_v":      120.0,
+			"active_power_w": 42.0,
+		},
+	}
+}
+
+func (m *mockDevice) GetDisplay() map[string]any {
+	return map[string]any{
+		"state":          "ON",
+		"brightness":     uint32(204),
+		"brightness_pct": uint32(80),
+		"max_brightness": uint32(255),
+	}
+}
+
+func (m *mockDevice) GetButton() map[string]any {
+	return map[string]any{
+		"pressed":          false,
+		"last_gesture":     "none",
+		"last_duration_ms": 0,
+		"press_count":      0,
+	}
+}
+
+func (m *mockDevice) GetConfig() map[string]map[string]string {
+	return map[string]map[string]string{
+		"dimmer":  {"mode": "dimmer", "curve": "logarithmic"},
+		"display": {"brightness": "80", "auto_brightness": "true"},
+	}
+}
+
+func (m *mockDevice) GetConfigNamespace(ns string) (map[string]string, bool) {
+	cfgs := m.GetConfig()
+	val, ok := cfgs[ns]
+	return val, ok
+}
+
+func (m *mockDevice) SetDimmer(ctrl device.DimmerControl) (map[string]any, error) {
+	return m.GetDimmer(), nil
+}
+
+func (m *mockDevice) ExecuteDimmerAction(action string, val *uint32, delta *int32, mode, curve string) (map[string]any, error) {
+	return m.GetDimmer(), nil
+}
+
+func (m *mockDevice) SetDisplay(ctrl device.DisplayControl) (map[string]any, error) {
+	return m.GetDisplay(), nil
+}
+
+func (m *mockDevice) SetConfigKey(namespace, key, value string) error {
+	return nil
+}
+
+func (m *mockDevice) SetConfigNamespace(namespace string, settings map[string]string) error {
+	return nil
+}
+
+func (m *mockDevice) ResetConfigNamespace(namespace string) error {
+	return nil
+}
+
+func (m *mockDevice) SendScreenCommand(command string) error {
+	return nil
+}
+
+func (m *mockDevice) Reboot() error {
+	return nil
+}
+
+func (m *mockDevice) ExecuteWSCommand(cmd device.WSCommand) (any, error) {
+	if cmd.Cmd == "ping" {
+		return map[string]any{"pong": int64(123456789)}, nil
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (m *mockDevice) Subscribe() (<-chan device.Event, func()) {
+	ch := make(chan device.Event, 8)
+	m.mu.Lock()
+	m.subscribers[ch] = struct{}{}
+	m.mu.Unlock()
+
+	cancel := func() {
+		m.mu.Lock()
+		delete(m.subscribers, ch)
+		m.mu.Unlock()
+	}
+	return ch, cancel
+}
+
+func (m *mockDevice) Close() error {
+	return nil
+}
+

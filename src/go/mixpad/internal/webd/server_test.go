@@ -33,8 +33,12 @@ func newTestServer(t *testing.T, o Options) *Server {
 		sum := sha256.Sum256(b)
 		indexETag = `"` + hex.EncodeToString(sum[:8]) + `"`
 	}
+	if o.Device == nil {
+		o.Device = newMockDevice()
+	}
 	s := &Server{
 		o:         o,
+		dev:       o.Device,
 		mux:       http.NewServeMux(),
 		staticFS:  subFS,
 		indexETag: indexETag,

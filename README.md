@@ -98,6 +98,7 @@ mixpad_rea/
 │   ├── user_services.sh               # User-facing UI & application launcher (/oem)
 │   ├── proc_limits.sh                 # 5-tier CPU cgroup, OOM & memory limiter (/oem)
 │   ├── wifi_failover.sh               # Wi-Fi supervisor, recovery SoftAP, Captive Portal & BLE (/oem)
+│   ├── apply_network.sh               # Live IPv4 addressing manager (DHCP vs Static IP) (/oem)
 │   └── btn_listener.sh                # Non-invasive /dev/input/event3 button reader (/oem)
 │
 ├── skills/                            # Agent skill specifications & operational runbooks

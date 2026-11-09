@@ -139,8 +139,11 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `POST /api/screen` | Send IPC command (`{"command": "DEFAULT" \| "DIMMER 15" \| "RECOVERY" \| "RELEASE_RECOVERY"}`) to `/tmp/mixpad_screen.sock`. |
 | `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
 | `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator`, `button`, `display`, `network`, `mqtt`, `syslog`). |
-| `POST \| PUT /api/config/<ns>` | Validate and persist key-value updates to `/userdata/cfg/<ns>.conf`. |
+| `POST \| PUT /api/config/<ns>` | Validate and persist key-value updates to `/userdata/cfg/<ns>.conf` (e.g. `network.conf` triggers `/oem/apply_network.sh` live). |
 | `POST /api/config/<ns>/reset` | Restore factory defaults for `<ns>.conf`. |
+| `GET /api/wifi/status` | Current Wi-Fi link status (`connected`, `ssid`, `bssid`, `rssi`, `quality_pct`, `speed_mbps`, `freq`, `ip`, `mac`, `wpa_state`). |
+| `GET /api/wifi/scan` | Scan nearby 2.4 GHz SSIDs sorted by RSSI (`?refresh=1` triggers fresh `wpa_cli scan`). |
+| `POST /api/wifi/connect` | Connect to Wi-Fi SSID (`{"ssid": "...", "password": "..."}`) via `wpa_cli` / `wpa_supplicant.conf`. |
 | `GET /api/logs` | Query parsed syslog entries from `/var/log/messages` (`?limit=150&tag=mixpad_dimmerd&severity=info`). |
 | `GET /api/events` | Server-Sent Events (SSE) push stream (`event: state\|dimmer\|button\|display\|sensors\|config\|fault`). |
 | `GET /metrics` | Prometheus text exposition endpoint for Grafana Alloy / Prometheus scraping. |

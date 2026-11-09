@@ -144,6 +144,24 @@ The display is managed exclusively by the Screen Orchestrator daemon (`/userdata
      - Updated `handle_rpc_command()` to tear down `hostapd`/`dnsmasq` and start `wpa_supplicant` + `dhcpcd` when credentials arrive over BLE, report `STATE_PROVISIONED (0x04)` and the redirect URL over BLE GATT notifications, and then transition cleanly via `/oem/wifi_failover.sh sta`.
      - Added `evict_competing_bt_processes()` and `/tmp/ble_recovery_lock` so `mixpad_ble_improv` inspects `/proc/net/{hci,l2cap,rfcomm,sco}` and `/proc/<pid>/fd/*` at startup and every 4 seconds, forcefully evicting (`SIGKILL`) any non-system process holding Bluetooth sockets or running BLE scans (`LE_Set_Scan_Enable = 0x00`) while Recovery Mode is active, and shutting `hci0` `DOWN` when in normal Station mode.
 
+### Issue #5: Static IP Addressing vs. DHCP in Main App, Failover Portal & BLE Improv (IMPLEMENTED)
+* **Main Web UI (`/oem/mixpad_webd`)**:
+  - Added dedicated **Wi-Fi Network** tab with real-time RF telemetry (RSSI dBm, quality %, link speed, BSSID, frequency, IP, MAC).
+  - Added 2.4 GHz network scan dropdown with signal bars (`▂▄▆█`), password reveal toggle, and custom/hidden SSID support.
+  - Added **IPv4 Addressing Mode** card (Automatic DHCP vs. Static IP with IP, Netmask, Gateway, DNS fields).
+* **Captive Portal (`mixpad_portal.c`)**:
+  - Added IPv4 Addressing selector and static IP fields to the recovery portal form (`PORTAL_HTML`).
+  - Added input validation requiring an IP address when Static IP is selected.
+  - Updates `/userdata/cfg/network.conf` on connect: writes `dhcp=false` and static IP parameters when chosen; resets to `dhcp=true` when DHCP is selected.
+* **BLE Improv DHCP Invariable Revert (`mixpad_ble_improv.c`)**:
+  - The BLE Improv standard only transmits SSID and password. Whenever a user submits credentials via BLE Improv, it **unconditionally resets `/userdata/cfg/network.conf` to `dhcp=true`** (clearing any static IP fields while preserving `hostname`), ensuring the device safely re-attaches to network routing.
+* **Failover Watchdog Idle Timeout**:
+  - If the 5-minute AP recovery idle timer expires without user interaction, `wifi_failover.sh` transitions back to station mode without touching `network.conf`, preserving any previously configured Static IP in case the router was only temporarily rebooting.
+* **Network Orchestrator (`services/apply_network.sh`)**:
+  - Centralized shell orchestrator invoked on boot, failover handoff, and config changes:
+    - If `dhcp=true`: terminates static overrides and starts/rebinds `dhcpcd wlan0 -AL -t 30 &`.
+    - If `dhcp=false`: kills `dhcpcd`, runs `ifconfig wlan0 <ip> netmask <mask> up`, sets the default gateway route, and writes `/tmp/resolv.conf`.
+
 ---
 
 ## 6. Repository Layout & Key File Reference
@@ -170,6 +188,7 @@ mixpad_rea/
 │   ├── user_services.sh          # User-facing UI & application launcher (/oem)
 │   ├── proc_limits.sh            # Cgroup & ulimit resource controller (/oem)
 │   ├── wifi_failover.sh          # 3-minute outage & button failover monitor (/oem)
+│   ├── apply_network.sh          # Live IPv4 addressing manager (DHCP vs Static IP) (/oem)
 │   └── btn_listener.sh           # Non-invasive /dev/input/event3 button reader (/oem)
 ├── src/                          # Cross-compiled C sources (glibc 2.29 aarch64)
 │   ├── daemons/

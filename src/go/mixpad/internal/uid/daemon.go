@@ -58,6 +58,7 @@ type Daemon struct {
 	mu      sync.RWMutex
 	st      State
 	clients map[net.Conn]*clientConn
+	busConn *dbus.Conn
 }
 
 // New constructs a Daemon.
@@ -124,6 +125,47 @@ func (d *Daemon) SetProperty(key string, val any) error {
 	default:
 		return fmt.Errorf("property %s is not writable", key)
 	}
+}
+
+// SetConn registers the active D-Bus connection for daemon operations.
+func (d *Daemon) SetConn(conn *dbus.Conn) {
+	d.mu.Lock()
+	d.busConn = conn
+	d.mu.Unlock()
+}
+
+// SetDimmerBrightness controls org.mixpad.DimmerCoordinator directly via D-Bus without spawning processes.
+func (d *Daemon) SetDimmerBrightness(pct uint32) error {
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return fmt.Errorf("no bus connection")
+	}
+	obj := conn.Object("org.mixpad.DimmerCoordinator", "/org/mixpad/DimmerCoordinator")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	var ok bool
+	return obj.CallWithContext(ctx, "org.mixpad.DimmerCoordinator.SetBrightness", 0, pct).Store(&ok)
+}
+
+// SetDimmerPower controls org.mixpad.DimmerCoordinator power directly via D-Bus without spawning processes.
+func (d *Daemon) SetDimmerPower(on bool) error {
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return fmt.Errorf("no bus connection")
+	}
+	obj := conn.Object("org.mixpad.DimmerCoordinator", "/org/mixpad/DimmerCoordinator")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	var ok bool
+	method := "org.mixpad.DimmerCoordinator.TurnOff"
+	if on {
+		method = "org.mixpad.DimmerCoordinator.TurnOn"
+	}
+	return obj.CallWithContext(ctx, method, 0).Store(&ok)
 }
 
 // SetEntityName sets the entity name and broadcasts it to all UI clients.
@@ -344,14 +386,16 @@ func (d *Daemon) handleClient(conn net.Conn) {
 		// and JSON payloads: {"cmd": "navigate", "target": "home"}
 		if strings.HasPrefix(line, "{") {
 			var msg struct {
-				Type          string `json:"type"`
-				Cmd           string `json:"cmd"`
-				Target        string `json:"target"`
-				X             *int32 `json:"x"`
-				Y             *int32 `json:"y"`
+				Type          string  `json:"type"`
+				Cmd           string  `json:"cmd"`
+				Target        string  `json:"target"`
+				X             *int32  `json:"x"`
+				Y             *int32  `json:"y"`
 				Page          *uint32 `json:"page"`
-				Notifications *bool  `json:"notifications"`
-				Settings      *bool  `json:"settings"`
+				Notifications *bool   `json:"notifications"`
+				Settings      *bool   `json:"settings"`
+				Brightness    *uint32 `json:"brightness"`
+				State         *bool   `json:"state"`
 			}
 			if err := json.Unmarshal([]byte(line), &msg); err == nil {
 				if msg.Type == "state" {
@@ -371,6 +415,18 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 
 				cmd := msg.Cmd
+				if (cmd == "dimmer" || cmd == "brightness") && msg.Brightness != nil {
+					go func(b uint32) {
+						_ = d.SetDimmerBrightness(b)
+					}(*msg.Brightness)
+					continue
+				}
+				if (cmd == "dimmer" || cmd == "power") && msg.State != nil {
+					go func(s bool) {
+						_ = d.SetDimmerPower(s)
+					}(*msg.State)
+					continue
+				}
 				if cmd == "navigate" && msg.Target != "" {
 					cmd = msg.Target
 				}
@@ -393,6 +449,23 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				continue
 			}
 			cmd := strings.ToLower(parts[0])
+			if (cmd == "brightness" || cmd == "dimmer") && len(parts) >= 2 {
+				var val uint32
+				if _, err := fmt.Sscanf(parts[1], "%d", &val); err == nil {
+					go func(b uint32) {
+						_ = d.SetDimmerBrightness(b)
+					}(val)
+					continue
+				}
+			}
+			if cmd == "on" {
+				go func() { _ = d.SetDimmerPower(true) }()
+				continue
+			}
+			if cmd == "off" {
+				go func() { _ = d.SetDimmerPower(false) }()
+				continue
+			}
 			if cmd == "click" && len(parts) >= 3 {
 				var x, y int32
 				if _, err := fmt.Sscanf(parts[1], "%d", &x); err == nil {

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'ui_ipc_service.dart';
+
 class HardwareDimmerStatus {
   final bool powerState;
   final double brightness; // 0.0 to 1.0
@@ -128,41 +130,45 @@ class HardwareService {
   /// Sets power state (ON / OFF).
   Future<void> setPower(bool on) async {
     _currentPower = on;
-    try {
-      await Process.run('/oem/mixpad_dimmer', [on ? 'on' : 'off']);
-    } catch (_) {
-      // Ignored if host development
-    }
+    UiIpcService.instance.sendDimmerPower(on);
   }
 
-  /// Sets brightness level (0.0 to 1.0), throttled to avoid overwhelming D-Bus during dragging.
+  /// Sets brightness level (0.0 to 1.0), rate-limited to 4 updates/sec (250ms) during dragging.
   void setBrightness(double val, {bool immediate = false}) {
     final pct = (val * 100.0).round().clamp(1, 100);
     _pendingBrightness = pct;
     _currentBrightness = val;
 
     final now = DateTime.now();
-    if (immediate || now.difference(_lastBrightnessSend).inMilliseconds >= 70) {
+    final elapsed = now.difference(_lastBrightnessSend).inMilliseconds;
+
+    if (immediate) {
+      _debounceTimer?.cancel();
+      _sendBrightness(pct);
+      return;
+    }
+
+    if (elapsed >= 250) {
+      _debounceTimer?.cancel();
       _sendBrightness(pct);
     } else {
-      _debounceTimer?.cancel();
-      _debounceTimer = Timer(const Duration(milliseconds: 75), () {
-        if (_pendingBrightness != null) {
-          _sendBrightness(_pendingBrightness!);
-        }
-      });
+      // Schedule trailing emission so last dragged value within window is never missed
+      if (_debounceTimer == null || !_debounceTimer!.isActive) {
+        final remaining = 250 - elapsed;
+        _debounceTimer = Timer(Duration(milliseconds: remaining > 0 ? remaining : 50), () {
+          if (_pendingBrightness != null) {
+            _sendBrightness(_pendingBrightness!);
+          }
+        });
+      }
     }
   }
 
-  Future<void> _sendBrightness(int pct) async {
+  void _sendBrightness(int pct) {
     _lastBrightnessSend = DateTime.now();
     _pendingBrightness = null;
     _debounceTimer?.cancel();
-    try {
-      await Process.run('/oem/mixpad_dimmer', ['brightness', pct.toString()]);
-    } catch (_) {
-      // Host development
-    }
+    UiIpcService.instance.sendDimmerBrightness(pct);
   }
 
   void dispose() {

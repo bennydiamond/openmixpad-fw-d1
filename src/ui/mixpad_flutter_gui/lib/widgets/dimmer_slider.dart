@@ -54,6 +54,8 @@ class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
     final double fingerPos = (localPos.dy - (knobHeight / 2)).clamp(0.0, travel);
     final double progress = (1.0 - (fingerPos / travel)).clamp(0.01, 1.0);
 
+    if ((_currentVal - progress).abs() < 0.002) return;
+
     setState(() {
       _currentVal = progress;
     });
@@ -119,14 +121,6 @@ class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
                     child: Stack(
                       alignment: Alignment.bottomCenter,
                       children: [
-                        // Center track groove
-                        Center(
-                          child: Container(
-                            width: 3.0,
-                            height: sliderHeight,
-                            color: Colors.black.withOpacity(0.35),
-                          ),
-                        ),
                         // Filled yellowish/amber track
                         FractionallySizedBox(
                           heightFactor: _currentVal,

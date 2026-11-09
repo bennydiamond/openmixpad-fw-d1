@@ -93,6 +93,8 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 			return nil
 		},
 		OnReady: func(conn *dbus.Conn) error {
+			d.SetConn(conn)
+
 			// Watch configd for dimmer entity name updates
 			go func() {
 				_ = configd.WatchNamespace(conn, "dimmer", logger, func(values map[string]string, fromSync bool) {

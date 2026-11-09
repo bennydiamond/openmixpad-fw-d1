@@ -42,6 +42,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Dimmer State
   bool _powerState = false;
   double _brightness = 0.50; // 0.0 to 1.0
+  final ValueNotifier<double> _brightnessNotifier = ValueNotifier<double>(0.50);
   bool _isUserDraggingSlider = false;
 
   // Layout Configuration
@@ -101,6 +102,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       setState(() {
         _powerState = status.powerState;
         _brightness = status.brightness;
+        _brightnessNotifier.value = status.brightness;
       });
     }
 
@@ -108,12 +110,19 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     HardwareService.instance.startMonitoring(
       onStateChanged: (isPowered, brightness) {
         if (!mounted) return;
-        setState(() {
-          _powerState = isPowered;
-          if (!_isUserDraggingSlider) {
+        if (_isUserDraggingSlider) {
+          // Do not overwrite local interactive slider or cause rebuilds while dragging
+          return;
+        }
+        final powerChanged = _powerState != isPowered;
+        final brightChanged = (_brightness - brightness).abs() >= 0.005;
+        if (powerChanged || brightChanged) {
+          setState(() {
+            _powerState = isPowered;
             _brightness = brightness;
-          }
-        });
+            _brightnessNotifier.value = brightness;
+          });
+        }
       },
     );
 
@@ -233,6 +242,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   @override
   void dispose() {
     _pageController.dispose();
+    _brightnessNotifier.dispose();
     HardwareService.instance.dispose();
     UiIpcService.instance.stop();
     super.dispose();
@@ -247,19 +257,21 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _onBrightnessChanged(double val) {
-    setState(() {
-      _brightness = val;
-      if (!_powerState && val > 0.05) {
+    _brightness = val;
+    _brightnessNotifier.value = val;
+    if (!_powerState && val > 0.05) {
+      setState(() {
         _powerState = true;
-      }
-    });
-    // Send brightness change directly to D-Bus.
-    // If the bulb was OFF, SetBrightness turns it ON directly to this level
-    // without triggering DefaultOnBrightness.
+      });
+      UiIpcService.instance.sendDimmerPower(true);
+    }
+    // High performance IPC to daemon without full-tree rebuild
     HardwareService.instance.setBrightness(val);
   }
 
   void _onBrightnessChangeEnd(double val) {
+    _brightness = val;
+    _brightnessNotifier.value = val;
     HardwareService.instance.setBrightness(val, immediate: true);
   }
 
@@ -403,8 +415,6 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   Widget _buildMainDimmerPage() {
-    final int pct = (_brightness * 100).round();
-
     return Container(
       width: 170,
       height: 320,
@@ -466,14 +476,20 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                     ),
                     const SizedBox(height: 2),
                     // Brightness % or ON/OFF State
-                    Text(
-                      _powerState ? (_isDimmerMode ? '$pct%' : 'ON') : 'OFF',
-                      style: TextStyle(
-                        color: _powerState ? Colors.black : Colors.white38,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
-                      ),
+                    ValueListenableBuilder<double>(
+                      valueListenable: _brightnessNotifier,
+                      builder: (context, bright, _) {
+                        final int pct = (bright * 100).round();
+                        return Text(
+                          _powerState ? (_isDimmerMode ? '$pct%' : 'ON') : 'OFF',
+                          style: TextStyle(
+                            color: _powerState ? Colors.black : Colors.white38,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.5,
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

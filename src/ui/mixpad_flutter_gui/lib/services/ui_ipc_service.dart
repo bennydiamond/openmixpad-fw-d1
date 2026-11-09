@@ -39,6 +39,30 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendDimmerBrightness(int pct) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'dimmer',
+          'brightness': pct,
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendDimmerPower(bool on) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'dimmer',
+          'state': on,
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
     if (!_running) return;
 

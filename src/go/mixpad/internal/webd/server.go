@@ -14,6 +14,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -35,12 +36,14 @@ import (
 
 	"mixpad/internal/device"
 	"mixpad/internal/logx"
+	"mixpad/internal/updatepkg"
 )
 
 //go:embed static/*
 var embeddedStatic embed.FS
 
 const maxRequestBodyBytes = 64 * 1024 // 64 KiB
+const maxUpdateRequestBodyBytes = (512 << 20) + (1 << 20)
 
 // LogEntry represents a structured syslog record parsed from /var/log/messages.
 type LogEntry struct {
@@ -55,13 +58,15 @@ type LogEntry struct {
 
 // Options configures the web daemon.
 type Options struct {
-	Device     device.Device // Optional custom device engine (e.g. for testing)
-	Bus        string        // D-Bus address: "system" | "session" | address
-	WebRoot    string        // Optional disk override directory (e.g. "/oem/www")
-	BasicAuth  string        // Optional "user:password" for HTTP Basic Auth
-	LogPath    string        // Path to syslog file
-	ScreenSock string        // Path to mixpad_drm_view UNIX socket
-	Log        *log.Logger   // Logger instance
+	Device        device.Device // Optional custom device engine (e.g. for testing)
+	Bus           string        // D-Bus address: "system" | "session" | address
+	WebRoot       string        // Optional disk override directory (e.g. "/oem/www")
+	BasicAuth     string        // Optional "user:password" for HTTP Basic Auth
+	UpdateKeyPath string        // Trusted Ed25519 update key path
+	UpdateRoot    string        // Device root override for updater tests
+	LogPath       string        // Path to syslog file
+	ScreenSock    string        // Path to mixpad_drm_view UNIX socket
+	Log           *log.Logger   // Logger instance
 }
 
 // Server bridges HTTP/REST/SSE clients to the device engine.
@@ -75,6 +80,13 @@ type Server struct {
 
 	mu      sync.Mutex
 	clients map[chan sseEvent]struct{}
+
+	updateMu       sync.Mutex
+	pendingUpdate  string
+	pendingVersion string
+	pendingSHA256  string
+	checkedRelease *updatepkg.ReleaseMetadata
+	updateRunning  bool
 
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
@@ -100,6 +112,12 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	}
 	if o.ScreenSock == "" {
 		o.ScreenSock = "/tmp/mixpad_screen.sock"
+	}
+	if o.UpdateKeyPath == "" {
+		o.UpdateKeyPath = "/oem/update-ed25519.pub"
+	}
+	if o.UpdateRoot == "" {
+		o.UpdateRoot = "/"
 	}
 
 	dev := o.Device
@@ -157,6 +175,16 @@ func (s *Server) Handler() http.Handler {
 
 // Close closes the underlying device engine.
 func (s *Server) Close() error {
+	s.updateMu.Lock()
+	if s.pendingUpdate != "" {
+		if err := os.Remove(s.pendingUpdate); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.o.Log.Printf("warning: remove staged update %q: %v", s.pendingUpdate, err)
+		}
+		s.pendingUpdate = ""
+		s.pendingVersion = ""
+		s.pendingSHA256 = ""
+	}
+	s.updateMu.Unlock()
 	if s.dev != nil {
 		return s.dev.Close()
 	}
@@ -211,6 +239,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/config", s.handleConfigRoot)
 	s.mux.HandleFunc("/api/config/", s.handleConfig)
 	s.mux.HandleFunc("/api/logs", s.handleLogs)
+	s.mux.HandleFunc("/api/update/status", s.handleUpdateStatus)
+	s.mux.HandleFunc("/api/update/components", s.handleUpdateComponents)
+	s.mux.HandleFunc("/api/update/check", s.handleUpdateCheck)
+	s.mux.HandleFunc("/api/update/upload", s.handleUpdateUpload)
+	s.mux.HandleFunc("/api/update/install", s.handleUpdateInstall)
 
 	// Wi-Fi Configuration REST endpoints
 	s.mux.HandleFunc("/api/wifi/status", s.handleWiFiStatus)
@@ -311,7 +344,11 @@ func (s *Server) withLimitsAndSecurity(next http.Handler) http.Handler {
 		w.Header().Set("Server", "mixpad_webd/1.1.0")
 
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+			limit := int64(maxRequestBodyBytes)
+			if r.URL.Path == "/api/update/upload" {
+				limit = maxUpdateRequestBodyBytes
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -515,6 +552,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 			"button":  "/api/button",
 			"screen":  "/api/screen",
 			"config":  "/api/config",
+			"updates": "/api/update/status",
 			"logs":    "/api/logs",
 			"metrics": "/metrics",
 			"ws":      "/api/ws",

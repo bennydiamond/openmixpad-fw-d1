@@ -912,6 +912,46 @@
   .sev-info { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
   .sev-debug { background: rgba(100, 116, 139, 0.12); color: #64748b; }
 
+  .update-result {
+    margin-top: 12px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    word-break: break-word;
+  }
+
+  .component-table-wrap {
+    margin-top: 14px;
+    overflow-x: auto;
+  }
+
+  .component-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    text-align: left;
+  }
+
+  .component-table th,
+  .component-table td {
+    border-bottom: 1px solid var(--border);
+    padding: 9px 8px;
+    vertical-align: top;
+  }
+
+  .component-table th {
+    color: var(--text-muted);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .component-table code {
+    word-break: break-all;
+  }
+
+  .component-status {
+    font-weight: 700;
+  }
+
   /* Toast notification */
   #toast {
     position: fixed;
@@ -968,6 +1008,7 @@
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
+      <div class="pill" id="pillUpdate" onclick="switchTab('update')" style="cursor:pointer;" title="Click to check for software updates"><span class="dot"></span><span id="pillUpdateText">Software Update</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
     </div>
   </div>
@@ -1068,6 +1109,7 @@
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
       <button class="tab-btn" onclick="switchTab('screen')">LCD UI Editor</button>
       <button class="tab-btn" onclick="switchTab('thermal')">Thermal &amp; Watchdog</button>
+      <button class="tab-btn" onclick="switchTab('update')">Software Update</button>
     </div>
 
     <!-- TAB 1: Dimmer & Coordinator Settings -->
@@ -1831,6 +1873,65 @@
         </div>
       </div>
     </div>
+
+    <!-- TAB 10: Signed Software Update -->
+    <div class="tab-panel" id="tab-update">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Software Update</div>
+          <div class="card-subtitle">Review the candidate first; installation starts only after you press the update button.</div>
+        </div>
+      </div>
+
+      <div class="metric-box" style="margin-bottom:16px;">
+        <div class="metric-label">Installed Package Version</div>
+        <div class="metric-value" id="updateCurrentVersion">Checking...</div>
+        <div class="metric-sub">Each component shows the version from the package that last updated it; SHA-256 verifies its current file.</div>
+      </div>
+
+      <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
+        <div class="card-title">Upload an update package</div>
+        <div class="card-subtitle" style="margin-bottom:12px;">Choose a <code>.tar.gz</code> package. File checksums are always verified; a signature is checked when the package includes one. It will be staged, but not installed until you confirm.</div>
+        <div class="field">
+          <label for="updatePackageFile">Update package</label>
+          <input type="file" id="updatePackageFile" accept=".tar.gz,application/gzip" />
+        </div>
+        <div class="actions-bar">
+          <button class="btn btn-secondary" id="btnUploadPackage" onclick="uploadUpdatePackage()">Upload &amp; Verify</button>
+          <button class="btn btn-primary" id="btnInstallUpload" onclick="installUpdate('upload')" disabled>Install Uploaded Update</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
+        <div class="card-title">Check an update URL</div>
+        <div class="card-subtitle" style="margin-bottom:12px;">Enter the URL of a release JSON descriptor (for example, <code>mixpad-update.json</code>). Checking downloads only this small descriptor, not the package.</div>
+        <div class="field">
+          <label for="updateURL">Release metadata URL</label>
+          <input type="text" id="updateURL" placeholder="https://updates.example.com/mixpad-update.json" autocomplete="url" />
+        </div>
+        <div class="actions-bar">
+          <button class="btn btn-secondary" id="btnCheckUpdate" onclick="checkUpdateURL()">Check for Update</button>
+          <button class="btn btn-primary" id="btnInstallURL" onclick="installUpdate('url')" disabled>Download &amp; Install</button>
+        </div>
+        <div class="update-result" id="updateCheckResult" aria-live="polite"></div>
+      </div>
+
+      <div class="card" style="padding:16px; box-shadow:none;">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <div class="card-title">Installed Components</div>
+            <div class="card-subtitle">Checksums are read from the current device files. “Modified” means the current file differs from its recorded package hash.</div>
+          </div>
+          <button class="btn btn-secondary" onclick="loadUpdateComponents()">Refresh</button>
+        </div>
+        <div class="component-table-wrap">
+          <table class="component-table">
+            <thead><tr><th>Component</th><th>Version</th><th>SHA-256 (device)</th><th>Package check</th></tr></thead>
+            <tbody id="updateComponentsBody"><tr><td colspan="4">Loading component inventory...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -1861,7 +1962,7 @@
   }
 
   function switchTab(name) {
-    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen', 'thermal'];
+    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen', 'thermal', 'update'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });
@@ -1874,6 +1975,7 @@
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
     if (name === 'screen') { startScreenPolling(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
+    if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
 
   function onWiFiSelectChange() {
@@ -2460,6 +2562,162 @@
       throw new Error(data.error || `HTTP ${res.status}`);
     }
     return data;
+  }
+
+  let updateCandidateSource = '';
+
+  function setUpdatePill(label, state = '') {
+    const pill = document.getElementById('pillUpdate');
+    pill.className = state ? `pill ${state}` : 'pill';
+    document.getElementById('pillUpdateText').textContent = label;
+  }
+
+  async function loadUpdateStatus() {
+    try {
+      const res = await fetch('/api/update/status');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      document.getElementById('updateCurrentVersion').textContent =
+        data.current_version_known ? data.current_version : 'Unknown (not tracked yet)';
+      document.getElementById('btnInstallUpload').disabled = !data.pending_upload_available || data.update_running;
+      if (data.pending_upload_version) {
+        document.getElementById('updateCheckResult').textContent =
+          `Uploaded package ${data.pending_upload_version} is staged for review.`;
+        if (data.pending_upload_available) setUpdatePill('Update Ready', 'warn');
+      }
+    } catch (e) {
+      document.getElementById('updateCurrentVersion').textContent = 'Unavailable';
+      showToast(e.message || 'Failed to load update status', true);
+    }
+    try {
+      const savedURL = localStorage.getItem('mixpad-update-url');
+      if (savedURL && !document.getElementById('updateURL').value) {
+        document.getElementById('updateURL').value = savedURL;
+      }
+    } catch (e) {
+      console.warn('Could not restore saved update URL:', e);
+    }
+  }
+
+  async function loadUpdateComponents() {
+    const body = document.getElementById('updateComponentsBody');
+    try {
+      const res = await fetch('/api/update/components');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      body.innerHTML = (data.components || []).map(component => `
+        <tr>
+          <td><strong>${escapeHtml(component.name)}</strong><br><code>${escapeHtml(component.path)}</code></td>
+          <td>${escapeHtml(component.version)}</td>
+          <td><code>${escapeHtml(component.sha256 || '—')}</code></td>
+          <td><span class="component-status">${escapeHtml(component.status)}</span>
+            ${component.package_sha256 ? `<br><small>recorded: <code>${escapeHtml(component.package_sha256)}</code></small>` : ''}
+          </td>
+        </tr>
+      `).join('');
+    } catch (e) {
+      body.innerHTML = `<tr><td colspan="4">${escapeHtml(e.message || 'Failed to load components')}</td></tr>`;
+    }
+  }
+
+  async function checkUpdateURL() {
+    const url = document.getElementById('updateURL').value.trim();
+    const result = document.getElementById('updateCheckResult');
+    document.getElementById('btnInstallURL').disabled = true;
+    document.getElementById('btnInstallUpload').disabled = true;
+    updateCandidateSource = '';
+    if (!url) {
+      result.textContent = 'Enter a release metadata URL first.';
+      return;
+    }
+    document.getElementById('btnCheckUpdate').disabled = true;
+    result.textContent = 'Checking release metadata...';
+    try {
+      try {
+        localStorage.setItem('mixpad-update-url', url);
+      } catch (e) {
+        console.warn('Could not save update URL in this browser:', e);
+      }
+      const data = await apiPost('/api/update/check', { url });
+      if (!data.available) {
+        result.textContent = `Version ${data.version} is already installed.`;
+        setUpdatePill('Software Up to Date', 'live');
+        return;
+      }
+      updateCandidateSource = 'url';
+      document.getElementById('btnInstallURL').disabled = false;
+      result.textContent = data.current_known
+        ? `Update ${data.version} is available (installed: ${data.current_version}).`
+        : `Release ${data.version} is available. Current version is not tracked yet; installing will establish the baseline.`;
+      setUpdatePill('Update Available', 'warn');
+    } catch (e) {
+      result.textContent = e.message || 'Update check failed.';
+      setUpdatePill('Update Check Failed', 'err');
+    } finally {
+      document.getElementById('btnCheckUpdate').disabled = false;
+    }
+  }
+
+  async function uploadUpdatePackage() {
+    const input = document.getElementById('updatePackageFile');
+    const file = input.files && input.files[0];
+    const result = document.getElementById('updateCheckResult');
+    document.getElementById('btnInstallUpload').disabled = true;
+    document.getElementById('btnInstallURL').disabled = true;
+    updateCandidateSource = '';
+    if (!file) {
+      result.textContent = 'Choose a package file first.';
+      return;
+    }
+    const button = document.getElementById('btnUploadPackage');
+    button.disabled = true;
+    result.textContent = 'Uploading and verifying package file checksums and any included signature...';
+    try {
+      const form = new FormData();
+      form.append('package', file);
+      const res = await fetch('/api/update/upload', { method: 'POST', body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!data.available) {
+        result.textContent = `Package ${data.version} is already installed.`;
+        setUpdatePill('Software Up to Date', 'live');
+        return;
+      }
+      updateCandidateSource = 'upload';
+      document.getElementById('btnInstallUpload').disabled = false;
+      result.textContent = data.current_known
+        ? `Signed package ${data.version} is verified and staged (installed: ${data.current_version}).`
+        : `Signed package ${data.version} is verified and staged. Current version is not tracked yet.`;
+      setUpdatePill('Update Ready', 'warn');
+    } catch (e) {
+      result.textContent = e.message || 'Package upload failed.';
+      setUpdatePill('Update Upload Failed', 'err');
+    } finally {
+      button.disabled = false;
+      loadUpdateStatus();
+    }
+  }
+
+  async function installUpdate(source) {
+    if (updateCandidateSource !== source) {
+      showToast('Check or upload a package before installing.', true);
+      return;
+    }
+    if (!window.confirm('Install this update now? The MixPad services will restart.')) return;
+    document.getElementById('btnInstallUpload').disabled = true;
+    document.getElementById('btnInstallURL').disabled = true;
+    document.getElementById('updateCheckResult').textContent = 'Installing update and restarting services...';
+    try {
+      const data = await apiPost('/api/update/install', { source });
+      document.getElementById('updateCheckResult').textContent = `Update ${data.version} installed.`;
+      setUpdatePill('Update Installed', 'live');
+      updateCandidateSource = '';
+      setTimeout(() => { loadUpdateStatus(); loadUpdateComponents(); }, 1500);
+    } catch (e) {
+      document.getElementById('updateCheckResult').textContent =
+        `${e.message || 'Update request failed.'} If services restarted, reconnect and check the installed version.`;
+      setUpdatePill('Update Result Unknown', 'warn');
+    }
   }
 
   function togglePower() {

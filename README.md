@@ -104,6 +104,8 @@ mixpad_rea/
 │   ├── apply_network.sh               # Live IPv4 addressing manager (DHCP vs Static IP) (/oem)
 │   └── btn_listener.sh                # Non-invasive /dev/input/event3 button reader (/oem)
 │
+├── deploy/                            # Signed update packages and SSH push tooling
+│
 ├── skills/                            # Agent skill specifications & operational runbooks
 │   └── mixpad-os/SKILL.md             # Complete MixPad OS architecture & recovery guide
 │
@@ -129,6 +131,19 @@ make CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++
 # Clean build artifacts
 make clean
 ```
+
+## Software Updates
+
+The Go updater builds a SHA-256-validated archive that can be pushed over SSH or
+downloaded by the device after an explicit user action. Package and release
+signatures are optional; file hashes are checked in either case. The device
+needs no Python, rsync, or tar. See [`deploy/README.md`](deploy/README.md) for
+package creation, HTTP installation, and rollout commands. The web console's
+Software Update page can upload and verify a package, check a release URL, and
+report installed component checksums. The daemons currently share a package
+version rather than carrying independent versions. See
+[`docs/architecture/software_updates.md`](docs/architecture/software_updates.md)
+for package structure, validation behavior, and version semantics.
 
 ---
 

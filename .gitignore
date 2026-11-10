@@ -10,6 +10,9 @@ mixpad_d1_backup/
 
 # Compiled executables
 src/go/mixpad_dimmer/mixpad_dimmer
+build/arm64/mixpad_update
+build/mixpad-update
+build/update/
 src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli
 src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli_static
 src/drivers/mixpad_dimmer_cli/dimmer_demo
@@ -36,6 +39,8 @@ tools/perf/captures/
 # Local SSH private keys
 mixpad_d1_ecdsa
 mixpad_d1_id_ed25519
+update-ed25519-private.pem
+update-ed25519.pub
 
 # Audio and temporary test files
 *.wav

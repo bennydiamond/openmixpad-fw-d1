@@ -2,6 +2,7 @@ package webd
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,12 +19,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mixpad/internal/updatepkg"
 )
 
 func newTestServer(t *testing.T, o Options) *Server {
 	t.Helper()
 	if o.Log == nil {
 		o.Log = log.New(io.Discard, "", 0)
+	}
+	if o.UpdateKeyPath == "" {
+		o.UpdateKeyPath = "/oem/update-ed25519.pub"
+	}
+	if o.UpdateRoot == "" {
+		o.UpdateRoot = "/"
 	}
 	subFS, err := fs.Sub(embeddedStatic, "static")
 	if err != nil {
@@ -48,6 +58,238 @@ func newTestServer(t *testing.T, o Options) *Server {
 	s.registerRoutes()
 	s.handler = s.buildMiddlewareChain(s.mux)
 	return s
+}
+
+func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
+	dir := t.TempDir()
+	privatePath, publicPath := filepath.Join(dir, "private.pem"), filepath.Join(dir, "public.pem")
+	if err := updatepkg.GenerateKeys(privatePath, publicPath); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "mixpad_webd")
+	if err := os.WriteFile(source, []byte("new web daemon"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "spec.json")
+	specData, _ := json.Marshal(updatepkg.PackageSpec{
+		Version: "web-test-v1",
+		Files:   []updatepkg.SpecFile{{Source: source, Path: "/oem/mixpad_webd", Mode: 0755}},
+	})
+	if err := os.WriteFile(specPath, specData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "update.tar.gz")
+	if err := updatepkg.CreatePackage(specPath, privatePath, archive, ""); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "device")
+	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{UpdateKeyPath: publicPath, UpdateRoot: root})
+	defer s.Close()
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("package", filepath.Base(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageData, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(packageData); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/update/upload", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("upload failed: %d %s", rr.Code, rr.Body.String())
+	}
+	var uploadResult map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &uploadResult); err != nil {
+		t.Fatal(err)
+	}
+	if uploadResult["version"] != "web-test-v1" || uploadResult["available"] != true {
+		t.Fatalf("unexpected upload result: %v", uploadResult)
+	}
+
+	installReq := httptest.NewRequest(http.MethodPost, "/api/update/install", strings.NewReader(`{"source":"upload"}`))
+	installReq.Header.Set("Content-Type", "application/json")
+	installRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(installRR, installReq)
+	if installRR.Code != http.StatusOK {
+		t.Fatalf("install failed: %d %s", installRR.Code, installRR.Body.String())
+	}
+	installed, err := os.ReadFile(filepath.Join(root, "oem", "mixpad_webd"))
+	if err != nil || string(installed) != "new web daemon" {
+		t.Fatalf("installed file = %q, err=%v", installed, err)
+	}
+
+	componentsReq := httptest.NewRequest(http.MethodGet, "/api/update/components", nil)
+	componentsRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(componentsRR, componentsReq)
+	if componentsRR.Code != http.StatusOK {
+		t.Fatalf("components endpoint failed: %d %s", componentsRR.Code, componentsRR.Body.String())
+	}
+	var componentsResponse struct {
+		Version    string            `json:"version"`
+		Components []updateComponent `json:"components"`
+	}
+	if err := json.Unmarshal(componentsRR.Body.Bytes(), &componentsResponse); err != nil {
+		t.Fatal(err)
+	}
+	if componentsResponse.Version != "web-test-v1" {
+		t.Fatalf("component package version = %q", componentsResponse.Version)
+	}
+	found := false
+	for _, component := range componentsResponse.Components {
+		if component.Path == "/oem/mixpad_webd" {
+			found = true
+			if component.Status != "verified" || component.SHA256 == "" || component.PackageSHA256 != component.SHA256 {
+				t.Fatalf("unexpected component checksum entry: %+v", component)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("web daemon missing from component inventory")
+	}
+	expectedComponents := []string{
+		"/oem/mixpad_dimmer", "/oem/mixpad_thermald", "/oem/mixpad_uid",
+		"/oem/mixpad_ble_improv", "/oem/mixpad_btn_daemon", "/oem/mixpad_portal",
+		"/userdata/flutter_gui/bundle/lib/libapp.so",
+	}
+	inventory := make(map[string]bool, len(componentsResponse.Components))
+	for _, component := range componentsResponse.Components {
+		inventory[component.Path] = true
+	}
+	for _, componentPath := range expectedComponents {
+		if !inventory[componentPath] {
+			t.Errorf("component %q missing from inventory", componentPath)
+		}
+	}
+
+	statusReq := httptest.NewRequest(http.MethodGet, "/api/update/status", nil)
+	statusRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(statusRR, statusReq)
+	var status map[string]any
+	if err := json.Unmarshal(statusRR.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status["current_version"] != "web-test-v1" || status["current_version_known"] != true {
+		t.Fatalf("unexpected update status: %v", status)
+	}
+}
+
+func TestUpdateURLCheckThenExplicitInstall(t *testing.T) {
+	dir := t.TempDir()
+	privatePath, publicPath := filepath.Join(dir, "private.pem"), filepath.Join(dir, "public.pem")
+	if err := updatepkg.GenerateKeys(privatePath, publicPath); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "device")
+	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	oldSource := filepath.Join(dir, "old-mixpad_webd")
+	if err := os.WriteFile(oldSource, []byte("previous web daemon"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	oldSpecPath := filepath.Join(dir, "old-spec.json")
+	oldSpecData, _ := json.Marshal(updatepkg.PackageSpec{
+		Version: "web-test-v2",
+		Files:   []updatepkg.SpecFile{{Source: oldSource, Path: "/oem/mixpad_webd", Mode: 0755, Component: "mixpad_webd"}},
+	})
+	if err := os.WriteFile(oldSpecPath, oldSpecData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldArchive := filepath.Join(dir, "previous.tar.gz")
+	if err := updatepkg.CreatePackage(oldSpecPath, privatePath, oldArchive, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := updatepkg.ApplyPackage(oldArchive, updatepkg.ApplyOptions{
+		PublicKeyPath: publicPath,
+		Root:          root,
+		Restart:       func([]string) error { return nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "mixpad_webd")
+	if err := os.WriteFile(source, []byte("remote web daemon"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "spec.json")
+	specData, _ := json.Marshal(updatepkg.PackageSpec{
+		Version: "web-test-v2",
+		Files:   []updatepkg.SpecFile{{Source: source, Path: "/oem/mixpad_webd", Mode: 0755, Component: "mixpad_webd"}},
+	})
+	if err := os.WriteFile(specPath, specData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "mixpad-update.tar.gz")
+	if err := updatepkg.CreatePackage(specPath, privatePath, archive, ""); err != nil {
+		t.Fatal(err)
+	}
+	releaseData, err := os.ReadFile(filepath.Join(dir, "mixpad-update.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageRequests := 0
+	releaseServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/mixpad-update.json":
+			_, _ = w.Write(releaseData)
+		case "/mixpad-update.tar.gz":
+			packageRequests++
+			http.ServeFile(w, r, archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer releaseServer.Close()
+
+	s := newTestServer(t, Options{UpdateKeyPath: publicPath, UpdateRoot: root})
+	defer s.Close()
+
+	checkReq := httptest.NewRequest(http.MethodPost, "/api/update/check",
+		strings.NewReader(`{"url":"`+releaseServer.URL+`/mixpad-update.json"}`))
+	checkReq.Header.Set("Content-Type", "application/json")
+	checkRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(checkRR, checkReq)
+	if checkRR.Code != http.StatusOK {
+		t.Fatalf("update check failed: %d %s", checkRR.Code, checkRR.Body.String())
+	}
+	if packageRequests != 0 {
+		t.Fatalf("checking update downloaded package %d times", packageRequests)
+	}
+	var checkResult map[string]any
+	if err := json.Unmarshal(checkRR.Body.Bytes(), &checkResult); err != nil {
+		t.Fatal(err)
+	}
+	if checkResult["available"] != true || checkResult["version"] != "web-test-v2" {
+		t.Fatalf("unexpected check result: %v", checkResult)
+	}
+
+	installReq := httptest.NewRequest(http.MethodPost, "/api/update/install", strings.NewReader(`{"source":"url"}`))
+	installReq.Header.Set("Content-Type", "application/json")
+	installRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(installRR, installReq)
+	if installRR.Code != http.StatusOK {
+		t.Fatalf("URL install failed: %d %s", installRR.Code, installRR.Body.String())
+	}
+	if packageRequests != 1 {
+		t.Fatalf("explicit install downloaded package %d times, want 1", packageRequests)
+	}
+	installed, err := os.ReadFile(filepath.Join(root, "oem", "mixpad_webd"))
+	if err != nil || string(installed) != "remote web daemon" {
+		t.Fatalf("installed URL package file = %q, err=%v", installed, err)
+	}
 }
 
 func TestParseSyslogLine(t *testing.T) {
@@ -124,6 +366,9 @@ func TestGzipAndETagAndDiskWebRoot(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "MixPad D1") {
 		t.Fatalf("unexpected index body")
+	}
+	if !strings.Contains(string(body), `id="tab-update"`) || !strings.Contains(string(body), `id="pillUpdate"`) {
+		t.Fatal("software update page or header pill is missing")
 	}
 
 	// 2. Conditional 304 Not Modified via ETag
@@ -417,5 +662,3 @@ func TestScreenCommandAndClickEndpoints(t *testing.T) {
 		t.Fatalf("POST /api/screen click failed: %d: %s", rrClick.Code, rrClick.Body.String())
 	}
 }
-
-

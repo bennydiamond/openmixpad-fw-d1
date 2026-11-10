@@ -156,6 +156,17 @@ $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 # Go D-Bus Daemons & Controller
 GO_BUILD_DIR = $(abspath ../build/arm64)
 GO_SRCS_DIR = $(abspath go/mixpad)
+UPDATE_TOOL = $(abspath ../build/mixpad-update)
+UPDATE_SIGNING_KEY ?=
+UPDATE_VERSION ?= dev
+UPDATE_COMPONENTS ?= mixpad_update,mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,user_services
+FLUTTER_APP_SO ?=
+comma := ,
+UPDATE_COMPONENT_LIST = $(subst $(comma), ,$(UPDATE_COMPONENTS))
+UPDATE_NATIVE_TARGETS = \
+	$(if $(filter mixpad_ble_improv,$(UPDATE_COMPONENT_LIST)),$(BLE_IMPROV_TARGET)) \
+	$(if $(filter mixpad_btn_daemon,$(UPDATE_COMPONENT_LIST)),$(BTN_TARGET)) \
+	$(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET))
 
 go:
 	mkdir -p $(GO_BUILD_DIR)
@@ -166,11 +177,33 @@ go:
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_energyd ./cmd/mixpad_energyd
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_webd ./cmd/mixpad_webd
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_dimmer ./cmd/mixpad_dimmer
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_thermald ./cmd/mixpad_thermald
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_uid ./cmd/mixpad_uid
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o $(GO_BUILD_DIR)/mixpad_update ./cmd/mixpad_update
+
+update-tool:
+	mkdir -p $(dir $(UPDATE_TOOL))
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && go build -o $(UPDATE_TOOL) ./cmd/mixpad_update
+
+update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
+	@if [ -n "$(UPDATE_SIGNING_KEY)" ] && [ ! -f "$(abspath $(UPDATE_SIGNING_KEY))" ]; then echo "Missing signing key: $(abspath $(UPDATE_SIGNING_KEY))" >&2; exit 1; fi
+	@case ",$(UPDATE_COMPONENTS)," in *,mixpad_flutter_gui,*) \
+		test -n "$(FLUTTER_APP_SO)" || { echo "Set FLUTTER_APP_SO to the built Flutter app.so artifact" >&2; exit 1; }; \
+		test -f "$(FLUTTER_APP_SO)" || { echo "Flutter app artifact not found: $(FLUTTER_APP_SO)" >&2; exit 1; }; \
+		mkdir -p ../build/update; \
+		cp "$(FLUTTER_APP_SO)" ../build/update/mixpad_flutter_gui_libapp.so ;; \
+	esac
+	cd .. && ./build/mixpad-update package --spec deploy/package.json $(if $(strip $(UPDATE_SIGNING_KEY)),--key "$(abspath $(UPDATE_SIGNING_KEY))",) --out build/update/mixpad-update.tar.gz --version "$(UPDATE_VERSION)" --components "$(UPDATE_COMPONENTS)"
+
+deploy: update-package
+	@test -n "$(DEVICE)" || { echo "Set DEVICE, e.g. DEVICE=root@192.0.2.10" >&2; exit 1; }
+	../deploy/push.sh "$(DEVICE)" ../build/update/mixpad-update.tar.gz
 
 clean:
 	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
 	rm -f drivers/*/*.o daemons/*/*.o
 	rm -f $(DRIVERS) $(DAEMONS)
-	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer
+	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_update
+	rm -f $(UPDATE_TOOL)
 
-.PHONY: all clean go
+.PHONY: all clean go update-tool update-package deploy

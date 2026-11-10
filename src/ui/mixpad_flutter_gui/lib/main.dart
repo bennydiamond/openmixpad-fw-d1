@@ -37,7 +37,7 @@ class MixPadHomeScreen extends StatefulWidget {
 
 class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   late PageController _pageController;
-  int _currentPage = 0;
+  int _currentPage = 1;
 
   // Dimmer State
   bool _powerState = false;
@@ -45,6 +45,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   final ValueNotifier<double> _brightnessNotifier = ValueNotifier<double>(0.50);
   bool _isUserDraggingSlider = false;
   DateTime _lastUserTouchTime = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // Test Page (Left of Main Page: Page 0)
+  double _testSliderVal = 0.50;
+  bool _useNativeSlider = false;
 
   // Layout Configuration
   late UiLayout _layout;
@@ -63,7 +67,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _pageController = PageController();
+    _pageController = PageController(initialPage: 1);
     _layout = UiLayout.defaultLayout();
     _loadInitialConfig();
     _initHardwareState();
@@ -167,9 +171,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           case 'home':
             _showNotifications = false;
             _showSettings = false;
-            if (_currentPage != 0) {
+            if (_currentPage != 1) {
               _pageController.animateToPage(
-                0,
+                1,
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
               );
@@ -178,7 +182,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           case 'next':
             _showNotifications = false;
             _showSettings = false;
-            if (_currentPage < _layout.pages.length) {
+            if (_currentPage < 1 + _layout.pages.length) {
               _pageController.nextPage(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
@@ -318,24 +322,27 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               });
               _reportUiState();
             },
-            itemCount: 1 + _layout.pages.length,
+            itemCount: 2 + _layout.pages.length,
             itemBuilder: (context, index) {
               if (index == 0) {
+                return _buildTestSliderPage();
+              }
+              if (index == 1) {
                 return _buildMainDimmerPage();
               }
-              // Page 1..N: return home on swipe up
+              // Page 2..N: return home on swipe up
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onVerticalDragEnd: (details) {
                   if ((details.primaryVelocity ?? 0) < -250) {
                     _pageController.animateToPage(
-                      0,
+                      1,
                       duration: const Duration(milliseconds: 250),
                       curve: Curves.easeOutCubic,
                     );
                   }
                 },
-                child: TileSlotPage(pageConfig: _layout.pages[index - 1]),
+                child: TileSlotPage(pageConfig: _layout.pages[index - 2]),
               );
             },
           ),
@@ -376,8 +383,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             ),
           ),
 
-          // Bottom Edge Swipe Detector for Quick Settings (Edge zone: 18px) - only on page 0
-          if (_currentPage == 0)
+          // Bottom Edge Swipe Detector for Quick Settings (Edge zone: 18px) - only on dimmer page
+          if (_currentPage == 1)
             Positioned(
               bottom: 0,
               left: 0,
@@ -433,6 +440,134 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             right: 0,
             height: 320,
             child: _buildQuickSettingsSheet(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTestSliderPage() {
+    return Container(
+      width: 170,
+      height: 320,
+      color: Colors.black,
+      padding: const EdgeInsets.only(left: 10.0, right: 10.0, top: 12.0, bottom: 8.0),
+      child: Column(
+        children: [
+          // 1. Top Test Header (~52px)
+          Container(
+            width: double.infinity,
+            height: 52.0,
+            decoration: BoxDecoration(
+              color: const Color(0xFF16202E),
+              borderRadius: BorderRadius.circular(10.0),
+              border: Border.all(color: const Color(0xFF2A5BB8), width: 1.5),
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text(
+                    'Engine Test (No IPC)',
+                    style: TextStyle(
+                      color: Color(0xFF64B5F6),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${(_testSliderVal * 100).round()}%',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 10.0),
+
+          // 2. Isolated Slider with ZERO external logic
+          Expanded(
+            child: Center(
+              child: _useNativeSlider
+                  ? RotatedBox(
+                      quarterTurns: 3,
+                      child: SizedBox(
+                        width: 215.0,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 14.0,
+                            thumbColor: const Color(0xFF2196F3),
+                            activeTrackColor: const Color(0xFF2196F3),
+                            inactiveTrackColor: const Color(0xFF222226),
+                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 14.0),
+                          ),
+                          child: Slider(
+                            value: _testSliderVal,
+                            min: 0.0,
+                            max: 1.0,
+                            onChanged: (v) {
+                              setState(() {
+                                _testSliderVal = v;
+                              });
+                            },
+                          ),
+                        ),
+                      ),
+                    )
+                  : VerticalDimmerSlider(
+                      value: _testSliderVal,
+                      isPowered: true,
+                      onChanged: (v) {
+                        setState(() {
+                          _testSliderVal = v;
+                        });
+                      },
+                      onDragStateChanged: (isDragging) {
+                        if (_isUserDraggingSlider != isDragging) {
+                          setState(() {
+                            _isUserDraggingSlider = isDragging;
+                          });
+                        }
+                      },
+                    ),
+            ),
+          ),
+
+          const SizedBox(height: 6.0),
+
+          // 3. Toggle button: Custom Fader vs Native Slider
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              setState(() {
+                _useNativeSlider = !_useNativeSlider;
+              });
+            },
+            child: Container(
+              height: 24.0,
+              width: double.infinity,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFF222226),
+                borderRadius: BorderRadius.circular(6.0),
+                border: Border.all(color: const Color(0xFF38383F), width: 1.0),
+              ),
+              child: Text(
+                _useNativeSlider ? 'Switch to: Custom Fader' : 'Switch to: Native Slider',
+                style: const TextStyle(
+                  color: Color(0xFF90CAF9),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           ),
         ],
       ),

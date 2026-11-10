@@ -60,24 +60,38 @@ NETD
         kill -9 $(cat "$WATCHDOG_PID_FILE" 2>/dev/null) 2>/dev/null
     fi
     (
+        # Each pidof walks all of /proc, and this loop runs above the UI's priority,
+        # so it is kept to one process-table scan per 5 s tick. Priorities are
+        # re-applied when something was respawned and otherwise once a minute
+        # (the old every-tick `protect` cost ~0.3 s of CPU every 5 s).
+        tick=0
         while true; do
             sleep 5
-            if ! pidof dropbear > /dev/null; then
+            tick=$((tick + 1))
+            respawned=0
+            procs=" $(ps -e -o comm= 2>/dev/null | tr '\n' ' ') "
+            case "$procs" in *" dropbear "*) ;; *)
                 nice -n -15 /usr/sbin/dropbear -R -B -p 22 2>/dev/null
-            fi
-            if ! pidof inetd > /dev/null; then
+                respawned=1 ;;
+            esac
+            case "$procs" in *" inetd "*) ;; *)
                 nice -n -15 /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
-            fi
-            if ! pidof adbd > /dev/null; then
+                respawned=1 ;;
+            esac
+            case "$procs" in *" adbd "*) ;; *)
                 /etc/init.d/S50usbdevice start >/dev/null 2>&1
-            fi
-            if [ -x /oem/proc_limits.sh ]; then
-                /oem/proc_limits.sh protect
-            else
-                for p in $(pidof dropbear inetd adbd); do
-                    renice -n -15 -p "$p" >/dev/null 2>&1
-                    echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null
-                done
+                respawned=1 ;;
+            esac
+            if [ "$respawned" -eq 1 ] || [ "$tick" -ge 12 ]; then
+                tick=0
+                if [ -x /oem/proc_limits.sh ]; then
+                    /oem/proc_limits.sh protect
+                else
+                    for p in $(pidof dropbear inetd adbd); do
+                        renice -n -15 -p "$p" >/dev/null 2>&1
+                        echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null
+                    done
+                fi
             fi
         done
     ) &

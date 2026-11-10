@@ -30,7 +30,7 @@ This guide provides an end-to-end, streamlined playbook to take a factory-stock 
 4. **Screen Orchestrator (`mixpad_drm_view`)**:
    - Exclusively manages the 170×320 DRM display (`/dev/dri/card0`, 704-byte row stride) across Priority 0 (Home Assistant Standby), Priority 1 (15s Dimmer UI), and Priority 10 (Recovery Mode), sandboxed in `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU, 64 MB memory cap).
 5. **Thermal Safety & Power Reduction**:
-   - Offlines CPU cores 2 & 3 (`0-1` online).
+   - Keeps all four CPU cores online (`0-3`); thermal protection is the kernel `power_allocator` zone (passive trips at 70 °C / 85 °C).
    - Locks CPU governor to `interactive`.
    - Lowers operating temperature significantly, freeing ~425 MB RAM (system runs in only ~34 MB RAM).
 6. **Local Dimmer Control**:
@@ -199,7 +199,7 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/power-key.sh /oem/btn_li
 
 Instead of running Orvibo's stock `S98_lunch_init` (`hardware_init`, `userdata_config_init`, `export_system_gpio`, and `/oem/orb_start.sh`), we overlay [`services/S98_lunch_init`](file:///home/bennyboy/dev/mixpad_rea/services/S98_lunch_init) directly onto `/etc/init.d/S98_lunch_init`:
 1. **`/etc/init.d/S98_lunch_init`**: Disables `/dev/orb-watchdog`, enables the DRM LCD connector (`card0-DSI-1`), initializes 30 MB ZRAM swap, configures ES8388 audio codec gains (`/oem/acodec-gain.sh`), applies VM writeback sysctls, and invokes `/oem/system_init.sh start`.
-2. **[`/oem/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh)**: Verifies `S50dropbear` remote access, initializes the 5-tier cgroup/OOM hierarchy via [`/oem/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh), offlines CPU cores 2 & 3 (`interactive` governor), exports `GPIO 104` (PL7211 reset), starts Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh` early, and finally delegates to `/oem/user_services.sh start`.
+2. **[`/oem/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh)**: Verifies `S50dropbear` remote access, initializes the 5-tier cgroup/OOM hierarchy via [`/oem/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh), selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh` early, and finally delegates to `/oem/user_services.sh start`.
 3. **[`/oem/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh)**: Launches user-facing UI and application daemons (such as `/userdata/mixpad_drm_view daemon`) inside the Tier 4 cgroup sandbox ($\le 50\%$ CPU, 64 MB memory cap, `nice +10`, `OOM +400`).
 
 ```bash
@@ -315,7 +315,7 @@ This section serves as the specification for automated provisioning scripts, det
 | **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). |
 | **`/oem/dropbear/*`** & **`/oem/ssh_keys/authorized_keys`** | Generated / copied from host | Persistent RSA/ECDSA SSH host keys and admin workstation ECDSA public key. |
 | **`/oem/proc_limits.sh`** | [`services/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh) | Mounts `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU cap) and enforces the 5-tier `nice` & `oom_score_adj` hierarchy. |
-| **`/oem/system_init.sh`** | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, offlines CPU cores 2 & 3 (`interactive` governor), exports `GPIO 104` (PL7211 reset), starts Tier 2 `mixpad_configd`, Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |
+| **`/oem/system_init.sh`** | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 2 `mixpad_configd`, Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |
 | **`/oem/user_services.sh`** | [`services/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh) | Launches `mixpad_dimmer_coordinator` before `mixpad_buttond`, plus user-facing UI (`/userdata/mixpad_drm_view daemon`). |
 | **`/oem/btn_listener.sh`** | [`services/btn_listener.sh`](file:///home/bennyboy/dev/mixpad_rea/services/btn_listener.sh) | Non-exclusive `evtest` reader on `/dev/input/event3` (`KEY_F2`, `code 60`) invoking `/etc/power-key.sh`. |
 | **`/oem/wifi_failover.sh`** | [`services/wifi_failover.sh`](file:///home/bennyboy/dev/mixpad_rea/services/wifi_failover.sh) | Continuous station monitor, SSID scan cache manager, and SoftAP (`MixPad-D1-Recovery` @ `10.201.126.1`) + Captive Portal + BLE Improv coordinator with 5-minute idle auto-revert. |

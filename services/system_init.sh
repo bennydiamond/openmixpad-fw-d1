@@ -21,9 +21,11 @@ run_system_init() {
         /oem/proc_limits.sh init
     fi
 
-    # 2. Thermal Safety (Offline CPU cores 2 & 3, set interactive governor)
-    echo 0 > /sys/devices/system/cpu/cpu2/online 2>/dev/null
-    echo 0 > /sys/devices/system/cpu/cpu3/online 2>/dev/null
+    # 2. CPU governor. All four cores stay online: with only two, the touch UI's
+    #    UI/raster/Mali threads queue behind the daemons and Wi-Fi threads (40 fps
+    #    vs 54 fps during a slider drag). Thermal protection is left to the kernel's
+    #    power_allocator zone (passive trips at 70 C / 85 C); the SoC measured 52 C
+    #    after a sustained 4-core drag test.
     if [ -f /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors ]; then
         if grep -qw 'interactive' /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors; then
             echo interactive > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null

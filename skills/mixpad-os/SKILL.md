@@ -55,7 +55,7 @@ The system uses a strictly bounded, 5-tier preemption and resource hierarchy man
 ```
 
 ### Resource Guardrails (`/oem/proc_limits.sh`):
-1. **CPU Throttling**: `/dev/cgroup/cpu/userland` sets `cpu.cfs_quota_us = 50000` per 100000us period. Even a runaway UI loop cannot consume more than 50% of one core.
+1. **CPU Throttling**: `/dev/cgroup/cpu/userland` sets `cpu.cfs_quota_us = 50000` per 100000us period for background helpers launched through `proc_limits.sh run` (e.g. `mixpad_drm_view daemon`). The Flutter touch UI (`mixpad_gui`) is **not** in this cgroup: a 60 fps slider drag needs more than 50% of a core, and under the quota it dropped to ~29 fps.
 2. **Flash Wear Protection**: `ulimit -c 0` disables core dump generation across all userland daemons.
 3. **Memory Ceilings**: Enforced via `ulimit -v` in subshell launchers:
    - Screen Orchestrator: 64 MB (`ulimit -v 65536`)

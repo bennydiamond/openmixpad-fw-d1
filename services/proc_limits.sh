@@ -11,7 +11,7 @@
 #    Tier 1: Hardware Buttons (nice -10) - Failsafe
 #    Tier 2: Wi-Fi Supervisor (nice -5) - Privileged
 #    Tier 3: Recovery Daemons (Portal & BLE Improv) (nice 0, unthrottled)
-#    Tier 4: Userland UI / Graphics (nice +10, <=50% CPU cgroup, OOM +400)
+#    Tier 4: Userland UI / Graphics (nice 0, OOM +200, no CPU quota); background helpers via `run` (<=50% CPU cgroup)
 # 3. OOM Protection: SSH (-1000) > Buttons (-800) > WiFi (-500) > Recovery (0) > UI (+400)
 # 4. Memory Capping: ulimit -v address space caps to abort memory leaks before system lockup
 # 5. Flash I/O Protection: ulimit -c 0 to prevent flash wear from core dumps
@@ -73,11 +73,15 @@ protect_critical_services() {
         set_proc_priority "$p" 0 0
     done
 
-    # Tier 4: Userland UI & Graphics - Responsive touch priority, sacrificial under severe memory pressure
+    # Tier 4: Userland UI & Graphics - Responsive touch priority, sacrificial under severe memory pressure.
+    # The touch UI is deliberately NOT placed in the 50% userland CPU cgroup: a 60 fps
+    # slider drag needs ~45-70% of one core across its UI, raster and Mali threads, and
+    # under the quota it was throttled in more than half of all 100 ms periods (29 fps,
+    # stalls up to 50 ms). The quota stays for background helpers started via `run`.
     for p in $(pidof mixpad_gui orvibo-gui); do
         set_proc_priority "$p" 0 200
-        if [ -f "$USERLAND_CGROUP/cgroup.procs" ]; then
-            echo "$p" > "$USERLAND_CGROUP/cgroup.procs" 2>/dev/null
+        if [ -f "$CGROUP_CPU_DIR/cgroup.procs" ] && grep -qx "$p" "$USERLAND_CGROUP/cgroup.procs" 2>/dev/null; then
+            echo "$p" > "$CGROUP_CPU_DIR/cgroup.procs" 2>/dev/null
         fi
     done
 }

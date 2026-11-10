@@ -29,7 +29,7 @@ func toDBus(err error) *dbus.Error {
 	if oe, ok := err.(*OpError); ok {
 		return busutil.Err(oe.Kind, "%s", oe.Msg)
 	}
-	return busutil.Err("InvalidArgument", "%v", err)
+	return busutil.Err("Persistence", "%v", err)
 }
 
 func (a *API) GetNamespace(ns string) (map[string]string, *dbus.Error) {

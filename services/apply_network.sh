@@ -2,12 +2,13 @@
 # /oem/apply_network.sh - Apply network IP mode (DHCP vs Static) from /userdata/cfg/network.json
 
 CONF_FILE="/userdata/cfg/network.json"
+CONF_CONTENT=$(cat "$CONF_FILE" 2>/dev/null || true)
 
 get_conf() {
     key="$1"
     def="$2"
-    if [ -f "$CONF_FILE" ]; then
-        val=$(sed -n "s/^[[:space:]]*\"${key}\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\"[,]*[[:space:]]*$/\\1/p" "$CONF_FILE" | sed -n '1p')
+    if [ -n "$CONF_CONTENT" ]; then
+        val=$(printf '%s\n' "$CONF_CONTENT" | sed -n "s/^[[:space:]]*\"${key}\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\"[,]*[[:space:]]*$/\\1/p" | sed -n '1p')
         [ -n "$val" ] && { echo "$val"; return 0; }
     fi
     echo "$def"

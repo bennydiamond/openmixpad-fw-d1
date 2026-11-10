@@ -23,6 +23,7 @@
 #include <syslog.h>
 #include <gio/gio.h>
 #include <glib.h>
+#include "../mixpad_network_config.h"
 
 #define BLE_RECOVERY_LOCK       "/tmp/ble_recovery_lock"
 
@@ -84,51 +85,6 @@ typedef struct {
 
 static improv_daemon_t g_daemon;
 static int g_syslog_opened = 0;
-
-static void json_write_string(FILE *f, const char *value) {
-    fputc('"', f);
-    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
-        switch (*p) {
-        case '"': fputs("\\\"", f); break;
-        case '\\': fputs("\\\\", f); break;
-        case '\b': fputs("\\b", f); break;
-        case '\f': fputs("\\f", f); break;
-        case '\n': fputs("\\n", f); break;
-        case '\r': fputs("\\r", f); break;
-        case '\t': fputs("\\t", f); break;
-        default:
-            if (*p < 0x20) fprintf(f, "\\u%04x", *p);
-            else fputc(*p, f);
-        }
-    }
-    fputc('"', f);
-}
-
-static void read_json_string_field(const char *path, const char *key,
-                                   char *out, size_t out_size) {
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    char line[512];
-    char target[96];
-    snprintf(target, sizeof(target), "\"%s\"", key);
-    while (fgets(line, sizeof(line), f)) {
-        char *p = strstr(line, target);
-        if (!p) continue;
-        p = strchr(p + strlen(target), ':');
-        if (!p) continue;
-        p++;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p++ != '"') continue;
-        size_t used = 0;
-        while (*p && *p != '"' && used + 1 < out_size) {
-            if (*p == '\\' && p[1]) p++;
-            out[used++] = *p++;
-        }
-        out[used] = '\0';
-        break;
-    }
-    fclose(f);
-}
 
 static void log_kmsg(const char *msg) {
     if (!g_syslog_opened) {
@@ -606,8 +562,17 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
     }
 
     /* Write to /userdata/cfg/wpa_supplicant.conf */
-    FILE *f = fopen("/userdata/cfg/wpa_supplicant.conf", "w");
-    if (f) {
+    const char *wpa_path = "/userdata/cfg/wpa_supplicant.conf";
+    int config_lock = mixpad_acquire_file_lock(wpa_path);
+    FILE *f = config_lock >= 0 ? fopen("/userdata/cfg/wpa_supplicant.conf.tmp", "w") : NULL;
+    if (!f) {
+        if (config_lock >= 0) mixpad_release_file_lock(config_lock);
+        log_kmsg("Failed to lock or open Wi-Fi credentials file");
+        set_error(ERROR_UNABLE_TO_CONNECT);
+        set_state(STATE_AUTHORIZED);
+        unlink("/tmp/ble_provisioning_active");
+        return;
+    } else {
         fprintf(f, "ctrl_interface=/var/run/wpa_supplicant\n");
         fprintf(f, "update_config=1\n");
         fprintf(f, "bgscan=\"\"\n\n");
@@ -622,33 +587,27 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
         }
         fprintf(f, "    priority=10\n");
         fprintf(f, "}\n");
-        fclose(f);
+        int saved = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+        if (fclose(f) != 0) saved = 0;
+        if (!saved || rename("/userdata/cfg/wpa_supplicant.conf.tmp", wpa_path) != 0) {
+            unlink("/userdata/cfg/wpa_supplicant.conf.tmp");
+            mixpad_release_file_lock(config_lock);
+            log_kmsg("Failed to save Wi-Fi credentials");
+            set_error(ERROR_UNABLE_TO_CONNECT);
+            set_state(STATE_AUTHORIZED);
+            unlink("/tmp/ble_provisioning_active");
+            return;
+        }
+        mixpad_release_file_lock(config_lock);
         sync();
 
-        /* Reset network addressing back to DHCP when user re-attaches via BLE Improv */
-        char hostname[64] = "mixpad-d1";
-        read_json_string_field("/userdata/cfg/network.json", "hostname", hostname, sizeof(hostname));
-        FILE *wf = fopen("/userdata/cfg/network.json.ble.tmp", "w");
-        if (!wf) {
-            log_kmsg("Failed to open network.json for BLE provisioning update");
-        } else {
-            fprintf(wf, "{\n  \"format\": \"org.mixpad.config\",\n  \"schema_version\": 1,\n"
-                        "  \"owner\": \"mixpad_configd\",\n  \"namespace\": \"network\",\n  \"data\": {\n"
-                        "    \"hostname\": ");
-            json_write_string(wf, hostname);
-            fprintf(wf, ",\n    \"wifi_ssid\": ");
-            json_write_string(wf, ssid);
-            fprintf(wf, ",\n    \"dhcp\": \"true\",\n    \"ip_address\": \"\",\n"
-                        "    \"netmask\": \"\",\n    \"gateway\": \"\",\n    \"dns\": \"\"\n"
-                        "  }\n}\n");
-            int saved = !ferror(wf) && fflush(wf) == 0 && fsync(fileno(wf)) == 0;
-            if (fclose(wf) != 0) saved = 0;
-            if (!saved || rename("/userdata/cfg/network.json.ble.tmp", "/userdata/cfg/network.json") != 0) {
-                log_kmsg("Failed to save network.json after BLE provisioning update");
-                unlink("/userdata/cfg/network.json.ble.tmp");
-            } else {
-                sync();
-            }
+        /* BLE Improv always resets addressing to DHCP. */
+        if (mixpad_update_network(ssid, 0, "", "", "", "") != 0) {
+            log_kmsg("Failed to update network config; provisioning cancelled");
+            set_error(ERROR_UNABLE_TO_CONNECT);
+            set_state(STATE_AUTHORIZED);
+            unlink("/tmp/ble_provisioning_active");
+            return;
         }
     }
 

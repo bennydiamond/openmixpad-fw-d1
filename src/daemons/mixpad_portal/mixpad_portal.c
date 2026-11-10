@@ -34,6 +34,7 @@
 #include <arpa/inet.h>
 #include <sys/wait.h>
 #include <syslog.h>
+#include "../mixpad_network_config.h"
 
 #define PORT 80
 #define BUFFER_SIZE 4096
@@ -80,51 +81,6 @@ static void play_sound(const char *path) {
     } else if (pid > 0) {
         waitpid(pid, NULL, 0);
     }
-}
-
-static void json_write_string(FILE *f, const char *value) {
-    fputc('"', f);
-    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
-        switch (*p) {
-        case '"': fputs("\\\"", f); break;
-        case '\\': fputs("\\\\", f); break;
-        case '\b': fputs("\\b", f); break;
-        case '\f': fputs("\\f", f); break;
-        case '\n': fputs("\\n", f); break;
-        case '\r': fputs("\\r", f); break;
-        case '\t': fputs("\\t", f); break;
-        default:
-            if (*p < 0x20) fprintf(f, "\\u%04x", *p);
-            else fputc(*p, f);
-        }
-    }
-    fputc('"', f);
-}
-
-static void read_json_string_field(const char *path, const char *key,
-                                   char *out, size_t out_size) {
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    char line[512];
-    char target[96];
-    snprintf(target, sizeof(target), "\"%s\"", key);
-    while (fgets(line, sizeof(line), f)) {
-        char *p = strstr(line, target);
-        if (!p) continue;
-        p = strchr(p + strlen(target), ':');
-        if (!p) continue;
-        p++;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p++ != '"') continue;
-        size_t used = 0;
-        while (*p && *p != '"' && used + 1 < out_size) {
-            if (*p == '\\' && p[1]) p++;
-            out[used++] = *p++;
-        }
-        out[used] = '\0';
-        break;
-    }
-    fclose(f);
 }
 
 static void play_success_sound(void) {
@@ -364,8 +320,15 @@ static int save_wifi_credentials(const char *ssid, const char *pass,
         clean_pass[pi++] = pass[i];
     }
 
-    FILE *f = fopen("/userdata/cfg/wpa_supplicant.conf", "w");
-    if (!f) return -1;
+    const char *wpa_path = "/userdata/cfg/wpa_supplicant.conf";
+    int config_lock = mixpad_acquire_file_lock(wpa_path);
+    if (config_lock < 0) return -1;
+    const char *wpa_tmp = "/userdata/cfg/wpa_supplicant.conf.tmp";
+    FILE *f = fopen(wpa_tmp, "w");
+    if (!f) {
+        mixpad_release_file_lock(config_lock);
+        return -1;
+    }
 
     fprintf(f, "ctrl_interface=/var/run/wpa_supplicant\n");
     fprintf(f, "update_config=1\n");
@@ -381,41 +344,22 @@ static int save_wifi_credentials(const char *ssid, const char *pass,
     }
     fprintf(f, "    priority=10\n");
     fprintf(f, "}\n");
-    fclose(f);
-    sync();
-
-    /* Preserve the current hostname while updating network addressing. */
-    char hostname[64] = "mixpad-d1";
-    read_json_string_field("/userdata/cfg/network.json", "hostname", hostname, sizeof(hostname));
-    FILE *wf = fopen("/userdata/cfg/network.json.portal.tmp", "w");
-    if (!wf) return -1;
-    fprintf(wf, "{\n  \"format\": \"org.mixpad.config\",\n  \"schema_version\": 1,\n"
-                "  \"owner\": \"mixpad_configd\",\n  \"namespace\": \"network\",\n  \"data\": {\n"
-                "    \"hostname\": ");
-    json_write_string(wf, hostname);
-    fprintf(wf, ",\n    \"wifi_ssid\": ");
-    json_write_string(wf, ssid);
-    if (is_static && ip && strlen(ip) > 0) {
-        fprintf(wf, ",\n    \"dhcp\": \"false\",\n    \"ip_address\": ");
-        json_write_string(wf, ip);
-        fprintf(wf, ",\n    \"netmask\": ");
-        json_write_string(wf, (netmask && strlen(netmask) > 0) ? netmask : "255.255.255.0");
-        fprintf(wf, ",\n    \"gateway\": ");
-        json_write_string(wf, gw ? gw : "");
-        fprintf(wf, ",\n    \"dns\": ");
-        json_write_string(wf, dns ? dns : "");
-    } else {
-        fprintf(wf, ",\n    \"dhcp\": \"true\",\n    \"ip_address\": \"\",\n"
-                    "    \"netmask\": \"\",\n    \"gateway\": \"\",\n    \"dns\": \"\"");
-    }
-    fprintf(wf, "\n  }\n}\n");
-    int saved = !ferror(wf) && fflush(wf) == 0 && fsync(fileno(wf)) == 0;
-    if (fclose(wf) != 0) saved = 0;
-    if (!saved || rename("/userdata/cfg/network.json.portal.tmp", "/userdata/cfg/network.json") != 0) {
-        unlink("/userdata/cfg/network.json.portal.tmp");
+    int saved = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    if (fclose(f) != 0) saved = 0;
+    if (!saved || rename(wpa_tmp, wpa_path) != 0) {
+        unlink(wpa_tmp);
+        mixpad_release_file_lock(config_lock);
         return -1;
     }
+    mixpad_release_file_lock(config_lock);
     sync();
+
+    if (mixpad_update_network(ssid, is_static && ip && strlen(ip) > 0,
+                              ip ? ip : "",
+                              (netmask && strlen(netmask) > 0) ? netmask : "255.255.255.0",
+                              gw ? gw : "", dns ? dns : "") != 0) {
+        return -1;
+    }
 
     return 0;
 }

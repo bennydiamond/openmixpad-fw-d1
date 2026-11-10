@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mixpad/internal/persistconf"
 )
 
 // WiFiNetwork represents an access point discovered during a scan.
@@ -285,17 +287,26 @@ func (m *Manager) ConnectWiFi(ssid, password string) error {
 
 	confPath := "/userdata/cfg/wpa_supplicant.conf"
 	dir := "/userdata/cfg"
-	_ = os.MkdirAll(dir, 0755)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create Wi-Fi config directory: %w", err)
+	}
+	unlock, err := persistconf.AcquireLock(confPath)
+	if err != nil {
+		return fmt.Errorf("lock Wi-Fi config: %w", err)
+	}
 
 	tmpPath := confPath + ".tmp"
 	if err := os.WriteFile(tmpPath, []byte(conf.String()), 0600); err != nil {
+		unlock()
 		return fmt.Errorf("write temp wpa_supplicant config: %w", err)
 	}
 
 	if err := os.Rename(tmpPath, confPath); err != nil {
 		_ = os.Remove(tmpPath)
+		unlock()
 		return fmt.Errorf("commit wpa_supplicant config: %w", err)
 	}
+	unlock()
 
 	_ = exec.Command("sync").Run()
 
@@ -317,4 +328,3 @@ func (m *Manager) ConnectWiFi(ssid, password string) error {
 
 	return nil
 }
-

@@ -619,7 +619,7 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 
 ## 11. Central Configuration & Syslog Management (`mixpad_configd`)
 
-`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. The portal and BLE provisioning daemons still write `network.json` directly; ownership consolidation is deferred.
+`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. Go persistence paths take an exclusive `flock()` on the stable sidecar `<file>.lock` with a 500 ms acquisition limit; the kernel releases locks when processes exit. The same sidecar protocol protects Wi-Fi credential writes and the energy store. Wi-Fi provisioning requests network updates through configd while it is available and otherwise uses the network lock for atomic fallback writes. Read-only consumers rely on atomic replacement and read a single snapshot.
 
 ### `syslog` and `network` System Namespaces
 - **`network.json`**:

@@ -514,7 +514,11 @@ func (d *Daemon) setInternal(ns string, values map[string]string, emitSignal boo
 			t.Stop()
 			delete(d.saveTimers, ns)
 		}
-		d.saveNamespaceLocked(ns, snap)
+		if err := d.saveNamespaceLocked(ns, snap); err != nil {
+			d.data[ns] = cur
+			d.mu.Unlock()
+			return &OpError{Kind: "Persistence", Msg: err.Error()}
+		}
 	} else if rtChanged {
 		d.scheduleSaveLocked(ns)
 	}
@@ -554,7 +558,9 @@ func (d *Daemon) Flush() {
 			t.Stop()
 		}
 		delete(d.saveTimers, ns)
-		d.saveNamespaceLocked(ns, copyMap(d.data[ns]))
+		if err := d.saveNamespaceLocked(ns, copyMap(d.data[ns])); err != nil {
+			d.o.Log.Printf("flush config %s: %v", ns, err)
+		}
 	}
 }
 
@@ -569,22 +575,25 @@ func (d *Daemon) scheduleSaveLocked(ns string) {
 		d.mu.Lock()
 		delete(d.saveTimers, ns)
 		snap := copyMap(d.data[ns])
-		d.saveNamespaceLocked(ns, snap)
+		if err := d.saveNamespaceLocked(ns, snap); err != nil {
+			d.o.Log.Printf("save config %s: %v", ns, err)
+		}
 		d.mu.Unlock()
 	})
 }
 
-func (d *Daemon) saveNamespaceLocked(ns string, snap map[string]string) {
+func (d *Daemon) saveNamespaceLocked(ns string, snap map[string]string) error {
 	if d.o.ConfDir == "" {
-		return
+		return nil
 	}
 	spec := namespaces[ns]
 	path := filepath.Join(d.o.ConfDir, spec.File)
 	if w, err := persistconf.Save(path, "mixpad_configd", ns, spec.Keys, snap); err != nil {
-		d.o.Log.Printf("save %s: %v", path, err)
+		return fmt.Errorf("save %s: %w", path, err)
 	} else if w {
 		d.o.Log.Printf("saved %s", spec.File)
 	}
+	return nil
 }
 
 func copyMap(in map[string]string) map[string]string {

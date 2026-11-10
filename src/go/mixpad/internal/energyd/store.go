@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"mixpad/internal/persistconf"
 )
 
 // Record represents the persistent daily and cumulative energy state.
@@ -48,6 +50,12 @@ func NewStore(path string) (*Store, error) {
 }
 
 func (s *Store) load() error {
+	unlock, err := persistconf.AcquireLock(s.path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	b, err := os.ReadFile(s.path)
 	if err != nil {
 		return err
@@ -63,19 +71,30 @@ func (s *Store) load() error {
 		s.rec.EnergyYesterdayWh = s.rec.EnergyTodayWh
 		s.rec.EnergyTodayWh = 0.0
 		s.rec.Date = today
-		_ = s.save()
+		if err := s.saveUnlocked(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // Save commits the energy state to disk atomically with fsync.
 func (s *Store) Save() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return s.save()
 }
 
 func (s *Store) save() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := persistconf.AcquireLock(s.path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return s.saveUnlocked()
+}
+
+func (s *Store) saveUnlocked() error {
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
@@ -114,4 +133,3 @@ func (s *Store) save() error {
 	}
 	return nil
 }
-

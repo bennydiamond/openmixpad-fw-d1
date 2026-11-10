@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
+	"time"
 )
 
 const (
 	Format        = "org.mixpad.config"
 	SchemaVersion = 1
+	LockTimeout   = 500 * time.Millisecond
 )
 
 var ErrInvalid = errors.New("invalid persisted configuration")
@@ -28,6 +31,12 @@ type document struct {
 // Load reads a configuration document and falls back to path+".bak" if needed.
 // A missing primary and backup represent an empty configuration.
 func Load(path, owner, namespace string) (map[string]string, error) {
+	unlock, err := AcquireLock(path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	raw, err := os.ReadFile(path)
 	if err == nil {
 		if data, parseErr := decode(raw, owner, namespace); parseErr == nil {
@@ -62,6 +71,12 @@ func Load(path, owner, namespace string) (map[string]string, error) {
 // Save writes a versioned JSON document atomically and preserves a valid backup.
 // It returns written=false if the serialized document is unchanged.
 func Save(path, owner, namespace string, keys []string, values map[string]string) (written bool, err error) {
+	unlock, err := AcquireLock(path)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+
 	data := make(map[string]string, len(keys))
 	for _, key := range keys {
 		data[key] = values[key]
@@ -94,6 +109,40 @@ func Save(path, owner, namespace string, keys []string, values map[string]string
 		return false, err
 	}
 	return true, nil
+}
+
+// AcquireLock locks the stable sidecar path+".lock" until the returned
+// function is called. Locks are released by the OS if the process exits.
+func AcquireLock(path string) (func(), error) {
+	lockPath := path + ".lock"
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0755); err != nil {
+		return nil, fmt.Errorf("create config directory for lock %s: %w", lockPath, err)
+	}
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		return nil, fmt.Errorf("open config lock %s: %w", lockPath, err)
+	}
+	deadline := time.Now().Add(LockTimeout)
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return func() { unlockFile(f) }, nil
+		}
+		if err != syscall.EWOULDBLOCK && err != syscall.EAGAIN {
+			_ = f.Close()
+			return nil, fmt.Errorf("lock config %s: %w", lockPath, err)
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, fmt.Errorf("timed out after %s waiting for config lock %s", LockTimeout, lockPath)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func unlockFile(f *os.File) {
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
 }
 
 func decode(raw []byte, owner, namespace string) (map[string]string, error) {

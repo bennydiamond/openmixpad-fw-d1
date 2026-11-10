@@ -80,11 +80,13 @@ type Device interface {
 	GetConfigNamespace(ns string) (map[string]string, bool)
 	GetWiFiStatus() map[string]any
 	ScanWiFi(refresh bool) ([]map[string]any, error)
+	GetThermal() map[string]any
 
 	// Controls
 	SetDimmer(ctrl DimmerControl) (map[string]any, error)
 	ExecuteDimmerAction(action string, val *uint32, delta *int32, mode, curve string) (map[string]any, error)
 	SetDisplay(ctrl DisplayControl) (map[string]any, error)
+	SetThermal(target *float64, override *int32, gov string) (map[string]any, error)
 	SetConfigKey(namespace, key, value string) error
 	SetConfigNamespace(namespace string, settings map[string]string) error
 	ResetConfigNamespace(namespace string) error

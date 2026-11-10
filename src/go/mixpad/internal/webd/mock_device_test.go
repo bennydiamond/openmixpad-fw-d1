@@ -224,6 +224,40 @@ func (m *mockDevice) Subscribe() (<-chan device.Event, func()) {
 	return ch, cancel
 }
 
+func (m *mockDevice) GetThermal() map[string]any {
+	return map[string]any{
+		"soc_temp_c":         55.4,
+		"gpu_temp_c":         54.2,
+		"target_temp_c":      65.0,
+		"max_temp_c":         75.0,
+		"tier":               0,
+		"tier_name":          "Normal",
+		"active_cores":       4,
+		"cpu_max_freq_khz":   1512000,
+		"cpu_governor":       "interactive",
+		"gpu_max_freq_hz":    520000000,
+		"backlight_clamp":    255,
+		"watchdog_running":   true,
+		"supervisor_running": true,
+		"pid_err":            0.0,
+		"pid_p":              0.0,
+		"pid_i":              0.0,
+		"pid_d":              0.0,
+		"alive_age_sec":      1,
+	}
+}
+
+func (m *mockDevice) SetThermal(targetTemp *float64, manualOverride *int32, governor string) (map[string]any, error) {
+	st := m.GetThermal()
+	if targetTemp != nil {
+		st["target_temp_c"] = *targetTemp
+	}
+	if governor != "" {
+		st["cpu_governor"] = governor
+	}
+	return st, nil
+}
+
 func (m *mockDevice) Close() error {
 	return nil
 }

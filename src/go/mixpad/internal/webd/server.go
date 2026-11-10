@@ -205,6 +205,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/screen", s.handleScreen)
 	s.mux.HandleFunc("/api/screen/shot", s.handleScreenShot)
 	s.mux.HandleFunc("/api/screen/capture", s.handleScreenShot)
+	s.mux.HandleFunc("/api/thermal", s.handleThermal)
 
 	// Configuration & Syslog REST endpoints
 	s.mux.HandleFunc("/api/config", s.handleConfigRoot)
@@ -738,6 +739,37 @@ func (s *Server) handleButton(w http.ResponseWriter, r *http.Request) {
 		btn["config"] = cfg
 	}
 	writeJSON(w, http.StatusOK, btn)
+}
+
+func (s *Server) handleThermal(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		writeJSON(w, http.StatusOK, s.dev.GetThermal())
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		if s.dev == nil {
+			writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+			return
+		}
+		var req struct {
+			TargetTemp     *float64 `json:"target_temperature"`
+			ManualOverride *int32   `json:"manual_override"`
+			Governor       string   `json:"governor"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		res, err := s.dev.SetThermal(req.TargetTemp, req.ManualOverride, req.Governor)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.broadcast("thermal", res)
+		writeJSON(w, http.StatusOK, res)
+	default:
+		w.Header().Set("Allow", "GET, POST, OPTIONS")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func (s *Server) handleConfigRoot(w http.ResponseWriter, r *http.Request) {

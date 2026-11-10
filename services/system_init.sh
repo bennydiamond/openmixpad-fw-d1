@@ -87,6 +87,12 @@ run_system_init() {
         nice -n -5 /oem/wifi_failover.sh >/dev/null 2>&1 &
     fi
 
+    # 7. Thermal Watchdog & Supervisor (Tier 1: nice -10, OOM -800)
+    if [ -x /oem/thermal_supervisor.sh ]; then
+        killall thermal_supervisor.sh mixpad_thermald 2>/dev/null
+        nice -n -10 /oem/thermal_supervisor.sh &
+    fi
+
     if [ -x /oem/proc_limits.sh ]; then
         /oem/proc_limits.sh protect
     fi

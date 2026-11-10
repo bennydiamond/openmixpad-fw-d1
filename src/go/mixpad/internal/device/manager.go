@@ -2,6 +2,7 @@ package device
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -281,6 +283,7 @@ func (m *Manager) GetState() map[string]any {
 		"energy":  energy,
 		"button":  btn,
 		"display": formatDisplayEntity(disp),
+		"thermal": m.fetchThermalMap(),
 		"sensors": map[string]any{
 			"power_meter":   normalizePowerMeter(dim, energy),
 			"ambient_light": readALS(),
@@ -411,6 +414,90 @@ func (m *Manager) fetchEnergyMap() map[string]any {
 		}
 	}
 	return out
+}
+
+// GetThermal returns live thermal status and supervisor metrics.
+func (m *Manager) GetThermal() map[string]any {
+	return m.fetchThermalMap()
+}
+
+func (m *Manager) fetchThermalMap() map[string]any {
+	out := map[string]any{
+		"temperature":        45.0,
+		"soc_temperature":    45.0,
+		"gpu_temperature":    45.0,
+		"target_temperature": 65.0,
+		"throttle_level":     0,
+		"throttle_tier_name": "Tier 0 (Normal)",
+		"manual_override":    -1,
+		"active_cores":       4,
+		"cpu_max_freq_khz":   1512000,
+		"cpu_cur_freq_khz":   1512000,
+		"cpu_governor":       "interactive",
+		"gpu_max_freq_hz":    520000000,
+		"gpu_cur_freq_hz":    520000000,
+		"backlight_clamped":  false,
+		"pid_error":          0.0,
+		"pid_output":         0.0,
+		"last_action":        "Monitoring",
+		"watchdog_alive":     false,
+		"supervisor_alive":   false,
+		"failsafe_active":    false,
+	}
+
+	// 1. First attempt fast D-Bus query to org.mixpad.Thermal
+	if m.conn != nil {
+		obj := m.conn.Object("org.mixpad.Thermal", "/org/mixpad/Thermal")
+		var statusMap map[string]dbus.Variant
+		if err := obj.Call("org.mixpad.Thermal.GetStatus", 0).Store(&statusMap); err == nil {
+			for k, v := range statusMap {
+				out[k] = v.Value()
+			}
+			out["watchdog_alive"] = true
+			out["supervisor_alive"] = isThermalSupervisorRunning()
+			return out
+		}
+	}
+
+	// 2. Fallback to status file on disk if D-Bus is unreachable
+	statusPaths := []string{
+		"/var/run/thermal_watchdog.status",
+		"/run/thermal_watchdog.status",
+		"/tmp/thermal_watchdog.status",
+	}
+	for _, p := range statusPaths {
+		if data, err := os.ReadFile(p); err == nil {
+			var diskStatus map[string]any
+			if json.Unmarshal(data, &diskStatus) == nil {
+				for k, v := range diskStatus {
+					out[k] = v
+				}
+				break
+			}
+		}
+	}
+
+	out["supervisor_alive"] = isThermalSupervisorRunning()
+	return out
+}
+
+func isThermalSupervisorRunning() bool {
+	pidPaths := []string{
+		"/var/run/thermal_supervisor.pid",
+		"/run/thermal_supervisor.pid",
+		"/tmp/thermal_supervisor.pid",
+	}
+	for _, p := range pidPaths {
+		if data, err := os.ReadFile(p); err == nil {
+			pidStr := strings.TrimSpace(string(data))
+			if pid, err := strconv.Atoi(pidStr); err == nil && pid > 0 {
+				if err := syscall.Kill(pid, 0); err == nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (m *Manager) fetchButtonMap() map[string]any {

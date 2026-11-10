@@ -967,6 +967,7 @@
       <div class="pill live" id="pillScreen" onclick="switchTab('screen')" style="cursor:pointer;" title="Click to view Live LCD Mirror &amp; UI Editor"><span class="dot"></span><span id="pillScreenText">LCD Mirror</span></div>
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
+      <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
     </div>
   </div>
@@ -1063,6 +1064,7 @@
       <button class="tab-btn" onclick="switchTab('logs')">Live Syslog</button>
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
       <button class="tab-btn" onclick="switchTab('screen')">LCD UI Editor</button>
+      <button class="tab-btn" onclick="switchTab('thermal')">Thermal &amp; Watchdog</button>
     </div>
 
     <!-- TAB 1: Dimmer & Coordinator Settings -->
@@ -1696,6 +1698,136 @@
         </div>
       </div>
     </div>
+
+    <!-- TAB 9: Thermal Watchdog & Adaptive Governor -->
+    <div class="tab-panel" id="tab-thermal">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Thermal Watchdog &amp; Performance Gatekeeper</div>
+          <div class="card-subtitle">Active PID loop &amp; supervisor • Enforces &le; 65&deg;C ceiling for enclosed in-wall 300W+ dimmer loads</div>
+        </div>
+      </div>
+
+      <!-- Live Thermal & Performance Metrics Grid -->
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
+        <div class="metric-box">
+          <div class="metric-label">SoC Temperature</div>
+          <div class="metric-value" id="th_soc_temp" style="color:var(--accent);">-- &deg;C</div>
+          <div class="metric-sub" id="th_soc_sub">Target: 65.0 &deg;C</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">GPU Temperature</div>
+          <div class="metric-value" id="th_gpu_temp">-- &deg;C</div>
+          <div class="metric-sub" id="th_gpu_sub">thermal_zone1</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Throttling Tier</div>
+          <div class="metric-value" id="th_tier_badge" style="font-size:15px; font-weight:700;">--</div>
+          <div class="metric-sub" id="th_tier_desc">Adaptive regulation</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Active CPU Cores</div>
+          <div class="metric-value" id="th_cpu_cores">-- / 4</div>
+          <div class="metric-sub" id="th_cpu_cores_sub">Dynamic hotplug</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Max CPU Frequency</div>
+          <div class="metric-value" id="th_cpu_freq">-- MHz</div>
+          <div class="metric-sub" id="th_cpu_freq_sub">cpufreq cap</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">CPU Governor</div>
+          <div class="metric-value" id="th_cpu_gov" style="font-size:15px;">--</div>
+          <div class="metric-sub" id="th_cpu_gov_sub">Scheduler policy</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">GPU Frequency</div>
+          <div class="metric-value" id="th_gpu_freq">-- MHz</div>
+          <div class="metric-sub" id="th_gpu_freq_sub">devfreq cap</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Watchdog / Supervisor</div>
+          <div class="metric-value" id="th_watchdog_status" style="font-size:15px;">--</div>
+          <div class="metric-sub" id="th_watchdog_hb">Last heartbeat: --</div>
+        </div>
+      </div>
+
+      <!-- PID Loop Diagnostics -->
+      <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:18px;">
+        <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:10px; display:flex; justify-content:space-between;">
+          <span>PID Regulation Loop Diagnostics</span>
+          <span id="th_pid_status">Loop Active (1000ms tick)</span>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; font-size:12px; font-family:monospace;">
+          <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:6px;">
+            <div style="color:var(--text-muted);">Error e(t)</div>
+            <div id="th_pid_err" style="font-size:14px; font-weight:bold; margin-top:2px;">--</div>
+          </div>
+          <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:6px;">
+            <div style="color:var(--text-muted);">P Term</div>
+            <div id="th_pid_p" style="font-size:14px; font-weight:bold; margin-top:2px;">--</div>
+          </div>
+          <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:6px;">
+            <div style="color:var(--text-muted);">I Term (Accum)</div>
+            <div id="th_pid_i" style="font-size:14px; font-weight:bold; margin-top:2px;">--</div>
+          </div>
+          <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:6px;">
+            <div style="color:var(--text-muted);">D Term (dT/dt)</div>
+            <div id="th_pid_d" style="font-size:14px; font-weight:bold; margin-top:2px;">--</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Configuration Form & Overrides -->
+      <div class="form-grid">
+        <div class="field">
+          <label>
+            <span class="label-text">Target Temperature Threshold (&deg;C) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Target maximum temperature. PID regulation throttles system resources to keep temperature below this setpoint.</span></span></span>
+            <span class="hint">50..75 &deg;C (Default: 65)</span>
+          </label>
+          <input type="number" id="cfg_th_target_temp" min="50" max="75" step="1" value="65" />
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">Critical Temperature Limit (&deg;C) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Emergency failsafe trip point. If reached, the system immediately cuts to 2 CPU cores at 816MHz.</span></span></span>
+            <span class="hint">65..85 &deg;C (Default: 75)</span>
+          </label>
+          <input type="number" id="cfg_th_max_temp" min="65" max="85" step="1" value="75" />
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">Thermal Sample Interval (ms) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Watchdog sensor poll &amp; PID evaluation interval (500ms..5000ms).</span></span></span>
+            <span class="hint">500..5000 ms</span>
+          </label>
+          <input type="number" id="cfg_th_sample_ms" min="500" max="5000" step="100" value="1000" />
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">Baseline Performance Governor <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Normal operating scheduler governor when temperatures are optimal (&lt; 58&deg;C).</span></span></span>
+            <span class="hint">Governor policy</span>
+          </label>
+          <select id="cfg_th_governor">
+            <option value="interactive">interactive (Standard responsive)</option>
+            <option value="conservative">conservative (Smoother ramp-up)</option>
+            <option value="powersave">powersave (Fixed minimum frequency)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="actions-bar" style="margin-top:20px;">
+        <div style="display:flex; gap:10px;">
+          <button class="btn btn-danger" onclick="triggerThermalFailsafe(true)" title="Force immediate emergency thermal throttle (2 cores, 816MHz)">Force Emergency Throttle</button>
+          <button class="btn btn-secondary" onclick="triggerThermalFailsafe(false)" title="Restore automatic PID thermal regulation">Restore Auto Regulation</button>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <button class="btn btn-secondary" onclick="resetThermalDefaults()">Reset Defaults</button>
+          <button class="btn btn-primary" onclick="saveThermalConfig()">Save Thermal Settings</button>
+        </div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -1726,7 +1858,7 @@
   }
 
   function switchTab(name) {
-    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen'];
+    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen', 'thermal'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });
@@ -1738,6 +1870,7 @@
     if (name === 'api') probeApiEndpoint('/api/sensors');
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
     if (name === 'screen') { startScreenPolling(); } else { stopScreenPolling(); }
+    if (name === 'thermal') loadThermalStatus();
   }
 
   function onWiFiSelectChange() {
@@ -2531,6 +2664,7 @@
       if (data.config) populateConfigForms(data.config);
       if (data.system) updateSystemUI(data.system);
       if (data.sensors) updateSensorsUI(data.sensors);
+      if (data.thermal) updateThermalUI(data.thermal);
     } catch (e) {
       console.error('Initial state fetch failed:', e);
     }
@@ -2583,10 +2717,15 @@
           if (data.config) populateConfigForms(data.config);
           if (data.system) updateSystemUI(data.system);
           if (data.sensors) updateSensorsUI(data.sensors);
+          if (data.thermal) updateThermalUI(data.thermal);
           break;
         case 'sensors':
           updateSensorsUI(data);
           if (data.system) updateSystemUI(data.system);
+          if (data.thermal) updateThermalUI(data.thermal);
+          break;
+        case 'thermal':
+          updateThermalUI(data);
           break;
         case 'dimmer':
           updateDimmerUI(data);
@@ -2757,7 +2896,154 @@
     }
   });
 
+  async function loadThermalStatus() {
+    try {
+      const res = await fetch('/api/thermal');
+      if (!res.ok) return;
+      const data = await res.json();
+      updateThermalUI(data);
+    } catch (e) {
+      console.warn('Failed to fetch thermal status:', e);
+    }
+  }
+
+  function updateThermalUI(data) {
+    if (!data) return;
+    const soc = data.soc_temp_c !== undefined ? Number(data.soc_temp_c).toFixed(1) : '--';
+    const gpu = data.gpu_temp_c !== undefined ? Number(data.gpu_temp_c).toFixed(1) : '--';
+    const target = data.target_temp_c !== undefined ? Number(data.target_temp_c).toFixed(1) : '65.0';
+
+    // Update status pill
+    const pill = document.getElementById('pillThermal');
+    const pillTxt = document.getElementById('pillThermalText');
+    if (pillTxt) pillTxt.textContent = `SoC: ${soc}\u00B0C`;
+    if (pill) {
+      pill.className = 'pill';
+      if (soc !== '--') {
+        const numSoc = Number(soc);
+        if (numSoc >= 70) pill.classList.add('err');
+        else if (numSoc >= 60) pill.classList.add('warn');
+        else pill.classList.add('live');
+      }
+    }
+
+    // Update Tab UI if elements exist
+    const elSoc = document.getElementById('th_soc_temp');
+    if (elSoc) elSoc.textContent = `${soc} \u00B0C`;
+    const elGpu = document.getElementById('th_gpu_temp');
+    if (elGpu) elGpu.textContent = `${gpu} \u00B0C`;
+    const elSocSub = document.getElementById('th_soc_sub');
+    if (elSocSub) elSocSub.textContent = `Target: ${target} \u00B0C (Max: ${data.max_temp_c || 75}\u00B0C)`;
+
+    // Tier badge
+    const tier = data.tier !== undefined ? Number(data.tier) : 0;
+    const elTier = document.getElementById('th_tier_badge');
+    const elTierDesc = document.getElementById('th_tier_desc');
+    const tierNames = [
+      { name: 'Tier 0: Normal', color: 'var(--success)', desc: 'Full Performance (4 Cores, 1.5GHz)' },
+      { name: 'Tier 1: Mild', color: 'var(--accent)', desc: 'Max Freq capped to 1.2GHz' },
+      { name: 'Tier 2: Moderate', color: 'var(--warning)', desc: '2 Cores off, 1.0GHz max' },
+      { name: 'Tier 3: Aggressive', color: '#f97316', desc: 'Conservative gov, 816MHz max' },
+      { name: 'Tier 4: Critical', color: 'var(--danger)', desc: 'Emergency Failsafe (816MHz, dim LCD)' }
+    ];
+    if (elTier && tierNames[tier]) {
+      elTier.textContent = tierNames[tier].name;
+      elTier.style.color = tierNames[tier].color;
+      if (elTierDesc) elTierDesc.textContent = tierNames[tier].desc;
+    }
+
+    // Cores & Freq
+    const elCores = document.getElementById('th_cpu_cores');
+    if (elCores) elCores.textContent = `${data.active_cores || '--'} / 4`;
+    const elFreq = document.getElementById('th_cpu_freq');
+    if (elFreq) elFreq.textContent = data.cpu_max_freq_khz ? `${Math.round(data.cpu_max_freq_khz / 1000)} MHz` : '-- MHz';
+    const elGov = document.getElementById('th_cpu_gov');
+    if (elGov) elGov.textContent = data.cpu_governor || 'interactive';
+    const elGpuFreq = document.getElementById('th_gpu_freq');
+    if (elGpuFreq) elGpuFreq.textContent = data.gpu_max_freq_hz ? `${Math.round(data.gpu_max_freq_hz / 1000000)} MHz` : '-- MHz';
+
+    // Watchdog / Supervisor status
+    const elWd = document.getElementById('th_watchdog_status');
+    const elHb = document.getElementById('th_watchdog_hb');
+    const isSupervised = data.supervisor_running === true;
+    const isWdRunning = data.watchdog_running === true || (data.alive_age_sec !== undefined && data.alive_age_sec < 5);
+    if (elWd) {
+      if (isWdRunning) {
+        elWd.textContent = isSupervised ? 'Running (Supervised)' : 'Running (Standalone)';
+        elWd.style.color = 'var(--success)';
+      } else {
+        elWd.textContent = 'Stalled / Inactive';
+        elWd.style.color = 'var(--danger)';
+      }
+    }
+    if (elHb) {
+      elHb.textContent = data.alive_age_sec !== undefined ? `Heartbeat ${data.alive_age_sec}s ago` : 'Heartbeat active';
+    }
+
+    // PID diagnostics
+    const elErr = document.getElementById('th_pid_err');
+    if (elErr) elErr.textContent = data.pid_err !== undefined ? data.pid_err.toFixed(2) : '0.00';
+    const elP = document.getElementById('th_pid_p');
+    if (elP) elP.textContent = data.pid_p !== undefined ? data.pid_p.toFixed(2) : '0.00';
+    const elI = document.getElementById('th_pid_i');
+    if (elI) elI.textContent = data.pid_i !== undefined ? data.pid_i.toFixed(2) : '0.00';
+    const elD = document.getElementById('th_pid_d');
+    if (elD) elD.textContent = data.pid_d !== undefined ? data.pid_d.toFixed(2) : '0.00';
+
+    // Config form sync if not focused
+    const inputTarget = document.getElementById('cfg_th_target_temp');
+    if (inputTarget && document.activeElement !== inputTarget && data.target_temp_c) {
+      inputTarget.value = Math.round(data.target_temp_c);
+    }
+    const inputMax = document.getElementById('cfg_th_max_temp');
+    if (inputMax && document.activeElement !== inputMax && data.max_temp_c) {
+      inputMax.value = Math.round(data.max_temp_c);
+    }
+  }
+
+  async function saveThermalConfig() {
+    try {
+      const target = Number(document.getElementById('cfg_th_target_temp').value);
+      const max = Number(document.getElementById('cfg_th_max_temp').value);
+      const sample = Number(document.getElementById('cfg_th_sample_ms').value);
+      const gov = document.getElementById('cfg_th_governor').value;
+
+      await apiPost('/api/thermal', {
+        target_temp: target,
+        max_temp: max,
+        sample_interval_ms: sample,
+        governor: gov
+      });
+      showToast('Thermal watchdog configuration saved');
+      loadThermalStatus();
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function triggerThermalFailsafe(force) {
+    try {
+      await apiPost('/api/thermal', {
+        emergency_override: force
+      });
+      showToast(force ? 'Emergency failsafe throttle engaged' : 'Auto thermal regulation restored');
+      loadThermalStatus();
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function resetThermalDefaults() {
+    document.getElementById('cfg_th_target_temp').value = 65;
+    document.getElementById('cfg_th_max_temp').value = 75;
+    document.getElementById('cfg_th_sample_ms').value = 1000;
+    document.getElementById('cfg_th_governor').value = 'interactive';
+    saveThermalConfig();
+  }
+
   fetchFullState();
+  loadThermalStatus();
+  setInterval(loadThermalStatus, 4000);
   loadWiFiStatus();
   connectWebSocket();
   setupScreenTouch();

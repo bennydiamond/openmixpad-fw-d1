@@ -344,6 +344,29 @@ func (m *Manager) Reboot() error {
 	return nil
 }
 
+// SetThermal configures target ceiling temperature, manual override, or governor.
+func (m *Manager) SetThermal(target *float64, override *int32, gov string) (map[string]any, error) {
+	if m.conn != nil {
+		obj := m.conn.Object("org.mixpad.Thermal", "/org/mixpad/Thermal")
+		if target != nil {
+			if err := obj.Call("org.mixpad.Thermal.SetTargetTemperature", 0, *target).Err; err != nil {
+				return nil, fmt.Errorf("set target temperature: %w", err)
+			}
+		}
+		if override != nil {
+			if err := obj.Call("org.mixpad.Thermal.SetThrottleOverride", 0, *override).Err; err != nil {
+				return nil, fmt.Errorf("set throttle override: %w", err)
+			}
+		}
+		if gov != "" {
+			if err := obj.Call("org.mixpad.Thermal.SetGovernor", 0, gov).Err; err != nil {
+				return nil, fmt.Errorf("set governor: %w", err)
+			}
+		}
+	}
+	return m.fetchThermalMap(), nil
+}
+
 // ExecuteWSCommand executes an incoming WebSocket RPC command.
 func (m *Manager) ExecuteWSCommand(cmd WSCommand) (any, error) {
 	switch strings.ToLower(strings.TrimSpace(cmd.Cmd)) {

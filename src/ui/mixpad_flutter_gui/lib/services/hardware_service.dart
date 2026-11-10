@@ -76,7 +76,7 @@ class HardwareService {
     UiIpcService.instance.sendDimmerPower(on);
   }
 
-  /// Sets brightness level (0.0 to 1.0), rate-limited to 4 updates/sec (250ms) during dragging.
+  /// Sets brightness level (0.0 to 1.0), rate-limited to 10 updates/sec (100ms) during dragging.
   void setBrightness(double val, {bool immediate = false}) {
     final pct = (val * 100.0).round().clamp(1, 100);
     _pendingBrightness = pct;
@@ -91,14 +91,14 @@ class HardwareService {
       return;
     }
 
-    if (elapsed >= 250) {
+    if (elapsed >= 100) {
       _debounceTimer?.cancel();
       _sendBrightness(pct);
     } else {
       // Schedule trailing emission so last dragged value within window is never missed
       if (_debounceTimer == null || !_debounceTimer!.isActive) {
-        final remaining = 250 - elapsed;
-        _debounceTimer = Timer(Duration(milliseconds: remaining > 0 ? remaining : 50), () {
+        final remaining = 100 - elapsed;
+        _debounceTimer = Timer(Duration(milliseconds: remaining > 0 ? remaining : 20), () {
           if (_pendingBrightness != null) {
             _sendBrightness(_pendingBrightness!);
           }

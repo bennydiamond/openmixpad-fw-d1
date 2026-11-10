@@ -23,7 +23,7 @@ The UI does not speak D-Bus. It connects to `mixpad_uid` over the Unix socket `/
 - UI → `mixpad_uid`: `{"cmd":"dimmer","brightness":NN}`, `{"cmd":"dimmer","state":true|false}`, and `{"type":"state",...}` page reports.
 - `mixpad_uid` → UI: `dimmer_state` echoes, `set_entity_name`, navigation commands (`home`, `next`, `prev`, `set_page`, `settings`, `notifications`) and `click` injection.
 
-`mixpad_uid` forwards dimmer commands to `org.mixpad.DimmerCoordinator`. See [`lib/services/ui_ipc_service.dart`](lib/services/ui_ipc_service.dart) and [`lib/services/hardware_service.dart`](lib/services/hardware_service.dart) (which rate-limits brightness sends to one per 250 ms).
+`mixpad_uid` forwards dimmer commands to `org.mixpad.DimmerCoordinator`. See [`lib/services/ui_ipc_service.dart`](lib/services/ui_ipc_service.dart) and [`lib/services/hardware_service.dart`](lib/services/hardware_service.dart) (which rate-limits brightness sends to one per 100 ms).
 
 ## Source layout
 

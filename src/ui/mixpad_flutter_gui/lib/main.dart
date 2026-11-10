@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'models/layout_config.dart';
@@ -53,6 +54,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Layout Configuration
   late UiLayout _layout;
 
+  // Live Frame Diagnostics
+  double _fps = 60.0;
+  double _uiBuildMs = 1.5;
+  double _gpuRasterMs = 3.5;
+  final ValueNotifier<String> _perfStatsNotifier = ValueNotifier<String>('60.0 FPS | UI:1.5ms | GPU:3.5ms');
+
   // Drawer / Overlay States
   bool _showSettings = false;
   bool _showNotifications = false;
@@ -71,6 +78,22 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _layout = UiLayout.defaultLayout();
     _loadInitialConfig();
     _initHardwareState();
+
+    WidgetsBinding.instance.addTimingsCallback((List<FrameTiming> timings) {
+      if (!mounted) return;
+      for (final t in timings) {
+        final buildMs = t.buildDuration.inMicroseconds / 1000.0;
+        final rasterMs = t.rasterDuration.inMicroseconds / 1000.0;
+        final totalMs = t.totalSpan.inMicroseconds / 1000.0;
+        _uiBuildMs = (_uiBuildMs * 0.85) + (buildMs * 0.15);
+        _gpuRasterMs = (_gpuRasterMs * 0.85) + (rasterMs * 0.15);
+        if (totalMs > 0) {
+          final curFps = 1000.0 / totalMs;
+          _fps = (_fps * 0.85) + (curFps.clamp(1.0, 60.0) * 0.15);
+        }
+      }
+      _perfStatsNotifier.value = '${_fps.toStringAsFixed(1)} FPS | UI:${_uiBuildMs.toStringAsFixed(1)}ms | GPU:${_gpuRasterMs.toStringAsFixed(1)}ms';
+    });
   }
 
   Future<void> _loadInitialConfig() async {
@@ -136,26 +159,39 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     // 3. UI Remote IPC bridge (D-Bus, TCP :9090, Web UI commands)
     UiIpcService.instance.start(onCommand: (cmd, params) {
       if (!mounted) return;
-      setState(() {
-        final target = (params['target']?.toString() ?? cmd).toLowerCase();
-        if (target == 'dimmer_state' || cmd == 'dimmer_state') {
-          final isPowered = params['state'] as bool?;
-          final pct = (params['brightness'] as num?)?.toInt();
-          final msSinceTouch = DateTime.now().difference(_lastUserTouchTime).inMilliseconds;
-          final isRecentTouch = _isUserDraggingSlider || msSinceTouch < 2000;
+      final target = (params['target']?.toString() ?? cmd).toLowerCase();
 
-          if (isPowered != null) {
-            _powerState = isPowered;
-          }
-          if (pct != null && !isRecentTouch) {
-            final b = (pct / 100.0).clamp(0.01, 1.0);
-            if ((_brightness - b).abs() >= 0.005) {
-              _brightness = b;
-              _brightnessNotifier.value = b;
-            }
-          }
+      // Isolate dimmer state changes from root tree rebuilds during active touch
+      if (target == 'dimmer_state' || cmd == 'dimmer_state') {
+        final msSinceTouch = DateTime.now().difference(_lastUserTouchTime).inMilliseconds;
+        final isRecentTouch = _isUserDraggingSlider || msSinceTouch < 2000;
+        if (isRecentTouch) {
+          // Zero rebuild, zero stutter while user is interacting
           return;
         }
+
+        final isPowered = params['state'] as bool?;
+        final pct = (params['brightness'] as num?)?.toInt();
+        bool needsState = false;
+
+        if (isPowered != null && _powerState != isPowered) {
+          _powerState = isPowered;
+          needsState = true;
+        }
+        if (pct != null) {
+          final b = (pct / 100.0).clamp(0.01, 1.0);
+          if ((_brightness - b).abs() >= 0.005) {
+            _brightness = b;
+            _brightnessNotifier.value = b;
+          }
+        }
+        if (needsState) {
+          setState(() {});
+        }
+        return;
+      }
+
+      setState(() {
         if (target == 'set_entity_name' || target == 'config' || cmd == 'set_entity_name') {
           final name = params['name']?.toString();
           if (name != null && name.trim().isNotEmpty) {
@@ -468,20 +504,25 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text(
-                    'Engine Test (No IPC)',
-                    style: TextStyle(
-                      color: Color(0xFF64B5F6),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  ValueListenableBuilder<String>(
+                    valueListenable: _perfStatsNotifier,
+                    builder: (context, stats, _) {
+                      return Text(
+                        stats,
+                        style: const TextStyle(
+                          color: Color(0xFF64B5F6),
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${(_testSliderVal * 100).round()}%',
+                    '${(_testSliderVal * 100).round()}% (No IPC)',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 15,
+                      fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),
                   ),

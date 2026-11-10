@@ -39,9 +39,9 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
     draw.rounded_rectangle([(10, 5), (78, 19)], radius=3, fill=(230, 130, 20))
     draw.text((15, 7), "RECOVERY", fill=(10, 12, 16), font=f_badge)
 
-    # 5-Minute Auto-Timeout Badge
+    # 3-Minute Auto-Timeout Badge
     draw.rounded_rectangle([(84, 5), (W-10, 19)], radius=3, fill=(40, 50, 70))
-    draw.text((88, 7), "5 MIN IDLE", fill=(200, 220, 245), font=f_badge)
+    draw.text((88, 7), "3 MIN IDLE", fill=(200, 220, 245), font=f_badge)
 
     # Header Title
     draw.text((10, 22), "Wi-Fi Failover Active", fill=(255, 255, 255), font=f_title)
@@ -78,7 +78,7 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
     draw.text((16, 212), "! TIMEOUT & REBOOT", fill=(255, 100, 80), font=f_warn_title)
     draw.line([(16, 226), (W-17, 226)], fill=(80, 30, 25), width=1)
 
-    draw.text((16, 230), "• Reverts to Wi-Fi if idle 5m", fill=(255, 210, 140), font=f_warn_text)
+    draw.text((16, 230), "• Reverts to Wi-Fi if idle 3m", fill=(255, 210, 140), font=f_warn_text)
     draw.text((16, 245), "• Press & HOLD button for", fill=(230, 210, 210), font=f_warn_text)
     draw.text((16, 260), "   30 SECONDS to force", fill=(255, 255, 255), font=f_card_label)
     draw.text((16, 276), "   emergency system reboot.", fill=(255, 200, 80), font=f_card_label)

@@ -16,9 +16,10 @@
 # 4. Admin Session Protection:
 #    - While an administrator PC/phone is connected to the recovery AP, the AP stays online.
 # 5. Periodic Self-Healing:
-#    - If no client connects to the recovery AP within 5 minutes, it attempts a probe of the main AP.
+#    - If no client connects to the recovery AP within 3 minutes, it attempts a probe of the main AP.
 
 FAIL_TIMEOUT=180      # 3 minutes continuous outage before raising AP
+AP_IDLE_TIMEOUT=180   # 3 minutes idle in AP mode without client before reverting to Station mode
 PROBE_INTERVAL=5      # Health check every 5 seconds
 RECOVERY_SSID="MixPad-D1-Recovery"
 RECOVERY_IP="10.201.126.1"
@@ -82,19 +83,22 @@ start_station_mode() {
     killall bluetoothd 2>/dev/null
     sleep 1
 
-    # Revert screen orchestrator to Default (Home Assistant Standby)
-    if [ -S /tmp/mixpad_screen.sock ]; then
-        /userdata/mixpad_drm_view release recovery 2>/dev/null
-    else
-        # If orchestrator daemon is not running, launch it
-        killall -9 mixpad_drm_view 2>/dev/null
-        fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
-        if [ -x /userdata/mixpad_drm_view ]; then
-            if [ -x /oem/proc_limits.sh ]; then
-                /oem/proc_limits.sh run 65536 10 400 /userdata/mixpad_drm_view daemon &
-            else
-                nice -n 10 /userdata/mixpad_drm_view daemon &
-            fi
+    # Kill recovery DRM display viewer so /dev/dri/card0 is free for Flutter UI
+    killall -9 mixpad_drm_view 2>/dev/null
+    fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
+    rm -f /tmp/mixpad_screen.sock
+    sleep 1
+
+    # Restart user services & Flutter UI if not running
+    if ! pidof mixpad_gui >/dev/null 2>&1; then
+        if [ -x /oem/user_services.sh ]; then
+            /oem/user_services.sh start &
+        elif [ -x /userdata/flutter_gui/mixpad_gui ]; then
+            (
+                cd /userdata/flutter_gui
+                export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:$LD_LIBRARY_PATH
+                exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
+            ) >/tmp/mixpad_gui.log 2>&1 &
         fi
     fi
 
@@ -132,22 +136,32 @@ takeover_display_recovery() {
         [ -d "$b" ] && echo 220 > "$b/brightness" 2>/dev/null
     done
 
-    # 2. Instruct Screen Orchestrator to switch to Recovery Screen (Priority 10)
-    if /userdata/mixpad_drm_view set recovery >/dev/null 2>&1; then
-        log_msg "Screen Orchestrator engaged Recovery mode."
+    # 2. Kill Flutter GUI and any previous viewers to free /dev/dri/card0
+    killall -9 mixpad_gui 2>/dev/null
+    killall -9 mixpad_drm_view 2>/dev/null
+    fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
+    sleep 1
+
+    # 3. Launch mixpad_drm_view in show mode with recovery screen
+    DRM_VIEW_BIN=""
+    if [ -x /oem/mixpad_drm_view ]; then
+        DRM_VIEW_BIN="/oem/mixpad_drm_view"
+    elif [ -x /userdata/mixpad_drm_view ]; then
+        DRM_VIEW_BIN="/userdata/mixpad_drm_view"
+    fi
+
+    RECOVERY_RAW=""
+    if [ -f /userdata/recovery_screen.raw ]; then
+        RECOVERY_RAW="/userdata/recovery_screen.raw"
+    elif [ -f /oem/recovery_screen.raw ]; then
+        RECOVERY_RAW="/oem/recovery_screen.raw"
+    fi
+
+    if [ -n "$DRM_VIEW_BIN" ] && [ -n "$RECOVERY_RAW" ]; then
+        $DRM_VIEW_BIN show "$RECOVERY_RAW" >/dev/null 2>&1 &
+        log_msg "Recovery screen displayed via $DRM_VIEW_BIN."
     else
-        log_msg "Starting Screen Orchestrator daemon..."
-        killall -9 mixpad_drm_view 2>/dev/null
-        fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
-        if [ -x /userdata/mixpad_drm_view ]; then
-            if [ -x /oem/proc_limits.sh ]; then
-                /oem/proc_limits.sh run 65536 10 400 /userdata/mixpad_drm_view daemon &
-            else
-                nice -n 10 /userdata/mixpad_drm_view daemon &
-            fi
-            sleep 1
-            /userdata/mixpad_drm_view set recovery >/dev/null 2>&1
-        fi
+        log_msg "ERROR: mixpad_drm_view or recovery_screen.raw not found!"
     fi
 }
 
@@ -292,23 +306,18 @@ ensure_ap_services_healthy() {
 }
 
 has_active_ap_client() {
-    # 1. Check active DHCP leases
-    if [ -s /tmp/dnsmasq.leases ]; then
-        return 0
-    fi
-
-    # 2. Check associated stations via iw
+    # 1. Check associated stations via iw (cfg80211 kernel station list)
     if iw dev wlan0 station dump 2>/dev/null | grep -q '^Station'; then
         return 0
     fi
 
-    # 3. Check via hostapd_cli
+    # 2. Check via hostapd_cli
     if [ -x "$HOSTAPD_CLI_BIN" ]; then
         sta_cnt=$($HOSTAPD_CLI_BIN -i wlan0 all_sta 2>/dev/null | grep -E '^[0-9a-f]{2}:[0-9a-f]{2}:' | wc -l)
         [ "$sta_cnt" -gt 0 ] && return 0
     fi
 
-    # 4. Check ARP cache for associated clients
+    # 3. Check ARP cache for associated clients reachable on wlan0
     arp_cnt=$(arp -an 2>/dev/null | grep -v '<incomplete>' | grep 'wlan0' | wc -l)
     [ "$arp_cnt" -gt 0 ] && return 0
 
@@ -455,9 +464,9 @@ while true; do
             # No client connected to Recovery AP; track idle time
             AP_IDLE_TIMER=$((AP_IDLE_TIMER + PROBE_INTERVAL))
 
-            # After 5 minutes idle in AP mode, attempt one station retry in case router came back
-            if [ $AP_IDLE_TIMER -ge 300 ]; then
-                log_msg "No client connected to Recovery AP for 5m. Probing primary Wi-Fi..."
+            # After idle timeout in AP mode, attempt one station retry in case router came back
+            if [ $AP_IDLE_TIMER -ge $AP_IDLE_TIMEOUT ]; then
+                log_msg "No client connected to Recovery AP for ${AP_IDLE_TIMEOUT}s. Probing primary Wi-Fi..."
                 start_station_mode
                 CURRENT_MODE="STA"
                 FAIL_TIMER=0

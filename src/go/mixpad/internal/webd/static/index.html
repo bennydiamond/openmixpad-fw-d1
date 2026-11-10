@@ -2960,7 +2960,7 @@
     if (elSocSub) elSocSub.textContent = `Target: ${target} \u00B0C (Max: ${data.max_temp_c || 75}\u00B0C)`;
 
     // Tier badge
-    const tier = data.tier !== undefined ? Number(data.tier) : 0;
+    const tier = data.throttle_level !== undefined ? Number(data.throttle_level) : (data.tier !== undefined ? Number(data.tier) : 0);
     const elTier = document.getElementById('th_tier_badge');
     const elTierDesc = document.getElementById('th_tier_desc');
     const tierNames = [
@@ -2989,8 +2989,8 @@
     // Watchdog / Supervisor status
     const elWd = document.getElementById('th_watchdog_status');
     const elHb = document.getElementById('th_watchdog_hb');
-    const isSupervised = data.supervisor_running === true;
-    const isWdRunning = data.watchdog_running === true || (data.alive_age_sec !== undefined && data.alive_age_sec < 5);
+    const isSupervised = data.supervisor_alive === true || data.supervisor_running === true;
+    const isWdRunning = data.watchdog_alive === true || data.watchdog_running === true || (data.alive_age_sec !== undefined && data.alive_age_sec >= 0 && data.alive_age_sec < 5);
     if (elWd) {
       if (isWdRunning) {
         elWd.textContent = isSupervised ? 'Running (Supervised)' : 'Running (Standalone)';
@@ -3001,18 +3001,28 @@
       }
     }
     if (elHb) {
-      elHb.textContent = data.alive_age_sec !== undefined ? `Heartbeat ${data.alive_age_sec}s ago` : 'Heartbeat active';
+      if (data.alive_age_sec !== undefined && data.alive_age_sec >= 0) {
+        elHb.textContent = `Heartbeat: ${Number(data.alive_age_sec).toFixed(1)}s ago`;
+      } else if (data.uptime_seconds) {
+        elHb.textContent = `Loop active (uptime ${data.uptime_seconds}s)`;
+      } else {
+        elHb.textContent = isWdRunning ? 'Heartbeat active' : 'Heartbeat stalled';
+      }
     }
 
     // PID diagnostics
     const elErr = document.getElementById('th_pid_err');
-    if (elErr) elErr.textContent = data.pid_err !== undefined ? data.pid_err.toFixed(2) : '0.00';
+    const valErr = data.pid_error !== undefined ? data.pid_error : data.pid_err;
+    if (elErr) elErr.textContent = valErr !== undefined ? Number(valErr).toFixed(2) : '0.00';
     const elP = document.getElementById('th_pid_p');
-    if (elP) elP.textContent = data.pid_p !== undefined ? data.pid_p.toFixed(2) : '0.00';
+    const valP = data.pid_p !== undefined ? data.pid_p : 0;
+    if (elP) elP.textContent = valP !== undefined ? Number(valP).toFixed(2) : '0.00';
     const elI = document.getElementById('th_pid_i');
-    if (elI) elI.textContent = data.pid_i !== undefined ? data.pid_i.toFixed(2) : '0.00';
+    const valI = data.pid_i !== undefined ? data.pid_i : 0;
+    if (elI) elI.textContent = valI !== undefined ? Number(valI).toFixed(2) : '0.00';
     const elD = document.getElementById('th_pid_d');
-    if (elD) elD.textContent = data.pid_d !== undefined ? data.pid_d.toFixed(2) : '0.00';
+    const valD = data.pid_d !== undefined ? data.pid_d : 0;
+    if (elD) elD.textContent = valD !== undefined ? Number(valD).toFixed(2) : '0.00';
 
     // Config form sync if not focused
     const inputTarget = document.getElementById('cfg_th_target_temp');

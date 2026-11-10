@@ -433,6 +433,7 @@ func (m *Manager) fetchThermalMap() map[string]any {
 		"target_temperature": 65.0,
 		"target_temp_c":      65.0,
 		"throttle_level":     0,
+		"tier":               0,
 		"throttle_tier_name": "Tier 0 (Normal)",
 		"tier_name":          "Tier 0 (Normal)",
 		"manual_override":    -1,
@@ -444,15 +445,23 @@ func (m *Manager) fetchThermalMap() map[string]any {
 		"gpu_cur_freq_hz":    520000000,
 		"backlight_clamped":  false,
 		"pid_error":          0.0,
+		"pid_err":            0.0,
+		"pid_p":              0.0,
+		"pid_i":              0.0,
+		"pid_d":              0.0,
 		"pid_output":         0.0,
 		"last_action":        "Monitoring",
 		"watchdog_alive":     false,
+		"watchdog_running":   false,
 		"supervisor_alive":   false,
+		"supervisor_running": false,
 		"failsafe_active":    false,
+		"alive_age_sec":      -1.0,
 		"unit":               "°C",
 	}
 
 	// 1. First attempt fast D-Bus query to org.mixpad.Thermal
+	gotData := false
 	if m.conn != nil {
 		obj := m.conn.Object("org.mixpad.Thermal", "/org/mixpad/Thermal")
 		var statusMap map[string]dbus.Variant
@@ -460,56 +469,92 @@ func (m *Manager) fetchThermalMap() map[string]any {
 			for k, v := range statusMap {
 				out[k] = v.Value()
 			}
-			if soc, ok := toFloat64(out["soc_temperature"]); ok {
-				out["soc_temp_c"] = soc
-			}
-			if gpu, ok := toFloat64(out["gpu_temperature"]); ok {
-				out["gpu_temp_c"] = gpu
-			}
-			if target, ok := toFloat64(out["target_temperature"]); ok {
-				out["target_temp_c"] = target
-			}
-			if tierName, ok := out["throttle_tier_name"].(string); ok {
-				out["tier_name"] = tierName
-			}
 			out["watchdog_alive"] = true
-			out["supervisor_alive"] = isThermalSupervisorRunning()
-			out["unit"] = "°C"
-			return out
+			out["watchdog_running"] = true
+			gotData = true
 		}
 	}
 
-	// 2. Fallback to status file on disk if D-Bus is unreachable
-	statusPaths := []string{
-		"/var/run/thermal_watchdog.status",
-		"/run/thermal_watchdog.status",
-		"/tmp/thermal_watchdog.status",
-	}
-	for _, p := range statusPaths {
-		if data, err := os.ReadFile(p); err == nil {
-			var diskStatus map[string]any
-			if json.Unmarshal(data, &diskStatus) == nil {
-				for k, v := range diskStatus {
-					out[k] = v
+	// 2. Fallback to status file on disk if D-Bus is unreachable or returned partial
+	if !gotData {
+		statusPaths := []string{
+			"/var/run/thermal_watchdog.status",
+			"/run/thermal_watchdog.status",
+			"/tmp/thermal_watchdog.status",
+		}
+		for _, p := range statusPaths {
+			if data, err := os.ReadFile(p); err == nil {
+				var diskStatus map[string]any
+				if json.Unmarshal(data, &diskStatus) == nil {
+					for k, v := range diskStatus {
+						out[k] = v
+					}
+					out["watchdog_alive"] = true
+					out["watchdog_running"] = true
+					gotData = true
+					break
 				}
-				if soc, ok := toFloat64(out["soc_temperature"]); ok {
-					out["soc_temp_c"] = soc
-				}
-				if gpu, ok := toFloat64(out["gpu_temperature"]); ok {
-					out["gpu_temp_c"] = gpu
-				}
-				if target, ok := toFloat64(out["target_temperature"]); ok {
-					out["target_temp_c"] = target
-				}
-				if tierName, ok := out["throttle_tier_name"].(string); ok {
-					out["tier_name"] = tierName
-				}
-				break
 			}
 		}
 	}
 
-	out["supervisor_alive"] = isThermalSupervisorRunning()
+	// 3. Check alive heartbeat file timestamp to determine exact freshness
+	alivePaths := []string{
+		"/var/run/thermal_watchdog.alive",
+		"/run/thermal_watchdog.alive",
+		"/tmp/thermal_watchdog.alive",
+	}
+	for _, ap := range alivePaths {
+		if fi, err := os.Stat(ap); err == nil {
+			ageSec := roundFloat(time.Since(fi.ModTime()).Seconds(), 1)
+			out["alive_age_sec"] = ageSec
+			if ageSec <= 3.5 {
+				out["watchdog_alive"] = true
+				out["watchdog_running"] = true
+			} else {
+				out["watchdog_alive"] = false
+				out["watchdog_running"] = false
+			}
+			break
+		}
+	}
+
+	// 4. Normalize types and aliases for backward and forward compatibility
+	if soc, ok := toFloat64(out["soc_temperature"]); ok {
+		out["soc_temp_c"] = soc
+	}
+	if gpu, ok := toFloat64(out["gpu_temperature"]); ok {
+		out["gpu_temp_c"] = gpu
+	}
+	if target, ok := toFloat64(out["target_temperature"]); ok {
+		out["target_temp_c"] = target
+	}
+	if tierName, ok := out["throttle_tier_name"].(string); ok {
+		out["tier_name"] = tierName
+	}
+	if lvl, ok := toFloat64(out["throttle_level"]); ok {
+		out["tier"] = int(lvl)
+	}
+	if p, ok := toFloat64(out["pid_p"]); ok {
+		out["pid_p"] = p
+	}
+	if i, ok := toFloat64(out["pid_i"]); ok {
+		out["pid_i"] = i
+	}
+	if d, ok := toFloat64(out["pid_d"]); ok {
+		out["pid_d"] = d
+	}
+	if errVal, ok := toFloat64(out["pid_error"]); ok {
+		out["pid_error"] = errVal
+		out["pid_err"] = errVal
+	} else if errVal, ok := toFloat64(out["pid_err"]); ok {
+		out["pid_error"] = errVal
+		out["pid_err"] = errVal
+	}
+
+	supAlive := isThermalSupervisorRunning()
+	out["supervisor_alive"] = supAlive
+	out["supervisor_running"] = supAlive
 	out["unit"] = "°C"
 	return out
 }

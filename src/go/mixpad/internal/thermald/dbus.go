@@ -58,10 +58,15 @@ func (s *DbusServer) GetStatus() (map[string]dbus.Variant, *dbus.Error) {
 		"gpu_cur_freq_hz":    dbus.MakeVariant(st.GpuCurFreqHz),
 		"backlight_clamped":  dbus.MakeVariant(st.BacklightClamped),
 		"pid_error":          dbus.MakeVariant(st.PidError),
+		"pid_p":              dbus.MakeVariant(st.PidP),
+		"pid_i":              dbus.MakeVariant(st.PidI),
+		"pid_d":              dbus.MakeVariant(st.PidD),
 		"pid_output":         dbus.MakeVariant(st.PidOutput),
 		"last_action":        dbus.MakeVariant(st.LastAction),
 		"uptime_seconds":     dbus.MakeVariant(st.UptimeSeconds),
 		"watchdog_alive":     dbus.MakeVariant(st.WatchdogAlive),
+		"supervisor_alive":   dbus.MakeVariant(st.SupervisorAlive),
+		"failsafe_active":    dbus.MakeVariant(st.FailsafeActive),
 	}
 	return res, nil
 }

@@ -33,6 +33,14 @@ type Manager struct {
 
 	subMu       sync.Mutex
 	subscribers map[chan Event]struct{}
+
+	// Cached dimmer entity name (configd "dimmer" namespace, key "name").
+	// StateChanged arrives many times per second during a brightness drag, so
+	// the name must not cost a configd round-trip per signal. The cache is
+	// dropped whenever configd announces a change to the "dimmer" namespace.
+	nameMu     sync.Mutex
+	dimName    string
+	dimNameSet bool
 }
 
 // NewManager creates an initialized Device Manager connected to D-Bus.
@@ -160,10 +168,8 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 						dim[k] = v.Value()
 					}
 					if n, ok := dim["Name"].(string); !ok || strings.TrimSpace(n) == "" {
-						if cfgs := m.fetchConfigNamespaces(); cfgs != nil {
-							if cfg, ok := cfgs["dimmer"]; ok && strings.TrimSpace(cfg["name"]) != "" {
-								dim["Name"] = strings.TrimSpace(cfg["name"])
-							}
+						if name := m.dimmerName(); name != "" {
+							dim["Name"] = name
 						}
 					}
 				}
@@ -221,6 +227,9 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 	case configd.Path:
 		if sig.Name == configd.Iface+".NamespaceChanged" && len(sig.Body) >= 1 {
 			ns, _ := sig.Body[0].(string)
+			if ns == "dimmer" {
+				m.invalidateDimmerName()
+			}
 			if ns == "display" {
 				disp := m.fetchDisplayMap()
 				m.broadcast(Event{
@@ -317,6 +326,35 @@ func (m *Manager) GetConfigNamespace(ns string) (map[string]string, bool) {
 	return configd.FetchNamespaceConn(m.conn, ns)
 }
 
+// dimmerName returns the configured dimmer entity name, or "" when none is
+// set. A successful configd lookup is cached until the "dimmer" namespace
+// changes; a failed lookup is not cached, so it is retried on the next call.
+func (m *Manager) dimmerName() string {
+	m.nameMu.Lock()
+	if m.dimNameSet {
+		name := m.dimName
+		m.nameMu.Unlock()
+		return name
+	}
+	m.nameMu.Unlock()
+
+	cfg, ok := m.GetConfigNamespace("dimmer")
+	if !ok {
+		return ""
+	}
+	name := strings.TrimSpace(cfg["name"])
+	m.nameMu.Lock()
+	m.dimName, m.dimNameSet = name, true
+	m.nameMu.Unlock()
+	return name
+}
+
+func (m *Manager) invalidateDimmerName() {
+	m.nameMu.Lock()
+	m.dimNameSet = false
+	m.nameMu.Unlock()
+}
+
 func (m *Manager) fetchDimmerMap() map[string]any {
 	out := map[string]any{
 		"State":             false,
@@ -338,13 +376,9 @@ func (m *Manager) fetchDimmerMap() map[string]any {
 		return out
 	}
 
-	dimName := "Living Room"
-	if cfg, ok := m.GetConfigNamespace("dimmer"); ok {
-		if n, ok := cfg["name"]; ok && strings.TrimSpace(n) != "" {
-			dimName = strings.TrimSpace(n)
-		}
+	if name := m.dimmerName(); name != "" {
+		out["Name"] = name
 	}
-	out["Name"] = dimName
 
 	obj := m.conn.Object(coordinator.BusName, coordinator.Path)
 	var props map[string]dbus.Variant

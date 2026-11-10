@@ -27,8 +27,11 @@ src/drivers/mixpad_drm_view/mixpad_fb
 src/ui/mixpad_flutter_gui/.dart_tool/
 src/ui/mixpad_flutter_gui/build/
 
-# Local tools and SDKs
-tools/
+# Local tools and SDKs (everything under tools/ except the tracked perf tooling)
+tools/*
+!tools/perf/
+tools/perf/bin/
+tools/perf/captures/
 
 # Local SSH private keys
 mixpad_d1_ecdsa

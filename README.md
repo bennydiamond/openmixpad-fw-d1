@@ -107,6 +107,9 @@ mixpad_rea/
 ├── skills/                            # Agent skill specifications & operational runbooks
 │   └── mixpad-os/SKILL.md             # Complete MixPad OS architecture & recovery guide
 │
+├── tools/
+│   └── perf/                          # UI performance tooling: touch injector, ftrace capture & analyzer, recipes
+│
 └── build/                             # Build environments
     └── docker/                        # Cross-compilation container & build scripts
 ```

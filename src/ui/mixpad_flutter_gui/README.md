@@ -83,5 +83,5 @@ Things to know:
 ## Verifying a change
 
 - Visual: `wget -O shot.png http://192.168.1.231/api/screen/capture`.
-- Performance: the quick checks and the render-pass count in the performance guidelines §7.
+- Performance: `tools/perf/perf_capture.sh -p 1 <label>` before and after the change (see [`tools/perf/README.md`](../../../tools/perf/README.md)); the manual checks are in the performance guidelines §7.
 - Remote control without touching the panel: `gdbus call --system --dest org.mixpad.UI --object-path /org/mixpad/UI --method org.mixpad.UI.SetPage 0` (also `Navigate`, `Click`).

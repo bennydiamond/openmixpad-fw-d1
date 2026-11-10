@@ -181,6 +181,8 @@ These are not Flutter rules, but breaking any of them makes correct Flutter code
 
 ## 7. Measuring on the Device
 
+**Tooling: [`tools/perf/`](../../tools/perf/README.md).** `tools/perf/perf_capture.sh -p 1 <label>` injects a drag, traces it and prints frame rate, GPU jobs per frame, per-thread CPU, competing tasks and throttling in one summary; `-f` records a real finger instead. The sections below explain what it measures and give the same checks by hand.
+
 The engine is release-only, so measurement is done from outside the app. The device has `ftrace` (with `sched`, `irq`, `mali`, `drm`, `power` events), `dbus-monitor`, `top` and `vmstat`; it has no `perf`, `strace` or `gdb`.
 
 ### 7.1 Warning: the in-app HUD under-reports — [Measured]
@@ -222,9 +224,10 @@ echo 0 > events/mali/mali_JM_SUBMIT/enable; echo > trace; echo 1408 > buffer_siz
 Adding `events/sched/sched_switch` to the same capture shows, per thread, time on CPU and time spent runnable but waiting (which is what a quota or a busy neighbour looks like).
 
 ### 7.4 Repeatable input — [Measured]
-Finger drags are not repeatable enough to compare two builds. Writing `struct input_event` records to `/dev/input/event1` injects touches that the UI cannot tell from real ones. The FT6336 driver uses multitouch protocol A; one report is `ABS_MT_TRACKING_ID`, `ABS_MT_TOUCH_MAJOR`, `ABS_MT_POSITION_X`, `ABS_MT_POSITION_Y`, (`BTN_TOUCH 1` on the first report), `SYN_MT_REPORT`, `SYN_REPORT`; release is `BTN_TOUCH 0`, `SYN_MT_REPORT`, `SYN_REPORT`. Use 100 Hz to match the real panel. A synthetic drag on the dimmer page moves the real lamp.
+Finger drags are not repeatable enough to compare two builds. Writing `struct input_event` records to `/dev/input/event1` injects touches that the UI cannot tell from real ones. The FT6336 driver uses multitouch protocol A; one report is `ABS_MT_TRACKING_ID`, `ABS_MT_TOUCH_MAJOR`, `ABS_MT_POSITION_X`, `ABS_MT_POSITION_Y`, (`BTN_TOUCH 1` on the first report), `SYN_MT_REPORT`, `SYN_REPORT`; release is `BTN_TOUCH 0`, `SYN_MT_REPORT`, `SYN_REPORT`. Use 100 Hz to match the real panel. A synthetic drag on the dimmer page moves the real lamp. `tools/perf/touchinject` implements this.
 
 ### 7.5 Existing tools
+- `tools/perf/perf_capture.sh` + `analyze.py` — the capture and summary described above; `touchinject` / `touchrec` for synthetic and recorded touches.
 - `mixpad_touch_stats` — touch report rate and jitter from `/dev/input/event1`.
 - `mixpad_dbus_stats` — D-Bus message rates per sender/member; use `-dimmer` during a drag.
 - `http://<device>/api/screen/capture` — a PNG of the current frame, useful to confirm a refactor did not change pixels (takes ~0.8 s; not a timing tool).
@@ -240,7 +243,7 @@ There is no Dart DevTools path today: the device runs a release engine. The loca
 2. Anything that changes every frame has its own `RepaintBoundary`.
 3. No `setState()` above the changing widget in a per-move or per-tick callback.
 4. No ticker left running when the screen is static.
-5. After deploying: drag for 5 s and check `nr_throttled` did not grow, daemons stayed quiet, and the GPU job count is about 2 per frame (§7).
+5. After deploying: run `tools/perf/perf_capture.sh -p 1 <label>` (or the manual checks in §7) and confirm ~60 fps, about 2 GPU jobs per frame, no throttling and quiet daemons.
 6. Leave the device alone for 10 s and confirm the GPU/VOP interrupt counters stop.
 7. Compare a screen capture against the previous build if the change was meant to be invisible.
 

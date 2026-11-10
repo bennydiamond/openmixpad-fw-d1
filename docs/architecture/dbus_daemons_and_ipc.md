@@ -370,8 +370,14 @@ The dimmer hardware adapter starts in `system_init.sh` (core), not `user_service
 | `mixpad_dimmerd` | `/oem/system_init.sh`, after the `GPIO 104` export and before `user_services.sh` | **1** (hardware) | `-10` / `-800` | root (not throttled) | `ulimit -v 32768` | Supervisor loop, 2 s back-off |
 | `mixpad_dimmer_coordinator` | `/oem/user_services.sh`, before buttond | **3** | `0` / `0` | root | Go heap limit | Supervisor loop, 2 s back-off |
 | `mixpad_buttond` | `/oem/user_services.sh`, after coordinator | **3** | `0` / `0` | root | Go heap limit | Supervisor loop, 2 s back-off |
-| `mixpad_webd` | `/oem/user_services.sh` (Station mode `:80` & `:8080`) | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | Go heap limit | Supervisor loop, 2 s back-off |
+| `mixpad_energyd` | `/oem/user_services.sh` | **3** | `0` / `0` | root | Go heap limit | Started once (see note) |
+| `mixpad_uid` | `/oem/user_services.sh` (Unix socket `/tmp/mixpad_ui.sock` + TCP `:9090` bridge to the Flutter UI) | **3** | `0` / `0` | root | Go heap limit | Started once (see note) |
+| `mixpad_webd` | `/oem/user_services.sh` (Station mode `:80` & `:8080`) | **3** | `0` / `0` | root | Go heap limit | Re-launched by `wifi_failover.sh` on return to Station mode if missing |
+| `mixpad_gui` (Flutter touch UI) | `/oem/user_services.sh` | **4** | `0` / `+200` | root (**no CPU quota**, see [`flutter_ui_performance_guidelines.md`](flutter_ui_performance_guidelines.md)) | none | Re-launched by `wifi_failover.sh` on return to Station mode if missing |
 | Future consumers (WebRTC/go2rtc, Wyoming, BLE proxy) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | per daemon | Supervisor loop |
+
+> [!NOTE]
+> The "Supervisor loop, 2 s back-off" entries describe the intended design. As of 2026-11-10 `system_init.sh` and `user_services.sh` launch each daemon once and contain no respawn loop; only the Tier 0 remote-access processes are respawned (by the `S50dropbear` keepalive).
 
 ```mermaid
 sequenceDiagram
@@ -414,7 +420,15 @@ sequenceDiagram
 - Fades are generated in the daemon as interpolated steps written every 20 ms (`0x3803=0x58 → 0x3825 → 0x3803=0xD8`), cancelled and restarted from the *current* step when a new target arrives.
 - `StepBrightness()` uses a fixed fade of `min(FadeMs, 100)` ms so that 120 ms hold ticks produce a continuous ramp instead of queued fades.
 
-### 7.3 Persistence (`/userdata/cfg/dimmer.conf`, `/userdata/cfg/dimmer_coordinator.conf`, `/userdata/cfg/button.conf`)
+### 7.3 Signal-handler cost: never do a D-Bus round-trip per `StateChanged`
+`StateChanged` and `PropertiesChanged` are high-rate signals: one `SetBrightness` produces several of them (dimmerd emits, the coordinator mirrors and re-emits, energyd follows the power change), and a slider drag sends `SetBrightness` four times a second. Whatever a consumer does in its signal handler is therefore multiplied.
+
+- **Measured failure (fixed 2026-11-09)**: `mixpad_webd` looked for a `Name` key in every coordinator `StateChanged`, did not find it (the signal never carries it), and fell back to fetching all six config namespaces from `mixpad_configd`. During a drag `mixpad_configd` woke about 575 times a second, and `mixpad_webd` + `dbus-daemon` + `mixpad_configd` together burned about 28% of a core, directly competing with the UI's frame rate. Caching the name (invalidated on `NamespaceChanged`) brought the three down to about 8%.
+- **Rule**: a signal handler must work from the signal's own payload plus cached state. Fetch configuration once at startup and refresh it only on `NamespaceChanged` / `NameOwnerChanged`. If a handler needs data the signal does not carry, add it to the emitter or cache it — do not call back.
+- **How to spot it**: run `mixpad_dbus_stats` during a drag and look for method calls (`GetNamespace`, `GetAll`) whose rate tracks the signal rate; or compare `top` at idle (all daemons near 1%) against a drag.
+- The remaining ~8% during a drag is the legitimate fan-out (full-state `a{sv}` dictionaries re-broadcast by two daemons plus the web event stream). If it ever matters, the next step is coalescing `StateChanged` in `busutil` to at most one emission per ~50 ms.
+
+### 7.4 Persistence (`/userdata/cfg/dimmer.conf`, `/userdata/cfg/dimmer_coordinator.conf`, `/userdata/cfg/button.conf`)
 - Format: simple `key=value` lines (readable from shell with `grep`/`cut`, no JSON parser needed on the device).
 - Writes are atomic: write `*.conf.tmp` → `fsync` → `rename()`.
 - **Configuration** properties (`Mode`, `Curve`, ranges, `FadeMs`, `PowerOnBehavior`, `DefaultOnBrightness`, button settings) are written immediately on change.

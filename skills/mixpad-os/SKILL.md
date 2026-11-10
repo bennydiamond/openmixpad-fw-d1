@@ -47,10 +47,11 @@ The system uses a strictly bounded, 5-tier preemption and resource hierarchy man
 |   - mixpad_ble_improv (WebBluetooth Improv GATT daemon, capped at 48 MB)          |
 |   - Prioritized OVER Userland UI for instant pairing and fast HTTP response.      |
 +-----------------------------------------------------------------------------------+
-| TIER 4: USERLAND UI & GRAPHICS (nice +10, OOM +400, Capped & Throttled)           |
-|   - mixpad_drm_view (DRM Display Orchestrator, capped at 64 MB virtual memory)    |
-|   - HARD CFS CPU QUOTA: Placed in /dev/cgroup/cpu/userland throttled to <=50% core.|
-|   - First sacrificial target if memory pressure occurs. Cannot lock up system.    |
+| TIER 4: USERLAND UI & GRAPHICS (first sacrificial target under memory pressure)   |
+|   - mixpad_gui (Flutter touch UI): nice 0, OOM +200, NO CPU quota (needs >50% of  |
+|     a core to hold 60 fps during a drag; all 4 CPU cores are kept online for it). |
+|   - mixpad_drm_view (DRM Display Orchestrator): nice +10, OOM +400, 64 MB cap,    |
+|     HARD CFS CPU QUOTA in /dev/cgroup/cpu/userland (<=50% of one core).           |
 +-----------------------------------------------------------------------------------+
 ```
 
@@ -65,7 +66,8 @@ The system uses a strictly bounded, 5-tier preemption and resource hierarchy man
    - `/etc/init.d/S50dropbear` ([`services/S50dropbear`](file:///home/bennyboy/dev/mixpad_rea/services/S50dropbear)) overlays the stock init script to launch Dropbear SSH (Port 22), Emergency Telnet (Port 23), and the **5-second Tier 0 Keepalive Watchdog** at `S50` (immediately after `dhcpcd`, before `S98_lunch_init`).
    - **OverlayFS Modification Rule (Linux 4.4)**: Always remount `/overlay` `rw` (`mount -o remount,rw /overlay`) and write **directly through the merged path** (e.g. `/etc/init.d/S50dropbear`, `/etc/init.d/S98_lunch_init`, `/etc/power-key.sh`), never directly into `/overlay/upper/etc/...`, so the kernel OverlayFS driver updates its dcache cleanly.
    - **Telnet PTY Wrapper (`/tmp/telnet_sh.sh`)**: Because BusyBox lacks `telnetd`, port 23 runs via `inetd` -> `/tmp/telnet_sh.sh`. Standard `telnet <IP>` clients immediately send a 27-byte RFC 854 option-negotiation header on port 23 containing bytes `0x22` (`"`) and `0x27` (`'`), which would otherwise trap `/bin/sh` in an unclosed quote (`> `) and duplicate typed characters (`llss`). `/tmp/telnet_sh.sh` runs `dd bs=27 count=1 >/dev/null 2>&1` followed by `exec /usr/bin/socat - EXEC:/bin/sh,pty,stderr,setsid,sigint,sane,echo=0,igncr=1`, providing a clean interactive shell via `telnet 192.168.1.231`.
-   - The 5-second keepalive loop in `/etc/init.d/S50dropbear` continuously respawns and re-elevates Dropbear SSH, Telnet, and USB ADB (`adbd`) to `nice -15` and `oom_score_adj -1000`.
+   - The 5-second keepalive loop in `/etc/init.d/S50dropbear` respawns Dropbear SSH, Telnet, and USB ADB (`adbd`) if any is missing (one `ps` scan per tick). It re-applies `nice -15` / `oom_score_adj -1000` through `/oem/proc_limits.sh protect` immediately after a respawn and otherwise once a minute. Do not put per-tick `pidof` chains or `protect` back into this loop: it runs above the UI's priority and that cost 23–37% of a core for ~1 s every 5 s.
+   - **CPU cores**: `/oem/system_init.sh` keeps all four cores online and selects the `interactive` governor. Stock firmware offlined cores 2 & 3 for in-wall thermal headroom; the 4-core setup is bench-validated only (~52 °C after UI load, first passive trip 70 °C), so check `/sys/class/thermal/thermal_zone0/temp` on an installed unit.
    - `/etc/init.d/S98_lunch_init` ([`services/S98_lunch_init`](file:///home/bennyboy/dev/mixpad_rea/services/S98_lunch_init)) performs low-level hardware setup (stops `/dev/orb-watchdog`, enables DRM LCD, sets up 30 MB ZRAM swap, initializes ES8388 audio mixer gains) and calls `/oem/system_init.sh start`, which initializes cgroups/priorities, starts `mixpad_configd` (`org.mixpad.Config`), `mixpad_dimmerd` (`org.mixpad.Dimmer`), `btn_listener.sh`, and `wifi_failover.sh`, and finally calls `/oem/user_services.sh start` (for `mixpad_dimmer_coordinator`, `mixpad_buttond`, and user-facing UI `mixpad_drm_view`).
    - **Syslog, Configurable Hostname & `S01logging` OverlayFS Boot Order**:
      - At `S01` (`/etc/init.d/S01logging start`), `overlayfs` is not mounted yet (`S21mountall.sh` mounts `/overlay`, `/userdata`, and `/oem` at step `S21`). Thus `S01` executes the stock SquashFS `/rom/etc/init.d/S01logging`, which has an unquoted `SYSLOGD_ARGS=-n -s 5120 -b 2` bug on line 6 that starts a backgrounded `syslogd` without `-n` and leaves a stale parent PID in `/var/run/syslogd.pid`.

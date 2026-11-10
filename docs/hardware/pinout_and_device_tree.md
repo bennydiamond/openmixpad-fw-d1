@@ -12,7 +12,7 @@
 ```mermaid
 flowchart TD
     subgraph SoC ["Rockchip RK3326 Application Processor"]
-        CPU["Quad-Core Cortex-A35 @ 1.3GHz<br/>(Cores 2-3 offlined for thermal safety)"]
+        CPU["Quad-Core Cortex-A35 @ 1.3GHz<br/>(All 4 cores online; stock firmware offlined cores 2-3)"]
         GRF["General Register Files (GRF / PMUGRF)"]
         I2C0["I2C0 (0xff180000)"]
         I2C1["I2C1 (0xff190000)"]

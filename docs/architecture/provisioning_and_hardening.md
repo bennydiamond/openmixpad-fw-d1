@@ -18,7 +18,7 @@ This guide provides an end-to-end, streamlined playbook to take a factory-stock 
    - Early-boot `/etc/init.d/S50dropbear` overlay starts Dropbear SSH (Port 22), Emergency Telnet (Port 23), and the **5-second Tier 0 Keepalive Watchdog** immediately after `dhcpcd`, completely independent of `S98_lunch_init`.
    - Passwordless ECDSA SSH on Port 22 with persistent host keys in `/oem/dropbear/`.
    - Emergency passwordless Telnet console on Port 23 via BusyBox `inetd` + `/tmp/telnet_sh.sh` (`dd bs=27 count=1` + `socat` PTY wrapper).
-   - Continuous 5-second respawn and OOM-immunity (`-1000`) enforcement for Dropbear, Telnet, and USB ADB (`adbd`).
+   - Continuous 5-second respawn check for Dropbear, Telnet, and USB ADB (`adbd`), done with a single process-table scan per tick. Priorities and OOM-immunity (`-1000`) are re-applied through `proc_limits.sh protect` right after any respawn and otherwise once a minute. (Running `protect` on every tick cost 23–37% of a core for about a second every 5 s and showed up as periodic UI hitches.)
 3. **Physical Hardware Button Functions (`/dev/input/event3`, `KEY_F2`) & Automatic Failover**:
    - **7 Rapid Clicks** (within $\le 2\text{s}$ interval) **or 180s Wi-Fi Outage** $\rightarrow$ Activates Emergency Recovery Mode:
      - **Open SoftAP**: `MixPad-D1-Recovery` at `10.201.126.1/24` (DHCP `10.201.126.50–150`).
@@ -29,10 +29,10 @@ This guide provides an end-to-end, streamlined playbook to take a factory-stock 
    - Key-repeat events (`value 2`) automatically filtered out to prevent false triggers.
 4. **Screen Orchestrator (`mixpad_drm_view`)**:
    - Exclusively manages the 170×320 DRM display (`/dev/dri/card0`, 704-byte row stride) across Priority 0 (Home Assistant Standby), Priority 1 (15s Dimmer UI), and Priority 10 (Recovery Mode), sandboxed in `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU, 64 MB memory cap).
-5. **Thermal Safety & Power Reduction**:
-   - Keeps all four CPU cores online (`0-3`); thermal protection is the kernel `power_allocator` zone (passive trips at 70 °C / 85 °C).
-   - Locks CPU governor to `interactive`.
-   - Lowers operating temperature significantly, freeing ~425 MB RAM (system runs in only ~34 MB RAM).
+5. **CPU, Thermal & Memory Footprint**:
+   - Keeps all four CPU cores online (`0-3`) so the touch UI can hold 60 fps; thermal protection is the kernel `power_allocator` zone (passive trips at 70 °C / 85 °C). Stock firmware and earlier revisions of this stack offlined cores 2 & 3; the 4-core setup is bench-validated only (~52 °C after UI load), see the warning in [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md) §1 item 4.
+   - Locks CPU governor to `interactive` (idles at 408 MHz).
+   - Removing the stock Orvibo daemons frees ~425 MB RAM (system runs in only ~34 MB RAM) and removes their constant CPU load.
 6. **Local Dimmer Control**:
    - Direct control of the Prolific PL7211 MCU over UART `/dev/ttyS0` at 115200 baud via native static ARM64 binary `/oem/mixpad_dimmer`.
 
@@ -200,7 +200,7 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/power-key.sh /oem/btn_li
 Instead of running Orvibo's stock `S98_lunch_init` (`hardware_init`, `userdata_config_init`, `export_system_gpio`, and `/oem/orb_start.sh`), we overlay [`services/S98_lunch_init`](file:///home/bennyboy/dev/mixpad_rea/services/S98_lunch_init) directly onto `/etc/init.d/S98_lunch_init`:
 1. **`/etc/init.d/S98_lunch_init`**: Disables `/dev/orb-watchdog`, enables the DRM LCD connector (`card0-DSI-1`), initializes 30 MB ZRAM swap, configures ES8388 audio codec gains (`/oem/acodec-gain.sh`), applies VM writeback sysctls, and invokes `/oem/system_init.sh start`.
 2. **[`/oem/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh)**: Verifies `S50dropbear` remote access, initializes the 5-tier cgroup/OOM hierarchy via [`/oem/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh), selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh` early, and finally delegates to `/oem/user_services.sh start`.
-3. **[`/oem/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh)**: Launches user-facing UI and application daemons (such as `/userdata/mixpad_drm_view daemon`) inside the Tier 4 cgroup sandbox ($\le 50\%$ CPU, 64 MB memory cap, `nice +10`, `OOM +400`).
+3. **[`/oem/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh)**: Launches the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) and the userland daemons (`mixpad_dimmer_coordinator`, `mixpad_buttond`, `mixpad_energyd`, `mixpad_uid`, `mixpad_webd`) at `nice 0`. The touch UI is Tier 4 for OOM purposes (`OOM +200`) but is **not** CPU-throttled: only background helpers started through `proc_limits.sh run` (such as `/userdata/mixpad_drm_view daemon`, launched by `wifi_failover.sh`) go into the $\le 50\%$ CPU cgroup with a 64 MB memory cap, `nice +10` and `OOM +400`.
 
 ```bash
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /overlay"
@@ -309,12 +309,12 @@ This section serves as the specification for automated provisioning scripts, det
 | **`/etc/dbus-1/system.d/org.mixpad.conf`** *(via `/overlay`)* | [`services/dbus/org.mixpad.conf`](file:///home/bennyboy/dev/mixpad_rea/services/dbus/org.mixpad.conf) | Authorizes `org.mixpad.Config`, `org.mixpad.Dimmer`, `org.mixpad.DimmerCoordinator`, and `org.mixpad.Button` ownership, daemon-to-daemon calls/signals, and local consumer access. Install through the merged `/etc` path and reload D-Bus policy. |
 | **`/etc/dhcpcd.conf`** *(via `/overlay`)* | Generated in Step 4.1 | Forces `clientid` (hardware MAC Option 61) instead of ephemeral `duid` to prevent DHCP lease hopping. |
 | **`/etc/dhcpcd.duid`** *(via `/overlay`)* | Symlink $\rightarrow$ `/userdata/cfg/dhcpcd.duid` | Prevents `S41dhcpcd` from symlinking `/etc/dhcpcd.duid` to volatile `/tmp/dhcpcd.duid`. |
-| **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](file:///home/bennyboy/dev/mixpad_rea/services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`) and Telnet (`23` via `/tmp/telnet_sh.sh` `dd bs=27 count=1` + `socat` PTY), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear`, `inetd`, and USB `adbd`. |
+| **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](file:///home/bennyboy/dev/mixpad_rea/services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`) and Telnet (`23` via `/tmp/telnet_sh.sh` `dd bs=27 count=1` + `socat` PTY), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear`, `inetd`, and USB `adbd` (one process scan per tick; `proc_limits.sh protect` only after a respawn or once a minute). |
 | **`/etc/init.d/S98_lunch_init`** *(via `/overlay`)* | [`services/S98_lunch_init`](file:///home/bennyboy/dev/mixpad_rea/services/S98_lunch_init) | Replaces Orvibo's `S98_lunch_init` and `orb_start.sh`: stops `/dev/orb-watchdog`, enables DRM LCD (`card0-DSI-1`), configures 30 MB `zram0` swap, runs `/oem/acodec-gain.sh`, sets VM writeback sysctls, and calls `/oem/system_init.sh start`. |
 | **`/etc/power-key.sh`** *(via `/overlay`)* | [`services/power-key.sh`](file:///home/bennyboy/dev/mixpad_rea/services/power-key.sh) | Physical button handler: 7 rapid presses ($\le 2\text{s}$ gap) $\rightarrow$ triggers `/oem/wifi_failover.sh ap`; 30s continuous hold $\rightarrow$ `sync; reboot -f`. |
 | **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). |
 | **`/oem/dropbear/*`** & **`/oem/ssh_keys/authorized_keys`** | Generated / copied from host | Persistent RSA/ECDSA SSH host keys and admin workstation ECDSA public key. |
-| **`/oem/proc_limits.sh`** | [`services/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh) | Mounts `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU cap) and enforces the 5-tier `nice` & `oom_score_adj` hierarchy. |
+| **`/oem/proc_limits.sh`** | [`services/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh) | Mounts `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU cap, used only for helpers started via `proc_limits.sh run`; the Flutter UI `mixpad_gui` is explicitly kept out of it) and enforces the 5-tier `nice` & `oom_score_adj` hierarchy. |
 | **`/oem/system_init.sh`** | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 2 `mixpad_configd`, Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |
 | **`/oem/user_services.sh`** | [`services/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh) | Launches `mixpad_dimmer_coordinator` before `mixpad_buttond`, plus user-facing UI (`/userdata/mixpad_drm_view daemon`). |
 | **`/oem/btn_listener.sh`** | [`services/btn_listener.sh`](file:///home/bennyboy/dev/mixpad_rea/services/btn_listener.sh) | Non-exclusive `evtest` reader on `/dev/input/event3` (`KEY_F2`, `code 60`) invoking `/etc/power-key.sh`. |
@@ -382,7 +382,8 @@ ssh -i mixpad_d1_ecdsa root@192.168.1.231
 ```
 Check cores, memory, and confirm Bluetooth is off in normal Station Mode:
 ```bash
-cat /sys/devices/system/cpu/online   # Returns: 0-1
+cat /sys/devices/system/cpu/online   # Returns: 0-3
+cat /sys/class/thermal/thermal_zone0/temp   # ~45000-52000 on the bench; first passive trip is 70000
 free -m                              # Free RAM should be ~380 MB
 hciconfig hci0                       # Shows: DOWN
 ```

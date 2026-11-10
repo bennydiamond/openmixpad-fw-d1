@@ -1,134 +1,254 @@
 # Flutter UI Performance & Embedded Graphics Guidelines
-**Target Hardware:** Orvibo MixPad D1 (Rockchip RK3326 / Quad Cortex-A35, Mali-G31 GPU, 170x320 Display, Linux DRM/KMS)
+**Target Hardware:** Orvibo MixPad D1 (Rockchip RK3326 / Quad Cortex-A35, Mali-G31 GPU, 170x320 Display, Linux 4.4 DRM/KMS)
+
+This document mixes three kinds of statements. Each rule is tagged so you know how much weight it carries:
+
+| Tag | Meaning |
+| :--- | :--- |
+| **[Measured]** | Observed on the D1 with ftrace, cgroup counters and synthetic/real touch drags (2026-11-09). Numbers are from those runs. |
+| **[Framework]** | Follows from how Flutter 3.0 / Skia work. True in general, but its cost was not measured on this device. |
+| **[Unverified]** | A plausible rule carried over from earlier revisions of this document, with no measurement behind it. Treat the stated magnitude with caution. |
 
 ---
 
-## 1. Golden Rules for 60/30 FPS on Embedded SoCs
+## 1. Platform Facts
 
-Embedded Linux devices (especially in-wall IoT panels without active cooling) operate under strict constraints:
-* **Memory Bandwidth Bottleneck:** The CPU and Mali GPU share a unified DDR3 bus. High-bandwidth operations (offscreen buffers, stencil passes, blur convolutions) starve both the CPU and display scanout.
-* **VSync Synchronization:** The display subsystem runs at ~30–60 Hz VSync. A frame that takes even 1 millisecond longer than the VSync deadline misses the flip and drops the framerate in half (e.g., from 30 FPS down to 15–20 FPS).
-* **Thermal Envelope:** The device sits inside an enclosed electrical wall junction box. Intensive rendering spikes SoC thermals, triggering kernel thermal throttling.
-
----
-
-## 2. Heavy Effects to AVOID or RESTRICT
-
-### 🚨 Critical Performance Killers (NEVER use on moving/touch widgets)
-
-#### 1. Gaussian Blur & MaskFilter (`MaskFilter.blur`, `BackdropFilter`, `ImageFilter.blur`)
-* **Why it kills performance:**  
-  The embedded Mali GPU driver lacks hardware-accelerated Gaussian blur shaders. When `MaskFilter.blur` or `BackdropFilter` is invoked, Skia falls back to **CPU-side 2D convolution filtering** or multi-pass offscreen frame readbacks.
-* **Impact:** A single dynamic blur can add **15–35 ms** of raster latency per frame, causing immediate frame drops into the low teens.
-* **Rule:**  
-  * **Moving/Dragging Widgets (Sliders, Knobs, Scrollers):** **NEVER use blur.** Use layered sharp shadow geometry with decreasing opacity instead (e.g. an offset `RRect` at `0x38000000` and `0x44000000`).  
-  * **Static Widgets:** Only acceptable if the widget is stationary and wrapped in `RepaintBoundary` so it is rasterized once and cached.
-
-#### 2. `canvas.clipRRect()` & `canvas.clipPath()` during `paint()`
-* **Why it kills performance:**  
-  Rounded-rect and path clipping forces the GPU to allocate and write to a Stencil buffer (or create an offscreen clip layer with `saveLayer`), execute stencil test comparisons, and clear the buffer.
-* **Rule:**  
-  Avoid clipping inside custom painters that update on touch. Instead of clipping an oversized rectangle, calculate and draw the shape directly using `RRect.fromRectAndCorners(...)` with matching corner radii. Zero stencil passes, zero offscreen layers.
-
-#### 3. `Opacity` Widget (vs. Color Alpha)
-* **Why it kills performance:**  
-  The `Opacity(opacity: 0.5, child: ...)` widget in Flutter calls `saveLayer()`. This allocates a separate offscreen texture the size of the child, draws into it, and composites it back with an alpha multiplier.
-* **Rule:**  
-  Never wrap moving or frequently updated widgets in `Opacity`. Instead, apply opacity directly to the paint or text style:
-  ```dart
-  // ❌ SLOW (forces offscreen saveLayer):
-  Opacity(opacity: 0.5, child: Container(color: Colors.amber))
-
-  // ✅ FAST (direct GPU single-pass blending):
-  Container(color: const Color(0xFFFF9500).withOpacity(0.5))
-  ```
-
-#### 4. `BoxShadow` with High `blurRadius` on Frequently Rebuilding Widgets
-* **Why it kills performance:**  
-  `BoxShadow(blurRadius: 8, ...)` internally generates a blurred mask. If the widget rebuilds or moves every frame (such as following finger dragging), that mask is recalculated continuously.
-* **Rule:**  
-  Keep `blurRadius` at `0` (hard drop shadow) for dynamic widgets, or use a pre-rendered 9-patch PNG image. Reserve blurred box shadows strictly for static cards that do not change position and are cached with `RepaintBoundary`.
-
-#### 5. Complex Multi-Stop Gradients Created in `paint()`
-* **Why it kills performance:**  
-  Creating `RadialGradient` or multi-stop `SweepGradient` shaders inside `paint()` on every micro-movement causes Skia shader recreation and heavy fragment shader mathematics on low-tier Mali cores.
-* **Rule:**  
-  Prefer simple 2-stop `LinearGradient` shaders. Where possible, cache the `Shader` or `Paint` object if the geometry bounds do not change.
-
-#### 6. Oversized Image Assets & Dynamic Downscaling
-* **Why it kills performance:**  
-  Decoding and downscaling large images (e.g. 1080p images down to 170x320) consumes CPU cycles and Mali texture cache memory.
-* **Rule:**  
-  All bitmap assets must be pre-scaled to their exact physical display dimensions (170x320 or smaller) before bundling.
-
-#### 7. `ShaderMask` and `ColorFilter` / Complex Blend Modes
-* **Why it kills performance:**  
-  `ShaderMask` internally forces an offscreen `saveLayer()` pass, renders the widget tree into an offscreen texture, applies the shader, and composites it back. Advanced blend modes (`BlendMode.overlay`, `BlendMode.hardLight`, `BlendMode.colorDodge`) force read-modify-write memory roundtrips that Mali-400 struggles with.
-* **Rule:**  
-  Never use `ShaderMask` on dynamic or touch-interactive elements. Stick to standard `BlendMode.srcOver` or direct color tinting.
-
-#### 8. Runtime SVG Tessellation (`flutter_svg` with complex vectors)
-* **Why it kills performance:**  
-  `flutter_svg` parses SVG XML and tessellates vector curves into triangles on the CPU. Complex SVGs redrawn or scaled dynamically spike the CPU to 100%.
-* **Rule:**  
-  Use Flutter icon fonts (`Icon(Icons.lightbulb)`) or pre-rasterized WebP/PNG assets instead of complex dynamic SVGs.
-
-#### 9. Arbitrary Curved Path Clipping (`ClipPath`)
-* **Why it kills performance:**  
-  Clipping widgets to arbitrary Bezier curves requires CPU-side path tessellation or multi-pass stencil buffer testing on the Mali GPU.
-* **Rule:**  
-  Stick to rectangular or simple rounded-corner shapes (`RRect`). Never animate or dynamically deform `ClipPath` geometry during user interaction.
-
-#### 10. Indefinite Tickers & Animations (Pulsing, Breathing, Glowing)
-* **Why it kills performance:**  
-  Leaving an animation ticker running (e.g. a subtle pulsing glow, breathing indicator, or marquee text) forces Flutter to wake up, re-render, and flip the display 30–60 times per second even when the panel is idle. This consumes 15–30% constant CPU, heats up the enclosed SoC, and starves user touch responsiveness.
-* **Rule:**  
-  Stop all animation tickers when idle or when the screen turns off. Only run animations during explicit state transitions (e.g. 200ms page slide).
+| Item | Value | Tag |
+| :--- | :--- | :--- |
+| Flutter / Dart | Flutter 3.0.4, Dart 2.17.5 (Skia backend, no Impeller): the version of the local flutter-elinux SDK whose AOT snapshot the stock engine loads. Do not use APIs newer than Flutter 3.0. | [Measured] |
+| Engine build | Stock `libflutter_engine.so` from `/rom/usr/share/libflutter`, **release mode**. No Dart VM service, so no DevTools, no timeline, no hot reload on the device. | [Measured] |
+| Frame presentation | 60 Hz. Vblank events arrive every 16.6 ms while the UI animates; the DRM mode's nominal "2453 Hz" is not the frame rate. | [Measured] |
+| Idle behavior | No frames are produced when nothing changes (0 GPU/VOP interrupts in 10 s). The process idles at about 2% of one core (its event loop wakes ~66 times a second). | [Measured] |
+| Touch input | FT6336 reports at 96 Hz (10.4 ms spacing, max 14 ms). Kernel-to-userspace delivery is under 1 ms. The runner's event loop wakes about every 15 ms, so 1–2 touch reports are delivered per frame. | [Measured] |
+| Touch-to-Dart latency | Median 12 ms from touch report to the Dart handler having the value (real finger). | [Measured] |
+| GPU | Mali-G31 (Bifrost g2p0, kernel and userspace matched). During a drag it is 6–7% utilised and never leaves its lowest 200 MHz step. **The GPU is not the bottleneck; the CPU-side raster work (Skia plus the Mali userspace driver) is.** | [Measured] |
+| CPU | Four Cortex-A35 cores online, `interactive` governor. During a drag the governor sits mostly at 1.2 GHz; forcing `performance` gave no extra frames. | [Measured] |
 
 ---
 
-## 3. Allowed Usage: Static & Slow-Changing Widgets
+## 2. The Frame Budget, Measured
 
-If a visual effect (blur, gradient, soft shadow) is necessary for design aesthetic, follow these strict constraints:
-1. **Never use on touch-reactive widgets:** Do not put soft shadows, blurs, or `saveLayer` masks on sliders, drag handles, scrolling lists, or animated buttons.
-2. **Slow-Changing / Static Widgets Only:** Only use them on static dialogs, modal backdrops, or clock faces that update at most once per minute.
-3. **Isolate with `RepaintBoundary`:** Always wrap the static effect in a `RepaintBoundary`. This tells Skia to rasterize the effect into a GPU texture once and reuse it across frames without ever re-running the CPU/GPU filter passes:
-   ```dart
-   // ✅ SAFE for static widget: rasterized once, never recalculated
-   RepaintBoundary(
-     child: Container(
-       decoration: BoxDecoration(
-         boxShadow: [
-           BoxShadow(color: Colors.black45, blurRadius: 10.0),
-         ],
-       ),
-       child: const StaticInfoCard(),
-     ),
-   )
-   ```
+At 60 fps a frame has 16.6 ms. The simplest interactive page we have (the isolated test slider: five rounded rects, two gradients, one text) costs, **per frame**:
+
+| Thread | CPU per frame | What it does |
+| :--- | :---: | :--- |
+| `io.flutter.ui` | ~3.5 ms | Dart: pointer handling, build, layout, paint recording |
+| raster thread (shows up as a second `mixpad_gui` thread) | ~3.2 ms | Skia: turns the recorded picture into GL calls |
+| `mali-cmar-backe` | ~0.7 ms | Mali userspace driver command thread |
+| GPU hardware | ~1.3 ms busy | 1 vertex/tiler job + 1 fragment job |
+
+Consequences:
+
+- **An animating UI costs about 45% of one CPU core, however simple it is.** That is the floor for any continuous animation, and the reason the UI process must not sit under a 50% CPU quota (see §6).
+- The raster thread also *blocks* about 11 ms per frame waiting for the page flip. That wait is not work, but it is included in Flutter's `rasterDuration` (see the HUD warning in §7).
+- **Rule of thumb: each extra offscreen render pass costs about 1 ms of raster-thread CPU plus 0.5 ms on the Mali driver thread.** Derived from the blur case below (about 5 extra passes cost 5.4 ms + 2.4 ms). An effect that needs three passes eats a quarter of the frame on its own.
+
+### What the 2026-11-09 investigation fixed
+
+A slider drag on the dimmer page ran at 29 fps with stalls up to 47 ms. Four independent causes, all now fixed:
+
+| Cause | Evidence | Fix |
+| :--- | :--- | :--- |
+| UI process capped at 50% of one core | Throttled in 30 of 53 cgroup periods (~1.5 s frozen out of 5 s) | `mixpad_gui` removed from the `userland` cgroup |
+| Two of four cores offlined | 40 fps on two cores vs 54 fps on four (quota removed in both) | All four cores online |
+| Blurred `BoxShadow` on the power button re-blurred every frame | 11 GPU jobs and 8.6 ms raster CPU per frame vs 2 jobs / 3.2 ms without it | Glow pre-blurred once into a `ui.Image` |
+| `mixpad_webd` fetched six config namespaces on every `StateChanged` | `webd` + `dbus-daemon` + `configd` at ~28% of a core during a drag | Dimmer name cached (now ~8%) |
+
+Result: 60 fps, no throttling, worst raster-thread stall 1 ms, raster CPU 3.5 ms per frame.
 
 ---
 
-## 4. Flutter State Architecture for Embedded 60 FPS
+## 3. Technique Cost Reference
 
-### 1. Zero Root `setState()` During Dragging
-* Never call `setState()` on a parent screen or `PageView` controller from touch callbacks (`onChanged`, pointer listeners).
-* Use **`ValueNotifier<T>`** and **`ValueListenableBuilder<T>`**:
-  ```dart
-  // Inside slider onChanged:
-  _brightnessNotifier.value = newPosition; // Only repaints the knob/text!
-  // NO setState()!
-  ```
+| Technique / widget / effect | Cost on the D1 | Tag | Use instead |
+| :--- | :--- | :--- | :--- |
+| `BoxShadow(blurRadius > 0)`, `MaskFilter.blur` in a layer that repaints | ~5 extra render passes, +5.4 ms raster CPU, +2.4 ms Mali driver CPU **per frame** | [Measured] | Pre-blur into a `ui.Image` once (§4.1), or layered sharp shadows |
+| Same blur, wrapped in `RepaintBoundary` | No improvement: still 11 GPU jobs per frame | [Measured] | Pre-blur into a `ui.Image` |
+| Same blur, `RepaintBoundary` + `CustomPaint(isComplex: true)` | No improvement: the engine's raster cache did not pick the layer up | [Measured] | Pre-blur into a `ui.Image` |
+| `canvas.drawImageRect` of a small pre-rendered image | Negligible (page total stayed at 3.5 ms raster CPU) | [Measured] | — |
+| `drawRRect` / `drawRect` with solid colors, strokes | Cheap: five of them plus the rest of the slider fit in 3.2 ms | [Measured] | — |
+| 2–3 stop `LinearGradient` shader created inside `paint()` | Affordable: the slider creates two per frame within the 3.2 ms above | [Measured] | Cache the `Shader` if the rect does not change; it is free to do |
+| Live text that changes every frame (e.g. `NN%`) | Affordable (inside the 3.5 ms UI figure), **but** it forces everything sharing its layer to be re-rasterized | [Measured] | Give it its own `RepaintBoundary` |
+| `BackdropFilter`, `ImageFilter.blur` | Expected to be worse than a mask blur: it must read back and blur what is behind it every frame | [Framework] | Do not use. Use a flat translucent color (`Color(0xF2121212)`) |
+| `Opacity` widget, `ShaderMask`, `ColorFiltered` over a subtree | Each forces a `saveLayer`: at least one extra render pass (~1.5 ms CPU by the rule of thumb) for as long as it is on screen | [Framework] | Put alpha in the `Color` / `TextStyle`; tint with `color:` |
+| `canvas.clipRRect` / `clipPath` / `ClipRRect` with anti-aliasing | Stencil or coverage work per frame; `Clip.antiAliasWithSaveLayer` adds a full pass | [Framework] | Draw the final shape directly (`RRect.fromRectAndCorners`); use `Clip.hardEdge` on rectangles |
+| Non-`srcOver` blend modes (`overlay`, `hardLight`, …) | May force a destination read, i.e. an extra pass | [Framework] | `BlendMode.srcOver` or direct color tinting |
+| Continuous animation (pulsing, breathing, marquee, spinner) | ~45% of one core for as long as it runs, plus heat in a sealed wall box | [Measured] (floor from §2) | Animate only during transitions; stop tickers when idle or when the screen is off |
+| Implicit animations (`AnimatedContainer`, `AnimatedPositioned`) for a 150–260 ms transition | Fine: they stop on their own | [Framework] | — |
+| `flutter_svg` with complex vectors | CPU tessellation on every rasterization | [Unverified] | Icon fonts (`Icons.*`) or pre-rasterized PNG/WebP |
+| Large images scaled at runtime | Decode + texture upload cost, memory in the image cache | [Unverified] | Ship assets at display size (170x320 or smaller) |
+| `Process.run` / `Process.start` from Dart | Forks a process with a ~75 MB resident set; fine once at startup, not in a touch path | [Framework] | Talk to `mixpad_uid` over the existing socket |
 
-### 2. Active-Touch IPC Echo Suppression
-* When the UI sends a throttled update to a background daemon (e.g., `HardwareService.setBrightness()`), the daemon will broadcast a state change back over D-Bus/sockets.
-* **Guard:** The UI must ignore all incoming state echoes for at least 1.5–2.0 seconds while the user is actively touching or dragging. Never allow an incoming IPC message to call `setState()` while a gesture is in flight.
+---
 
-### 3. `RepaintBoundary` Does Not Make a Blur Free on This Device
-* Measured on the D1 (2026-11-09): the power button's `BoxShadow(blurRadius: 8)` cost ~6 GPU render passes and ~8 ms of raster-thread CPU on **every** frame of a slider drag, versus 1 pass / ~3 ms without it.
-* Wrapping the button in `RepaintBoundary`, and additionally flagging it `CustomPaint(isComplex: true)`, changed nothing: the stock engine's raster cache did not pick the layer up.
-* **What works:** blur once into a `ui.Image` (`PictureRecorder` → `Picture.toImage`) at startup and draw it with `canvas.drawImageRect` (see `_PowerButtonGlowPainter` in `lib/main.dart`). Same pixels, zero per-frame blur.
-* Still give fast-changing text (e.g. the live `NN%`) its own `RepaintBoundary` so it does not drag neighbours into its repaint.
+## 4. Rules for Effects and Painting
 
-### 4. Use `RepaintBoundary`
-* Wrap independent, rapidly changing widgets (like sliders or clocks) in `RepaintBoundary`. This prevents repaints from propagating to sibling tiles or background widgets.
+### 4.1 Blur: pre-render it, never paint it live — [Measured]
+A blurred shadow or glow is the single most expensive thing we have put on screen. On the stock engine it is executed as several GPU render passes with matching CPU work in Skia and the Mali driver, every frame in which its layer is re-rasterized. Neither `RepaintBoundary` nor `isComplex` avoids that here.
+
+The pattern that works (see `_PowerButtonGlowPainter` and `_buildGlowImages` in `lib/main.dart`):
+
+```dart
+// Once, at startup, off the frame path:
+final recorder = ui.PictureRecorder();
+final canvas = Canvas(recorder);
+canvas.drawRRect(
+  rrect,
+  Paint()
+    ..color = glowColor
+    ..maskFilter = MaskFilter.blur(BlurStyle.normal, Shadow.convertRadiusToSigma(8)),
+);
+final ui.Image glow = await recorder.endRecording().toImage(width, height);
+
+// Every frame:
+canvas.drawImageRect(glow, srcRect, dstRect, Paint());   // one textured quad
+```
+
+Notes on using it:
+- Leave a transparent margin in the image that covers the shadow offset plus about three sigma of blur, or the glow is cut off.
+- Render one image per visual state (on / off) and switch images; do not re-render on state change.
+- Dispose the images in `dispose()`. A 182x84 image is about 61 KB.
+- If the look can change, layered sharp shadows (two offset `RRect`s at `0x38000000` and `0x44000000`, as on the slider knob) are the zero-setup alternative.
+
+### 4.2 What `RepaintBoundary` does and does not do — [Measured]
+- It **does** stop a repaint from re-recording its neighbours on the UI thread. Wrap anything that changes every frame (slider, live percentage text, clock seconds) so it does not drag static content into its repaint.
+- It **does not** make expensive content cheap to rasterize on this device. The whole frame is re-rasterized every time anything changes, and the engine did not raster-cache the stable layers in our tests. Do not rely on "it's behind a `RepaintBoundary`, so it's only drawn once".
+- A cached or separately composited layer is clipped to its own bounds. If content paints outside its box (shadows, glows), put padding *inside* the boundary so the bounds contain it.
+
+### 4.3 Avoid offscreen passes — [Framework]
+Anything that calls `saveLayer` buys at least one extra render pass: the `Opacity` widget, `ShaderMask`, `ColorFiltered`, `Clip.antiAliasWithSaveLayer`, `BackdropFilter`. Budget about 1.5 ms of CPU per pass per frame. Apply alpha directly instead:
+
+```dart
+// Forces an offscreen layer:
+Opacity(opacity: 0.5, child: Container(color: Colors.amber))
+
+// Single pass:
+Container(color: const Color(0xFFFF9500).withOpacity(0.5))
+```
+
+### 4.4 Clipping — [Framework]
+Do not clip inside painters that update on touch. Compute and draw the final shape with `RRect.fromRectAndCorners(...)` rather than drawing an oversized rect and clipping it. Never animate `ClipPath` geometry during interaction.
+
+### 4.5 Gradients — [Measured]
+Simple linear gradients are affordable even when the shader is created in `paint()`. Prefer 2–3 stops, and cache the `Shader` when the geometry is constant. Radial and sweep gradients with many stops are untested here; measure before adopting them on a moving widget.
+
+### 4.6 Animation discipline — [Measured]
+Because any animating frame costs ~45% of a core, an animation that never stops is a permanent load on a fanless device in a wall box. Run tickers only during explicit transitions and make sure they complete. After changing UI code, confirm the device goes back to ~2% CPU and zero GPU interrupts when left alone.
+
+### 4.7 Assets and vectors — [Unverified]
+Pre-scale bitmaps to their display size, and prefer icon fonts or pre-rasterized images over runtime SVG. These are standard embedded-Flutter advice; neither has been measured on the D1.
+
+---
+
+## 5. State and Input Architecture
+
+### 5.1 No root `setState()` during a drag — [Framework]
+Never call `setState()` on the home screen or the `PageView` owner from a per-move callback. Use `ValueNotifier<T>` + `ValueListenableBuilder<T>` so only the knob and its label rebuild:
+
+```dart
+// Inside slider onChanged:
+_brightnessNotifier.value = newPosition;   // rebuilds only its listeners
+```
+
+One remaining instance: `onDragStateChanged` calls `setState` on the home screen at the start and end of every drag (it swaps the `PageView` physics). It runs once per gesture, not per move, so it is tolerable, but it rebuilds the whole screen on the first touch frame. Moving `_isUserDraggingSlider` to a `ValueNotifier` would remove it. **[Unverified]** as a visible problem.
+
+### 5.2 Suppress IPC echoes while touching — [Framework]
+The daemon echoes every brightness change back. The UI must ignore incoming dimmer state while the user is dragging and for about 2 s after the last touch, or the knob fights the finger. Never let an incoming message call `setState()` while a gesture is in flight.
+
+### 5.3 Throttle what you send, not what you draw — [Measured]
+The knob follows the finger every frame; the brightness command is rate-limited separately in `HardwareService` (currently one send per 250 ms plus a trailing send). Keep that separation. Two things to know about the current setting:
+- At 4 sends a second with `FadeMs = 0`, the **lamp** visibly steps four times a second during a drag. That is lamp latency, not UI latency, and it is easy to mistake one for the other.
+- The 250 ms figure predates the fix for the D-Bus storm that each send used to set off. With that fixed, a faster rate (50–100 ms) and/or a short fade in `mixpad_dimmerd` should make the lamp track more smoothly. **[Unverified]** — measure daemon CPU during a drag before and after changing it.
+
+### 5.4 Keep the Dart side cheap — [Framework]
+- No JSON encoding, file I/O or `Process.run` per pointer event. Per-move work should be arithmetic and a notifier write.
+- Avoid allocating `Paint`, `Path` and `Shader` objects per frame where a field would do; garbage collection pauses land on the UI thread.
+- Do not log per frame or per touch event.
+
+---
+
+## 6. System-Level Requirements (outside the Flutter code)
+
+These are not Flutter rules, but breaking any of them makes correct Flutter code look slow. All **[Measured]**.
+
+- **No CPU quota on `mixpad_gui`.** A 50% quota throttled the UI in more than half of all 100 ms periods during a drag. `proc_limits.sh` keeps the UI out of the `userland` cgroup. Check: none of the thread IDs in `ls /proc/$(pidof mixpad_gui)/task` may appear in `/dev/cgroup/cpu/userland/tasks`.
+- **All four cores online.** With two, the UI/raster/Mali threads wait behind daemons and Wi-Fi kernel threads. Check: `cat /sys/devices/system/cpu/online` → `0-3`. This is bench-validated only for temperature (~52 °C); see the warning in [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md).
+- **Daemons must be quiet during interaction.** A daemon that does a D-Bus round-trip per `StateChanged` multiplies every UI command into dozens of calls. See [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) §7.3.
+- **No periodic shell work above the UI's priority.** A supervisor loop running `pidof` chains every 5 s cost 23–37% of a core for about a second each time and showed up as a rhythmic hitch.
+- **GPU drivers are not the lever.** The GPU is under 10% utilised; updating Mali/EGL libraries would not have helped any of the problems found so far.
+
+---
+
+## 7. Measuring on the Device
+
+The engine is release-only, so measurement is done from outside the app. The device has `ftrace` (with `sched`, `irq`, `mali`, `drm`, `power` events), `dbus-monitor`, `top` and `vmstat`; it has no `perf`, `strace` or `gdb`.
+
+### 7.1 Warning: the in-app HUD under-reports — [Measured]
+The frame HUD on the test page (`FPS | UI | GPU`) is built from `FrameTiming`:
+- Its `GPU:` figure is `rasterDuration`, which **includes ~11 ms of waiting for the page flip**. It showed 23 ms while the raster thread was using about 3 ms of CPU.
+- Its `FPS` figure is derived from `totalSpan` and showed 43 FPS while the display was flipping 58–60 times a second.
+
+Use it to compare two builds on the same page, not as an absolute number, and never as evidence that the GPU is slow.
+
+### 7.2 Quick checks (no tools needed)
+
+```sh
+# 1. Is the UI being CPU-throttled?  Run before and after a drag; nr_throttled must not grow.
+cat /dev/cgroup/cpu/userland/cpu.stat
+
+# 2. Per-thread CPU of the UI (ticks, 100 per second per core). Sample before/after a drag.
+P=$(pidof mixpad_gui); for t in /proc/$P/task/*; do echo "$(cat $t/comm) $(awk '{print $14+$15}' $t/stat)"; done
+#    io.flutter.ui = Dart; the second thread named mixpad_gui = raster; mali-cmar-backe = GPU driver.
+
+# 3. Is anything else busy while you drag?  All mixpad_* daemons should stay in low single digits.
+top -d 1
+
+# 4. Does the UI go quiet when left alone?  Both counters must stop increasing.
+grep -E "gpu|vop" /proc/interrupts
+```
+
+### 7.3 Counting render passes with ftrace — [Measured]
+The number of GPU jobs per frame is the most direct sign of offscreen passes. One clean frame is 2 jobs (one vertex/tiler, one fragment), so about 120 `mali_JM_SUBMIT` events a second at 60 fps. The blurred power button produced about 11 per frame.
+
+```sh
+cd /sys/kernel/debug/tracing
+echo 0 > tracing_on; echo > trace; echo 8192 > buffer_size_kb
+echo 1 > events/mali/mali_JM_SUBMIT/enable
+echo 1 > tracing_on;  sleep 5;  echo 0 > tracing_on      # drag the widget during the 5 s
+grep -c mali_JM_SUBMIT trace                             # ~600 expected for 5 s at 60 fps
+echo 0 > events/mali/mali_JM_SUBMIT/enable; echo > trace; echo 1408 > buffer_size_kb; echo 1 > tracing_on
+```
+
+Adding `events/sched/sched_switch` to the same capture shows, per thread, time on CPU and time spent runnable but waiting (which is what a quota or a busy neighbour looks like).
+
+### 7.4 Repeatable input — [Measured]
+Finger drags are not repeatable enough to compare two builds. Writing `struct input_event` records to `/dev/input/event1` injects touches that the UI cannot tell from real ones. The FT6336 driver uses multitouch protocol A; one report is `ABS_MT_TRACKING_ID`, `ABS_MT_TOUCH_MAJOR`, `ABS_MT_POSITION_X`, `ABS_MT_POSITION_Y`, (`BTN_TOUCH 1` on the first report), `SYN_MT_REPORT`, `SYN_REPORT`; release is `BTN_TOUCH 0`, `SYN_MT_REPORT`, `SYN_REPORT`. Use 100 Hz to match the real panel. A synthetic drag on the dimmer page moves the real lamp.
+
+### 7.5 Existing tools
+- `mixpad_touch_stats` — touch report rate and jitter from `/dev/input/event1`.
+- `mixpad_dbus_stats` — D-Bus message rates per sender/member; use `-dimmer` during a drag.
+- `http://<device>/api/screen/capture` — a PNG of the current frame, useful to confirm a refactor did not change pixels (takes ~0.8 s; not a timing tool).
+
+### 7.6 Remote profiling status
+There is no Dart DevTools path today: the device runs a release engine. The local flutter-elinux SDK cache does contain `elinux-arm64-profile` and `-debug` engine artifacts for the same Flutter version, so a profile-mode build with a VM service is conceivable, but the flutter-elinux runner currently fails to link against the device sysroot and this route is **untested**.
+
+---
+
+## 8. Checklist Before Shipping a UI Change
+
+1. No `blurRadius > 0`, `MaskFilter.blur`, `BackdropFilter`, `Opacity`, `ShaderMask` or anti-aliased clip in anything that is on screen while something animates or is dragged.
+2. Anything that changes every frame has its own `RepaintBoundary`.
+3. No `setState()` above the changing widget in a per-move or per-tick callback.
+4. No ticker left running when the screen is static.
+5. After deploying: drag for 5 s and check `nr_throttled` did not grow, daemons stayed quiet, and the GPU job count is about 2 per frame (§7).
+6. Leave the device alone for 10 s and confirm the GPU/VOP interrupt counters stop.
+7. Compare a screen capture against the previous build if the change was meant to be invisible.
+
+---
+
+## 9. Open Questions
+
+- Why the engine's raster cache does not cache stable layers here (tested with `RepaintBoundary` and `isComplex`). Until this is understood, assume nothing is cached.
+- Cost of `PageView` swipes, the notification/settings sheets (`AnimatedPositioned` over a translucent full-screen container) and the native Material `Slider`: none were measured.
+- SoC temperature with four cores online inside a sealed wall box.
+- Whether part of the originally reported "3/4 second" lag was the 4 Hz lamp stepping (§5.3) rather than the knob.

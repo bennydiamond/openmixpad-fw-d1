@@ -1,16 +1,87 @@
 # mixpad_flutter_gui
 
-A new Flutter project.
+The on-screen touch UI of the MixPad D1 (170x320 portrait): a dimmer page with a power button and a vertical fader, tile pages for other entities, a notification shade and a quick-settings sheet.
 
-## Getting Started
+Before changing anything visual, read [`docs/architecture/flutter_ui_performance_guidelines.md`](../../../docs/architecture/flutter_ui_performance_guidelines.md). It lists what each effect costs on this hardware, with measurements.
 
-This project is a starting point for a Flutter application.
+## How it runs on the device
 
-A few resources to get you started if this is your first Flutter project:
+| Piece | Where | Notes |
+| :--- | :--- | :--- |
+| Runner binary | `/userdata/flutter_gui/mixpad_gui` | Already on the device; **not** built from this tree (see "Building"). Launched as `mixpad_gui -c /data/orvibo-gui -r 0 -b bundle` from `/userdata/flutter_gui`. |
+| Flutter engine | `/rom/usr/share/libflutter/libflutter_engine.so` | Stock, release mode, Flutter 3.0.4. No Dart VM service: no DevTools, no hot reload. |
+| Our Dart code | `/userdata/flutter_gui/bundle/lib/libapp.so` | The AOT snapshot built from `lib/`. This is the only file a UI change needs to replace. |
+| Assets | `/userdata/flutter_gui/bundle/data/flutter_assets` | Material icon font, manifests. |
+| Launcher | [`services/user_services.sh`](../../../services/user_services.sh) | Starts the UI at `nice 0`. It is deliberately kept out of the 50% CPU cgroup. |
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+The UI renders straight to DRM/KMS through GBM + Mali EGL (`/dev/dri/card0`); there is no compositor. It needs exclusive use of the display, so `mixpad_drm_view` must not be holding it.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## How it talks to the rest of the system
+
+The UI does not speak D-Bus. It connects to `mixpad_uid` over the Unix socket `/tmp/mixpad_ui.sock` (fallback: TCP `127.0.0.1:9090`) and exchanges newline-delimited JSON:
+
+- UI → `mixpad_uid`: `{"cmd":"dimmer","brightness":NN}`, `{"cmd":"dimmer","state":true|false}`, and `{"type":"state",...}` page reports.
+- `mixpad_uid` → UI: `dimmer_state` echoes, `set_entity_name`, navigation commands (`home`, `next`, `prev`, `set_page`, `settings`, `notifications`) and `click` injection.
+
+`mixpad_uid` forwards dimmer commands to `org.mixpad.DimmerCoordinator`. See [`lib/services/ui_ipc_service.dart`](lib/services/ui_ipc_service.dart) and [`lib/services/hardware_service.dart`](lib/services/hardware_service.dart) (which rate-limits brightness sends to one per 250 ms).
+
+## Source layout
+
+| File | Purpose |
+| :--- | :--- |
+| `lib/main.dart` | App shell, `PageView`, dimmer page, test-slider page with frame HUD, shade/sheet overlays, pre-blurred power-button glow |
+| `lib/widgets/dimmer_slider.dart` | The vertical fader (`CustomPainter`, no blur, no clipping) |
+| `lib/widgets/tile_slot_view.dart` | Tile pages |
+| `lib/models/layout_config.dart` | Page/slot layout model |
+| `lib/services/` | Socket bridge to `mixpad_uid` and brightness throttling |
+
+Page 0 (left of the dimmer page) is an isolated test slider with no IPC and a frame-timing HUD. The HUD's numbers under-report; see the performance guidelines §7.1.
+
+## Building
+
+Requires the flutter-elinux SDK at `tools/flutter-elinux` (Flutter 3.0.4 / Dart 2.17.5; the `tools/` directory is not in git). The Dart SDK constraint is `>=2.17.0 <3.0.0`, so Dart 3 language features are not available.
+
+```bash
+cd src/ui/mixpad_flutter_gui
+../../../tools/flutter-elinux/bin/flutter-elinux build elinux --target-arch=arm64 --release
+```
+
+**The command ends with a linker error for the native runner; that is expected.** The runner in `elinux/runner` does not link against the device sysroot (`undefined reference to __isoc23_strtol`, `std::__throw_bad_array_new_length`). The Dart AOT step runs before it and succeeds. The artifact you need is:
+
+```
+.dart_tool/flutter_build/<hash>/app.so      # use the most recently modified one
+```
+
+A real Dart compile error appears earlier in the output as `lib/...dart:LINE:COL: Error:`; check for that before deploying, since a failed AOT step leaves the previous `app.so` in place. Static analysis:
+
+```bash
+../../../tools/flutter-elinux/flutter/bin/dart analyze lib
+```
+
+## Deploying
+
+`/userdata` is writable, so no remount is needed.
+
+```bash
+APP=$(ls -t .dart_tool/flutter_build/*/app.so | head -1)
+scp -O -i ../../../mixpad_d1_ecdsa "$APP" root@192.168.1.231:/userdata/flutter_gui/bundle/lib/libapp.so.new
+ssh -i ../../../mixpad_d1_ecdsa root@192.168.1.231 '
+  mv /userdata/flutter_gui/bundle/lib/libapp.so.new /userdata/flutter_gui/bundle/lib/libapp.so
+  killall -9 mixpad_gui; sleep 1
+  ( cd /userdata/flutter_gui
+    export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:$LD_LIBRARY_PATH
+    exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
+  ) >/tmp/mixpad_gui.log 2>&1 </dev/null &'
+```
+
+Things to know:
+- Copy to a `.new` name and `mv` it into place; overwriting `libapp.so` while the UI has it mapped can crash the running process.
+- A UI started from an SSH session inherits the session's `nice -20` rather than the `nice 0` it gets at boot. For performance comparisons, compare builds started the same way, or reboot.
+- The UI takes about 5 s to come up. Startup output goes to `/tmp/mixpad_gui.log`; the two `libinput` quirks errors and the `FLUTTER_DRM_DEVICE is not set` warning are normal.
+- Keep the previous `libapp.so` somewhere on `/userdata` until the new one is confirmed working; there is no other rollback.
+
+## Verifying a change
+
+- Visual: `wget -O shot.png http://192.168.1.231/api/screen/capture`.
+- Performance: the quick checks and the render-pass count in the performance guidelines §7.
+- Remote control without touching the panel: `gdbus call --system --dest org.mixpad.UI --object-path /org/mixpad/UI --method org.mixpad.UI.SetPage 0` (also `Navigate`, `Click`).

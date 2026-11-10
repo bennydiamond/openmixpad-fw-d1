@@ -32,6 +32,7 @@ Planes:
 * **`/dev/fb0` (fbdev emulation)**: The legacy Linux fbdev emulation buffer is not automatically bound to the active scanout plane by the Rockchip 4.4 BSP kernel, causing raw writes to `/dev/fb0` to remain unrendered.
 * **DRM Dumb Buffer (`/dev/dri/card0`)**: Allocating a 32 bpp dumb buffer (`drmIoctl(DRM_IOCTL_MODE_CREATE_DUMB)`), adding a framebuffer (`drmModeAddFB`), and committing via `drmModeSetCrtc` transfers the frame directly into the panel's internal GRAM.
 * **MCU Panel GRAM Persistence**: Because the panel has internal memory, continuous vsync page-flipping at 60 Hz causes bus timing collision and tearing; instead, static single-buffer commits display perfectly stable and flicker-free images with zero CPU overhead.
+* **Measured frame timing with the Flutter UI (2026-11-09)**: the mode's nominal `2453 Hz` refresh (165 MHz pixel clock over a 195×345 total) is not the real frame rate. While the Flutter UI animates, the VOP delivers vblank events every 16.6 ms, i.e. frames are presented at **60 Hz**, and the UI's raster thread blocks about 11 ms per frame waiting for that flip. When nothing changes on screen no frames are produced at all (zero VOP and GPU interrupts over 10 s idle). The tearing statement above refers to dumb-buffer `drmModeSetCrtc` flipping from `mixpad_drm_view`; tearing under the Flutter GBM/EGL path was not assessed.
 
 ---
 

@@ -59,6 +59,7 @@ mixpad_rea/
 │       ├── wifi_recovery_and_provisioning.md # SoftAP Failover, Captive Portal & Improv Wi-Fi BLE architecture
 │       ├── provisioning_and_hardening.md# SSH hardening, minimal rootfs & security setup
 │       ├── dbus_daemons_and_ipc.md    # D-Bus IPC model, mixpad_configd, mixpad_dimmerd, coordinator & buttond
+│       ├── flutter_ui_performance_guidelines.md # Measured Flutter UI costs, rules & profiling on the D1
 │       └── web_api_and_ha_integration.md # mixpad_webd Web Console, WebSocket/REST API & Home Assistant roadmap
 │
 ├── src/                               # Clean-room driver & software implementations
@@ -86,6 +87,8 @@ mixpad_rea/
 │   │   ├── mixpad/cmd/mixpad_buttond/            # Physical button gesture classifier & publisher (org.mixpad.Button)
 │   │   ├── mixpad/cmd/mixpad_webd/               # HTTP/WebSocket/SSE Web Console, REST API & Prometheus exporter (:80/:8080)
 │   │   └── mixpad/cmd/mixpad_dimmer/             # Go PL7211 CLI & D-Bus client
+│   │
+│   ├── ui/mixpad_flutter_gui/         # Flutter touch UI (Dart AOT libapp.so for the on-device Flutter engine)
 │   │
 │   └── Makefile                       # Cross-compilation Makefile targeting glibc 2.29 & arm64 Go daemons
 │
@@ -146,7 +149,8 @@ make clean
 - **Tier 1 (Hardware Failsafe)**: `mixpad_btn_daemon` / `btn_listener.sh` (`nice -10`, `oom_score_adj -800`).
 - **Tier 2 (Network Supervisor)**: `wifi_failover.sh` (`nice -5`, `oom_score_adj -500`).
 - **Tier 3 (Recovery Services)**: `mixpad_portal` (32 MB cap), `mixpad_ble_improv` (48 MB cap), `hostapd`, `dnsmasq` (`nice 0`, `oom_score_adj 0`).
-- **Tier 4 (Userland UI)**: `mixpad_drm_view` (`nice +10`, `oom_score_adj +400`, 64 MB cap, throttled to $\le 50\%$ of one CPU core via `/dev/cgroup/cpu/userland`).
+- **Tier 4 (Userland UI)**: `mixpad_gui` Flutter touch UI (`nice 0`, `oom_score_adj +200`, **no CPU quota** — it needs more than half a core to hold 60 fps during a slider drag) and `mixpad_drm_view` (`nice +10`, `oom_score_adj +400`, 64 MB cap, throttled to $\le 50\%$ of one CPU core via `/dev/cgroup/cpu/userland`).
+- **CPU cores**: all four Cortex-A35 cores stay online (stock firmware offlined two). See [`docs/architecture/flutter_ui_performance_guidelines.md`](docs/architecture/flutter_ui_performance_guidelines.md) for the measurements behind both choices.
 
 ### 3. Front Button & Privacy Switch (`mixpad_buttond` & `btn_listener.sh`)
 - Monitors `/dev/input/event3` (`gpio_keys`).

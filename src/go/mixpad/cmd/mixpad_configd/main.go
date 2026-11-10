@@ -1,5 +1,5 @@
 // mixpad_configd - central configuration owner for all MixPad daemons; exposes
-// org.mixpad.Config on D-Bus and persists /userdata/cfg/*.conf with CRC32 + .bak fallback.
+// org.mixpad.Config on D-Bus and persists versioned JSON in /userdata/cfg/.
 package main
 
 import (
@@ -50,4 +50,3 @@ func main() {
 	d.Flush()
 	fmt.Fprintln(os.Stderr, "mixpad_configd: stopped")
 }
-

@@ -98,7 +98,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 // 2. Control LCD Display Backlight & Screen Orchestrator
 { "id": 5, "cmd": "display", "state": "ON", "brightness": 80, "auto_brightness": true, "command": "DEFAULT" }
 
-// 3. Update or Reset Persistent Config Namespace (/userdata/cfg/<ns>.conf)
+// 3. Update or Reset Persistent Config Namespace (/userdata/cfg/<ns>.json)
 { "id": 6, "cmd": "config.set", "namespace": "syslog", "settings": { "enabled": "true", "server": "192.168.1.10", "max_severity": "info" } }
 { "id": 7, "cmd": "config.reset", "namespace": "dimmer" }
 
@@ -133,14 +133,14 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/dimmer` | Current dimmer light entity state + `power_meter` telemetry. |
 | `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness":75}` or `brightness_255`) or action payload. |
 | `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
-| `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.conf` settings. |
+| `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings. |
 | `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, or `screen_command`. |
 | `GET /api/button` | Physical wall pushbutton state (`Pressed`, `LastGesture`) and gesture timing configuration. |
 | `POST /api/screen` | Send IPC command (`{"command": "DEFAULT" \| "DIMMER 15" \| "RECOVERY" \| "RELEASE_RECOVERY"}`) to `/tmp/mixpad_screen.sock`. |
 | `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
 | `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator`, `button`, `display`, `network`, `mqtt`, `syslog`). |
-| `POST \| PUT /api/config/<ns>` | Validate and persist key-value updates to `/userdata/cfg/<ns>.conf` (e.g. `network.conf` triggers `/oem/apply_network.sh` live). |
-| `POST /api/config/<ns>/reset` | Restore factory defaults for `<ns>.conf`. |
+| `POST \| PUT /api/config/<ns>` | Validate and persist updates to versioned JSON in `/userdata/cfg/` (e.g. `network.json` triggers `/oem/apply_network.sh` live). |
+| `POST /api/config/<ns>/reset` | Restore factory defaults for the namespace's JSON file. |
 | `GET /api/wifi/status` | Current Wi-Fi link status (`connected`, `ssid`, `bssid`, `rssi`, `quality_pct`, `speed_mbps`, `freq`, `ip`, `mac`, `wpa_state`). |
 | `GET /api/wifi/scan` | Scan nearby 2.4 GHz SSIDs sorted by RSSI (`?refresh=1` triggers fresh `wpa_cli scan`). |
 | `POST /api/wifi/connect` | Connect to Wi-Fi SSID (`{"ssid": "...", "password": "..."}`) via `wpa_cli` / `wpa_supplicant.conf`. |
@@ -305,4 +305,3 @@ flowchart LR
    - Hardware: RTL8723DS (`hci0` on `/dev/ttyS1`). Note: during Wi-Fi Recovery SoftAP mode, `mixpad_ble_improv` owns `hci0` exclusively via `/tmp/ble_recovery_lock`; in normal Station mode, `hci0` is free for BLE proxying.
    - Implementation:
      - The custom Home Assistant integration subclasses `habluetooth.BaseHaRemoteScanner` and `HaBluetoothConnector`, forwarding raw BLE advertisements and GATT connections over `/api/ws` binary/JSON WebSocket frames (or ESPHome port `:6053`).
-

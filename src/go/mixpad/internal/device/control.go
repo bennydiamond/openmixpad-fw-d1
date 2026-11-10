@@ -185,7 +185,7 @@ func (m *Manager) SetDisplay(ctrl DisplayControl) (map[string]any, error) {
 		_ = os.WriteFile(backlightDir+"/brightness", []byte(valStr+"\n"), 0644)
 	}
 
-	// Update display.conf settings via configd
+	// Update display.json settings via configd
 	if m.conn != nil {
 		updates := make(map[string]string)
 		if ctrl.AutoBrightness != nil {

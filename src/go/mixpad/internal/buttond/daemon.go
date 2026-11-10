@@ -12,7 +12,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"mixpad/internal/kvconf"
+	"mixpad/internal/persistconf"
 )
 
 // Bus constants for org.mixpad.Button
@@ -187,7 +187,7 @@ func (d *Daemon) loadConfig() {
 	if d.o.ConfPath == "" {
 		return
 	}
-	m, err := kvconf.Load(d.o.ConfPath)
+	m, err := persistconf.Load(d.o.ConfPath, "mixpad_configd", "button")
 	if err != nil {
 		d.o.Log.Printf("error loading config %s: %v", d.o.ConfPath, err)
 		return
@@ -237,7 +237,7 @@ func (d *Daemon) saveConfig() {
 		"hold_threshold_ms": fmt.Sprintf("%d", d.st.HoldThresholdMs),
 	}
 	d.mu.RUnlock()
-	if _, err := kvconf.Save(d.o.ConfPath, confKeys, m); err != nil {
+	if _, err := persistconf.Save(d.o.ConfPath, "mixpad_configd", "button", confKeys, m); err != nil {
 		d.o.Log.Printf("failed to save %s: %v", d.o.ConfPath, err)
 	}
 }

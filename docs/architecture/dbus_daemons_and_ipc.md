@@ -119,7 +119,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 
 ### 2.1 Overview & Hardware Responsibilities
 - **Binary Path**: `/oem/mixpad_dimmerd` (or `/userdata/mixpad_dimmerd`)
-- **Persistent Config File**: `/userdata/cfg/dimmer.conf`
+- **Persistent Config File**: `/userdata/cfg/dimmer.json`
 - **D-Bus Bus Name**: `org.mixpad.Dimmer`
 - **D-Bus Object Path**: `/org/mixpad/Dimmer`
 - **D-Bus Interface**: `org.mixpad.Dimmer`
@@ -130,7 +130,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 
 ### 2.2 PL7211 Lifecycle & Self-Healing Watchdog
 1. **Startup Initialization**:
-   - Reads `/userdata/cfg/dimmer.conf` (creating default safe config if missing).
+   - Reads `/userdata/cfg/dimmer.json` (creating default safe config if missing).
    - Opens `/dev/ttyS5` at `115200 8N1` (raw mode).
    - Probes PL7211 registers `0x3802` (DSP Control) and `0x2FFC` (4-byte SRAM Microcode Version).
    - **Zero-Flicker Warm Restart**: If `0x3802 == 0x80` and `0x2FFC == [24, 03, 05, 2A]`, the PL7211 is already running with valid microcode in SRAM; `mixpad_dimmerd` adopts the chip without pulsing `GPIO 104` so the physical light does not blink during a daemon restart.
@@ -205,10 +205,10 @@ where Min = `MinBrightnessStep` and Max = `MaxBrightnessStep`, using integer ari
 - **`Toggle() -> (b new_state)`**: Flips `State` between ON and OFF and returns the new state.
 - **`SetBrightness(u brightness) -> (b ok)`**: Sets `Brightness` (`1..100`). If `brightness == 0`, calls `TurnOff()`; if `brightness >= 1` and `State == false`, also turns output ON.
 - **`StepBrightness(i delta_percent) -> (u new_brightness)`**: Adjusts `Brightness` by `delta_percent` (clamped to `1..100`), used for smooth button hold-to-dim ramping.
-- **`SetMode(s mode) -> (b ok)`**: Switches between `"switch"` and `"dimmer"` mode and persists to `/userdata/cfg/dimmer.conf`.
+- **`SetMode(s mode) -> (b ok)`**: Switches between `"switch"` and `"dimmer"` mode and persists to `/userdata/cfg/dimmer.json`.
 - **`SetRange(u min_step, u max_step) -> (b ok)`**: Updates `MinBrightnessStep` and `MaxBrightnessStep` (`1..1024`, `min_step <= max_step`) and immediately re-computes output step.
 - **`SetCurve(s curve) -> (b ok)`**: Selects active dimming curve by name (`"led_cutin"`, `"logarithmic"`, `"linear"`, `"incandescent"`, `"high_thresh"`, `"scurve"`) or index (`"0"`..`"5"`).
-- **`Configure(a{sv} settings) -> (b ok)`**: Batch-updates any writable properties (`Mode`, `Brightness`, `MinBrightnessStep`, `MaxBrightnessStep`, `Curve`, `FadeMs`, `PowerOnBehavior`, `DefaultOnBrightness`) atomically and saves to `/userdata/cfg/dimmer.conf`.
+- **`Configure(a{sv} settings) -> (b ok)`**: Batch-updates any writable properties (`Mode`, `Brightness`, `MinBrightnessStep`, `MaxBrightnessStep`, `Curve`, `FadeMs`, `PowerOnBehavior`, `DefaultOnBrightness`) atomically and saves to `/userdata/cfg/dimmer.json`.
 - **`GetState() -> (a{sv} state)`**: Returns the full dictionary of all properties directly to the caller.
 - **`EmitState() -> (b ok)`**: Forces `mixpad_dimmerd` to immediately broadcast `StateChanged(a{sv})` and `PropertiesChanged` to all bus listeners.
 - **`ResetChip() -> (b ok)`**: Forces a hardware `GPIO 104` reset of the PL7211, re-uploads the 2048-byte DSP firmware blob, and restores the current output state.
@@ -221,7 +221,7 @@ where Min = `MinBrightnessStep` and Max = `MaxBrightnessStep`, using integer ari
 ### 2.6 Dimmer Coordinator (`mixpad_dimmer_coordinator`)
 
 - **Binary Path**: `/oem/mixpad_dimmer_coordinator`
-- **Persistent Button Policy**: `/userdata/cfg/dimmer_coordinator.conf`
+- **Persistent Button Policy**: `/userdata/cfg/dimmer_coordinator.json`
 - **D-Bus Bus Name / Path / Interface**: `org.mixpad.DimmerCoordinator`, `/org/mixpad/DimmerCoordinator`, `org.mixpad.DimmerCoordinator`
 - **Responsibilities**: Subscribe to `org.mixpad.Button.Action`; interpret gestures; forward commands to `org.mixpad.Dimmer`; mirror dimmer configuration, output state, and telemetry; report `DimmerAvailable`, `ButtonAvailable`, and `OutputSynchronized`.
 - **State ownership in this implementation**: dimmerd remains the persisted authority for dimmer mode, brightness, and hardware output. The coordinator owns multi-source control policy (including `ListenButton` and ramp direction) and presents the shared API. A future migration can move the persisted dimmer model without changing consumers of `org.mixpad.DimmerCoordinator`.
@@ -277,7 +277,7 @@ The MixPad D1 has a single physical momentary push-button on the bottom bezel (`
 
 ### 3.3 D-Bus Properties, Methods & Signals (`org.mixpad.Button`)
 - **Binary Path**: `/oem/mixpad_buttond` (or `/userdata/mixpad_buttond`)
-- **Persistent Config File**: `/userdata/cfg/button.conf`
+- **Persistent Config File**: `/userdata/cfg/button.json`
 - **D-Bus Bus Name**: `org.mixpad.Button`
 - **D-Bus Object Path**: `/org/mixpad/Button`
 - **D-Bus Interface**: `org.mixpad.Button`
@@ -291,7 +291,7 @@ The MixPad D1 has a single physical momentary push-button on the bottom bezel (`
 | **`LastGesture`** | `s` | Read-Only | `"none"` | Most recent gesture emitted. |
 
 #### Methods:
-- **`Configure(a{sv} settings) -> (b ok)`**: Updates `ClickTimeoutMs` / `HoldThresholdMs` and saves to `/userdata/cfg/button.conf`.
+- **`Configure(a{sv} settings) -> (b ok)`**: Updates `ClickTimeoutMs` / `HoldThresholdMs` and saves to `/userdata/cfg/button.json`.
 - **`GetState() -> (a{sv} state)`**: Returns all current button properties.
 - **`EmitState() -> (b ok)`**: Broadcasts `StateChanged(a{sv})` and `PropertiesChanged` to all listeners.
 
@@ -428,9 +428,9 @@ sequenceDiagram
 - **How to spot it**: run `mixpad_dbus_stats` during a drag and look for method calls (`GetNamespace`, `GetAll`) whose rate tracks the signal rate; or compare `top` at idle (all daemons near 1%) against a drag.
 - The remaining ~8% during a drag is the legitimate fan-out (full-state `a{sv}` dictionaries re-broadcast by two daemons plus the web event stream). If it ever matters, the next step is coalescing `StateChanged` in `busutil` to at most one emission per ~50 ms.
 
-### 7.4 Persistence (`/userdata/cfg/dimmer.conf`, `/userdata/cfg/dimmer_coordinator.conf`, `/userdata/cfg/button.conf`)
-- Format: simple `key=value` lines (readable from shell with `grep`/`cut`, no JSON parser needed on the device).
-- Writes are atomic: write `*.conf.tmp` → `fsync` → `rename()`.
+### 7.4 Persistence (`/userdata/cfg/dimmer.json`, `/userdata/cfg/dimmer_coordinator.json`, `/userdata/cfg/button.json`)
+- Format: versioned JSON documents with `format`, `schema_version`, `owner`, `namespace`, and string-valued `data` fields.
+- Writes are atomic: write `*.json.tmp` → `fsync` → `rename()`; a valid prior document is retained as `*.json.bak`.
 - **Configuration** properties (`Mode`, `Curve`, ranges, `FadeMs`, `PowerOnBehavior`, `DefaultOnBrightness`, button settings) are written immediately on change.
 - **Runtime state** (`State`, `Brightness`, needed for `PowerOnBehavior = "restore"`) is written with a **5 s debounce** and only when the value differs from what is on flash. A hold-ramp produces one write, not one per tick.
 
@@ -619,13 +619,13 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 
 ## 11. Central Configuration & Syslog Management (`mixpad_configd`)
 
-`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) is the sole owner of `/userdata/cfg/<namespace>.conf` (`dimmer`, `coordinator`, `button`, `display`, `network`, `syslog`), using CRC32 integrity footers (`# crc32=XXXXXXXX`), `.bak` copy-on-write rotation, parent-directory `fsync()`, and automatic self-healing on `Load()`.
+`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. The portal and BLE provisioning daemons still write `network.json` directly; ownership consolidation is deferred.
 
 ### `syslog` and `network` System Namespaces
-- **`network.conf`**:
+- **`network.json`**:
   - `hostname`: RFC-1123 hostname (default `mixpad-d1`), applied via `sethostname(2)` and `/tmp/hostname`.
   - `ssid`, `dhcp`, `ip`, `netmask`, `gateway`, `dns`: Network configuration parameters.
-- **`syslog.conf`**:
+- **`syslog.json`**:
   - `enabled`: `"true"` or `"false"` (default `"false"`). When enabled with a valid `server`, BusyBox `syslogd` forwards logs via `-L -R <server>:<port>`.
   - `server`: Remote `rsyslog` / Alloy IP or hostname.
   - `port`: Remote UDP syslog port (`1..65535`, default `"514"`).
@@ -640,17 +640,17 @@ All MixPad services emit syslog records under facility `daemon` (`LOG_DAEMON`) w
 > **Why `mixpad_configd` Explicitly Restarts `/etc/init.d/S01logging` at `S98`**:
 > 1. **At `S01` (`rcS` $\rightarrow$ `/etc/init.d/S01logging start`)**: Neither `/overlay`, `/userdata`, nor `/oem` is mounted yet (`S21mountall.sh` mounts them later at step `S21`). Therefore, `S01` executes the **stock** SquashFS `/rom/etc/init.d/S01logging`, which has an unquoted `SYSLOGD_ARGS=-n -s 5120 -b 2` bug on line 6. Because `-n` is dropped by that bug, the early `syslogd` forks into the background with default arguments and leaves a stale parent PID in `/var/run/syslogd.pid`.
 > 2. **At `S21` (`/etc/init.d/S21mountall.sh`)**: Mounts `/userdata`, `/oem`, and pivots `/` onto `overlayfs` (`/overlay/upper` on top of `/`). From `S21` onward, `/etc/init.d/S01logging` resolves to our overlaid [`services/S01logging`](file:///home/bennyboy/dev/mixpad_rea/services/S01logging).
-> 3. **At `S98` (`S98_lunch_init` $\rightarrow$ `/oem/system_init.sh` $\rightarrow$ `mixpad_configd`)**: `mixpad_configd` starts before all other MixPad daemons, loads `/userdata/cfg/network.conf` and `/userdata/cfg/syslog.conf`, sets the kernel hostname (`sethostname(2)`), writes `/tmp/hostname` and `/tmp/syslogd.env`, and invokes **`/etc/init.d/S01logging restart`**. Because `overlayfs` has been active since `S21`, this executes our overlaid `S01logging`, which runs `killall syslogd klogd` to clean up the early `S01` daemonized `syslogd` and relaunches `syslogd` in foreground-supervised mode (`-n`) with the configured hostname, `-l <max_severity>`, and optional `-L -R <server>:<port>` without needing to remount `/overlay` read-write at runtime.
+> 3. **At `S98` (`S98_lunch_init` $\rightarrow$ `/oem/system_init.sh` $\rightarrow$ `mixpad_configd`)**: `mixpad_configd` starts before all other MixPad daemons, loads `/userdata/cfg/network.json` and `/userdata/cfg/syslog.json`, sets the kernel hostname (`sethostname(2)`), writes `/tmp/hostname` and `/tmp/syslogd.env`, and invokes **`/etc/init.d/S01logging restart`**. Because `overlayfs` has been active since `S21`, this executes our overlaid `S01logging`, which runs `killall syslogd klogd` to clean up the early `S01` daemonized `syslogd` and relaunches `syslogd` in foreground-supervised mode (`-n`) with the configured hostname, `-l <max_severity>`, and optional `-L -R <server>:<port>` without needing to remount `/overlay` read-write at runtime.
 
 ### Runtime Configuration Examples via D-Bus
 ```bash
-# Set custom syslog/system hostname (persisted to /userdata/cfg/network.conf)
+# Set custom syslog/system hostname (persisted to /userdata/cfg/network.json)
 gdbus call --system --dest org.mixpad.Config \
   --object-path /org/mixpad/Config \
   --method org.mixpad.Config.Set \
   network "{'hostname': 'mixpad-d1-office'}"
 
-# Enable remote rsyslog forwarding and set max severity (persisted to /userdata/cfg/syslog.conf)
+# Enable remote rsyslog forwarding and set max severity (persisted to /userdata/cfg/syslog.json)
 gdbus call --system --dest org.mixpad.Config \
   --object-path /org/mixpad/Config \
   --method org.mixpad.Config.Set \

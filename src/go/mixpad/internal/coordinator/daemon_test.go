@@ -1,13 +1,12 @@
 package coordinator
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
 
-	"mixpad/internal/kvconf"
+	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
 )
 
@@ -52,7 +51,7 @@ func TestAvailabilityAndOutputSynchronization(t *testing.T) {
 }
 
 func TestListenButtonConfigPersists(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "coordinator.conf")
+	path := filepath.Join(t.TempDir(), "coordinator.json")
 	d := New(path, nil, nil)
 	if !d.Snapshot()["ListenButton"].Value().(bool) {
 		t.Fatal("button listening should default to enabled")
@@ -64,7 +63,7 @@ func TestListenButtonConfigPersists(t *testing.T) {
 	if reloaded.Snapshot()["ListenButton"].Value().(bool) {
 		t.Fatal("disabled button policy did not survive reload")
 	}
-	values, err := kvconf.Load(path)
+	values, err := persistconf.Load(path, "mixpad_configd", "coordinator")
 	if err != nil || values["listen_button"] != "false" {
 		t.Fatalf("unexpected saved config %v (err %v)", values, err)
 	}
@@ -72,15 +71,16 @@ func TestListenButtonConfigPersists(t *testing.T) {
 
 func TestLegacyListenButtonSettingMigrates(t *testing.T) {
 	dir := t.TempDir()
-	legacy := filepath.Join(dir, "dimmer.conf")
-	if err := os.WriteFile(legacy, []byte("listen_button=false\n"), 0600); err != nil {
+	legacy := filepath.Join(dir, "dimmer.json")
+	if _, err := persistconf.Save(legacy, "mixpad_configd", "dimmer",
+		[]string{"listen_button"}, map[string]string{"listen_button": "false"}); err != nil {
 		t.Fatal(err)
 	}
-	d := New(filepath.Join(dir, "dimmer_coordinator.conf"), nil, nil)
+	d := New(filepath.Join(dir, "dimmer_coordinator.json"), nil, nil)
 	if d.Snapshot()["ListenButton"].Value().(bool) {
 		t.Fatal("legacy disabled button policy was not restored")
 	}
-	saved, err := kvconf.Load(filepath.Join(dir, "dimmer_coordinator.conf"))
+	saved, err := persistconf.Load(filepath.Join(dir, "dimmer_coordinator.json"), "mixpad_configd", "coordinator")
 	if err != nil || saved["listen_button"] != "false" {
 		t.Fatalf("legacy policy was not persisted to coordinator config: %v (err %v)", saved, err)
 	}

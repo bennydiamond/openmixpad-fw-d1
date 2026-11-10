@@ -1,17 +1,14 @@
 #!/bin/sh
-# /oem/apply_network.sh - Apply network IP mode (DHCP vs Static) from /userdata/cfg/network.conf
+# /oem/apply_network.sh - Apply network IP mode (DHCP vs Static) from /userdata/cfg/network.json
 
-CONF_FILE="/userdata/cfg/network.conf"
+CONF_FILE="/userdata/cfg/network.json"
 
 get_conf() {
     key="$1"
     def="$2"
     if [ -f "$CONF_FILE" ]; then
-        val=$(grep "^${key}=" "$CONF_FILE" 2>/dev/null | cut -d= -f2- | tr -d '\r')
-        if [ -n "$val" ]; then
-            echo "$val"
-            return 0
-        fi
+        val=$(sed -n "s/^[[:space:]]*\"${key}\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\"[,]*[[:space:]]*$/\\1/p" "$CONF_FILE" | sed -n '1p')
+        [ -n "$val" ] && { echo "$val"; return 0; }
     fi
     echo "$def"
 }
@@ -55,4 +52,3 @@ else
         /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &
     fi
 fi
-

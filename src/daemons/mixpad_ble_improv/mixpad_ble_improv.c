@@ -85,6 +85,51 @@ typedef struct {
 static improv_daemon_t g_daemon;
 static int g_syslog_opened = 0;
 
+static void json_write_string(FILE *f, const char *value) {
+    fputc('"', f);
+    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
+        switch (*p) {
+        case '"': fputs("\\\"", f); break;
+        case '\\': fputs("\\\\", f); break;
+        case '\b': fputs("\\b", f); break;
+        case '\f': fputs("\\f", f); break;
+        case '\n': fputs("\\n", f); break;
+        case '\r': fputs("\\r", f); break;
+        case '\t': fputs("\\t", f); break;
+        default:
+            if (*p < 0x20) fprintf(f, "\\u%04x", *p);
+            else fputc(*p, f);
+        }
+    }
+    fputc('"', f);
+}
+
+static void read_json_string_field(const char *path, const char *key,
+                                   char *out, size_t out_size) {
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[512];
+    char target[96];
+    snprintf(target, sizeof(target), "\"%s\"", key);
+    while (fgets(line, sizeof(line), f)) {
+        char *p = strstr(line, target);
+        if (!p) continue;
+        p = strchr(p + strlen(target), ':');
+        if (!p) continue;
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p++ != '"') continue;
+        size_t used = 0;
+        while (*p && *p != '"' && used + 1 < out_size) {
+            if (*p == '\\' && p[1]) p++;
+            out[used++] = *p++;
+        }
+        out[used] = '\0';
+        break;
+    }
+    fclose(f);
+}
+
 static void log_kmsg(const char *msg) {
     if (!g_syslog_opened) {
         openlog("mixpad_ble_improv", LOG_PID | LOG_NDELAY, LOG_DAEMON);
@@ -582,31 +627,28 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
 
         /* Reset network addressing back to DHCP when user re-attaches via BLE Improv */
         char hostname[64] = "mixpad-d1";
-        FILE *rf = fopen("/userdata/cfg/network.conf", "r");
-        if (rf) {
-            char line[128];
-            while (fgets(line, sizeof(line), rf)) {
-                if (strncmp(line, "hostname=", 9) == 0) {
-                    char *val = line + 9;
-                    size_t len = strlen(val);
-                    while (len > 0 && (val[len-1] == '\r' || val[len-1] == '\n')) val[--len] = '\0';
-                    if (len > 0 && len < sizeof(hostname)) {
-                        snprintf(hostname, sizeof(hostname), "%s", val);
-                    }
-                }
+        read_json_string_field("/userdata/cfg/network.json", "hostname", hostname, sizeof(hostname));
+        FILE *wf = fopen("/userdata/cfg/network.json.ble.tmp", "w");
+        if (!wf) {
+            log_kmsg("Failed to open network.json for BLE provisioning update");
+        } else {
+            fprintf(wf, "{\n  \"format\": \"org.mixpad.config\",\n  \"schema_version\": 1,\n"
+                        "  \"owner\": \"mixpad_configd\",\n  \"namespace\": \"network\",\n  \"data\": {\n"
+                        "    \"hostname\": ");
+            json_write_string(wf, hostname);
+            fprintf(wf, ",\n    \"wifi_ssid\": ");
+            json_write_string(wf, ssid);
+            fprintf(wf, ",\n    \"dhcp\": \"true\",\n    \"ip_address\": \"\",\n"
+                        "    \"netmask\": \"\",\n    \"gateway\": \"\",\n    \"dns\": \"\"\n"
+                        "  }\n}\n");
+            int saved = !ferror(wf) && fflush(wf) == 0 && fsync(fileno(wf)) == 0;
+            if (fclose(wf) != 0) saved = 0;
+            if (!saved || rename("/userdata/cfg/network.json.ble.tmp", "/userdata/cfg/network.json") != 0) {
+                log_kmsg("Failed to save network.json after BLE provisioning update");
+                unlink("/userdata/cfg/network.json.ble.tmp");
+            } else {
+                sync();
             }
-            fclose(rf);
-        }
-        FILE *wf = fopen("/userdata/cfg/network.conf", "w");
-        if (wf) {
-            fprintf(wf, "hostname=%s\n", hostname);
-            fprintf(wf, "dhcp=true\n");
-            fprintf(wf, "ip_address=\n");
-            fprintf(wf, "netmask=\n");
-            fprintf(wf, "gateway=\n");
-            fprintf(wf, "dns=\n");
-            fclose(wf);
-            sync();
         }
     }
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"mixpad/internal/kvconf"
+	"mixpad/internal/persistconf"
 )
 
 func TestDefaultsAndValidation(t *testing.T) {
@@ -35,7 +35,7 @@ func TestDefaultsAndValidation(t *testing.T) {
 	if len(events) != 1 || events[0] != "dimmer" {
 		t.Fatalf("expected NamespaceChanged(dimmer), got %v", events)
 	}
-	disk, err := kvconf.Load(filepath.Join(dir, "dimmer.conf"))
+	disk, err := persistconf.Load(filepath.Join(dir, "dimmer.json"), "mixpad_configd", "dimmer")
 	if err != nil || disk["mode"] != "dimmer" || disk["curve"] != "scurve" || disk["min_on"] != "15" {
 		t.Fatalf("expected immediate disk save, got %v (err=%v)", disk, err)
 	}
@@ -87,7 +87,7 @@ func TestRuntimeKeysAreDebouncedAndRecoveredFromBackup(t *testing.T) {
 	dir := t.TempDir()
 	d := New(Options{ConfDir: dir, SaveDelay: 60 * time.Millisecond})
 
-	// Initial config write creates dimmer.conf
+	// Initial config write creates dimmer.json
 	if err := d.Set("dimmer", map[string]string{"mode": "dimmer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -96,25 +96,24 @@ func TestRuntimeKeysAreDebouncedAndRecoveredFromBackup(t *testing.T) {
 	if err := d.Set("dimmer", map[string]string{"state": "on", "brightness": "33"}); err != nil {
 		t.Fatal(err)
 	}
-	disk, _ := kvconf.Load(filepath.Join(dir, "dimmer.conf"))
+	disk, _ := persistconf.Load(filepath.Join(dir, "dimmer.json"), "mixpad_configd", "dimmer")
 	if disk["brightness"] == "33" {
 		t.Fatal("runtime brightness change should be debounced, not written immediately")
 	}
 
 	time.Sleep(150 * time.Millisecond)
-	disk, err := kvconf.Load(filepath.Join(dir, "dimmer.conf"))
+	disk, err := persistconf.Load(filepath.Join(dir, "dimmer.json"), "mixpad_configd", "dimmer")
 	if err != nil || disk["brightness"] != "33" || disk["state"] != "on" {
 		t.Fatalf("debounced runtime state was not written: %v (err=%v)", disk, err)
 	}
 
-	// Corrupt primary dimmer.conf and verify a newly launched Daemon recovers from dimmer.conf.bak.
-	if err := os.WriteFile(filepath.Join(dir, "dimmer.conf"), []byte("corrupted\x00data"), 0644); err != nil {
+	// Corrupt primary dimmer.json and verify recovery from its JSON backup.
+	if err := os.WriteFile(filepath.Join(dir, "dimmer.json"), []byte("corrupted\x00data"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	d2 := New(Options{ConfDir: dir})
 	dim, _ := d2.GetNamespace("dimmer")
 	if dim["mode"] != "dimmer" {
-		t.Fatalf("expected recovery from dimmer.conf.bak (mode=dimmer), got %v", dim)
+		t.Fatalf("expected recovery from dimmer.json.bak (mode=dimmer), got %v", dim)
 	}
 }
-

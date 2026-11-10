@@ -12,7 +12,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"mixpad/internal/kvconf"
+	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
 )
 
@@ -534,7 +534,7 @@ func (d *Daemon) loadConfig() {
 	if d.confPath == "" {
 		return
 	}
-	m, err := kvconf.Load(d.confPath)
+	m, err := persistconf.Load(d.confPath, "mixpad_configd", "coordinator")
 	if err != nil {
 		d.logger.Printf("load coordinator config %s: %v", d.confPath, err)
 		return
@@ -543,8 +543,8 @@ func (d *Daemon) loadConfig() {
 		d.listen = value != "false" && value != "0"
 		return
 	}
-	legacyPath := filepath.Join(filepath.Dir(d.confPath), "dimmer.conf")
-	legacy, err := kvconf.Load(legacyPath)
+	legacyPath := filepath.Join(filepath.Dir(d.confPath), "dimmer.json")
+	legacy, err := persistconf.Load(legacyPath, "mixpad_configd", "dimmer")
 	if err != nil {
 		d.logger.Printf("load legacy button policy %s: %v", legacyPath, err)
 		return
@@ -561,7 +561,7 @@ func (d *Daemon) saveConfig(enabled bool) error {
 	if d.confPath == "" {
 		return nil
 	}
-	_, err := kvconf.Save(d.confPath, []string{"listen_button"}, map[string]string{
+	_, err := persistconf.Save(d.confPath, "mixpad_configd", "coordinator", []string{"listen_button"}, map[string]string{
 		"listen_button": strconv.FormatBool(enabled),
 	})
 	return err

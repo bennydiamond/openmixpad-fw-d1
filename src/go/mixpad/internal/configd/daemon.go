@@ -1,6 +1,6 @@
 // Package configd implements mixpad_configd: the central configuration owner
 // for all MixPad daemons, exposing org.mixpad.Config on D-Bus and persisting
-// validated namespace files in /userdata/cfg/*.conf with CRC32 + .bak fallback.
+// validated, versioned JSON namespace files in /userdata/cfg/.
 package configd
 
 import (
@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"mixpad/internal/kvconf"
 	"mixpad/internal/logx"
+	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
 )
 
@@ -42,7 +42,7 @@ type NamespaceSpec struct {
 
 var namespaces = map[string]NamespaceSpec{
 	"dimmer": {
-		File:        "dimmer.conf",
+		File:        "dimmer.json",
 		Keys:        []string{"name", "mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness"},
 		RuntimeKeys: map[string]bool{"state": true, "brightness": true},
 		Defaults: func() map[string]string {
@@ -66,7 +66,7 @@ var namespaces = map[string]NamespaceSpec{
 		Validate: validateDimmer,
 	},
 	"coordinator": {
-		File: "dimmer_coordinator.conf",
+		File: "dimmer_coordinator.json",
 		Keys: []string{"listen_button"},
 		Defaults: func() map[string]string {
 			return map[string]string{
@@ -76,7 +76,7 @@ var namespaces = map[string]NamespaceSpec{
 		Validate: validateCoordinator,
 	},
 	"button": {
-		File: "button.conf",
+		File: "button.json",
 		Keys: []string{"click_timeout_ms", "hold_threshold_ms", "hold_tick_ms"},
 		Defaults: func() map[string]string {
 			return map[string]string{
@@ -88,7 +88,7 @@ var namespaces = map[string]NamespaceSpec{
 		Validate: validateButton,
 	},
 	"display": {
-		File: "display.conf",
+		File: "display.json",
 		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness"},
 		Defaults: func() map[string]string {
 			return map[string]string{
@@ -103,7 +103,7 @@ var namespaces = map[string]NamespaceSpec{
 		Validate: validateDisplay,
 	},
 	"network": {
-		File: "network.conf",
+		File: "network.json",
 		Keys: []string{"hostname", "wifi_ssid", "dhcp", "ip_address", "netmask", "gateway", "dns"},
 		Defaults: func() map[string]string {
 			return map[string]string{
@@ -119,7 +119,7 @@ var namespaces = map[string]NamespaceSpec{
 		Validate: validateNetwork,
 	},
 	"mqtt": {
-		File: "mqtt.conf",
+		File: "mqtt.json",
 		Keys: []string{"enabled", "broker", "username", "topic_prefix"},
 		Defaults: func() map[string]string {
 			return map[string]string{
@@ -132,7 +132,7 @@ var namespaces = map[string]NamespaceSpec{
 		Validate: validateMQTT,
 	},
 	"syslog": {
-		File: "syslog.conf",
+		File: "syslog.json",
 		Keys: []string{"enabled", "server", "port", "max_severity", "local_size_kb", "local_rotate"},
 		Defaults: func() map[string]string {
 			return map[string]string{
@@ -380,7 +380,7 @@ func New(o Options) *Daemon {
 	}
 	d := &Daemon{
 		o:          o,
-		data:        make(map[string]map[string]string, len(namespaces)),
+		data:       make(map[string]map[string]string, len(namespaces)),
 		saveTimers: make(map[string]*time.Timer),
 	}
 	d.loadAll()
@@ -399,7 +399,7 @@ func (d *Daemon) loadAll() {
 		cur := spec.Defaults()
 		if d.o.ConfDir != "" {
 			path := filepath.Join(d.o.ConfDir, spec.File)
-			loaded, err := kvconf.Load(path)
+			loaded, err := persistconf.Load(path, "mixpad_configd", ns)
 			if err != nil {
 				d.o.Log.Printf("config %s: %v (using defaults)", path, err)
 			} else if len(loaded) > 0 {
@@ -580,7 +580,7 @@ func (d *Daemon) saveNamespaceLocked(ns string, snap map[string]string) {
 	}
 	spec := namespaces[ns]
 	path := filepath.Join(d.o.ConfDir, spec.File)
-	if w, err := kvconf.Save(path, spec.Keys, snap); err != nil {
+	if w, err := persistconf.Save(path, "mixpad_configd", ns, spec.Keys, snap); err != nil {
 		d.o.Log.Printf("save %s: %v", path, err)
 	} else if w {
 		d.o.Log.Printf("saved %s", spec.File)
@@ -594,4 +594,3 @@ func copyMap(in map[string]string) map[string]string {
 	}
 	return out
 }
-

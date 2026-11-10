@@ -107,15 +107,18 @@ gdbus call --session --dest org.mixpad.Button --object-path /org/mixpad/Button \
   || fail "buttond must still report gestures"
 echo "ok  buttond still publishes events"
 
-# configd check: setting a parameter in org.mixpad.Config pushes live to stateless dimmerd and writes CRC32 + .bak
+# configd check: setting a parameter in org.mixpad.Config pushes live to stateless dimmerd and writes versioned JSON + .bak
+gdbus call --session --dest org.mixpad.Config --object-path /org/mixpad/Config \
+  --method org.mixpad.Config.Set dimmer "{'curve': 'linear'}" >/dev/null || fail "initial configd Set failed"
 gdbus call --session --dest org.mixpad.Config --object-path /org/mixpad/Config \
   --method org.mixpad.Config.Set dimmer "{'curve': 'scurve', 'min_on': '15'}" >/dev/null || fail "configd Set failed"
 sleep 0.3
 expect "configd pushed curve=scurve to dimmerd" "$(prop Curve)" "'scurve'"
 expect "configd pushed min_on=15 to dimmerd" "$(prop MinOnBrightness)" "uint32 15"
-grep -q "^# crc32=" "$T/cfg/dimmer.conf" || fail "dimmer.conf missing CRC32 footer"
-[ -f "$T/cfg/dimmer.conf.bak" ] || fail "dimmer.conf.bak backup was not created"
-echo "ok  configd distributes settings to stateless daemons and writes CRC32 + .bak files"
+grep -q '"schema_version": 1' "$T/cfg/dimmer.json" || fail "dimmer.json missing schema version"
+grep -q '"owner": "mixpad_configd"' "$T/cfg/dimmer.json" || fail "dimmer.json missing owner"
+[ -f "$T/cfg/dimmer.json.bak" ] || fail "dimmer.json.bak backup was not created"
+echo "ok  configd distributes settings to stateless daemons and writes versioned JSON + .bak files"
 
 # webd check: verify HTTP /api/state, /api/dimmer/action, and /api/config/dimmer
 curl -fsS http://127.0.0.1:18981/api/state | grep -q '"scurve"' || fail "webd /api/state missing scurve"

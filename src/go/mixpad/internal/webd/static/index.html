@@ -1075,7 +1075,7 @@
       <div class="card-header">
         <div>
           <div class="card-title">Dimmer &amp; Coordinator Parameters</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/dimmer.conf</code> &amp; <code>coordinator.conf</code>)</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/dimmer.json</code> &amp; <code>dimmer_coordinator.json</code>)</div>
         </div>
       </div>
 
@@ -1218,7 +1218,7 @@
       <div class="card-header">
         <div>
           <div class="card-title">Physical Pushbutton Gesture Classifier</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/button.conf</code>) • Layer-1 7x AP &amp; 30s Reboot failsafes remain independent</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/button.json</code>) • Layer-1 7x AP &amp; 30s Reboot failsafes remain independent</div>
         </div>
       </div>
 
@@ -1259,7 +1259,7 @@
       <div class="card-header">
         <div>
           <div class="card-title">LCD Backlight, Night Mode &amp; Screen Orchestrator</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/display.conf</code>) &amp; <code>/sys/class/backlight/backlight</code></div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/display.json</code>) &amp; <code>/sys/class/backlight/backlight</code></div>
         </div>
       </div>
 
@@ -1411,7 +1411,7 @@
       <div class="card-header" style="margin-top:20px; padding-top:18px; border-top:1px solid var(--border);">
         <div>
           <div class="card-title" style="font-size:15px;">IPv4 Addressing Mode (DHCP / Static IP)</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/network.conf</code>)</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/network.json</code>)</div>
         </div>
       </div>
 
@@ -1459,7 +1459,7 @@
       <div class="card-header">
         <div>
           <div class="card-title">System Hostname &amp; Remote rsyslog / Alloy Forwarding</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>network.conf</code> &amp; <code>syslog.conf</code>) • Applied live via <code>S01logging</code></div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>network.json</code> &amp; <code>syslog.json</code>) • Applied live via <code>S01logging</code></div>
         </div>
       </div>
 
@@ -2513,7 +2513,7 @@
   async function saveNamespace(ns, values, label) {
     try {
       await apiPost(`/api/config/${ns}`, values);
-      showToast(`${label || ns} saved to /userdata/cfg/${ns}.conf`);
+      showToast(`${label || ns} saved to /userdata/cfg/${ns === 'coordinator' ? 'dimmer_coordinator' : ns}.json`);
     } catch (e) {
       showToast(e.message, true);
     }
@@ -2522,7 +2522,7 @@
   async function resetNamespace(ns) {
     try {
       await apiPost(`/api/config/${ns}/reset`, {});
-      showToast(`Restored factory defaults for ${ns}.conf`);
+      showToast(`Restored factory defaults for ${ns === 'coordinator' ? 'dimmer_coordinator' : ns}.json`);
     } catch (e) {
       showToast(e.message, true);
     }
@@ -3084,4 +3084,3 @@
 </script>
 </body>
 </html>
-

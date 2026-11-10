@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -122,29 +123,22 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   Future<void> _loadInitialConfig() async {
     try {
-      final file = File('/userdata/cfg/dimmer.conf');
+      final file = File('/userdata/cfg/dimmer.json');
       if (await file.exists()) {
-        final lines = await file.readAsLines();
-        for (final line in lines) {
-          final trimmed = line.trim();
-          if (trimmed.startsWith('name=')) {
-            final val = trimmed.substring(5).trim();
-            if (val.isNotEmpty && mounted) {
-              setState(() {
-                _entityName = val;
-              });
-            }
-          } else if (trimmed.startsWith('mode=')) {
-            final modeVal = trimmed.substring(5).trim();
-            if (mounted) {
-              setState(() {
-                _isDimmerMode = modeVal != 'switch';
-              });
-            }
-          }
+        final document = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+        final data = document['data'] as Map<String, dynamic>;
+        final name = data['name'] as String?;
+        final mode = data['mode'] as String?;
+        if (mounted && (name?.isNotEmpty == true || mode != null)) {
+          setState(() {
+            if (name?.isNotEmpty == true) _entityName = name!;
+            if (mode != null) _isDimmerMode = mode != 'switch';
+          });
         }
       }
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Could not load persisted dimmer settings: $error');
+    }
   }
 
   Future<void> _initHardwareState() async {

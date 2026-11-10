@@ -16,19 +16,19 @@ import (
 	"time"
 
 	"mixpad/internal/configd"
-	"mixpad/internal/kvconf"
+	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
 )
 
 // Settings are the persisted, user-configurable parameters.
 type Settings struct {
-	Mode      string // "switch" | "dimmer"
-	Curve     int    // 0..5
-	MinStep   uint16 // 1..1024
-	MaxStep   uint16 // 1..1024
-	FadeOnMs  uint32 // 0..5000: fade duration when turning ON or brightening
-	FadeOutMs uint32 // 0..5000: fade duration when turning OFF or dimming
-	FadeMs    uint32 // 0..5000: legacy alias (syncs FadeOnMs and FadeOutMs)
+	Mode             string // "switch" | "dimmer"
+	Curve            int    // 0..5
+	MinStep          uint16 // 1..1024
+	MaxStep          uint16 // 1..1024
+	FadeOnMs         uint32 // 0..5000: fade duration when turning ON or brightening
+	FadeOutMs        uint32 // 0..5000: fade duration when turning OFF or dimming
+	FadeMs           uint32 // 0..5000: legacy alias (syncs FadeOnMs and FadeOutMs)
 	PowerOn          string // "restore" | "on" | "off"
 	DefaultOn        uint32 // 0 (= restore last) or 1..100
 	DefaultOnEnabled bool   // toggle whether DefaultOn is used on button/onscreen toggle
@@ -602,7 +602,7 @@ type confData struct {
 func (d *Daemon) loadConfig() confData {
 	c := confData{Settings: DefaultSettings(), Brightness: 100}
 	if d.o.ConfPath != "" {
-		m, err := kvconf.Load(d.o.ConfPath)
+		m, err := persistconf.Load(d.o.ConfPath, "mixpad_configd", "dimmer")
 		if err != nil {
 			d.logf("config %s: %v (using defaults)", d.o.ConfPath, err)
 			return c
@@ -679,7 +679,7 @@ func (d *Daemon) save() {
 		"power_on": s.PowerOn, "default_on": fmt.Sprint(s.DefaultOn), "default_on_enabled": fmt.Sprint(s.DefaultOnEnabled), "min_on": fmt.Sprint(s.MinOn),
 		"state": state, "brightness": fmt.Sprint(s.Brightness),
 	}
-	if w, err := kvconf.Save(d.o.ConfPath, confKeys, m); err != nil {
+	if w, err := persistconf.Save(d.o.ConfPath, "mixpad_configd", "dimmer", confKeys, m); err != nil {
 		d.logf("save config: %v", err)
 	} else if w {
 		d.logf("config saved")

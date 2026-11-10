@@ -82,6 +82,51 @@ static void play_sound(const char *path) {
     }
 }
 
+static void json_write_string(FILE *f, const char *value) {
+    fputc('"', f);
+    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
+        switch (*p) {
+        case '"': fputs("\\\"", f); break;
+        case '\\': fputs("\\\\", f); break;
+        case '\b': fputs("\\b", f); break;
+        case '\f': fputs("\\f", f); break;
+        case '\n': fputs("\\n", f); break;
+        case '\r': fputs("\\r", f); break;
+        case '\t': fputs("\\t", f); break;
+        default:
+            if (*p < 0x20) fprintf(f, "\\u%04x", *p);
+            else fputc(*p, f);
+        }
+    }
+    fputc('"', f);
+}
+
+static void read_json_string_field(const char *path, const char *key,
+                                   char *out, size_t out_size) {
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[512];
+    char target[96];
+    snprintf(target, sizeof(target), "\"%s\"", key);
+    while (fgets(line, sizeof(line), f)) {
+        char *p = strstr(line, target);
+        if (!p) continue;
+        p = strchr(p + strlen(target), ':');
+        if (!p) continue;
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p++ != '"') continue;
+        size_t used = 0;
+        while (*p && *p != '"' && used + 1 < out_size) {
+            if (*p == '\\' && p[1]) p++;
+            out[used++] = *p++;
+        }
+        out[used] = '\0';
+        break;
+    }
+    fclose(f);
+}
+
 static void play_success_sound(void) {
     const char *grunt = "/userdata/audio/grunt_birthday_party.wav";
     const char *chime = "/oem/config/tts/volume_control_sound.wav";
@@ -298,7 +343,7 @@ static int scan_wifi_networks(char *json_out, size_t max_len, int force_refresh)
     return net_count;
 }
 
-/* Save credentials to wpa_supplicant.conf and configure network.conf */
+/* Save credentials to wpa_supplicant.conf and configure network.json */
 static int save_wifi_credentials(const char *ssid, const char *pass,
                                 int is_static, const char *ip,
                                 const char *netmask, const char *gw,
@@ -339,44 +384,38 @@ static int save_wifi_credentials(const char *ssid, const char *pass,
     fclose(f);
     sync();
 
-    /* Read existing hostname from network.conf */
+    /* Preserve the current hostname while updating network addressing. */
     char hostname[64] = "mixpad-d1";
-    FILE *rf = fopen("/userdata/cfg/network.conf", "r");
-    if (rf) {
-        char line[128];
-        while (fgets(line, sizeof(line), rf)) {
-            if (strncmp(line, "hostname=", 9) == 0) {
-                char *val = line + 9;
-                size_t len = strlen(val);
-                while (len > 0 && (val[len-1] == '\r' || val[len-1] == '\n')) val[--len] = '\0';
-                if (len > 0 && len < sizeof(hostname)) {
-                    snprintf(hostname, sizeof(hostname), "%s", val);
-                }
-            }
-        }
-        fclose(rf);
+    read_json_string_field("/userdata/cfg/network.json", "hostname", hostname, sizeof(hostname));
+    FILE *wf = fopen("/userdata/cfg/network.json.portal.tmp", "w");
+    if (!wf) return -1;
+    fprintf(wf, "{\n  \"format\": \"org.mixpad.config\",\n  \"schema_version\": 1,\n"
+                "  \"owner\": \"mixpad_configd\",\n  \"namespace\": \"network\",\n  \"data\": {\n"
+                "    \"hostname\": ");
+    json_write_string(wf, hostname);
+    fprintf(wf, ",\n    \"wifi_ssid\": ");
+    json_write_string(wf, ssid);
+    if (is_static && ip && strlen(ip) > 0) {
+        fprintf(wf, ",\n    \"dhcp\": \"false\",\n    \"ip_address\": ");
+        json_write_string(wf, ip);
+        fprintf(wf, ",\n    \"netmask\": ");
+        json_write_string(wf, (netmask && strlen(netmask) > 0) ? netmask : "255.255.255.0");
+        fprintf(wf, ",\n    \"gateway\": ");
+        json_write_string(wf, gw ? gw : "");
+        fprintf(wf, ",\n    \"dns\": ");
+        json_write_string(wf, dns ? dns : "");
+    } else {
+        fprintf(wf, ",\n    \"dhcp\": \"true\",\n    \"ip_address\": \"\",\n"
+                    "    \"netmask\": \"\",\n    \"gateway\": \"\",\n    \"dns\": \"\"");
     }
-
-    FILE *wf = fopen("/userdata/cfg/network.conf", "w");
-    if (wf) {
-        fprintf(wf, "hostname=%s\n", hostname);
-        if (is_static && ip && strlen(ip) > 0) {
-            fprintf(wf, "dhcp=false\n");
-            fprintf(wf, "ip_address=%s\n", ip);
-            fprintf(wf, "netmask=%s\n", (netmask && strlen(netmask) > 0) ? netmask : "255.255.255.0");
-            fprintf(wf, "gateway=%s\n", gw ? gw : "");
-            fprintf(wf, "dns=%s\n", dns ? dns : "");
-        } else {
-            /* If DHCP is selected or default, reset network addressing back to DHCP */
-            fprintf(wf, "dhcp=true\n");
-            fprintf(wf, "ip_address=\n");
-            fprintf(wf, "netmask=\n");
-            fprintf(wf, "gateway=\n");
-            fprintf(wf, "dns=\n");
-        }
-        fclose(wf);
-        sync();
+    fprintf(wf, "\n  }\n}\n");
+    int saved = !ferror(wf) && fflush(wf) == 0 && fsync(fileno(wf)) == 0;
+    if (fclose(wf) != 0) saved = 0;
+    if (!saved || rename("/userdata/cfg/network.json.portal.tmp", "/userdata/cfg/network.json") != 0) {
+        unlink("/userdata/cfg/network.json.portal.tmp");
+        return -1;
     }
+    sync();
 
     return 0;
 }

@@ -94,7 +94,7 @@ The daemon [`mixpad_portal.c`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/
    - Accepts `ssid`, `password`, `dhcp` (`true`|`false`), `ip`, `netmask`, `gw`, and `dns`.
    - **Static IP Support**: The captive portal includes an **IPv4 Addressing** selector (`Automatic (DHCP)` or `Static IP`). When `Static IP` is chosen, fields for IP, Subnet Mask (default `255.255.255.0`), Default Gateway, and DNS are revealed and validated.
    - Updates `/userdata/cfg/wpa_supplicant.conf` with Wi-Fi credentials.
-   - Updates `/userdata/cfg/network.conf`:
+   - Updates `/userdata/cfg/network.json`:
      - If **Static IP** is chosen: sets `dhcp=false` and saves `ip_address`, `netmask`, `gateway`, and `dns`.
      - If **DHCP** is chosen (or defaulted): resets `dhcp=true` and clears static IP fields.
      - Preserves the existing `hostname` setting.
@@ -122,7 +122,7 @@ The daemon [`mixpad_ble_improv.c`](file:///home/bennyboy/dev/mixpad_rea/src/daem
        - `100ms` interval (`0x00A0`), connectable undirected (`ADV_IND`), Classic BR/EDR inquiry scan disabled (`hciconfig hci0 noscan`).
 4. **Credential Extraction, Force-Revert to DHCP & Validation**:
    - Unpacks the TLV payload (`[0x01] [Total Length] [SSID Length] [SSID bytes...] [Pass Length] [Pass bytes...]`).
-   - **Invariable Revert to DHCP**: Because the BLE Improv standard protocol only carries SSID and password, receiving credentials over BLE Improv **always resets `/userdata/cfg/network.conf` back to `dhcp=true`**, whether reusing the previous SSID or configuring a new one. Any previously stored static IP parameters are cleared, and `/oem/apply_network.sh` binds `dhcpcd`.
+   - **Invariable Revert to DHCP**: Because the BLE Improv standard protocol only carries SSID and password, receiving credentials over BLE Improv **always resets `/userdata/cfg/network.json` back to `dhcp=true`**, whether reusing the previous SSID or configuring a new one. Any previously stored static IP parameters are cleared, and `/oem/apply_network.sh` binds `dhcpcd`.
 5. **SoftAP-to-Station Handoff & `/tmp/ble_provisioning_active` Lock**:
    - Creates `/tmp/ble_provisioning_active` so the `wifi_failover.sh` supervisor pauses `ensure_ap_services_healthy()` and does not overwrite `wlan0`'s newly leased station IP back to `10.201.126.1` during the 15-second connection test.
    - Stops `hostapd`/`dnsmasq`, writes `/userdata/cfg/wpa_supplicant.conf`, calls `/oem/apply_network.sh` (which runs `dhcpcd wlan0 -AL -t 30 &`), and polls `wlan0` every 500ms for up to 15 seconds until a valid station IPv4 lease is acquired.
@@ -130,14 +130,14 @@ The daemon [`mixpad_ble_improv.c`](file:///home/bennyboy/dev/mixpad_rea/src/daem
    - On failure (wrong password or timeout), emits `ERROR_UNABLE_CONNECT (0x03)` and `STATE_AUTHORIZED (0x02)` and restores `hostapd` + `dnsmasq` so the user can immediately retry.
 
 ### 4.3 Network Addressing Manager (`apply_network.sh`)
-The helper script [`services/apply_network.sh`](file:///home/bennyboy/dev/mixpad_rea/services/apply_network.sh) reads `/userdata/cfg/network.conf` and applies IPv4 addressing live:
+The helper script [`services/apply_network.sh`](file:///home/bennyboy/dev/mixpad_rea/services/apply_network.sh) reads `/userdata/cfg/network.json` and applies IPv4 addressing live:
 * **DHCP Mode (`dhcp=true`)**: Kills static routing overrides and spawns `/sbin/dhcpcd wlan0 -AL -t 30 &` (or triggers rebind via `dhcpcd -n wlan0`).
 * **Static IP Mode (`dhcp=false`)**:
   - Kills running `dhcpcd` instances (`killall dhcpcd`).
   - Sets interface IP and subnet mask: `ifconfig wlan0 <ip_address> netmask <netmask> up`.
   - Sets default gateway route: `route add default gw <gateway> dev wlan0`.
   - Configures DNS resolvers in `/tmp/resolv.conf`.
-* **Failover Watchdog Idle Timeout Preservation**: When the 5-minute AP recovery timeout expires without user action, `wifi_failover.sh` re-enters station mode via `/oem/apply_network.sh` **without** touching `network.conf`. Existing static IP assignments remain active if the router was simply power-cycling.
+* **Failover Watchdog Idle Timeout Preservation**: When the 5-minute AP recovery timeout expires without user action, `wifi_failover.sh` re-enters station mode via `/oem/apply_network.sh` **without** touching `network.json`. Existing static IP assignments remain active if the router was simply power-cycling.
    - On success, emits `STATE_PROVISIONED (0x04)` and the length-prefixed redirect URL (`http://<ip>`) over BLE GATT notifications, waits 1.5 seconds for the BLE client to receive the packet, and invokes `/oem/wifi_failover.sh sta` (which shuts `hci0` `DOWN` and reverts the screen to Home Assistant standby).
    - On failure (wrong password or timeout), emits `ERROR_UNABLE_CONNECT (0x03)` and `STATE_AUTHORIZED (0x02)` and restores `hostapd` + `dnsmasq` so the user can immediately retry.
 
@@ -161,4 +161,3 @@ On the MixPad D1, running `/userdata/mixpad_ble_improv` logs:
 3. Select **`MixPad-D1-Improv`** in the Bluetooth scan list.
 4. Enter your Wi-Fi SSID and password, and click **Save / Connect**.
 5. The MixPad D1 connects to your Wi-Fi network, plays an audio confirmation chime, reverts the display to Home Assistant standby, shuts down `hci0` (`DOWN` / undiscoverable), and returns `http://192.168.1.xxx` to the client.
-

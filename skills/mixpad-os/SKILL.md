@@ -72,7 +72,7 @@ The system uses a strictly bounded, 5-tier preemption and resource hierarchy man
    - **Syslog, Configurable Hostname & `S01logging` OverlayFS Boot Order**:
      - At `S01` (`/etc/init.d/S01logging start`), `overlayfs` is not mounted yet (`S21mountall.sh` mounts `/overlay`, `/userdata`, and `/oem` at step `S21`). Thus `S01` executes the stock SquashFS `/rom/etc/init.d/S01logging`, which has an unquoted `SYSLOGD_ARGS=-n -s 5120 -b 2` bug on line 6 that starts a backgrounded `syslogd` without `-n` and leaves a stale parent PID in `/var/run/syslogd.pid`.
      - Once `S21mountall.sh` mounts `/overlay`, `/etc/init.d/S01logging` resolves to our overlaid [`services/S01logging`](file:///home/bennyboy/dev/mixpad_rea/services/S01logging).
-     - At `S98`, `mixpad_configd` starts first, reads `/userdata/cfg/network.conf` (`hostname`) and `/userdata/cfg/syslog.conf` (`enabled`, `server`, `port`, `max_severity`), sets the kernel hostname, writes `/tmp/hostname` and `/tmp/syslogd.env`, and runs `/etc/init.d/S01logging restart`. This kills the early `S01` `syslogd` (`killall syslogd klogd`) and relaunches `syslogd` with `-n`, `-l <max_severity>`, and optional `-L -R <server>:<port>`. All services log under facility `daemon` (`LOG_DAEMON`) with RFC5424 severities (`emerg`..`debug`).
+     - At `S98`, `mixpad_configd` starts first, reads `/userdata/cfg/network.json` (`hostname`) and `/userdata/cfg/syslog.json` (`enabled`, `server`, `port`, `max_severity`), sets the kernel hostname, writes `/tmp/hostname` and `/tmp/syslogd.env`, and runs `/etc/init.d/S01logging restart`. This kills the early `S01` `syslogd` (`killall syslogd klogd`) and relaunches `syslogd` with `-n`, `-l <max_severity>`, and optional `-L -R <server>:<port>`. All services log under facility `daemon` (`LOG_DAEMON`) with RFC5424 severities (`emerg`..`debug`).
 5. **ADB Daemon (`/usr/bin/adbd`) — USB vs. Wireless TCP/IP (Port 5555)**:
    - `/usr/bin/adbd` is installed in `/rom/usr/bin/adbd` and started at boot by `/etc/init.d/S50usbdevice` (configured via `usb_adb_en` in `/etc/init.d/.usb_config`).
    - Stock `/oem/orb_start.sh` killed `sshd` and `dropbear`, **not** `adbd`, though it called `set_otg_mode()` which switches `/sys/devices/platform/ff2c0000.syscon/ff2c0000.syscon:usb2-phy@100/otg_mode` if `/backup_data/usb_mode.cfg` exists.
@@ -154,11 +154,11 @@ The display is managed exclusively by the Screen Orchestrator daemon (`/userdata
 * **Captive Portal (`mixpad_portal.c`)**:
   - Added IPv4 Addressing selector and static IP fields to the recovery portal form (`PORTAL_HTML`).
   - Added input validation requiring an IP address when Static IP is selected.
-  - Updates `/userdata/cfg/network.conf` on connect: writes `dhcp=false` and static IP parameters when chosen; resets to `dhcp=true` when DHCP is selected.
+  - Updates `/userdata/cfg/network.json` on connect: writes `dhcp=false` and static IP parameters when chosen; resets to `dhcp=true` when DHCP is selected.
 * **BLE Improv DHCP Invariable Revert (`mixpad_ble_improv.c`)**:
-  - The BLE Improv standard only transmits SSID and password. Whenever a user submits credentials via BLE Improv, it **unconditionally resets `/userdata/cfg/network.conf` to `dhcp=true`** (clearing any static IP fields while preserving `hostname`), ensuring the device safely re-attaches to network routing.
+  - The BLE Improv standard only transmits SSID and password. Whenever a user submits credentials via BLE Improv, it **unconditionally resets `/userdata/cfg/network.json` to `dhcp=true`** (clearing any static IP fields while preserving `hostname`), ensuring the device safely re-attaches to network routing.
 * **Failover Watchdog Idle Timeout**:
-  - If the 5-minute AP recovery idle timer expires without user interaction, `wifi_failover.sh` transitions back to station mode without touching `network.conf`, preserving any previously configured Static IP in case the router was only temporarily rebooting.
+  - If the 5-minute AP recovery idle timer expires without user interaction, `wifi_failover.sh` transitions back to station mode without touching `network.json`, preserving any previously configured Static IP in case the router was only temporarily rebooting.
 * **Network Orchestrator (`services/apply_network.sh`)**:
   - Centralized shell orchestrator invoked on boot, failover handoff, and config changes:
     - If `dhcp=true`: terminates static overrides and starts/rebinds `dhcpcd wlan0 -AL -t 30 &`.

@@ -12,7 +12,7 @@ import (
 
 func TestButtonDaemonGesturePublishing(t *testing.T) {
 	dir := t.TempDir()
-	conf := filepath.Join(dir, "button.conf")
+	conf := filepath.Join(dir, "button.json")
 
 	var actions []string
 	var actMu sync.Mutex
@@ -58,7 +58,7 @@ func TestButtonDaemonGesturePublishing(t *testing.T) {
 
 func TestButtonDaemonConfigure(t *testing.T) {
 	dir := t.TempDir()
-	conf := filepath.Join(dir, "button.conf")
+	conf := filepath.Join(dir, "button.json")
 
 	d := New(Options{ConfPath: conf})
 

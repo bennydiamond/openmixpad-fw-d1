@@ -9,7 +9,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"mixpad/internal/kvconf"
+	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
 )
 
@@ -26,7 +26,7 @@ type rig struct {
 func newRig(t *testing.T, pre func(hw *pl7211.Fake, conf, marker string)) *rig {
 	t.Helper()
 	dir := t.TempDir()
-	r := &rig{hw: pl7211.NewFake(), conf: filepath.Join(dir, "dimmer.conf"), marker: filepath.Join(dir, "started"),
+	r := &rig{hw: pl7211.NewFake(), conf: filepath.Join(dir, "dimmer.json"), marker: filepath.Join(dir, "started"),
 		faults: make(chan string, 16), done: make(chan struct{})}
 	if pre != nil {
 		pre(r.hw, r.conf, r.marker)
@@ -280,18 +280,18 @@ func TestPersistenceAndDebounce(t *testing.T) {
 	mustOK(t, r.d.exec(func() error {
 		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "Curve": v("scurve"), "FadeMs": v(uint32(0))})
 	}))
-	m, _ := kvconf.Load(r.conf)
+	m, _ := persistconf.Load(r.conf, "mixpad_configd", "dimmer")
 	if m["mode"] != "dimmer" || m["curve"] != "scurve" {
 		t.Fatalf("config must be written immediately: %v", m)
 	}
 	// Runtime state is debounced.
 	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(42) }))
-	m, _ = kvconf.Load(r.conf)
+	m, _ = persistconf.Load(r.conf, "mixpad_configd", "dimmer")
 	if m["brightness"] == "42" {
 		t.Fatal("runtime state must not hit flash immediately")
 	}
 	time.Sleep(200 * time.Millisecond)
-	m, _ = kvconf.Load(r.conf)
+	m, _ = persistconf.Load(r.conf, "mixpad_configd", "dimmer")
 	if m["brightness"] != "42" || m["state"] != "on" {
 		t.Fatalf("runtime state must be flushed after the debounce: %v", m)
 	}
@@ -299,7 +299,12 @@ func TestPersistenceAndDebounce(t *testing.T) {
 
 func TestRestoreOnBootAppliesSavedState(t *testing.T) {
 	r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
-		_ = os.WriteFile(conf, []byte("mode=dimmer\ncurve=linear\nmin_step=100\nmax_step=1024\nfade_ms=0\npower_on=restore\ndefault_on=0\nstate=on\nbrightness=100\n"), 0644)
+		_, err := persistconf.Save(conf, "mixpad_configd", "dimmer",
+			[]string{"mode", "curve", "min_step", "max_step", "fade_ms", "power_on", "default_on", "state", "brightness"},
+			map[string]string{"mode": "dimmer", "curve": "linear", "min_step": "100", "max_step": "1024", "fade_ms": "0", "power_on": "restore", "default_on": "0", "state": "on", "brightness": "100"})
+		if err != nil {
+			t.Fatal(err)
+		}
 	})
 	if step, relay := r.hw.State(); step != 1024 || !relay {
 		t.Fatalf("restore must re-apply saved ON state, got %d/%v", step, relay)
@@ -311,7 +316,12 @@ func TestRestoreOnBootAppliesSavedState(t *testing.T) {
 
 func TestPowerOnBehaviorOverridesSavedState(t *testing.T) {
 	r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
-		_ = os.WriteFile(conf, []byte("mode=switch\npower_on=off\nstate=on\nbrightness=80\n"), 0644)
+		_, err := persistconf.Save(conf, "mixpad_configd", "dimmer",
+			[]string{"mode", "power_on", "state", "brightness"},
+			map[string]string{"mode": "switch", "power_on": "off", "state": "on", "brightness": "80"})
+		if err != nil {
+			t.Fatal(err)
+		}
 	})
 	if r.d.snapshot().On {
 		t.Fatal("power_on=off must boot OFF even if saved state was ON")
@@ -322,7 +332,12 @@ func TestDaemonRestartAdoptsLiveHardwareWithoutTouchingLight(t *testing.T) {
 	r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
 		// Chip is live at 60% in dimmer mode; config on flash is stale (says off).
 		hw.Step, hw.Relay = 600, true
-		_ = os.WriteFile(conf, []byte("mode=dimmer\npower_on=off\nstate=off\nbrightness=60\nfade_ms=0\n"), 0644)
+		_, err := persistconf.Save(conf, "mixpad_configd", "dimmer",
+			[]string{"mode", "power_on", "state", "brightness", "fade_ms"},
+			map[string]string{"mode": "dimmer", "power_on": "off", "state": "off", "brightness": "60", "fade_ms": "0"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		_ = os.WriteFile(marker, []byte("1\n"), 0644) // daemon already ran since boot
 	})
 	if r.hw.Applies != 0 || r.hw.ColdInits != 0 {

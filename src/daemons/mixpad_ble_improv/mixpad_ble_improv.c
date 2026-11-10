@@ -102,6 +102,17 @@ static void log_kmsg(const char *msg) {
     syslog(prio, "%s", msg);
     printf("[mixpad_ble_improv] %s\n", msg);
     fflush(stdout);
+
+    FILE *lf = fopen("/tmp/ble_improv.log", "a");
+    if (lf) {
+        time_t now = time(NULL);
+        struct tm tm_buf;
+        localtime_r(&now, &tm_buf);
+        char tstr[32];
+        strftime(tstr, sizeof(tstr), "%H:%M:%S", &tm_buf);
+        fprintf(lf, "[%s] %s\n", tstr, msg);
+        fclose(lf);
+    }
 }
 
 static void play_audio_chime(void) {
@@ -395,14 +406,25 @@ static gboolean trigger_failover_sta_delayed(gpointer user_data) {
 
 static gboolean check_wifi_connection(gpointer user_data);
 
+static int g_wifi_attempts = 0;
+
 static gboolean start_wifi_connect_async(gpointer user_data) {
     (void)user_data;
+    g_wifi_attempts = 0;
+    log_kmsg("[STA] Starting Wi-Fi station connection handoff from BLE Improv...");
+
     /* Switch wlan0 from SoftAP (hostapd) to Station (wpa_supplicant + dhcpcd) while keeping BLE up */
-    system("killall -9 hostapd dnsmasq wpa_supplicant dhcpcd 2>/dev/null; "
-           "ifconfig p2p0 down 2>/dev/null; ifconfig wlan0 down 2>/dev/null; sleep 1; "
-           "ifconfig wlan0 0.0.0.0 up 2>/dev/null; "
-           "/usr/sbin/wpa_supplicant -u -B -i wlan0 -c /userdata/cfg/wpa_supplicant.conf 2>/dev/null; "
-           "if [ -x /oem/apply_network.sh ]; then /oem/apply_network.sh; else /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &; fi");
+    int rc = system("killall -9 hostapd dnsmasq wpa_supplicant dhcpcd 2>/dev/null; "
+                    "rm -f /var/run/wpa_supplicant/wlan0 /var/run/wpa_supplicant/wlan0.lock; "
+                    "ifconfig p2p0 down 2>/dev/null; ifconfig wlan0 down 2>/dev/null; sleep 1; "
+                    "ifconfig wlan0 0.0.0.0 up 2>/dev/null; sleep 1; "
+                    "/usr/sbin/wpa_supplicant -B -i wlan0 -c /userdata/cfg/wpa_supplicant.conf >/tmp/wpa_start.log 2>&1; "
+                    "sleep 1; "
+                    "if [ -x /oem/apply_network.sh ]; then /oem/apply_network.sh >/tmp/apply_net.log 2>&1 & else /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null & fi");
+
+    char logbuf[128];
+    snprintf(logbuf, sizeof(logbuf), "[STA] Interface switch command finished with return code %d", rc);
+    log_kmsg(logbuf);
 
     /* Start connection check loop (every 1 second) */
     g_timeout_add_seconds(1, check_wifi_connection, NULL);
@@ -412,11 +434,10 @@ static gboolean start_wifi_connect_async(gpointer user_data) {
 /* Background thread / timeout to connect to Wi-Fi */
 static gboolean check_wifi_connection(gpointer user_data) {
     (void)user_data;
-    static int attempts = 0;
-    attempts++;
+    g_wifi_attempts++;
 
     /* Check if wpa_state is COMPLETED and we have a valid IPv4 */
-    FILE *fp = popen("wpa_cli -i wlan0 status 2>/dev/null | grep '^wpa_state=' | cut -d= -f2", "r");
+    FILE *fp = popen("wpa_cli -i wlan0 status 2>&1 | grep '^wpa_state=' | cut -d= -f2", "r");
     char state[32] = {0};
     if (fp) {
         if (fgets(state, sizeof(state), fp)) {
@@ -425,16 +446,21 @@ static gboolean check_wifi_connection(gpointer user_data) {
         pclose(fp);
     }
 
-    if (strcmp(state, "COMPLETED") == 0) {
-        FILE *ip_fp = popen("ifconfig wlan0 2>/dev/null | grep 'inet addr:' | awk '{print $2}' | cut -d: -f2", "r");
-        char ip[64] = {0};
-        if (ip_fp) {
-            if (fgets(ip, sizeof(ip), ip_fp)) {
-                ip[strcspn(ip, "\r\n")] = '\0';
-            }
-            pclose(ip_fp);
+    FILE *ip_fp = popen("ifconfig wlan0 2>/dev/null | grep 'inet addr:' | awk '{print $2}' | cut -d: -f2", "r");
+    char ip[64] = {0};
+    if (ip_fp) {
+        if (fgets(ip, sizeof(ip), ip_fp)) {
+            ip[strcspn(ip, "\r\n")] = '\0';
         }
+        pclose(ip_fp);
+    }
 
+    char logbuf[160];
+    snprintf(logbuf, sizeof(logbuf), "[STA poll %d/35] wpa_state='%s', ip='%s'",
+             g_wifi_attempts, state[0] ? state : "(none)", ip[0] ? ip : "(none)");
+    log_kmsg(logbuf);
+
+    if (strcmp(state, "COMPLETED") == 0) {
         if (strlen(ip) > 6 && strncmp(ip, "10.201", 6) != 0) {
             /* Connected successfully! */
             strncpy(g_daemon.last_ip, ip, sizeof(g_daemon.last_ip) - 1);
@@ -445,7 +471,6 @@ static gboolean check_wifi_connection(gpointer user_data) {
             snprintf(url, sizeof(url), "http://%s", ip);
             send_rpc_result_url(url);
 
-            char logbuf[128];
             snprintf(logbuf, sizeof(logbuf), "SUCCESS! Provisioned on Wi-Fi with IP %s", ip);
             log_kmsg(logbuf);
 
@@ -455,13 +480,13 @@ static gboolean check_wifi_connection(gpointer user_data) {
             /* Give BLE GATT notifications 2 seconds to flush to phone before shutting down BLE */
             g_timeout_add_seconds(2, trigger_failover_sta_delayed, NULL);
 
-            attempts = 0;
+            g_wifi_attempts = 0;
             return G_SOURCE_REMOVE;
         }
     }
 
-    if (attempts >= 20) { /* 20 seconds timeout */
-        log_kmsg("Failed to connect to Wi-Fi (timeout or wrong credentials)");
+    if (g_wifi_attempts >= 35) { /* 35 seconds timeout */
+        log_kmsg("Failed to connect to Wi-Fi (timeout: 35s reached without acquired station IP)");
         set_error(ERROR_UNABLE_TO_CONNECT);
         set_state(STATE_AUTHORIZED);
         /* Restore SoftAP without killing mixpad_ble_improv so connected BLE client keeps valid GATT handles */
@@ -471,7 +496,7 @@ static gboolean check_wifi_connection(gpointer user_data) {
                "ifconfig wlan0 10.201.126.1 netmask 255.255.255.0 up 2>/dev/null; "
                "/usr/sbin/dnsmasq -C /tmp/dnsmasq.conf 2>/dev/null");
         unlink("/tmp/ble_provisioning_active");
-        attempts = 0;
+        g_wifi_attempts = 0;
         return G_SOURCE_REMOVE;
     }
 
@@ -522,7 +547,7 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
     }
 
     char logbuf[160];
-    snprintf(logbuf, sizeof(logbuf), "Received Wi-Fi credentials for SSID: '%s'", ssid);
+    snprintf(logbuf, sizeof(logbuf), "Received Wi-Fi credentials for SSID: '%s' (password length: %zu)", ssid, strlen(pass));
     log_kmsg(logbuf);
 
     if (g_daemon.test_mode) {
@@ -602,6 +627,7 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
         sync();
 
         /* BLE Improv always resets addressing to DHCP. */
+        log_kmsg("Resetting network.json to DHCP via mixpad_update_network...");
         if (mixpad_update_network(ssid, 0, "", "", "", "") != 0) {
             log_kmsg("Failed to update network config; provisioning cancelled");
             set_error(ERROR_UNABLE_TO_CONNECT);
@@ -609,6 +635,7 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
             unlink("/tmp/ble_provisioning_active");
             return;
         }
+        log_kmsg("Credentials & network.json saved successfully. Scheduling station connection...");
     }
 
     /* Schedule station connection asynchronously so D-Bus WriteValue returns immediately */

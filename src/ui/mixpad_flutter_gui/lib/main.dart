@@ -49,6 +49,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   // Test Page (Left of Main Page: Page 0)
   double _testSliderVal = 0.50;
+  final ValueNotifier<double> _testSliderNotifier = ValueNotifier<double>(0.50);
   bool _useNativeSlider = false;
 
   // Layout Configuration
@@ -518,13 +519,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                     },
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    '${(_testSliderVal * 100).round()}% (No IPC)',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  ValueListenableBuilder<double>(
+                    valueListenable: _testSliderNotifier,
+                    builder: (context, val, _) {
+                      return Text(
+                        '${(val * 100).round()}% (No IPC)',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -533,42 +539,45 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
           const SizedBox(height: 10.0),
 
-          // 2. Isolated Slider with ZERO external logic
+          // 2. Isolated Slider with ZERO external logic and ZERO root rebuilds
           Expanded(
             child: Center(
               child: _useNativeSlider
-                  ? RotatedBox(
-                      quarterTurns: 3,
-                      child: SizedBox(
-                        width: 215.0,
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 14.0,
-                            thumbColor: const Color(0xFF2196F3),
-                            activeTrackColor: const Color(0xFF2196F3),
-                            inactiveTrackColor: const Color(0xFF222226),
-                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 14.0),
+                  ? ValueListenableBuilder<double>(
+                      valueListenable: _testSliderNotifier,
+                      builder: (context, val, _) {
+                        return RotatedBox(
+                          quarterTurns: 3,
+                          child: SizedBox(
+                            width: 215.0,
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 14.0,
+                                thumbColor: const Color(0xFF2196F3),
+                                activeTrackColor: const Color(0xFF2196F3),
+                                inactiveTrackColor: const Color(0xFF222226),
+                                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 14.0),
+                              ),
+                              child: Slider(
+                                value: val,
+                                min: 0.0,
+                                max: 1.0,
+                                onChanged: (v) {
+                                  _testSliderVal = v;
+                                  _testSliderNotifier.value = v;
+                                },
+                              ),
+                            ),
                           ),
-                          child: Slider(
-                            value: _testSliderVal,
-                            min: 0.0,
-                            max: 1.0,
-                            onChanged: (v) {
-                              setState(() {
-                                _testSliderVal = v;
-                              });
-                            },
-                          ),
-                        ),
-                      ),
+                        );
+                      },
                     )
                   : VerticalDimmerSlider(
                       value: _testSliderVal,
                       isPowered: true,
                       onChanged: (v) {
-                        setState(() {
-                          _testSliderVal = v;
-                        });
+                        _testSliderVal = v;
+                        _testSliderNotifier.value = v;
                       },
                       onDragStateChanged: (isDragging) {
                         if (_isUserDraggingSlider != isDragging) {

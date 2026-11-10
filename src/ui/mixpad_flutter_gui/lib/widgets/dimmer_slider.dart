@@ -120,25 +120,28 @@ class _DimmerSliderPainter extends CustomPainter {
     final bgPaint = Paint()..color = const Color(0xFF161618);
     canvas.drawRRect(trackRRect, bgPaint);
 
-    // 2. Draw amber fill clipped to the track rounded rectangle
-    canvas.save();
-    canvas.clipRRect(RRect.fromRectAndRadius(
-      Rect.fromLTWH(trackLeft + 1.5, 1.5, trackWidth - 3.0, size.height - 3.0),
-      const Radius.circular(8.5),
-    ));
-
+    // 2. Draw amber fill without stencil clipping
     final double fillTop = knobY + (knobHeight / 2);
-    final fillRect = Rect.fromLTWH(trackLeft, fillTop, trackWidth, size.height - fillTop);
-    final fillGradient = LinearGradient(
-      begin: Alignment.bottomCenter,
-      end: Alignment.topCenter,
-      colors: isPowered
-          ? const [Color(0xFFFF9500), Color(0xFFFFB340)]
-          : const [Color(0xFF422F15), Color(0xFF5E421C)],
-    );
-    final fillPaint = Paint()..shader = fillGradient.createShader(fillRect);
-    canvas.drawRect(fillRect, fillPaint);
-    canvas.restore();
+    final double fillHeight = size.height - fillTop - 1.5;
+    if (fillHeight > 0) {
+      final fillRect = Rect.fromLTWH(trackLeft + 1.5, fillTop, trackWidth - 3.0, fillHeight);
+      final fillRRect = RRect.fromRectAndCorners(
+        fillRect,
+        bottomLeft: const Radius.circular(8.5),
+        bottomRight: const Radius.circular(8.5),
+        topLeft: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
+        topRight: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
+      );
+      final fillGradient = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: isPowered
+            ? const [Color(0xFFFF9500), Color(0xFFFFB340)]
+            : const [Color(0xFF422F15), Color(0xFF5E421C)],
+      );
+      final fillPaint = Paint()..shader = fillGradient.createShader(fillRect);
+      canvas.drawRRect(fillRRect, fillPaint);
+    }
 
     // 3. Track border
     final borderPaint = Paint()
@@ -147,15 +150,19 @@ class _DimmerSliderPainter extends CustomPainter {
       ..strokeWidth = 1.5;
     canvas.drawRRect(trackRRect, borderPaint);
 
-    // 4. Draw mixing console style fader knob (with subtle shadow and metallic gradient)
+    // 4. Draw mixing console style fader knob (crisp GPU-native dual shadow, zero blur convolution)
     final knobRect = Rect.fromLTWH(knobLeft, knobY, knobWidth, knobHeight);
     final knobRRect = RRect.fromRectAndRadius(knobRect, const Radius.circular(6.0));
 
-    // Knob drop shadow
-    final shadowPaint = Paint()
-      ..color = Colors.black.withOpacity(0.45)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
-    canvas.drawRRect(knobRRect.shift(const Offset(0, 2)), shadowPaint);
+    // Layered drop shadow (no CPU mask-filter convolution)
+    canvas.drawRRect(
+      knobRRect.shift(const Offset(0, 2.5)),
+      Paint()..color = const Color(0x38000000),
+    );
+    canvas.drawRRect(
+      knobRRect.shift(const Offset(0, 1.2)),
+      Paint()..color = const Color(0x44000000),
+    );
 
     // Knob metallic body
     final knobGradient = const LinearGradient(

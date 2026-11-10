@@ -1044,8 +1044,11 @@
           <div class="metric-value" id="valAmbientLux">-- lx</div>
           <div class="metric-sub" id="valAmbientCat">ADC: --</div>
         </div>
-        <div class="metric-box">
-          <div class="metric-label">SoC Thermal &amp; Wi-Fi</div>
+        <div class="metric-box" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Adaptive Governor">
+          <div class="metric-label" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>SoC Thermal &amp; Wi-Fi</span>
+            <span id="lblThermalTier" style="font-size:10px; text-transform:none; font-weight:700; color:var(--accent);">Tier 0 (Normal)</span>
+          </div>
           <div class="metric-value" id="valThermal">-- °C</div>
           <div class="metric-sub" id="valWifiRssi">RSSI: -- dBm</div>
         </div>
@@ -2201,8 +2204,15 @@
       document.getElementById('valAmbientLux').textContent = `${s.ambient_light.illuminance_lux} lx`;
       document.getElementById('valAmbientCat').textContent = `${s.ambient_light.category} (ADC ${s.ambient_light.raw_adc})`;
     }
-    if (s.thermal && s.thermal.soc_temp_c !== undefined) {
-      document.getElementById('valThermal').textContent = `${s.thermal.soc_temp_c} °C`;
+    if (s.thermal) {
+      const tVal = s.thermal.soc_temperature !== undefined ? s.thermal.soc_temperature : s.thermal.soc_temp_c;
+      if (tVal !== undefined) {
+        document.getElementById('valThermal').textContent = `${Number(tVal).toFixed(1)} °C`;
+      }
+      const elLblTier = document.getElementById('lblThermalTier');
+      if (elLblTier && (s.thermal.throttle_tier_name || s.thermal.tier_name)) {
+        elLblTier.textContent = s.thermal.throttle_tier_name || s.thermal.tier_name;
+      }
     }
     if (s.system && s.system.wifi_rssi_dbm !== undefined) {
       let rssiText = `RSSI: ${s.system.wifi_rssi_dbm} dBm`;
@@ -2909,9 +2919,9 @@
 
   function updateThermalUI(data) {
     if (!data) return;
-    const soc = data.soc_temp_c !== undefined ? Number(data.soc_temp_c).toFixed(1) : '--';
-    const gpu = data.gpu_temp_c !== undefined ? Number(data.gpu_temp_c).toFixed(1) : '--';
-    const target = data.target_temp_c !== undefined ? Number(data.target_temp_c).toFixed(1) : '65.0';
+    const soc = data.soc_temp_c !== undefined ? Number(data.soc_temp_c).toFixed(1) : (data.soc_temperature !== undefined ? Number(data.soc_temperature).toFixed(1) : '--');
+    const gpu = data.gpu_temp_c !== undefined ? Number(data.gpu_temp_c).toFixed(1) : (data.gpu_temperature !== undefined ? Number(data.gpu_temperature).toFixed(1) : '--');
+    const target = data.target_temp_c !== undefined ? Number(data.target_temp_c).toFixed(1) : (data.target_temperature !== undefined ? Number(data.target_temperature).toFixed(1) : '65.0');
 
     // Update status pill
     const pill = document.getElementById('pillThermal');
@@ -2925,6 +2935,20 @@
         else if (numSoc >= 60) pill.classList.add('warn');
         else pill.classList.add('live');
       }
+    }
+
+    // Update Dimmer Control tile (valThermal)
+    const elValThermal = document.getElementById('valThermal');
+    if (elValThermal && soc !== '--') {
+      elValThermal.textContent = `${soc} \u00B0C`;
+      const numSoc = Number(soc);
+      if (numSoc >= 70) elValThermal.style.color = 'var(--danger)';
+      else if (numSoc >= 60) elValThermal.style.color = 'var(--warning)';
+      else elValThermal.style.color = 'var(--text-primary)';
+    }
+    const elLblTier = document.getElementById('lblThermalTier');
+    if (elLblTier && (data.throttle_tier_name || data.tier_name)) {
+      elLblTier.textContent = data.throttle_tier_name || data.tier_name;
     }
 
     // Update Tab UI if elements exist

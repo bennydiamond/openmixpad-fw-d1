@@ -259,11 +259,12 @@ func (m *Manager) GetSensors() map[string]any {
 	energy := m.fetchEnergyMap()
 	disp := m.fetchDisplayMap()
 	btn := m.fetchButtonMap()
+	therm := m.fetchThermalMap()
 
 	return map[string]any{
 		"power_meter":   normalizePowerMeter(dim, energy),
 		"ambient_light": readALS(),
-		"thermal":       readThermal(),
+		"thermal":       therm,
 		"display":       formatDisplayEntity(disp),
 		"button":        btn,
 		"system":        collectSystemMetrics(),
@@ -277,17 +278,18 @@ func (m *Manager) GetState() map[string]any {
 	disp := m.fetchDisplayMap()
 	btn := m.fetchButtonMap()
 	cfgs := m.fetchConfigNamespaces()
+	therm := m.fetchThermalMap()
 
 	return map[string]any{
 		"dimmer":  formatDimmerEntity(dim),
 		"energy":  energy,
 		"button":  btn,
 		"display": formatDisplayEntity(disp),
-		"thermal": m.fetchThermalMap(),
+		"thermal": therm,
 		"sensors": map[string]any{
 			"power_meter":   normalizePowerMeter(dim, energy),
 			"ambient_light": readALS(),
-			"thermal":       readThermal(),
+			"thermal":       therm,
 		},
 		"config": cfgs,
 		"system": collectSystemMetrics(),
@@ -426,9 +428,13 @@ func (m *Manager) fetchThermalMap() map[string]any {
 		"temperature":        45.0,
 		"soc_temperature":    45.0,
 		"gpu_temperature":    45.0,
+		"soc_temp_c":         45.0,
+		"gpu_temp_c":         45.0,
 		"target_temperature": 65.0,
+		"target_temp_c":      65.0,
 		"throttle_level":     0,
 		"throttle_tier_name": "Tier 0 (Normal)",
+		"tier_name":          "Tier 0 (Normal)",
 		"manual_override":    -1,
 		"active_cores":       4,
 		"cpu_max_freq_khz":   1512000,
@@ -443,6 +449,7 @@ func (m *Manager) fetchThermalMap() map[string]any {
 		"watchdog_alive":     false,
 		"supervisor_alive":   false,
 		"failsafe_active":    false,
+		"unit":               "°C",
 	}
 
 	// 1. First attempt fast D-Bus query to org.mixpad.Thermal
@@ -453,8 +460,21 @@ func (m *Manager) fetchThermalMap() map[string]any {
 			for k, v := range statusMap {
 				out[k] = v.Value()
 			}
+			if soc, ok := toFloat64(out["soc_temperature"]); ok {
+				out["soc_temp_c"] = soc
+			}
+			if gpu, ok := toFloat64(out["gpu_temperature"]); ok {
+				out["gpu_temp_c"] = gpu
+			}
+			if target, ok := toFloat64(out["target_temperature"]); ok {
+				out["target_temp_c"] = target
+			}
+			if tierName, ok := out["throttle_tier_name"].(string); ok {
+				out["tier_name"] = tierName
+			}
 			out["watchdog_alive"] = true
 			out["supervisor_alive"] = isThermalSupervisorRunning()
+			out["unit"] = "°C"
 			return out
 		}
 	}
@@ -472,12 +492,25 @@ func (m *Manager) fetchThermalMap() map[string]any {
 				for k, v := range diskStatus {
 					out[k] = v
 				}
+				if soc, ok := toFloat64(out["soc_temperature"]); ok {
+					out["soc_temp_c"] = soc
+				}
+				if gpu, ok := toFloat64(out["gpu_temperature"]); ok {
+					out["gpu_temp_c"] = gpu
+				}
+				if target, ok := toFloat64(out["target_temperature"]); ok {
+					out["target_temp_c"] = target
+				}
+				if tierName, ok := out["throttle_tier_name"].(string); ok {
+					out["tier_name"] = tierName
+				}
 				break
 			}
 		}
 	}
 
 	out["supervisor_alive"] = isThermalSupervisorRunning()
+	out["unit"] = "°C"
 	return out
 }
 

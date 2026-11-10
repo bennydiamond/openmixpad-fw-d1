@@ -2,12 +2,12 @@ package device
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -67,28 +67,78 @@ func readALS() map[string]any {
 	}
 }
 
-// readThermal reads the SoC temperature from sysfs thermal zones.
+// readThermal reads the SoC and GPU temperature, prioritizing thermald's authoritative
+// status snapshot with fallback to direct sysfs thermal zones.
 func readThermal() map[string]any {
-	var socTemp float64
-	var found bool
-	if matches, err := filepath.Glob("/sys/class/thermal/thermal_zone*/temp"); err == nil {
-		for _, m := range matches {
-			if b, err := os.ReadFile(m); err == nil {
-				if t, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64); err == nil {
-					socTemp = roundFloat(t/1000.0, 1)
-					found = true
-					break
+	// 1. Authoritative thermald status file
+	statusPaths := []string{
+		"/var/run/thermal_watchdog.status",
+		"/run/thermal_watchdog.status",
+		"/tmp/thermal_watchdog.status",
+	}
+	for _, p := range statusPaths {
+		if data, err := os.ReadFile(p); err == nil {
+			var st map[string]any
+			if json.Unmarshal(data, &st) == nil {
+				soc, _ := toFloat64(st["soc_temperature"])
+				gpu, _ := toFloat64(st["gpu_temperature"])
+				if soc > 0 {
+					return map[string]any{
+						"soc_temp_c":         roundFloat(soc, 1),
+						"gpu_temp_c":         roundFloat(gpu, 1),
+						"soc_temperature":    roundFloat(soc, 1),
+						"gpu_temperature":    roundFloat(gpu, 1),
+						"temperature":        roundFloat(math.Max(soc, gpu), 1),
+						"target_temperature": st["target_temperature"],
+						"throttle_level":     st["throttle_level"],
+						"throttle_tier_name": st["throttle_tier_name"],
+						"tier_name":          st["throttle_tier_name"],
+						"active_cores":       st["active_cores"],
+						"cpu_max_freq_khz":   st["cpu_max_freq_khz"],
+						"cpu_cur_freq_khz":   st["cpu_cur_freq_khz"],
+						"cpu_governor":       st["cpu_governor"],
+						"watchdog_alive":     st["watchdog_alive"],
+						"unit":               "°C",
+						"source":             "thermald",
+					}
 				}
 			}
 		}
 	}
+
+	// 2. Direct sysfs fallback if thermald is offline
+	var socTemp, gpuTemp float64
+	var found bool
+	if b, err := os.ReadFile("/sys/class/thermal/thermal_zone0/temp"); err == nil {
+		if t, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64); err == nil {
+			socTemp = roundFloat(t/1000.0, 1)
+			found = true
+		}
+	}
+	if b, err := os.ReadFile("/sys/class/thermal/thermal_zone1/temp"); err == nil {
+		if t, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64); err == nil {
+			gpuTemp = roundFloat(t/1000.0, 1)
+		} else {
+			gpuTemp = socTemp
+		}
+	} else {
+		gpuTemp = socTemp
+	}
+
 	if !found {
 		return map[string]any{"available": false}
 	}
 	return map[string]any{
-		"soc_temp_c": socTemp,
-		"gpu_temp_c": socTemp,
-		"unit":       "°C",
+		"soc_temp_c":         socTemp,
+		"gpu_temp_c":         gpuTemp,
+		"soc_temperature":    socTemp,
+		"gpu_temperature":    gpuTemp,
+		"temperature":        roundFloat(math.Max(socTemp, gpuTemp), 1),
+		"throttle_level":     0,
+		"throttle_tier_name": "Tier 0 (Normal)",
+		"tier_name":          "Tier 0 (Normal)",
+		"unit":               "°C",
+		"source":             "sysfs",
 	}
 }
 

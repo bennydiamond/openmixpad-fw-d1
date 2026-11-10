@@ -1057,11 +1057,30 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if therm, ok := sensors["thermal"].(map[string]any); ok {
-			if v, ok := toFloat64(therm["soc_temp_c"]); ok {
+			if v, ok := toFloat64(therm["soc_temperature"]); ok {
+				writeMetric("mixpad_soc_temperature_celsius", "gauge", "SoC thermal zone temperature in degrees Celsius.", v)
+			} else if v, ok := toFloat64(therm["soc_temp_c"]); ok {
 				writeMetric("mixpad_soc_temperature_celsius", "gauge", "SoC thermal zone temperature in degrees Celsius.", v)
 			}
-			if v, ok := toFloat64(therm["gpu_temp_c"]); ok {
+			if v, ok := toFloat64(therm["gpu_temperature"]); ok {
 				writeMetric("mixpad_gpu_temperature_celsius", "gauge", "GPU thermal zone temperature in degrees Celsius.", v)
+			} else if v, ok := toFloat64(therm["gpu_temp_c"]); ok {
+				writeMetric("mixpad_gpu_temperature_celsius", "gauge", "GPU thermal zone temperature in degrees Celsius.", v)
+			}
+			if v, ok := toFloat64(therm["target_temperature"]); ok {
+				writeMetric("mixpad_thermal_target_celsius", "gauge", "Target thermal ceiling in degrees Celsius.", v)
+			}
+			if v, ok := toFloat64(therm["throttle_level"]); ok {
+				writeMetric("mixpad_thermal_throttle_tier", "gauge", "Current thermal throttling tier (0=Normal, 1=Mild, 2=Moderate, 3=Heavy, 4=Critical).", v)
+			}
+			if v, ok := toFloat64(therm["active_cores"]); ok {
+				writeMetric("mixpad_thermal_active_cores", "gauge", "Number of currently active CPU cores (hotplug).", v)
+			}
+			if v, ok := toFloat64(therm["cpu_max_freq_khz"]); ok {
+				writeMetric("mixpad_thermal_cpu_max_freq_khz", "gauge", "Maximum CPU frequency cap in kHz.", v)
+			}
+			if v, ok := toFloat64(therm["pid_error"]); ok {
+				writeMetric("mixpad_thermal_pid_error", "gauge", "PID error relative to thermal ceiling in degrees Celsius.", v)
 			}
 		}
 		if disp, ok := sensors["display"].(map[string]any); ok {

@@ -118,6 +118,149 @@ run_userland_limited() {
     fi
 }
 
+# ------------------------------------------------------------------------------
+# Bounded Supervisor Helper
+# ------------------------------------------------------------------------------
+# Supervises a daemon process with automatic restart, rapid-crash throttling,
+# and clean signal termination.
+#
+# Behaviors:
+# 1. Automatic Respawn: Restarts failed process with configurable backoff (default 2s).
+# 2. Rapid-Crash Throttling: If the process crashes repeatedly without reaching
+#    stable window (default 60s uptime), enters an extended cooldown (default 60s)
+#    to prevent CPU thrashing and syslog flooding.
+# 3. Clean Shutdown: Traps SIGTERM/SIGINT, terminates child process with grace period,
+#    and cleans up supervisor state without triggering a respawn.
+#
+# Usage:
+#   proc_limits.sh supervise <service_name> <command...>
+# Environment overrides:
+#   MAX_RESTARTS (default 5), STABLE_WINDOW (default 60s),
+#   BACKOFF_SEC (default 2s), COOLDOWN_SEC (default 60s)
+get_pid_dir() {
+    for d in /run /var/run /tmp; do
+        if [ -d "$d" ] && [ -w "$d" ]; then
+            echo "$d"
+            return 0
+        fi
+    done
+    echo "/tmp"
+}
+
+supervise_service() {
+    svc_name="$1"
+    shift
+    if [ -z "$svc_name" ] || [ $# -lt 1 ]; then
+        echo "Usage: proc_limits.sh supervise <service_name> <command...>" >&2
+        return 1
+    fi
+
+    max_restarts="${MAX_RESTARTS:-5}"
+    stable_window="${STABLE_WINDOW:-60}"
+    backoff_sec="${BACKOFF_SEC:-2}"
+    cooldown_sec="${COOLDOWN_SEC:-60}"
+
+    pid_dir=$(get_pid_dir)
+    sup_pid_file="$pid_dir/sup_${svc_name}.pid"
+    echo "$$" > "$sup_pid_file"
+
+    log_sup() {
+        prio="$1"; shift
+        msg="[supervisor:$svc_name] $*"
+        logger -t "mixpad_supervisor" -p "daemon.$prio" "$msg" 2>/dev/null || echo "$msg" > /dev/kmsg 2>/dev/null
+    }
+
+    running=1
+    child_pid=""
+
+    cleanup() {
+        running=0
+        log_sup "notice" "Received stop signal, shutting down $svc_name (child pid: $child_pid)..."
+        if [ -n "$child_pid" ] && kill -0 "$child_pid" 2>/dev/null; then
+            kill -TERM "$child_pid" 2>/dev/null
+            sleep 1
+            if kill -0 "$child_pid" 2>/dev/null; then
+                kill -9 "$child_pid" 2>/dev/null
+            fi
+        fi
+        rm -f "$sup_pid_file"
+        exit 0
+    }
+
+    trap cleanup TERM INT HUP
+
+    consecutive_crashes=0
+    log_sup "info" "Supervising service '$svc_name' (backoff=${backoff_sec}s, max_rapid=${max_restarts}/${stable_window}s): $*"
+
+    while [ "$running" -eq 1 ]; do
+        start_time=$(date +%s 2>/dev/null || echo 0)
+
+        # Launch child in background to allow signal interruption
+        "$@" &
+        child_pid=$!
+
+        # Wait for child to exit
+        wait "$child_pid"
+        exit_code=$?
+
+        # Exit cleanly if supervisor was signaled to stop
+        [ "$running" -eq 0 ] && break
+
+        end_time=$(date +%s 2>/dev/null || echo 0)
+        uptime=$((end_time - start_time))
+
+        if [ "$uptime" -ge "$stable_window" ]; then
+            consecutive_crashes=0
+        else
+            consecutive_crashes=$((consecutive_crashes + 1))
+        fi
+
+        log_sup "warning" "Process $svc_name (pid $child_pid) exited with code $exit_code after ${uptime}s (rapid crash: $consecutive_crashes/$max_restarts)"
+
+        if [ "$consecutive_crashes" -ge "$max_restarts" ]; then
+            log_sup "err" "Service $svc_name crashed $max_restarts times rapidly (<${stable_window}s uptime). Entering ${cooldown_sec}s cooldown to prevent CPU/syslog thrashing..."
+            c=0
+            while [ "$c" -lt "$cooldown_sec" ] && [ "$running" -eq 1 ]; do
+                sleep 2
+                c=$((c + 2))
+            done
+            consecutive_crashes=0
+            log_sup "info" "Cooldown finished for $svc_name. Resuming supervisor attempts."
+        else
+            sleep "$backoff_sec"
+        fi
+    done
+
+    rm -f "$sup_pid_file"
+}
+
+stop_supervised_service() {
+    svc_name="$1"
+    pid_dir=$(get_pid_dir)
+    sup_pid_file="$pid_dir/sup_${svc_name}.pid"
+
+    if [ -f "$sup_pid_file" ]; then
+        sup_pid=$(cat "$sup_pid_file" 2>/dev/null)
+        if [ -n "$sup_pid" ] && kill -0 "$sup_pid" 2>/dev/null; then
+            kill -TERM "$sup_pid" 2>/dev/null
+        fi
+        rm -f "$sup_pid_file"
+    fi
+    killall "$svc_name" 2>/dev/null
+}
+
+stop_all_supervised() {
+    pid_dir=$(get_pid_dir)
+    for f in "$pid_dir"/sup_*.pid; do
+        [ -f "$f" ] || continue
+        sup_pid=$(cat "$f" 2>/dev/null)
+        if [ -n "$sup_pid" ] && kill -0 "$sup_pid" 2>/dev/null; then
+            kill -TERM "$sup_pid" 2>/dev/null
+        fi
+        rm -f "$f"
+    done
+}
+
 case "$1" in
     init)
         init_resource_limits
@@ -129,6 +272,21 @@ case "$1" in
     run)
         shift
         run_userland_limited "$@"
+        ;;
+    supervise)
+        shift
+        supervise_service "$@"
+        ;;
+    stop)
+        shift
+        stop_supervised_service "$@"
+        ;;
+    stop_all)
+        stop_all_supervised
+        ;;
+    *)
+        echo "Usage: $0 {init|protect|run|supervise|stop|stop_all}" >&2
+        exit 1
         ;;
 esac
 

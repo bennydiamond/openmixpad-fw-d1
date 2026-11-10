@@ -1,5 +1,5 @@
 # Flutter UI Performance & Embedded Graphics Guidelines
-**Target Hardware:** Orvibo MixPad D1 (Rockchip RK3308 / Dual Cortex-A7, Mali-400 GPU, 170x320 Display, Linux DRM/KMS)
+**Target Hardware:** Orvibo MixPad D1 (Rockchip RK3326 / Quad Cortex-A35, Mali-G31 GPU, 170x320 Display, Linux DRM/KMS)
 
 ---
 
@@ -124,5 +124,11 @@ If a visual effect (blur, gradient, soft shadow) is necessary for design aesthet
 * When the UI sends a throttled update to a background daemon (e.g., `HardwareService.setBrightness()`), the daemon will broadcast a state change back over D-Bus/sockets.
 * **Guard:** The UI must ignore all incoming state echoes for at least 1.5–2.0 seconds while the user is actively touching or dragging. Never allow an incoming IPC message to call `setState()` while a gesture is in flight.
 
-### 3. Use `RepaintBoundary`
+### 3. `RepaintBoundary` Does Not Make a Blur Free on This Device
+* Measured on the D1 (2026-11-09): the power button's `BoxShadow(blurRadius: 8)` cost ~6 GPU render passes and ~8 ms of raster-thread CPU on **every** frame of a slider drag, versus 1 pass / ~3 ms without it.
+* Wrapping the button in `RepaintBoundary`, and additionally flagging it `CustomPaint(isComplex: true)`, changed nothing: the stock engine's raster cache did not pick the layer up.
+* **What works:** blur once into a `ui.Image` (`PictureRecorder` → `Picture.toImage`) at startup and draw it with `canvas.drawImageRect` (see `_PowerButtonGlowPainter` in `lib/main.dart`). Same pixels, zero per-frame blur.
+* Still give fast-changing text (e.g. the live `NN%`) its own `RepaintBoundary` so it does not drag neighbours into its repaint.
+
+### 4. Use `RepaintBoundary`
 * Wrap independent, rapidly changing widgets (like sliders or clocks) in `RepaintBoundary`. This prevents repaints from propagating to sibling tiles or background widgets.

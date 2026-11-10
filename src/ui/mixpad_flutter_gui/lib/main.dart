@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'models/layout_config.dart';
@@ -72,6 +72,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Touch tracking for edge gestures
   double? _dragStartY;
 
+  // Pre-blurred power-button glow (on) / drop shadow (off); see _buildGlowImages.
+  ui.Image? _glowOnImage;
+  ui.Image? _glowOffImage;
+
   @override
   void initState() {
     super.initState();
@@ -79,8 +83,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _layout = UiLayout.defaultLayout();
     _loadInitialConfig();
     _initHardwareState();
+    _buildGlowImages();
 
-    WidgetsBinding.instance.addTimingsCallback((List<FrameTiming> timings) {
+    WidgetsBinding.instance.addTimingsCallback((List<ui.FrameTiming> timings) {
       if (!mounted) return;
       for (final t in timings) {
         final buildMs = t.buildDuration.inMicroseconds / 1000.0;
@@ -94,6 +99,24 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         }
       }
       _perfStatsNotifier.value = '${_fps.toStringAsFixed(1)} FPS | UI:${_uiBuildMs.toStringAsFixed(1)}ms | GPU:${_gpuRasterMs.toStringAsFixed(1)}ms';
+    });
+  }
+
+  /// Blurs the power button's glow once, off the frame path. The button is
+  /// 150x52 logical px (170 px page minus 10 px side margins) at 1.0 device
+  /// pixel ratio; the painter scales the image to the real button size anyway.
+  Future<void> _buildGlowImages() async {
+    const size = Size(150.0, 52.0);
+    final on = await _PowerButtonGlowPainter.render(size, const Color(0x66FF9500), 8.0);
+    final off = await _PowerButtonGlowPainter.render(size, const Color(0x66000000), 4.0);
+    if (!mounted) {
+      on.dispose();
+      off.dispose();
+      return;
+    }
+    setState(() {
+      _glowOnImage = on;
+      _glowOffImage = off;
     });
   }
 
@@ -304,6 +327,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   @override
   void dispose() {
     _pageController.dispose();
+    _glowOnImage?.dispose();
+    _glowOffImage?.dispose();
     _brightnessNotifier.dispose();
     HardwareService.instance.dispose();
     UiIpcService.instance.stop();
@@ -629,86 +654,88 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       width: 170,
       height: 320,
       color: Colors.black,
-      padding: const EdgeInsets.only(left: 10.0, right: 10.0, top: 12.0, bottom: 12.0),
+      padding: const EdgeInsets.only(bottom: 12.0),
       child: Column(
         children: [
-          // 1. Top On/Off Button (~1/6 screen height: 52px) with embedded light name & state
-          Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) => _onPowerToggle(),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: double.infinity,
-              height: 52.0,
-              decoration: BoxDecoration(
-                color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222226),
-                borderRadius: BorderRadius.circular(10.0),
-                border: Border.all(
-                  color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF38383F),
-                  width: 1.5,
+          // 1. Top On/Off Button (~1/6 screen height: 52px) with embedded light name & state.
+          //
+          // Raster cost: the blurred glow under this button used to be re-blurred on the
+          // GPU every frame of a slider drag (~6 render passes and ~8 ms of raster CPU per
+          // frame, against 1 pass / ~3 ms without it), because the live "NN%" text shared
+          // its picture. The engine's raster cache does not pick the layer up on this
+          // device (even with RepaintBoundary + isComplex), so the glow is blurred ONCE
+          // into a ui.Image at startup (_buildGlowImages) and blitted from then on.
+          // The "NN%" text has its own RepaintBoundary so a drag only re-records it.
+          RepaintBoundary(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10.0, 12.0, 10.0, 14.0),
+              child: CustomPaint(
+                painter: _PowerButtonGlowPainter(
+                  image: _powerState ? _glowOnImage : _glowOffImage,
                 ),
-                boxShadow: _powerState
-                    ? [
-                        BoxShadow(
-                          color: const Color(0xFFFF9500).withOpacity(0.4),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.4),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-              ),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Light Name
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                      child: Text(
-                        _entityName,
-                        style: TextStyle(
-                          color: _powerState ? Colors.black : Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (_) => _onPowerToggle(),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    width: double.infinity,
+                    height: 52.0,
+                    decoration: BoxDecoration(
+                      color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222226),
+                      borderRadius: BorderRadius.circular(10.0),
+                      border: Border.all(
+                        color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF38383F),
+                        width: 1.5,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    // Brightness % or ON/OFF State
-                    ValueListenableBuilder<double>(
-                      valueListenable: _brightnessNotifier,
-                      builder: (context, bright, _) {
-                        final int pct = (bright * 100).round();
-                        return Text(
-                          _powerState ? (_isDimmerMode ? '$pct%' : 'ON') : 'OFF',
-                          style: TextStyle(
-                            color: _powerState ? Colors.black : Colors.white38,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // Light Name
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                            child: Text(
+                              _entityName,
+                              style: TextStyle(
+                                color: _powerState ? Colors.black : Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                            ),
                           ),
-                        );
-                      },
+                          const SizedBox(height: 2),
+                          // Brightness % or ON/OFF State
+                          RepaintBoundary(
+                            child: ValueListenableBuilder<double>(
+                              valueListenable: _brightnessNotifier,
+                              builder: (context, bright, _) {
+                                final int pct = (bright * 100).round();
+                                return Text(
+                                  _powerState ? (_isDimmerMode ? '$pct%' : 'ON') : 'OFF',
+                                  style: TextStyle(
+                                    color: _powerState ? Colors.black : Colors.white38,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-
-          // 2. Safe gap between button and slider to prevent misclicks (14px)
-          const SizedBox(height: 14.0),
 
           // 3. Sound mixing console style slider taking the rest of the screen
           Expanded(
@@ -808,4 +835,57 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       ),
     );
   }
+}
+
+/// Blits the pre-blurred glow (on) or drop shadow (off) behind the power button.
+///
+/// The image is produced once by [_MixPadHomeScreenState._buildGlowImages]; until
+/// it is ready nothing is drawn. No MaskFilter runs at paint time.
+class _PowerButtonGlowPainter extends CustomPainter {
+  /// Transparent margin around the button rect inside the glow image, in
+  /// logical pixels. Must cover the shadow offset plus the blur extent.
+  static const double margin = 16.0;
+
+  final ui.Image? image;
+
+  const _PowerButtonGlowPainter({required this.image});
+
+  /// Renders the blurred shadow for a button of [size] into an image.
+  /// Same geometry as the BoxShadow it replaces: offset (0, 2), corner radius 10.
+  static Future<ui.Image> render(Size size, Color color, double blurRadius) {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final rrect = RRect.fromRectAndRadius(
+      (const Offset(margin, margin + 2.0)) & size,
+      const Radius.circular(10.0),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = color
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          Shadow.convertRadiusToSigma(blurRadius),
+        ),
+    );
+    return recorder.endRecording().toImage(
+          (size.width + 2 * margin).ceil(),
+          (size.height + 2 * margin).ceil(),
+        );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final img = image;
+    if (img == null) return;
+    canvas.drawImageRect(
+      img,
+      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+      Rect.fromLTWH(-margin, -margin, size.width + 2 * margin, size.height + 2 * margin),
+      Paint(),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PowerButtonGlowPainter oldDelegate) => oldDelegate.image != image;
 }

@@ -377,7 +377,7 @@ The dimmer hardware adapter starts in `system_init.sh` (core), not `user_service
 | Future consumers (WebRTC/go2rtc, Wyoming, BLE proxy) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | per daemon | Supervisor loop |
 
 > [!NOTE]
-> The "Supervisor loop, 2 s back-off" entries describe the intended design. As of 2026-11-10 `system_init.sh` and `user_services.sh` launch each daemon once and contain no respawn loop; only the Tier 0 remote-access processes are respawned (by the `S50dropbear` keepalive).
+> The "Supervisor loop, 2 s back-off" mechanism is implemented via `/oem/proc_limits.sh supervise <name> <command...>`. It enforces automatic restart with a 2 s back-off, tracks rapid crashes within a 60 s window, triggers an extended 60 s cooldown if a process crashes 5 times consecutively (preventing CPU/syslog thrashing), and traps `SIGTERM`/`SIGINT` for clean termination via `/oem/proc_limits.sh stop <name>`.
 
 ```mermaid
 sequenceDiagram

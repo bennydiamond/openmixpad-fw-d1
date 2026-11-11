@@ -42,10 +42,14 @@ BTN_TARGET = daemons/mixpad_btn_daemon/mixpad_btn_daemon
 BLE_IMPROV_TARGET = daemons/mixpad_ble_improv/mixpad_ble_improv
 PORTAL_TARGET = daemons/mixpad_portal/mixpad_portal
 
+# Recovery Suite Targets
+RECOVERY_LCD_TARGET = recovery/mixpad_recovery_lcd
+
 DRIVERS = $(CLI_TARGET) $(DEMO_TARGET) $(AUDIO_TARGET) $(SENSOR_TARGET) $(TOUCH_TARGET) $(BACKLIGHT_TARGET) $(DRM_TARGET) $(FB_TARGET)
 DAEMONS = $(BTN_TARGET) $(BLE_IMPROV_TARGET) $(PORTAL_TARGET)
+RECOVERY = $(RECOVERY_LCD_TARGET)
 
-all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS)
+all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)
 
 $(LIB_EMBER): $(OBJS_EMBER)
 	ar rcs $@ $^
@@ -156,6 +160,20 @@ $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
+recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c
+	$(CC) $(CFLAGS) -I/usr/include -I/usr/include/libdrm -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
+
+$(RECOVERY_LCD_TARGET): recovery/mixpad_recovery_lcd.o
+	$(CC) $(CFLAGS) -s -o $@ $^ \
+	  $(ROOTFS)/rom/usr/lib/libdrm.so.2 \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+recovery: $(RECOVERY)
+
 # Go D-Bus Daemons & Controller
 GO_BUILD_DIR = $(abspath ../build/arm64)
 GO_SRCS_DIR = $(abspath go/mixpad)
@@ -220,11 +238,11 @@ deploy: update-package
 
 clean:
 	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
-	rm -f drivers/*/*.o daemons/*/*.o
-	rm -f $(DRIVERS) $(DAEMONS)
+	rm -f drivers/*/*.o daemons/*/*.o recovery/*.o
+	rm -f $(DRIVERS) $(DAEMONS) $(RECOVERY)
 	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_update
 	rm -f $(UPDATE_TOOL)
 
 FORCE_COMPONENT_VERSION:
 
-.PHONY: all clean go update-tool update-package deploy FORCE_COMPONENT_VERSION
+.PHONY: all clean go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION

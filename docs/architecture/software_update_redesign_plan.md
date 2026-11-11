@@ -81,13 +81,13 @@
 - [x] Add unit tests in `src/go/mixpad/internal/updatepkg/` for v2 manifest generation, `full`/`ui` profile filtering, and recovery entry inclusion. (Ed25519 signing/verification also removed across Go code, web UI, Makefile, and deploy scripts.)
 
 ### Phase 2: C Recovery LCD Renderer (`mixpad_recovery_lcd`)
-- [ ] Implement `src/recovery/mixpad_recovery_lcd.c` using `/dev/dri/card0` dumb buffers (170×320, 32-bpp BGRA, pitch-aware like `mixpad_drm_view.c`), linking only `libdrm.so.2` and `libc.so.6`.
-- [ ] Implement clean UI states:
+- [x] Implement `src/recovery/mixpad_recovery_lcd.c` using `/dev/dri/card0` dumb buffers (170×320, 32-bpp BGRA, pitch-aware like `mixpad_drm_view.c`), linking only `libdrm.so.2` and `libc.so.6`.
+- [x] Implement clean UI states:
   - **Updating**: title, step label, `0–100%` progress bar, animated rotating spinner (~12 fps).
   - **Verifying / Restarting**: indeterminate spinner + status message.
   - **Recovery / Failed**: red accent banner, short failure reason, device IP / URL (`http://<ip>` and `:8080` note if AP mode), 30s-hold reboot hint.
-- [ ] Support line-based control over stdin and/or `/tmp/mixpad_recovery_lcd.sock` (`STATE`, `PROGRESS <0-100> <msg>`, `ERROR <msg>`, `IP <addr>`, `QUIT`).
-- [ ] Add build target in `src/Makefile` and test binary size + rendering on hardware.
+- [x] Support line-based control over stdin and/or `/tmp/mixpad_recovery_lcd.sock` (`STATE`, `PROGRESS <0-100> <msg>`, `ERROR <msg>`, `IP <addr>`, `QUIT`).
+- [x] Add build target in `src/Makefile` and verify binary size (67 KB stripped ARM64) + headless PPM & socket IPC tests; [ ] test live DRM rendering on MixPad D1 hardware.
 
 ### Phase 3: C Two-Pass Streaming Updater (`mixpad_updater`)
 - [ ] Add compact standalone C SHA-256 helper (or link `libcrypto.so.1.0.0` for SHA-256) in `src/recovery/` and verify against standard SHA-256 test vectors (no Ed25519 signing).

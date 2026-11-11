@@ -25,6 +25,9 @@ src/drivers/mixpad_touch/mixpad_touch_monitor
 src/drivers/mixpad_backlight/mixpad_backlight
 src/drivers/mixpad_drm_view/mixpad_drm_view
 src/drivers/mixpad_drm_view/mixpad_fb
+src/recovery/mixpad_recovery_lcd
+src/recovery/mixpad_updater
+src/recovery/mixpad_recovery_web
 
 # Flutter UI build outputs
 src/ui/mixpad_flutter_gui/.dart_tool/

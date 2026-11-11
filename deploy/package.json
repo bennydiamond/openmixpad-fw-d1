@@ -8,7 +8,7 @@
     { "source": "build/arm64/mixpad_buttond", "path": "/oem/mixpad_buttond", "mode": 493, "component": "mixpad_buttond", "version": "0.1.1" },
     { "source": "build/arm64/mixpad_dimmer_coordinator", "path": "/oem/mixpad_dimmer_coordinator", "mode": 493, "component": "mixpad_dimmer_coordinator", "version": "0.1.1" },
     { "source": "build/arm64/mixpad_energyd", "path": "/oem/mixpad_energyd", "mode": 493, "component": "mixpad_energyd", "version": "0.1.1" },
-    { "source": "build/arm64/mixpad_webd", "path": "/oem/mixpad_webd", "mode": 493, "component": "mixpad_webd", "version": "0.1.1" },
+    { "source": "build/arm64/mixpad_webd", "path": "/oem/mixpad_webd", "mode": 493, "component": "mixpad_webd", "version": "0.1.2" },
     { "source": "build/arm64/mixpad_dimmer", "path": "/oem/mixpad_dimmer", "mode": 493, "component": "mixpad_dimmer", "version": "0.1.1" },
     { "source": "build/arm64/mixpad_thermald", "path": "/oem/mixpad_thermald", "mode": 493, "component": "mixpad_thermald", "version": "0.1.1" },
     { "source": "build/arm64/mixpad_uid", "path": "/oem/mixpad_uid", "mode": 493, "component": "mixpad_uid", "version": "0.1.1" },

@@ -1,5 +1,33 @@
 # MixPad Software Updates
 
+> **Fast dev iteration vs. release updates:** For rapid compile-and-test cycles during
+> development, use [`dev-push.sh`](./dev-push.sh) to `scp` single freshly compiled
+> binaries directly onto `/oem` and restart only the affected daemon. Use the
+> `.tar.gz` update package flow below (`push.sh` / Web UI) for official releases
+> and atomic end-user distribution.
+
+## Fast Dev Iteration (`dev-push.sh`)
+
+```sh
+# Rebuild and push a single daemon (or use ui / go / all shortcuts)
+SSH_IDENTITY_FILE=mixpad_d1_ecdsa \
+  ./deploy/dev-push.sh --build root@DEVICE mixpad_webd
+
+# Push pre-built binaries without rebuilding
+SSH_IDENTITY_FILE=mixpad_d1_ecdsa \
+  ./deploy/dev-push.sh root@DEVICE mixpad_dimmerd mixpad_buttond
+
+# Push UI changes + Flutter libapp.so
+SSH_IDENTITY_FILE=mixpad_d1_ecdsa FLUTTER_APP_SO=/path/to/libapp.so \
+  ./deploy/dev-push.sh --build root@DEVICE ui
+```
+
+`dev-push.sh` intentionally leaves `/userdata/update-manifest.json` untouched (so
+`Installed Components` in the Web UI reports dev-pushed files as `modified`
+until an official release package is installed).
+
+---
+
 MixPad D1 uses v2 gzip-compressed tar update packages validated with per-file
 SHA-256 digests and exact byte sizes (and whole-archive SHA-256 in
 `mixpad-update.json`). There is no Ed25519 signing or device key requirement so

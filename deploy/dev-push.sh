@@ -1,0 +1,320 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+
+usage() {
+    cat <<EOF
+Usage: $0 [--build|-b] [--no-restart|-n] DEVICE COMPONENT [COMPONENT ...]
+
+Fast development deploy: pushes freshly compiled binaries or service scripts
+over scp and restarts only the affected service(s) on the MixPad D1.
+(Use deploy/push.sh with build/update/mixpad-update.tar.gz for release packages.)
+
+Components:
+  Go daemons:   mixpad_webd mixpad_dimmerd mixpad_buttond
+                mixpad_dimmer_coordinator mixpad_configd mixpad_energyd
+                mixpad_uid mixpad_thermald mixpad_dimmer mixpad_update
+  Native bins:  mixpad_portal mixpad_ble_improv mixpad_btn_daemon
+  Scripts:      system_init user_services wifi_failover
+  Recovery:     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd
+  UI bundle:    mixpad_flutter_gui (or libapp.so; uses FLUTTER_APP_SO)
+  Shortcuts:    ui (mixpad_webd + FLUTTER_APP_SO if set)
+                go (all Go daemons)
+                all (all Go, native, scripts, recovery + FLUTTER_APP_SO if set)
+
+Environment:
+  SSH_IDENTITY_FILE   Optional path to SSH private key
+  CC                  Cross-compiler for --build (default: aarch64-linux-gnu-gcc)
+  FLUTTER_APP_SO      Path to compiled libapp.so for mixpad_flutter_gui/libapp.so
+EOF
+}
+
+DO_BUILD=0
+DO_RESTART=1
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --build|-b) DO_BUILD=1; shift ;;
+        --no-restart|-n) DO_RESTART=0; shift ;;
+        --help|-h) usage; exit 0 ;;
+        --) shift; break ;;
+        -*) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+
+if [ "$#" -lt 2 ]; then
+    usage >&2
+    exit 2
+fi
+
+DEVICE=$1
+shift
+
+CC_BIN=${CC:-aarch64-linux-gnu-gcc}
+
+ssh_cmd() {
+    if [ -n "${SSH_IDENTITY_FILE:-}" ]; then
+        ssh -o ForwardX11=no -i "$SSH_IDENTITY_FILE" "$@"
+    else
+        ssh -o ForwardX11=no "$@"
+    fi
+}
+
+scp_cmd() {
+    if [ -n "${SSH_IDENTITY_FILE:-}" ]; then
+        scp -o ForwardX11=no -q -i "$SSH_IDENTITY_FILE" "$@"
+    else
+        scp -o ForwardX11=no -q "$@"
+    fi
+}
+
+EXPANDED=""
+add_comp() {
+    case " $EXPANDED " in
+        *" $1 "*) ;;
+        *) EXPANDED="${EXPANDED:+$EXPANDED }$1" ;;
+    esac
+}
+
+for arg in "$@"; do
+    case "$arg" in
+        ui)
+            add_comp mixpad_webd
+            if [ -n "${FLUTTER_APP_SO:-}" ]; then
+                add_comp mixpad_flutter_gui
+            fi
+            ;;
+        go)
+            for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
+                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid mixpad_update; do
+                add_comp "$c"
+            done
+            ;;
+        all)
+            for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
+                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid mixpad_update \
+                     mixpad_portal mixpad_ble_improv mixpad_btn_daemon \
+                     system_init user_services wifi_failover \
+                     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd; do
+                add_comp "$c"
+            done
+            if [ -n "${FLUTTER_APP_SO:-}" ]; then
+                add_comp mixpad_flutter_gui
+            fi
+            ;;
+        libapp.so|flutter)
+            add_comp mixpad_flutter_gui
+            ;;
+        *)
+            add_comp "$arg"
+            ;;
+    esac
+done
+
+if [ "$DO_BUILD" -eq 1 ]; then
+    NEED_GO=0
+    NEED_DAEMONS=0
+    NEED_RECOVERY=0
+    for c in $EXPANDED; do
+        case "$c" in
+            mixpad_configd|mixpad_dimmerd|mixpad_buttond|mixpad_dimmer_coordinator|\
+            mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid|mixpad_update)
+                NEED_GO=1 ;;
+            mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
+                NEED_DAEMONS=1 ;;
+            mixpad_updater|mixpad_recovery_web|mixpad_recovery_lcd)
+                NEED_RECOVERY=1 ;;
+        esac
+    done
+    [ "$NEED_GO" -eq 1 ] && make -C "$REPO_ROOT/src" go CC="$CC_BIN"
+    [ "$NEED_DAEMONS" -eq 1 ] && make -C "$REPO_ROOT/src" daemons CC="$CC_BIN"
+    [ "$NEED_RECOVERY" -eq 1 ] && make -C "$REPO_ROOT/src" recovery CC="$CC_BIN"
+fi
+
+STAGE_LIST=""
+SCP_SOURCES=""
+
+for c in $EXPANDED; do
+    src_path=""
+    dst_path=""
+    mode="755"
+    case "$c" in
+        mixpad_configd|mixpad_dimmerd|mixpad_buttond|mixpad_dimmer_coordinator|\
+        mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid|mixpad_update)
+            src_path="$REPO_ROOT/build/arm64/$c"
+            dst_path="/oem/$c"
+            ;;
+        mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
+            src_path="$REPO_ROOT/src/daemons/$c/$c"
+            dst_path="/oem/$c"
+            ;;
+        system_init|user_services|wifi_failover)
+            src_path="$REPO_ROOT/services/$c.sh"
+            dst_path="/oem/$c.sh"
+            ;;
+        mixpad_updater|mixpad_recovery_web|mixpad_recovery_lcd)
+            src_path="$REPO_ROOT/src/recovery/$c"
+            dst_path="/orb_data/recovery/$c"
+            ;;
+        mixpad_flutter_gui)
+            src_path="${FLUTTER_APP_SO:-$REPO_ROOT/build/update/mixpad_flutter_gui_libapp.so}"
+            dst_path="/userdata/flutter_gui/bundle/lib/libapp.so"
+            mode="644"
+            ;;
+        *)
+            echo "Unknown component: $c" >&2
+            exit 2
+            ;;
+    esac
+
+    if [ ! -f "$src_path" ]; then
+        echo "Artifact missing for '$c': $src_path (pass --build or build first)" >&2
+        exit 1
+    fi
+
+    SCP_SOURCES="$SCP_SOURCES $src_path"
+    STAGE_LIST="${STAGE_LIST}${c}|$(basename "$src_path")|${dst_path}|${mode}
+"
+done
+
+REMOTE_STAGE="/tmp/devpush-$$"
+# Single scp transfer after creating staging dir; spaces in $SCP_SOURCES are safe for repo paths.
+ssh_cmd "$DEVICE" "mkdir -p '$REMOTE_STAGE'"
+# shellcheck disable=SC2086
+scp_cmd $SCP_SOURCES "$DEVICE:$REMOTE_STAGE/"
+
+{
+cat <<EOF
+set -eu
+STAGE='$REMOTE_STAGE'
+RESTART='$DO_RESTART'
+NEED_OEM_RW=0
+cleanup() {
+    rm -rf "\$STAGE"
+    rm -f /tmp/mixpad_update_active.pid
+}
+trap cleanup EXIT
+
+ITEMS=\$(cat <<'__ITEMS__'
+${STAGE_LIST}__ITEMS__
+)
+EOF
+cat <<'EOF'
+if [ "$RESTART" -eq 1 ]; then
+    printf '%s\n' "$$" > /tmp/mixpad_update_active.pid
+fi
+
+printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
+    [ -n "$comp" ] || continue
+    case "$dst" in
+        /oem/*) mount -o remount,rw /oem 2>/dev/null || true; break ;;
+    esac
+done
+
+if [ "$RESTART" -eq 1 ]; then
+    printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
+        [ -n "$comp" ] || continue
+        case "$comp" in
+            mixpad_configd|mixpad_dimmerd|mixpad_dimmer_coordinator|mixpad_buttond|\
+            mixpad_energyd|mixpad_uid|mixpad_webd)
+                killall "$comp" 2>/dev/null || true
+                ;;
+            mixpad_thermald)
+                killall thermal_supervisor.sh mixpad_thermald 2>/dev/null || true
+                ;;
+            mixpad_btn_daemon)
+                killall -9 btn_listener.sh evtest mixpad_btn_daemon 2>/dev/null || true
+                ;;
+            wifi_failover)
+                killall wifi_failover.sh 2>/dev/null || true
+                ;;
+            mixpad_flutter_gui)
+                killall -9 mixpad_gui 2>/dev/null || true
+                fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null || true
+                ;;
+        esac
+    done
+    sleep 0.3
+fi
+
+printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
+    [ -n "$comp" ] || continue
+    mkdir -p "$(dirname "$dst")"
+    chmod "$mode" "$STAGE/$base"
+    mv -f "$STAGE/$base" "$dst"
+    echo "Installed $comp -> $dst"
+done
+sync
+
+if [ "$RESTART" -eq 1 ]; then
+    STARTED=""
+    printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
+        [ -n "$comp" ] || continue
+        case "$comp" in
+            user_services)
+                setsid /oem/user_services.sh restart </dev/null >/dev/null 2>&1 &
+                echo "Restarted user_services.sh"
+                STARTED="user_services"
+                ;;
+            mixpad_configd)
+                (
+                    ulimit -c 0
+                    export GOMEMLIMIT=16MiB GOGC=50
+                    exec nice -n -5 /oem/mixpad_configd
+                ) </dev/null >/dev/null 2>&1 &
+                echo "Launched mixpad_configd"
+                ;;
+            mixpad_dimmerd)
+                (
+                    ulimit -c 0
+                    export GOMEMLIMIT=24MiB GOGC=50
+                    exec nice -n -10 /oem/mixpad_dimmerd
+                ) </dev/null >/dev/null 2>&1 &
+                echo "Launched mixpad_dimmerd"
+                ;;
+            mixpad_dimmer_coordinator|mixpad_buttond|mixpad_energyd|mixpad_uid|mixpad_webd)
+                (
+                    ulimit -c 0
+                    export GOMEMLIMIT=16MiB GOGC=50
+                    exec nice -n 0 "/oem/$comp"
+                ) </dev/null >/dev/null 2>&1 &
+                echo "Launched $comp"
+                ;;
+            mixpad_thermald)
+                if [ -x /oem/thermal_supervisor.sh ]; then
+                    setsid nice -n -10 /oem/thermal_supervisor.sh </dev/null >/dev/null 2>&1 &
+                    echo "Launched thermal_supervisor.sh"
+                fi
+                ;;
+            mixpad_btn_daemon)
+                if [ -x /oem/btn_listener.sh ]; then
+                    setsid nice -n -10 /oem/btn_listener.sh </dev/null >/dev/null 2>&1 &
+                    echo "Launched btn_listener.sh"
+                fi
+                ;;
+            wifi_failover)
+                setsid nice -n -5 /oem/wifi_failover.sh </dev/null >/dev/null 2>&1 &
+                echo "Launched wifi_failover.sh"
+                ;;
+            mixpad_flutter_gui)
+                if [ -x /userdata/flutter_gui/mixpad_gui ]; then
+                    (
+                        cd /userdata/flutter_gui
+                        export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:${LD_LIBRARY_PATH:-}
+                        exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
+                    ) </dev/null >/tmp/mixpad_gui.log 2>&1 &
+                    echo "Launched mixpad_gui"
+                fi
+                ;;
+        esac
+    done
+    sleep 1
+    if [ -x /oem/proc_limits.sh ]; then
+        /oem/proc_limits.sh protect 2>/dev/null || true
+    fi
+fi
+EOF
+} | ssh_cmd "$DEVICE" "sh -s"

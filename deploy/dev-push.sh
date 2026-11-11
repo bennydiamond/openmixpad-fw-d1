@@ -194,7 +194,7 @@ RESTART='$DO_RESTART'
 NEED_OEM_RW=0
 cleanup() {
     rm -rf "\$STAGE"
-    rm -f /tmp/mixpad_update_active.pid
+    rm -f /tmp/update_active.pid
 }
 trap cleanup EXIT
 
@@ -205,7 +205,6 @@ EOF
 cat <<'EOF'
 if [ "$RESTART" -eq 1 ]; then
     printf '%s\n' "$$" > /tmp/update_active.pid
-    trap 'rm -f /tmp/update_active.pid' EXIT
 fi
 
 printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do

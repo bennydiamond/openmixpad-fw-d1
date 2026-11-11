@@ -2706,7 +2706,7 @@
       showToast('Check or upload a package before installing.', true);
       return;
     }
-    if (!window.confirm('Install this update now? The MixPad services will restart.')) return;
+    if (!window.confirm('Install this update now? The web service and other MixPad services will stop during installation, so this page and the device screen will be temporarily unavailable until services restart.')) return;
     document.getElementById('btnInstallUpload').disabled = true;
     document.getElementById('btnInstallURL').disabled = true;
     const result = document.getElementById(source === 'upload' ? 'updateUploadResult' : 'updateCheckResult');

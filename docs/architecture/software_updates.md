@@ -116,7 +116,10 @@ failure is surfaced in the inventory rather than hiding the error.
    this permits updating `/oem/mixpad_update` without keeping `/oem` busy.
 4. For HTTP(S), a user checks a release descriptor in the web console. The
    console fetches metadata first; installation starts only after user
-   confirmation. Upload follows the same explicit confirmation flow.
+   confirmation. Upload follows the same explicit confirmation flow. Before
+   starting, the console warns that `mixpad_webd` and other managed services
+   stop during installation, so the web page and device screen are temporarily
+   unavailable until services restart.
 5. The updater validates the package (including all hashes and any present
    signature), stages all selected files, installs them, and runs the declared
    restart groups. A read-only `/oem` is temporarily remounted read-write and

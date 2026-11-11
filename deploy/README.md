@@ -166,6 +166,9 @@ compares hashes with the last installed package manifest. Partial updates
 preserve recorded checksums and versions for components not included in that
 update. A first successful managed update establishes the checksum baseline
 for the files it includes on an existing device.
+The install confirmation warns that `mixpad_webd` and other managed services
+stop during installation, so the web page and device screen are temporarily
+unavailable until services restart.
 
 The download command is deliberately explicit: the web console calls it only
 after the user accepts the update. The updater does not poll, auto-download, or

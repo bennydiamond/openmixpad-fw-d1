@@ -737,20 +737,25 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           // 3. Sound mixing console style slider taking the rest of the screen
           Expanded(
             child: Center(
-              child: VerticalDimmerSlider(
-                value: _brightness,
-                isPowered: _powerState,
-                onChanged: _onBrightnessChanged,
-                onChangeEnd: _onBrightnessChangeEnd,
-                onDragStateChanged: (isDragging) {
-                  if (_isUserDraggingSlider != isDragging) {
-                    setState(() {
-                      _isUserDraggingSlider = isDragging;
-                    });
-                  }
-                  if (isDragging) {
-                    _lastUserTouchTime = DateTime.now();
-                  }
+              child: ValueListenableBuilder<double>(
+                valueListenable: _brightnessNotifier,
+                builder: (context, bright, _) {
+                  return VerticalDimmerSlider(
+                    value: bright,
+                    isPowered: _powerState,
+                    onChanged: _onBrightnessChanged,
+                    onChangeEnd: _onBrightnessChangeEnd,
+                    onDragStateChanged: (isDragging) {
+                      if (_isUserDraggingSlider != isDragging) {
+                        setState(() {
+                          _isUserDraggingSlider = isDragging;
+                        });
+                      }
+                      if (isDragging) {
+                        _lastUserTouchTime = DateTime.now();
+                      }
+                    },
+                  );
                 },
               ),
             ),

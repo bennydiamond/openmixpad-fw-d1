@@ -1900,6 +1900,7 @@
           <button class="btn btn-secondary" id="btnUploadPackage" onclick="uploadUpdatePackage()">Upload &amp; Verify</button>
           <button class="btn btn-primary" id="btnInstallUpload" onclick="installUpdate('upload')" disabled>Install Uploaded Update</button>
         </div>
+        <div class="update-result" id="updateUploadResult" aria-live="polite"></div>
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
@@ -2581,8 +2582,9 @@
         data.current_version_known ? data.current_version : 'Unknown (not tracked yet)';
       document.getElementById('btnInstallUpload').disabled = !data.pending_upload_available || data.update_running;
       if (data.pending_upload_version) {
-        document.getElementById('updateCheckResult').textContent =
-          `Uploaded package ${data.pending_upload_version} is staged for review.`;
+        document.getElementById('updateUploadResult').textContent = data.pending_upload_available
+          ? `Uploaded package ${data.pending_upload_version} is staged for review.`
+          : `Uploaded package ${data.pending_upload_version} is already installed.`;
         if (data.pending_upload_available) setUpdatePill('Update Ready', 'warn');
       }
     } catch (e) {
@@ -2662,7 +2664,7 @@
   async function uploadUpdatePackage() {
     const input = document.getElementById('updatePackageFile');
     const file = input.files && input.files[0];
-    const result = document.getElementById('updateCheckResult');
+    const result = document.getElementById('updateUploadResult');
     document.getElementById('btnInstallUpload').disabled = true;
     document.getElementById('btnInstallURL').disabled = true;
     updateCandidateSource = '';
@@ -2687,8 +2689,8 @@
       updateCandidateSource = 'upload';
       document.getElementById('btnInstallUpload').disabled = false;
       result.textContent = data.current_known
-        ? `Signed package ${data.version} is verified and staged (installed: ${data.current_version}).`
-        : `Signed package ${data.version} is verified and staged. Current version is not tracked yet.`;
+        ? `Package ${data.version} is verified and staged (installed: ${data.current_version}).`
+        : `Package ${data.version} is verified and staged. Current version is not tracked yet.`;
       setUpdatePill('Update Ready', 'warn');
     } catch (e) {
       result.textContent = e.message || 'Package upload failed.';
@@ -2707,15 +2709,16 @@
     if (!window.confirm('Install this update now? The MixPad services will restart.')) return;
     document.getElementById('btnInstallUpload').disabled = true;
     document.getElementById('btnInstallURL').disabled = true;
-    document.getElementById('updateCheckResult').textContent = 'Installing update and restarting services...';
+    const result = document.getElementById(source === 'upload' ? 'updateUploadResult' : 'updateCheckResult');
+    result.textContent = 'Installing update and restarting services...';
     try {
       const data = await apiPost('/api/update/install', { source });
-      document.getElementById('updateCheckResult').textContent = `Update ${data.version} installed.`;
+      result.textContent = `Update ${data.version} installed.`;
       setUpdatePill('Update Installed', 'live');
       updateCandidateSource = '';
       setTimeout(() => { loadUpdateStatus(); loadUpdateComponents(); }, 1500);
     } catch (e) {
-      document.getElementById('updateCheckResult').textContent =
+      result.textContent =
         `${e.message || 'Update request failed.'} If services restarted, reconnect and check the installed version.`;
       setUpdatePill('Update Result Unknown', 'warn');
     }

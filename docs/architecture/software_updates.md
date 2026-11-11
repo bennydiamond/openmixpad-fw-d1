@@ -122,6 +122,11 @@ failure is surfaced in the inventory rather than hiding the error.
    restart groups. A read-only `/oem` is temporarily remounted read-write and
    restored read-only.
 
-The updater does not poll or install automatically. Package generation and
-deployment examples, including optional signing and unsigned package commands,
-are maintained in [`deploy/README.md`](../../deploy/README.md).
+The updater does not poll or install automatically. During CLI/web installs it
+emits syslog events under the `mixpad_update` tag for package validation,
+download hash checks, service stopping/restarting, installation results, and
+failures. The device's syslog configuration determines retention; with the
+standard setup these events are available in `/var/log/messages` and the web
+console's Logs page. Package generation and deployment examples, including
+optional signing and unsigned package commands, are maintained in
+[`deploy/README.md`](../../deploy/README.md).

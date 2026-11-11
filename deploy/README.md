@@ -87,6 +87,9 @@ packages require that their matching public key already be trusted by the
 device; bootstrap refuses to replace a different trusted key.
 If `/oem` is mounted read-only, bootstrap and the updater temporarily remount it
 read-write for installation and restore it to read-only afterward.
+Web UI and CLI update activity is logged to syslog with the `mixpad_update`
+tag. On the device, these entries are included in `/var/log/messages` and the
+web console's Logs page, subject to the configured syslog retention.
 
 Supported components are `mixpad_update`, `mixpad_configd`, `mixpad_dimmerd`,
 `mixpad_buttond`, `mixpad_dimmer_coordinator`, `mixpad_energyd`, `mixpad_webd`,

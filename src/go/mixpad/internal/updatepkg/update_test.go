@@ -2,10 +2,12 @@ package updatepkg
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,9 +55,11 @@ func TestPackageApplyAndSignatureRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := false
+	var logs bytes.Buffer
 	err := ApplyPackage(archive, ApplyOptions{
 		PublicKeyPath: publicPath,
 		Root:          targetRoot,
+		Log:           log.New(&logs, "", 0),
 		Restart: func(services []string) error {
 			restarted = true
 			return nil
@@ -63,6 +67,9 @@ func TestPackageApplyAndSignatureRejection(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "update package validated version=\"test-1\"") {
+		t.Fatalf("update lifecycle logs = %q", logs.String())
 	}
 	got, err := os.ReadFile(filepath.Join(targetRoot, "oem", "service"))
 	if err != nil || string(got) != "new service" || !restarted {

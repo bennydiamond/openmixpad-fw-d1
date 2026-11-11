@@ -3,10 +3,12 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
 	"mixpad/internal/buildinfo"
+	"mixpad/internal/logx"
 	"mixpad/internal/updatepkg"
 )
 
@@ -14,13 +16,20 @@ const defaultPublicKey = "/oem/update-ed25519.pub"
 
 func main() {
 	buildinfo.ExitIfVersionRequested()
-	if err := run(os.Args[1:]); err != nil {
+	logger := logx.New("mixpad_update", false)
+	if err := run(os.Args[1:], logger); err != nil {
+		if len(os.Args) > 1 && (os.Args[1] == "apply" || os.Args[1] == "install") {
+			logger.Printf("error: update command failed: %v", err)
+		}
 		fmt.Fprintln(os.Stderr, "mixpad_update:", err)
 		os.Exit(1)
 	}
+	if len(os.Args) > 1 && (os.Args[1] == "apply" || os.Args[1] == "install") {
+		logger.Printf("notice: update command completed successfully")
+	}
 }
 
-func run(args []string) error {
+func run(args []string, logger *log.Logger) error {
 	if len(args) == 0 {
 		return usage()
 	}
@@ -109,7 +118,7 @@ func run(args []string) error {
 		if *archive == "" {
 			return fmt.Errorf("provide an archive with --package")
 		}
-		if err := updatepkg.ApplyPackage(*archive, updatepkg.ApplyOptions{PublicKeyPath: *publicKey}); err != nil {
+		if err := updatepkg.ApplyPackage(*archive, updatepkg.ApplyOptions{PublicKeyPath: *publicKey, Log: logger}); err != nil {
 			return err
 		}
 		fmt.Println("Update applied successfully.")
@@ -126,7 +135,7 @@ func run(args []string) error {
 		if *url == "" {
 			return fmt.Errorf("provide a package URL with --url")
 		}
-		if err := updatepkg.DownloadAndApplyVersionAndHash(*url, *version, *sha256, updatepkg.ApplyOptions{PublicKeyPath: *publicKey}); err != nil {
+		if err := updatepkg.DownloadAndApplyVersionAndHash(*url, *version, *sha256, updatepkg.ApplyOptions{PublicKeyPath: *publicKey, Log: logger}); err != nil {
 			return err
 		}
 		fmt.Println("Update applied successfully.")

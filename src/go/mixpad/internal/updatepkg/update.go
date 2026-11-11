@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -82,6 +83,7 @@ type releasePayload struct {
 type ApplyOptions struct {
 	PublicKeyPath string
 	Root          string
+	Log           *log.Logger
 	Stop          func([]string) error
 	Restart       func([]string) error
 }
@@ -167,7 +169,7 @@ func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath
 		spec.Files = files
 	}
 	manifest := Manifest{
-		Version:  spec.Version,
+		Version: spec.Version,
 		Restart: spec.Restart,
 	}
 	if err := validateManifestHeader(manifest); err != nil {
@@ -360,6 +362,9 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 	if err != nil {
 		return err
 	}
+	if opts.Log != nil {
+		opts.Log.Printf("notice: update package validated version=%q files=%d", manifest.Version, len(manifest.Files))
+	}
 	stateManifest := manifest
 	stateManifest.PackageSHA256, err = PackageSHA256(packagePath)
 	if err != nil {
@@ -408,6 +413,9 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 	}
 	backupDir, err := prepareCriticalBackups(root, installManifest)
 	if err != nil {
+		if opts.Log != nil {
+			opts.Log.Printf("error: prepare critical component backups: %v", err)
+		}
 		return fmt.Errorf("prepare critical component backups: %w", err)
 	}
 	stop := opts.Stop
@@ -415,10 +423,19 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 		stop = StopServices
 	}
 	if root == "/" {
+		if opts.Log != nil {
+			opts.Log.Printf("info: stopping managed services before update")
+		}
 		if err := stop(manifest.Restart); err != nil {
 			_ = removeBackupDirectory(backupDir)
+			if opts.Log != nil {
+				opts.Log.Printf("error: stop managed services before update: %v", err)
+			}
 			return errors.Join(fmt.Errorf("stop services before update: %w", err), restartServices(opts, manifest.Restart))
 		}
+	}
+	if opts.Log != nil {
+		opts.Log.Printf("info: installing %d update files", len(installManifest.Files))
 	}
 	installed, err := installFiles(root, backupDir, installManifest, installStaged)
 	if err != nil {
@@ -426,8 +443,14 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 		if rollbackErr == nil {
 			rollbackErr = removeBackupDirectory(backupDir)
 		}
+		if opts.Log != nil {
+			opts.Log.Printf("error: install update package failed; rollback error=%v: %v", rollbackErr, err)
+		}
 		return errors.Join(fmt.Errorf("install update package; non-critical partial changes may remain: %w", err),
 			rollbackErr, restartServices(opts, manifest.Restart))
+	}
+	if opts.Log != nil {
+		opts.Log.Printf("info: update files installed; restarting services")
 	}
 	if err := restartServices(opts, manifest.Restart); err != nil {
 		rollbackErr := rollbackCritical(installed)
@@ -435,9 +458,15 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 			rollbackErr = removeBackupDirectory(backupDir)
 		}
 		restartErr := restartServices(opts, manifest.Restart)
+		if opts.Log != nil {
+			opts.Log.Printf("error: restart after update failed; rollback error=%v restart error=%v: %v", rollbackErr, restartErr, err)
+		}
 		return errors.Join(fmt.Errorf("restart services after update: %w", err), rollbackErr, restartErr)
 	}
 	if err := removeBackupDirectory(backupDir); err != nil {
+		if opts.Log != nil {
+			opts.Log.Printf("warning: update installed but rollback cleanup failed: %v", err)
+		}
 		return fmt.Errorf("update installed, but remove critical rollback copies: %w", err)
 	}
 	return nil
@@ -551,11 +580,17 @@ func DownloadAndApplyVersionAndHash(url, expectedVersion, expectedSHA256 string,
 	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 		return errors.New("update URL must use HTTP or HTTPS")
 	}
+	if opts.Log != nil {
+		opts.Log.Printf("info: downloading update package")
+	}
 	file, err := downloadPackage(url)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file)
+	if opts.Log != nil {
+		opts.Log.Printf("info: update package downloaded")
+	}
 	if expectedSHA256 != "" {
 		actualSHA256, err := PackageSHA256(file)
 		if err != nil {
@@ -564,6 +599,9 @@ func DownloadAndApplyVersionAndHash(url, expectedVersion, expectedSHA256 string,
 		if actualSHA256 != expectedSHA256 {
 			return fmt.Errorf("downloaded package SHA-256 %q does not match checked release %q", actualSHA256, expectedSHA256)
 		}
+		if opts.Log != nil {
+			opts.Log.Printf("notice: downloaded update package SHA-256 verified")
+		}
 	}
 	manifest, err := InspectPackage(file, opts.PublicKeyPath)
 	if err != nil {
@@ -571,6 +609,9 @@ func DownloadAndApplyVersionAndHash(url, expectedVersion, expectedSHA256 string,
 	}
 	if expectedVersion != "" && manifest.Version != expectedVersion {
 		return fmt.Errorf("downloaded package version %q does not match checked version %q", manifest.Version, expectedVersion)
+	}
+	if opts.Log != nil && expectedVersion != "" {
+		opts.Log.Printf("notice: update release version verified version=%q", manifest.Version)
 	}
 	return ApplyPackage(file, opts)
 }

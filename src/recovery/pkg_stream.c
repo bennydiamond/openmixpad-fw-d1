@@ -1186,6 +1186,7 @@ int pkg_update_installed_state(const char *root_dir, const pkg_manifest_t *manif
             if (buf && fread(buf, 1, (size_t)sz, rf) == (size_t)sz) {
                 buf[sz] = '\0';
                 pkg_manifest_t prev;
+                pkg_manifest_init(&prev);
                 char ignored[128];
                 if (parse_manifest_json_internal(buf, (size_t)sz, 0, &prev, ignored, sizeof(ignored)) == 0) {
                     for (size_t i = 0; i < prev.file_count && out_count < PKG_MAX_ENTRIES; i++) {

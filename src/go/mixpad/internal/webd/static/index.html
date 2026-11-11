@@ -944,12 +944,36 @@
     white-space: nowrap;
   }
 
-  .component-table code {
-    word-break: break-all;
+  .component-path {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   .component-status {
-    font-weight: 700;
+    font-weight: 600;
+    text-transform: capitalize;
+  }
+
+  .component-status.ok { color: var(--success); }
+  .component-status.warn { color: var(--warning); }
+  .component-status.err { color: var(--danger); }
+
+  .component-details summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 13px;
+    user-select: none;
+    list-style: none;
+  }
+
+  .component-details summary::-webkit-details-marker { display: none; }
+  .component-details summary::before {
+    content: "▸ ";
+    color: var(--accent);
+  }
+  .component-details[open] summary::before {
+    content: "▾ ";
   }
 
   /* Toast notification */
@@ -1935,16 +1959,19 @@
         <div class="card-header" style="margin-bottom:8px;">
           <div>
             <div class="card-title">Installed Components</div>
-            <div class="card-subtitle">Versions are reported by components when supported; the package version is shown separately. “Modified” means the current file differs from its recorded package hash.</div>
+            <div class="card-subtitle">Reported versions and manifest integrity status.</div>
           </div>
           <button class="btn btn-secondary" onclick="loadUpdateComponents()">Refresh</button>
         </div>
-        <div class="component-table-wrap">
-          <table class="component-table">
-            <thead><tr><th>Component</th><th>Version</th><th>Package version</th><th>SHA-256 (device)</th><th>Package check</th></tr></thead>
-            <tbody id="updateComponentsBody"><tr><td colspan="5">Loading component inventory...</td></tr></tbody>
-          </table>
-        </div>
+        <details class="component-details">
+          <summary id="updateComponentsSummary">Loading component inventory...</summary>
+          <div class="component-table-wrap">
+            <table class="component-table">
+              <thead><tr><th>Component</th><th>Version</th><th>Status</th></tr></thead>
+              <tbody id="updateComponentsBody"><tr><td colspan="3">Loading component inventory...</td></tr></tbody>
+            </table>
+          </div>
+        </details>
       </div>
     </div>
   </section>
@@ -2617,23 +2644,42 @@
 
   async function loadUpdateComponents() {
     const body = document.getElementById('updateComponentsBody');
+    const summary = document.getElementById('updateComponentsSummary');
     try {
       const res = await fetch('/api/update/components');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      body.innerHTML = (data.components || []).map(component => `
+      const items = data.components || [];
+      const issues = items.filter(c => c.status !== 'verified').length;
+      if (summary) {
+        summary.textContent = items.length === 0
+          ? 'No tracked components'
+          : (issues === 0
+              ? `${items.length} components installed — all verified`
+              : `${items.length} components installed — ${issues} non-verified`);
+      }
+      body.innerHTML = items.map(component => {
+        const ver = component.version || component.package_version || 'Unknown';
+        const pkgDiff = component.version && component.package_version && component.version !== component.package_version;
+        const st = component.status || 'unknown';
+        const stClass = st === 'verified' ? 'ok' : (st === 'missing' ? 'err' : 'warn');
+        const tipParts = [];
+        if (component.sha256) tipParts.push(`device: ${component.sha256}`);
+        if (component.package_sha256) tipParts.push(`recorded: ${component.package_sha256}`);
+        const tip = tipParts.length ? ` title="${escapeHtml(tipParts.join('\n'))}"` : '';
+        const diffHint = st !== 'verified' && component.sha256
+          ? `<br><small class="component-path">${escapeHtml(component.sha256.slice(0, 8))}…</small>`
+          : '';
+        return `
         <tr>
-          <td><strong>${escapeHtml(component.name)}</strong><br><code>${escapeHtml(component.path)}</code></td>
-          <td>${escapeHtml(component.version || 'Unknown')}${component.version_source ? `<br><small>${escapeHtml(component.version_source)}</small>` : ''}${component.version_error ? `<br><small>${escapeHtml(component.version_error)}</small>` : ''}</td>
-          <td>${escapeHtml(component.package_version || '—')}</td>
-          <td><code>${escapeHtml(component.sha256 || '—')}</code></td>
-          <td><span class="component-status">${escapeHtml(component.status)}</span>
-            ${component.package_sha256 ? `<br><small>recorded: <code>${escapeHtml(component.package_sha256)}</code></small>` : ''}
-          </td>
-        </tr>
-      `).join('');
+          <td><strong>${escapeHtml(component.name)}</strong><br><span class="component-path">${escapeHtml(component.path)}</span></td>
+          <td>${escapeHtml(ver)}${pkgDiff ? `<br><small class="component-path">pkg: ${escapeHtml(component.package_version)}</small>` : ''}${component.version_error ? `<br><small class="component-path">${escapeHtml(component.version_error)}</small>` : ''}</td>
+          <td><span class="component-status ${stClass}"${tip}>${escapeHtml(st)}</span>${diffHint}</td>
+        </tr>`;
+      }).join('');
     } catch (e) {
-      body.innerHTML = `<tr><td colspan="5">${escapeHtml(e.message || 'Failed to load components')}</td></tr>`;
+      if (summary) summary.textContent = 'Component inventory unavailable';
+      body.innerHTML = `<tr><td colspan="3">${escapeHtml(e.message || 'Failed to load components')}</td></tr>`;
     }
   }
 

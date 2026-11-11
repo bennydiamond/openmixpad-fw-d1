@@ -181,7 +181,7 @@ func (s *Server) Handler() http.Handler {
 // Close closes the underlying device engine.
 func (s *Server) Close() error {
 	s.updateMu.Lock()
-	if s.pendingUpdate != "" {
+	if !s.updateRunning && s.pendingUpdate != "" {
 		if err := os.Remove(s.pendingUpdate); err != nil && !errors.Is(err, os.ErrNotExist) {
 			s.o.Log.Printf("warning: remove staged update %q: %v", s.pendingUpdate, err)
 		}

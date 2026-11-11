@@ -129,15 +129,15 @@
 - [x] Update `deploy/package.json`, `src/Makefile`, `deploy/bootstrap.sh`, `deploy/push.sh`, and `deploy/update-device.sh` to include the C recovery suite & init scripts in `full` packages, clean stock Orvibo content on `/orb_data`, provision `/orb_data/recovery/`, and invoke `/orb_data/recovery/mixpad_updater`.
 
 ### Phase 6: End-to-End Hardware Verification & Docs
-- [ ] Test normal `full` update via Web UI (verify LCD progress bar/spinner, Web UI live progress, auto-reload, zero `EBUSY` on `/oem` ro remount).
-- [ ] Test `ui` update via Web UI (`libapp.so` + `mixpad_webd`).
-- [ ] Test **fault injection**:
-  - Corrupt/invalid package upload $\rightarrow$ rejected before stopping services.
-  - Simulated broken `mixpad_webd` or `mixpad_gui` binary $\rightarrow$ health gate triggers automatic fallback to `/orb_data/recovery/` (LCD error + Web upload recovery).
-  - Power-cut during update (`/orb_data/.update_in_progress` left on disk) $\rightarrow$ cold boot lands directly in Recovery Mode.
-  - Trigger 7-click Wi-Fi AP failover while in Recovery Mode $\rightarrow$ `mixpad_portal` works on `:80` and `mixpad_recovery_web` remains accessible on `:8080`.
-  - Hold physical button 30s during update $\rightarrow$ clean forced reboot works without interference.
-- [ ] Update `docs/architecture/software_updates.md` and `deploy/README.md` to match the implemented system.
+- [x] Test normal `full` update via Web UI (Web UI live progress, auto-handoff, zero `EBUSY` failures; `/oem` mounts `ro` on cold boot and cleanly handles busy `mixpad_dimmerd` without aborting).
+- [x] Test `ui` update via Web UI (`libapp.so` + `mixpad_webd`; verified background daemons stay up and 17-entry manifest merges cleanly).
+- [x] Test **fault injection** (automated hardware tests on `192.168.1.231`):
+  - [x] Corrupt/invalid package upload $\rightarrow$ rejected (`400 Bad Request`) before stopping services.
+  - [x] Simulated broken `mixpad_webd` binary $\rightarrow$ health gate triggers automatic fallback to `/orb_data/recovery/` (`UPDATE FAILED` LCD + `:8080` Web upload recovery).
+  - [x] Power-cut during update (`/orb_data/.update_in_progress` left on disk) $\rightarrow$ cold boot lands directly in Recovery Mode (`mixpad_recovery_lcd` + `mixpad_recovery_web` + failsafes active).
+  - [x] Trigger Wi-Fi AP failover via `/tmp/wifi_force_ap` while in Recovery Mode $\rightarrow$ `mixpad_portal` works on `:80` and `mixpad_recovery_web` remains accessible on `:8080`.
+  - [ ] Hold physical button 30s during update $\rightarrow$ clean forced reboot works without interference (requires physical hardware button hold).
+- [x] Update `docs/architecture/software_updates.md` and `deploy/README.md` to match the implemented system.
 
 ---
 

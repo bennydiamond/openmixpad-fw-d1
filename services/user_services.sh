@@ -108,7 +108,12 @@ enter_recovery_mode() {
         logger -t mixpad_user_services -p daemon.emerg "No valid recovery binaries found in /orb_data/recovery" 2>/dev/null
         return 1
     }
-    "$rec_dir/mixpad_recovery_lcd" --recovery >/tmp/mixpad_recovery_lcd.log 2>&1 &
+    rec_ip=$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
+    if [ -n "$rec_ip" ]; then
+        "$rec_dir/mixpad_recovery_lcd" --no-stdin --state RECOVERY --msg "${reason:-Recovery mode active}" --ip "$rec_ip" >/tmp/mixpad_recovery_lcd.log 2>&1 &
+    else
+        "$rec_dir/mixpad_recovery_lcd" --no-stdin --state RECOVERY --msg "${reason:-Recovery mode active}" >/tmp/mixpad_recovery_lcd.log 2>&1 &
+    fi
     "$rec_dir/mixpad_recovery_web" --recovery >/tmp/mixpad_recovery_web.log 2>&1 &
     return 0
 }

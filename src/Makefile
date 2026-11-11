@@ -163,7 +163,7 @@ $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c
-	$(CC) $(CFLAGS) -I/usr/include -I/usr/include/libdrm -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
+	$(CC) $(CFLAGS) -idirafter /usr/include -idirafter /usr/include/libdrm -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
 $(RECOVERY_LCD_TARGET): recovery/mixpad_recovery_lcd.o
 	$(CC) $(CFLAGS) -s -o $@ $^ \
@@ -178,7 +178,7 @@ recovery/sha256.o: recovery/sha256.c recovery/sha256.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 recovery/pkg_stream.o: recovery/pkg_stream.c recovery/pkg_stream.h recovery/sha256.h
-	$(CC) $(CFLAGS) -I/usr/include -c $< -o $@
+	$(CC) $(CFLAGS) -idirafter /usr/include -c $< -o $@
 
 recovery/mixpad_updater.o: recovery/mixpad_updater.c recovery/pkg_stream.h recovery/sha256.h
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@

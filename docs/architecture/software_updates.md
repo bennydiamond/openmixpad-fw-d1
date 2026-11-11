@@ -1,121 +1,110 @@
 # MixPad Software Update Architecture
 
-This document describes the package format and update behavior for developers
-working on the updater, web console, or package tooling. For deployment
-commands, component selection, and device operations, see
-[`deploy/README.md`](../../deploy/README.md).
+This document describes the MixPad D1 software update format, C recovery suite,
+resilience mechanisms, and developer/operator workflows. For build, bootstrap,
+and push commands, see [`deploy/README.md`](../../deploy/README.md).
 
 ## Components
 
-- `src/go/mixpad/cmd/mixpad_update` provides package creation (`--profile full|ui`),
-  local application, remote download, and installed-file verification commands.
-- `src/go/mixpad/internal/updatepkg` implements the v2 package format, SHA-256 +
-  size integrity checks, two-pass streaming installation, and
-  `/userdata/update-manifest.json` installed state.
-- `src/go/mixpad/internal/webd/update.go` implements release checks, package
-  upload, user-approved install, and component inventory endpoints.
-- `deploy/package.json` maps component names to built files, destinations,
-  modes, and supported update profiles (`full`, `ui`). `src/Makefile` builds
-  target artifacts and invokes the package tool. `deploy/update-device.sh`
-  runs the SSH build/bootstrap/push/verify workflow.
+- **Permanent C Recovery Suite (`/orb_data/recovery/`)**:
+  - `src/recovery/mixpad_updater.c` (`/orb_data/recovery/mixpad_updater`, ~67 KB):
+    Two-pass streaming gzip/tar updater + JSON v2 manifest parser (`pkg_stream.c`,
+    `sha256.c`). Supports `verify-package`, `apply`, and `install --url`,
+    two-slot self-update (`/orb_data/recovery.next` -> `--recovery-handoff` ->
+    `/orb_data/recovery.prev`), `/oem` rw/ro remount handling, startup health
+    gating, and automatic Recovery Mode fallback.
+  - `src/recovery/mixpad_recovery_web.c` (`/orb_data/recovery/mixpad_recovery_web`, ~67 KB):
+    Minimal C HTTP server listening on `:8080` and conditionally `:80` (yielding
+    `:80` immediately on `SIGUSR1` or when `mixpad_portal` runs in Wi-Fi AP
+    failover mode). Serves an embedded single-page progress/recovery UI,
+    `GET /api/update/status`, `GET /healthz` & `GET /api/health` (`503`),
+    streaming `POST /api/update/upload` (64 KB chunks with `statvfs` space
+    guard), `POST /api/update/fetch` (via `/rom/usr/bin/curl` for release
+    descriptors or direct `.tar.gz`), and `POST /api/system/reboot`.
+  - `src/recovery/mixpad_recovery_lcd.c` (`/orb_data/recovery/mixpad_recovery_lcd`, ~67 KB):
+    Lightweight C DRM/dumb-buffer UI (`170x320` BGRA on `/dev/dri/card0`) with
+    pixel font + 24-step spinner + progress bar controlled via `/tmp/mixpad_recovery_lcd.sock`
+    for `UPDATING`, `VERIFYING`, `RESTARTING`, `RECOVERY`, and `FAILED` states.
+- **Package Tool & Normal Web Console (Go)**:
+  - `src/go/mixpad/cmd/mixpad_update`: host/CLI package builder
+    (`--profile full|ui`) and local verifier.
+  - `src/go/mixpad/internal/updatepkg`: v2 package spec/archive builder,
+    SHA-256 + byte-size verification, two-pass streaming installer, and
+    `/userdata/update-manifest.json` state tracking.
+  - `src/go/mixpad/internal/webd` (`update.go`, `server.go`, `static/index.html`):
+    streams multipart uploads via `r.MultipartReader()` directly to
+    `/tmp/update.tar.gz`, hands off confirmed updates detached (`setsid`) to
+    `/orb_data/recovery/mixpad_updater`, immediately returns `202 Accepted`, and
+    polls `/api/update/status` cleanly across the HTTP server handoff until
+    `/api/health` (`200 OK`) recovers.
+- **Boot, Watchdog & Failover Integration**:
+  - `services/system_init.sh`: keeps Priority 0–2 failsafes (`dropbear` SSH,
+    `mixpad_configd`, `mixpad_dimmerd`, `btn_listener.sh` 30s reset,
+    `wifi_failover.sh`, `thermal_supervisor.sh`) active during updates and
+    recovery, and checks `/orb_data/.update_in_progress` on cold boot to enter
+    Recovery Mode immediately if a previous update was interrupted.
+  - `services/user_services.sh`: exposes `start|stop|restart|recovery` and runs
+    a bounded crash-loop supervisor (`3` rapid failures of `mixpad_gui` or
+    `mixpad_webd` `/api/health` switch the device to Recovery Mode, yielding
+    automatically during active updates and `mixpad_portal` AP failover).
+  - `services/wifi_failover.sh`: skips starting `mixpad_webd` in station mode
+    while `mixpad_recovery_web` or a live `/tmp/update_active.pid` is present,
+    and sends `SIGUSR1` to `mixpad_recovery_web` when entering SoftAP failover so
+    `mixpad_portal` takes `:80` while recovery stays reachable on `:8080`.
 
-The package/CLI tool is a static Go binary and does not require Python, rsync,
-or tar on the device. Deployments use SSH; device-initiated package downloads
-support HTTP and HTTPS. (See `docs/architecture/software_update_redesign_plan.md`
-for the upcoming C recovery runtime phases under `/orb_data/recovery`.)
+No payload backups or `.tar.gz` archives are retained on `/orb_data`.
 
-## Package format and integrity (v2)
+## Package Format & Integrity (v2)
 
-Packages are gzip-compressed tar archives with entries ordered as:
+Packages are gzip-compressed POSIX ustar archives with strictly ordered entries:
 
 1. `manifest.json`: canonical JSON containing:
    - `format_version`: `2`
    - `type`: `"full"` or `"ui"`
    - `version`: release/package label
-   - `recovery`: ordered list of permanent recovery payload metadata entries
-     (paths under `/orb_data/recovery.next/...`, populated when recovery binaries
-     are included)
+   - `recovery`: ordered list of permanent recovery binaries targeting
+     `/orb_data/recovery/...` (`mixpad_updater`, `mixpad_recovery_web`,
+     `mixpad_recovery_lcd`, marked `"role": "recovery"` in `deploy/package.json`)
    - `files`: ordered list of target payload entries (`path`, `mode`, `size`,
      `sha256`, `component`, `version`) with destinations under `/oem/...` or
      `/userdata/...`
-2. `recovery/0000`, `recovery/0001`, ... (when `recovery` is non-empty): regular
-   files matching `manifest.recovery` order.
-3. `payload/0000`, `payload/0001`, ...: regular files matching `manifest.files`
-   order.
+2. `recovery/0000`, `recovery/0001`, ... (when `recovery` is non-empty)
+3. `payload/0000`, `payload/0001`, ...
 
-Every package payload entry carries its expected byte `size` and `sha256` digest
-in `manifest.json`. Integrity is validated exclusively via SHA-256 (plus whole-archive
-SHA-256 in the release descriptor `mixpad-update.json`); there is no Ed25519 signing
-or device key provisioning so any community builder can produce packages.
+Integrity is validated solely via SHA-256 + byte `size` (plus whole-archive
+SHA-256 in the `mixpad-update.json` release descriptor); there is no Ed25519
+signing or key provisioning so any community contributor can build packages.
 
-Archive validation and installation use a two-pass streaming model so full payload
-trees do not need to be unpacked concurrently into `/tmp`:
+## Two-Pass Streaming Installation & Self-Update
 
-1. **Pass 1 (dry validation)**: Streams `manifest.json`, validates schema rules
-   (`format_version == 2`, `type`, unique safe destination paths, bounds), and
-   hashes/counts every `recovery/*` and `payload/*` entry on the fly before any
-   managed service is stopped.
-2. **Pass 2 (streaming install)**: Stops the target service scope (`system` for
-   `"full"`, `user` for `"ui"`), streams each `payload/*` entry directly into a
-   temporary file alongside its destination (removing the existing target binary
-   first on constrained `/oem` if needed, `fsync` + atomic rename), updates
-   `/userdata/update-manifest.json`, and restarts services.
+1. **Pass 1 (Dry Validation)**: Streams `manifest.json` from the gzip archive,
+   checks schema rules, path safety, sizes, and SHA-256 digests for every
+   `recovery/*` and `payload/*` entry before any normal service is stopped.
+2. **Recovery Two-Slot Promotion**: If the package carries `recovery/*` entries,
+   `mixpad_updater` streams them into `/orb_data/recovery.next`, spawns
+   `/orb_data/recovery.next/mixpad_updater --recovery-handoff`, promotes the
+   previous `/orb_data/recovery` to `/orb_data/recovery.prev`, and moves
+   `recovery.next` into `/orb_data/recovery`.
+3. **Managed Handoff**: `mixpad_updater` writes `/tmp/update_active.pid`, starts
+   `mixpad_recovery_lcd` (`UPDATING`) and `mixpad_recovery_web --updating`,
+   stops the target service scope (`system` for `"full"`, `user` for `"ui"`),
+   and clears `/tmp/update_active.pid` once `mixpad_recovery_web` owns `:80`/`:8080`.
+4. **Crash Marker & Pass 2 Install**: Creates `/orb_data/.update_in_progress`,
+   remounts `/oem` read-write if needed, streams each `payload/*` entry directly
+   into `<dest>.new` (freeing the existing destination if constrained), calls
+   `fsync`, atomically renames into place, updates `/userdata/update-manifest.json`
+   (preserving untouched paths on `"ui"` packages), and restores `/oem` to its
+   prior mount state.
+5. **Startup Health Gate**: Stops the recovery daemons, restarts normal services,
+   probes `:8080/healthz` and `mixpad_gui` stability, and removes
+   `/orb_data/.update_in_progress` + `/tmp/update.tar.gz` on success. If the
+   health gate fails, `mixpad_updater` logs the cause to
+   `/orb_data/last_update_error.log` and falls back to `/orb_data/recovery/` in
+   Recovery Mode (`mixpad_recovery_lcd` + `mixpad_recovery_web`).
 
-No payload backups are stored on `/orb_data`.
+## Component Versions
 
-The release descriptor (`mixpad-update.json`) records the package `version`,
-relative archive `url`, and whole-archive `sha256` so clients can verify the
-downloaded archive before invoking the installer.
-
-## Component versions
-
-Every component in `deploy/package.json` has its own manually maintained
-`version` field using SemVer (`MAJOR.MINOR.PATCH`, with optional prerelease).
-Bump only the components whose behavior or shipped content changed. The
-package-level `version` and `UPDATE_VERSION` remain release/package labels;
-they do not replace component versions.
-
-The build captures the repository's 12-character `HEAD` hash and dirty-worktree
-state once, before building. It appends that provenance as SemVer build metadata:
-`1.2.3+g<12-char-hash>` for a clean tree or
-`1.2.3+g<12-char-hash>.dirty` for a dirty tree. Every binary and package
-manifest entry in a build therefore receives the same source provenance.
-`mixpad_update component-version --spec deploy/package.json --component NAME`
-prints the version that will be built.
-
-Managed Go and native C executables support `--version`. The `user_services.sh`
-launcher reports its installed component version through the updater's local
-manifest; Flutter's `libapp.so` is a non-executable snapshot and uses its
-package-recorded version. The updater stores each included component's full
-version in `/userdata/update-manifest.json`. Profile/partial updates (`ui`) retain
-the versions and hashes for untouched components.
-
-The OTA component inventory displays the component-reported version where
-available, the package-recorded version separately, and the current file's
-SHA-256 alongside its comparison with the installed package hash. A reporting
-failure is surfaced in the inventory rather than hiding the error.
-
-## Update flow
-
-1. The developer chooses a package profile (`UPDATE_PROFILE=full` or
-   `UPDATE_PROFILE=ui`, optionally narrowed via `UPDATE_COMPONENTS`).
-2. `make update-package` builds the required artifacts for ARM64 and creates
-   `build/update/mixpad-update.tar.gz` plus the adjacent `mixpad-update.json`
-   release descriptor.
-3. For SSH deployment, `deploy/update-device.sh` runs `deploy/bootstrap.sh`
-   (ensuring `/oem/mixpad_update` exists and `/orb_data` is clean of stock
-   Orvibo files), pushes the archive, and runs `/oem/mixpad_update verify`.
-   `deploy/push.sh` executes a temporary updater copy from `/tmp` so updating
-   `/oem/mixpad_update` never keeps `/oem` busy.
-4. For HTTP(S), a user checks a release descriptor or uploads a package in the
-   web console; installation begins only after explicit confirmation.
-5. The updater runs Pass 1 verification, stops the profile's service scope,
-   streams files into place (remounting read-only `/oem` read-write and restoring
-   read-only afterward), records `/userdata/update-manifest.json`, and restarts
-   services.
-
-The updater does not poll or install automatically. During CLI/web installs it
-emits syslog events under the `mixpad_update` tag for package validation,
-download hash checks, service stopping/restarting, installation results, and
-failures. Package generation and deployment examples are maintained in
-[`deploy/README.md`](../../deploy/README.md).
+Every component in `deploy/package.json` carries an independent SemVer `version`
+with build metadata `+g<12-char-hash>` (plus `.dirty` on dirty worktrees). Executables
+expose `--version`, while `user_services.sh`, `system_init.sh`, `wifi_failover.sh`,
+and Flutter `libapp.so` report their package-recorded versions.

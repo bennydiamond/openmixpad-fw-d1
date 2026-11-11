@@ -90,19 +90,19 @@
 - [x] Add build target in `src/Makefile` and verify binary size (67 KB stripped ARM64) + headless PPM & socket IPC tests; [ ] test live DRM rendering on MixPad D1 hardware.
 
 ### Phase 3: C Two-Pass Streaming Updater (`mixpad_updater`)
-- [ ] Add compact standalone C SHA-256 helper (or link `libcrypto.so.1.0.0` for SHA-256) in `src/recovery/` and verify against standard SHA-256 test vectors (no Ed25519 signing).
-- [ ] Implement streaming `.tar.gz` parser in C using `libz.so.1` (gzip) + ustar reader:
-  - Pass 1: validate canonical `manifest.json`, path safety (`/oem/`, `/userdata/`, or `recovery/`), and every `payload/NNNN` SHA-256 without staging payloads to `/tmp`.
+- [x] Add compact standalone C SHA-256 helper (`src/recovery/sha256.{c,h}`) in `src/recovery/` and verify against standard SHA-256 test vectors (no Ed25519 signing).
+- [x] Implement streaming `.tar.gz` parser (`src/recovery/pkg_stream.{c,h}`) in C using `libz.so.1` (gzip) + ustar reader:
+  - Pass 1: validate canonical `manifest.json`, path safety (`/oem/`, `/userdata/`, or `/orb_data/recovery/`), and every `recovery/NNNN` & `payload/NNNN` SHA-256 without staging payloads to `/tmp`.
   - Pass 2: stream-extract one payload at a time directly to target path (re-verifying SHA-256 while writing, `chmod`, `fsync`, atomic rename).
-- [ ] Implement recovery two-slot self-update: stage `recovery/*` into `/orb_data/recovery.next/`, validate, hand off execution if running an older recovery binary, and promote `recovery` $\rightarrow$ `recovery.prev` / `recovery.next` $\rightarrow$ `recovery`.
-- [ ] Implement update lifecycle orchestration:
+- [x] Implement recovery two-slot self-update: stage `recovery/*` into `/orb_data/recovery.next/`, validate, hand off execution (`--recovery-handoff` `execv`), and promote `recovery` $\rightarrow$ `recovery.prev` / `recovery.next` $\rightarrow$ `recovery`.
+- [x] Implement update lifecycle orchestration (`src/recovery/mixpad_updater.c`, `67 KB` stripped ARM64 linking `libz.so.1` + `libc.so.6`):
   - Write `/tmp/update_active.pid`.
-  - Stop managed userland services (`mixpad_gui`, `mixpad_webd`, `mixpad_uid`, `mixpad_energyd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, `mixpad_configd`, etc.) while keeping `dropbear`, `inetd`, `btn_listener.sh`, `wifi_failover.sh`, `thermal_supervisor.sh`, and `mixpad_dimmerd` (optional: only stop `mixpad_dimmerd` briefly right before replacing its binary, without resetting GPIO 104).
+  - Stop managed userland services (`mixpad_gui`, `mixpad_webd`, `mixpad_uid`, `mixpad_energyd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, `mixpad_configd`, `mixpad_thermald`) while keeping `dropbear`, `inetd`, `btn_listener.sh`, `wifi_failover.sh`, `thermal_supervisor.sh`, and only briefly stopping `mixpad_dimmerd` right before replacing `/oem/mixpad_dimmerd` (without resetting GPIO 104).
   - Launch `mixpad_recovery_lcd` + `mixpad_recovery_web`, then clear `/tmp/update_active.pid`.
   - Create `/orb_data/.update_in_progress` (fsync'd), remount `/oem` `rw`, run Pass 2, write `/userdata/update-manifest.json`, `sync`, remount `/oem` `ro`.
-  - Release LCD/web ports, start normal services, and run **health gate** (verify `mixpad_webd` answers `/api/health` and `mixpad_gui` stays alive for stability window).
+  - Release LCD/web ports, start normal services, and run **health gate** (`:8080/healthz` + `mixpad_gui` stability window).
   - On health pass: remove `/orb_data/.update_in_progress` and exit cleanly.
-  - On any failure: persist error to `/orb_data/last_update_error.log`, re-takeover LCD + `recovery_web` in failed/recovery state for user re-upload.
+  - On any failure: persist error to `/orb_data/last_update_error.log`, re-takeover LCD + `recovery_web` in failed/recovery state for user re-upload. (Live device orchestration tested in Phase 6; host `--root` apply, two-slot handoff, and corrupt/traversal rejection tests passed.)
 
 ### Phase 4: C Recovery Web UI (`mixpad_recovery_web`)
 - [ ] Implement lightweight C HTTP server (`src/recovery/mixpad_recovery_web.c`) binding `:8080` and conditionally `:80` (yielding `:80` if `mixpad_portal` is running in AP failover mode).

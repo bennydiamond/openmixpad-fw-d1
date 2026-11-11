@@ -44,10 +44,11 @@ PORTAL_TARGET = daemons/mixpad_portal/mixpad_portal
 
 # Recovery Suite Targets
 RECOVERY_LCD_TARGET = recovery/mixpad_recovery_lcd
+RECOVERY_UPDATER_TARGET = recovery/mixpad_updater
 
 DRIVERS = $(CLI_TARGET) $(DEMO_TARGET) $(AUDIO_TARGET) $(SENSOR_TARGET) $(TOUCH_TARGET) $(BACKLIGHT_TARGET) $(DRM_TARGET) $(FB_TARGET)
 DAEMONS = $(BTN_TARGET) $(BLE_IMPROV_TARGET) $(PORTAL_TARGET)
-RECOVERY = $(RECOVERY_LCD_TARGET)
+RECOVERY = $(RECOVERY_LCD_TARGET) $(RECOVERY_UPDATER_TARGET)
 
 all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)
 
@@ -166,6 +167,24 @@ recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c
 $(RECOVERY_LCD_TARGET): recovery/mixpad_recovery_lcd.o
 	$(CC) $(CFLAGS) -s -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libdrm.so.2 \
+	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
+	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
+
+recovery/sha256.o: recovery/sha256.c recovery/sha256.h
+	$(CC) $(CFLAGS) -c $< -o $@
+
+recovery/pkg_stream.o: recovery/pkg_stream.c recovery/pkg_stream.h recovery/sha256.h
+	$(CC) $(CFLAGS) -I/usr/include -c $< -o $@
+
+recovery/mixpad_updater.o: recovery/mixpad_updater.c recovery/pkg_stream.h recovery/sha256.h
+	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
+
+$(RECOVERY_UPDATER_TARGET): recovery/mixpad_updater.o recovery/pkg_stream.o recovery/sha256.o
+	$(CC) $(CFLAGS) -s -o $@ $^ \
+	  $(ROOTFS)/rom/usr/lib/libz.so.1 \
 	  $(ROOTFS)/lib/libc.so.6 \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \

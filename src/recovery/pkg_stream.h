@@ -1,0 +1,62 @@
+#ifndef MIXPAD_RECOVERY_PKG_STREAM_H
+#define MIXPAD_RECOVERY_PKG_STREAM_H
+
+#include "sha256.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define PKG_FORMAT_VERSION      2
+#define PKG_MAX_ENTRIES         256
+#define PKG_MAX_MANIFEST_BYTES  (1024 * 1024)
+#define PKG_RECOVERY_PREFIX     "/orb_data/recovery/"
+#define PKG_RECOVERY_NEXT_DIR   "/orb_data/recovery.next/"
+
+typedef struct {
+    char path[256];
+    uint32_t mode;
+    int64_t size;
+    char sha256[SHA256_HEX_SIZE];
+    char component[64];
+    char version[96];
+} pkg_file_entry_t;
+
+typedef struct {
+    int format_version;
+    char type[16];     /* "full" or "ui" */
+    char version[96];
+    size_t recovery_count;
+    pkg_file_entry_t *recovery;
+    size_t file_count;
+    pkg_file_entry_t *files;
+} pkg_manifest_t;
+
+typedef enum {
+    PKG_EXTRACT_RECOVERY = 1 << 0, /* stages recovery entries into recovery.next */
+    PKG_EXTRACT_FILES    = 1 << 1  /* installs payload entries into target root */
+} pkg_extract_flags_t;
+
+typedef int (*pkg_entry_hook_t)(size_t index, size_t total, const pkg_file_entry_t *entry, void *ctx);
+
+void pkg_manifest_init(pkg_manifest_t *m);
+void pkg_manifest_free(pkg_manifest_t *m);
+
+/* Parse canonical manifest JSON text and validate v2 schema + path/mode/hash rules. */
+int pkg_parse_manifest_json(const char *json, size_t len, pkg_manifest_t *out, char *err, size_t err_sz);
+
+/* Pass 1: validate archive structure, manifest.json, and all entry SHA-256 + sizes in-stream. */
+int pkg_inspect_archive(const char *archive_path, pkg_manifest_t *out_manifest,
+                        pkg_entry_hook_t on_progress, void *ctx,
+                        char *err, size_t err_sz);
+
+/* Pass 2: stream-extract recovery and/or target files directly into destination under root_dir. */
+int pkg_extract_archive(const char *archive_path, const char *root_dir,
+                        const pkg_manifest_t *manifest, unsigned int flags,
+                        pkg_entry_hook_t pre_file, pkg_entry_hook_t post_file, void *ctx,
+                        char *err, size_t err_sz);
+
+/* Merge installed manifest entries into <root_dir>/userdata/update-manifest.json cleanly. */
+int pkg_update_installed_state(const char *root_dir, const pkg_manifest_t *manifest,
+                               char *err, size_t err_sz);
+
+#endif

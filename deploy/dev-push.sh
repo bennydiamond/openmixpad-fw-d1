@@ -204,7 +204,8 @@ ${STAGE_LIST}__ITEMS__
 EOF
 cat <<'EOF'
 if [ "$RESTART" -eq 1 ]; then
-    printf '%s\n' "$$" > /tmp/mixpad_update_active.pid
+    printf '%s\n' "$$" > /tmp/update_active.pid
+    trap 'rm -f /tmp/update_active.pid' EXIT
 fi
 
 printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
@@ -218,8 +219,11 @@ if [ "$RESTART" -eq 1 ]; then
     printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
         [ -n "$comp" ] || continue
         case "$comp" in
+            mixpad_webd)
+                killall mixpad_recovery_web mixpad_webd 2>/dev/null || true
+                ;;
             mixpad_configd|mixpad_dimmerd|mixpad_dimmer_coordinator|mixpad_buttond|\
-            mixpad_energyd|mixpad_uid|mixpad_webd)
+            mixpad_energyd|mixpad_uid)
                 killall "$comp" 2>/dev/null || true
                 ;;
             mixpad_thermald)
@@ -232,6 +236,7 @@ if [ "$RESTART" -eq 1 ]; then
                 killall wifi_failover.sh 2>/dev/null || true
                 ;;
             mixpad_flutter_gui)
+                killall mixpad_recovery_lcd 2>/dev/null || true
                 killall -9 mixpad_gui 2>/dev/null || true
                 fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null || true
                 ;;

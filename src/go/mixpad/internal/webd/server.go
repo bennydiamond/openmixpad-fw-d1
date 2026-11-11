@@ -255,6 +255,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/wifi/status", s.handleWiFiStatus)
 	s.mux.HandleFunc("/api/wifi/scan", s.handleWiFiScan)
 	s.mux.HandleFunc("/api/wifi/connect", s.handleWiFiConnect)
+	s.mux.HandleFunc("/api/system/reboot", s.handleSystemReboot)
 }
 
 func (s *Server) buildMiddlewareChain(next http.Handler) http.Handler {
@@ -511,6 +512,34 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		"ok":          true,
 		"uptime_sec":  int64(time.Since(s.startedAt).Seconds()),
 		"sse_clients": s.sseActive.Load(),
+	})
+}
+
+func (s *Server) handleSystemReboot(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	s.updateMu.Lock()
+	updating := s.updateRunning
+	s.updateMu.Unlock()
+	if updating {
+		writeError(w, http.StatusConflict, "cannot reboot while an update is in progress")
+		return
+	}
+	if s.dev == nil {
+		writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+		return
+	}
+	if err := s.dev.Reboot(); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"rebooting": true,
+		"committed": true,
 	})
 }
 

@@ -26,6 +26,9 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="GetState">
 		<arg name="state" type="a{sv}" direction="out"/>
 	</method>
+	<method name="Reboot">
+		<arg name="ok" type="b" direction="out"/>
+	</method>
 	<signal name="Navigated">
 		<arg name="command" type="s"/>
 	</signal>
@@ -69,6 +72,13 @@ func (a *API) SetPage(page uint32) (bool, *dbus.Error) {
 
 func (a *API) GetState() (map[string]dbus.Variant, *dbus.Error) {
 	return a.d.Snapshot(), nil
+}
+
+func (a *API) Reboot() (bool, *dbus.Error) {
+	if err := a.d.Reboot(); err != nil {
+		return false, busutil.Err("Failed", "%v", err)
+	}
+	return true, nil
 }
 
 // NewService builds the busutil.Service for org.mixpad.UI.

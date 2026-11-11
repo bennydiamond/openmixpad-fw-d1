@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"mixpad/internal/sysreboot"
 )
 
 const (
@@ -45,6 +47,7 @@ type Options struct {
 	OnChange     func()
 	OnNavigated  func(command string)
 	OnClicked    func(x, y int32)
+	RebootFn     func() error
 }
 
 type clientConn struct {
@@ -262,6 +265,16 @@ func (d *Daemon) Click(x, y int32) error {
 	return nil
 }
 
+// Reboot commits persisted daemon/filesystem state and triggers a system reboot.
+func (d *Daemon) Reboot() error {
+	d.o.Log.Printf("notice: system reboot requested via UI daemon")
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	sysreboot.Trigger(conn, d.o.Log.Printf, d.o.RebootFn)
+	return nil
+}
+
 // SetPage jumps directly to a specific page index.
 func (d *Daemon) SetPage(page uint32) error {
 	d.mu.Lock()
@@ -439,6 +452,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 					_ = d.SetPage(*msg.Page)
 					continue
 				}
+				if cmd == "reboot" || cmd == "system.reboot" {
+					_ = d.Reboot()
+					continue
+				}
 				if cmd != "" {
 					_ = d.Navigate(cmd)
 				}
@@ -465,6 +482,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 			}
 			if cmd == "off" {
 				go func() { _ = d.SetDimmerPower(false) }()
+				continue
+			}
+			if cmd == "reboot" {
+				_ = d.Reboot()
 				continue
 			}
 			if cmd == "click" && len(parts) >= 3 {

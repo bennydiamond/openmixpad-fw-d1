@@ -63,6 +63,17 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendReboot() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'reboot',
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
     if (!_running) return;
 

@@ -1034,6 +1034,7 @@
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill" id="pillUpdate" onclick="switchTab('update')" style="cursor:pointer;" title="Click to check for software updates"><span class="dot"></span><span id="pillUpdateText">Software Update</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
+      <button type="button" class="btn btn-danger" id="btnRebootDevice" onclick="rebootDevice()" style="padding:5px 11px; font-size:11.5px; border-radius:999px;" title="Commit settings &amp; reboot device">Reboot</button>
     </div>
   </div>
 </header>
@@ -2915,6 +2916,38 @@
       await apiPost('/api/dimmer/action', { action: 'reset_chip' });
       showToast('PL7211 chip reset and DSP microcode verified');
     } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function rebootDevice() {
+    if (!confirm('Commit settings and reboot the MixPad D1 now?')) {
+      return;
+    }
+    const btn = document.getElementById('btnRebootDevice');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Rebooting...';
+    }
+    try {
+      await apiPost('/api/system/reboot', {});
+      showToast('Settings committed to flash. Rebooting device...');
+      setTimeout(() => {
+        const reconnectTimer = setInterval(async () => {
+          try {
+            const res = await fetch('/healthz', { cache: 'no-store' });
+            if (res.ok) {
+              clearInterval(reconnectTimer);
+              location.reload();
+            }
+          } catch (_) {}
+        }, 2000);
+      }, 4000);
+    } catch (e) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Reboot';
+      }
       showToast(e.message, true);
     }
   }

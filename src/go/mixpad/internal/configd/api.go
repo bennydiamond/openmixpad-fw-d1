@@ -65,6 +65,12 @@ func (a *API) EmitState() (bool, *dbus.Error) {
 	return true, nil
 }
 
+// Flush immediately persists any debounced namespace writes to disk.
+func (a *API) Flush() (bool, *dbus.Error) {
+	a.d.Flush()
+	return true, nil
+}
+
 // Snapshot returns D-Bus properties for org.mixpad.Config.
 func (d *Daemon) Snapshot() map[string]dbus.Variant {
 	return map[string]dbus.Variant{
@@ -239,6 +245,9 @@ const introspectXML = `<interface name="org.mixpad.Config">
   <arg name="ok" type="b" direction="out"/>
 </method>
 <method name="EmitState">
+  <arg name="ok" type="b" direction="out"/>
+</method>
+<method name="Flush">
   <arg name="ok" type="b" direction="out"/>
 </method>
 <signal name="NamespaceChanged">

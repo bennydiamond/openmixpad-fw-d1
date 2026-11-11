@@ -118,7 +118,14 @@ case "$1" in
         if [ -x /oem/user_services.sh ]; then
             /oem/user_services.sh stop
         fi
-        killall wifi_failover.sh btn_listener.sh evtest 2>/dev/null
+        killall mixpad_dimmerd mixpad_configd 2>/dev/null
+        wait_loops=0
+        while [ "$wait_loops" -lt 10 ] && { pidof mixpad_configd >/dev/null 2>&1 || pidof mixpad_energyd >/dev/null 2>&1; }; do
+            sleep 0.1
+            wait_loops=$((wait_loops + 1))
+        done
+        killall wifi_failover.sh btn_listener.sh evtest thermal_supervisor.sh mixpad_thermald 2>/dev/null
+        sync
         ;;
     restart|reload)
         "$0" stop

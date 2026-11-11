@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -96,5 +97,43 @@ func TestUIDaemonNavigateAndBroadcast(t *testing.T) {
 	if lastNavigated != "next" {
 		t.Fatalf("expected double click to trigger next, got %s", lastNavigated)
 	}
+}
+
+func TestUIDaemonRebootCommand(t *testing.T) {
+	sockDir := t.TempDir()
+	sockPath := filepath.Join(sockDir, "test_ui_reboot.sock")
+
+	var rebooted atomic.Bool
+	d := New(Options{
+		UnixPath: sockPath,
+		RebootFn: func() error {
+			rebooted.Store(true)
+			return nil
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond)
+
+	conn, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.Write([]byte(`{"cmd":"reboot"}` + "\n")); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if rebooted.Load() {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("expected reboot callback to run after {\"cmd\":\"reboot\"}")
 }
 

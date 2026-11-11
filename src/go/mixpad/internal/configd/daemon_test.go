@@ -117,3 +117,25 @@ func TestRuntimeKeysAreDebouncedAndRecoveredFromBackup(t *testing.T) {
 		t.Fatalf("expected recovery from dimmer.json.bak (mode=dimmer), got %v", dim)
 	}
 }
+
+func TestFlushCommitsDebouncedDimmerStateImmediately(t *testing.T) {
+	dir := t.TempDir()
+	d := New(Options{ConfDir: dir, SaveDelay: 10 * time.Second})
+	if err := d.Set("dimmer", map[string]string{"mode": "dimmer", "curve": "linear"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Set("dimmer", map[string]string{"state": "on", "brightness": "64"}); err != nil {
+		t.Fatal(err)
+	}
+
+	diskBefore, _ := persistconf.Load(filepath.Join(dir, "dimmer.json"), "mixpad_configd", "dimmer")
+	if diskBefore["brightness"] == "64" {
+		t.Fatal("expected brightness to remain debounced prior to Flush")
+	}
+
+	d.Flush()
+	diskAfter, err := persistconf.Load(filepath.Join(dir, "dimmer.json"), "mixpad_configd", "dimmer")
+	if err != nil || diskAfter["brightness"] != "64" || diskAfter["state"] != "on" || diskAfter["mode"] != "dimmer" {
+		t.Fatalf("Flush did not commit dimmer state immediately: %v (err=%v)", diskAfter, err)
+	}
+}

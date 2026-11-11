@@ -6,7 +6,6 @@ import (
 	"math"
 	"net"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 
 	"mixpad/internal/configd"
 	"mixpad/internal/coordinator"
+	"mixpad/internal/sysreboot"
 	"mixpad/internal/uid"
 )
 
@@ -334,13 +334,10 @@ func (m *Manager) SendScreenClick(x, y int32) error {
 	return nil
 }
 
-// Reboot executes a graceful system reboot.
+// Reboot commits daemon/filesystem state and executes a graceful system reboot.
 func (m *Manager) Reboot() error {
 	m.o.Log.Printf("notice: system reboot requested via API")
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		_ = exec.Command("reboot").Run()
-	}()
+	sysreboot.Trigger(m.conn, m.o.Log.Printf, nil)
 	return nil
 }
 
@@ -454,6 +451,12 @@ func (m *Manager) ExecuteWSCommand(cmd WSCommand) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "command": cmd.Command}, nil
+
+	case "reboot", "system.reboot":
+		if err := m.Reboot(); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "rebooting": true, "committed": true}, nil
 
 	default:
 		return nil, fmt.Errorf("unknown command %q", cmd.Cmd)

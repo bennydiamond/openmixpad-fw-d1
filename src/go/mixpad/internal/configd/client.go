@@ -2,6 +2,7 @@ package configd
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -43,6 +44,23 @@ func FetchNamespaceConn(conn *dbus.Conn, namespace string) (map[string]string, b
 		return nil, false
 	}
 	return values, true
+}
+
+// FlushConn asks org.mixpad.Config to immediately flush any debounced writes to disk.
+func FlushConn(conn *dbus.Conn) error {
+	if conn == nil {
+		return fmt.Errorf("dbus connection unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var ok bool
+	if err := conn.Object(BusName, Path).CallWithContext(ctx, Iface+".Flush", 0).Store(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("configd flush returned false")
+	}
+	return nil
 }
 
 // WatchNamespace subscribes a client daemon's D-Bus connection to

@@ -65,6 +65,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Drawer / Overlay States
   bool _showSettings = false;
   bool _showNotifications = false;
+  bool _confirmReboot = false;
+  bool _rebooting = false;
 
   // Custom Light / Room Entity Name
   String _entityName = 'Living Room';
@@ -806,7 +808,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
               ),
               GestureDetector(
-                onTap: () => setState(() => _showSettings = false),
+                onTap: () => setState(() {
+                  _showSettings = false;
+                  _confirmReboot = false;
+                }),
                 child: const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 22),
               ),
             ],
@@ -818,9 +823,104 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           const SizedBox(height: 6),
           const Text('Display: 170x320 60Hz', style: TextStyle(color: Colors.white70, fontSize: 12)),
           const Spacer(),
+          if (_rebooting)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 8.0),
+                child: Text(
+                  'Committing & rebooting...',
+                  style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            )
+          else if (_confirmReboot)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Save dimmer state & reboot?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _confirmReboot = false),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          decoration: BoxDecoration(
+                            color: Colors.white12,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'Cancel',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _rebooting = true;
+                            _confirmReboot = false;
+                          });
+                          UiIpcService.instance.sendReboot();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'Reboot',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          else
+            GestureDetector(
+              onTap: () => setState(() => _confirmReboot = true),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0x2EEF4444),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0x88EF4444), width: 1),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: const [
+                    Icon(Icons.restart_alt, color: Color(0xFFFCA5A5), size: 15),
+                    SizedBox(width: 5),
+                    Text(
+                      'Reboot Device',
+                      style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 6),
           Center(
             child: TextButton.icon(
-              onPressed: () => setState(() => _showSettings = false),
+              onPressed: () => setState(() {
+                _showSettings = false;
+                _confirmReboot = false;
+              }),
               icon: const Icon(Icons.close, color: Colors.white70, size: 16),
               label: const Text('Close', style: TextStyle(color: Colors.white70, fontSize: 12)),
             ),

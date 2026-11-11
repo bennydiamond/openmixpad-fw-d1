@@ -6,8 +6,9 @@ import (
 )
 
 type mockDevice struct {
-	mu          sync.Mutex
-	subscribers map[chan device.Event]struct{}
+	mu           sync.Mutex
+	subscribers  map[chan device.Event]struct{}
+	rebootCalled bool
 }
 
 func newMockDevice() *mockDevice {
@@ -154,6 +155,9 @@ func (m *mockDevice) SendScreenClick(x, y int32) error {
 }
 
 func (m *mockDevice) Reboot() error {
+	m.mu.Lock()
+	m.rebootCalled = true
+	m.mu.Unlock()
 	return nil
 }
 

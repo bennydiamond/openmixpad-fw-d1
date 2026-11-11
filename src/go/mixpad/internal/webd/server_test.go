@@ -794,3 +794,37 @@ func TestScreenCommandAndClickEndpoints(t *testing.T) {
 		t.Fatalf("POST /api/screen click failed: %d: %s", rrClick.Code, rrClick.Body.String())
 	}
 }
+
+func TestSystemRebootEndpoint(t *testing.T) {
+	mock := newMockDevice()
+	s := newTestServer(t, Options{Device: mock})
+
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/system/reboot", nil)
+	rrGet := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrGet, reqGet)
+	if rrGet.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/system/reboot = %d want %d", rrGet.Code, http.StatusMethodNotAllowed)
+	}
+
+	reqPost := httptest.NewRequest(http.MethodPost, "/api/system/reboot", strings.NewReader(`{}`))
+	reqPost.Header.Set("Content-Type", "application/json")
+	rrPost := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrPost, reqPost)
+	if rrPost.Code != http.StatusOK {
+		t.Fatalf("POST /api/system/reboot = %d want %d: %s", rrPost.Code, http.StatusOK, rrPost.Body.String())
+	}
+	mock.mu.Lock()
+	called := mock.rebootCalled
+	mock.mu.Unlock()
+	if !called {
+		t.Fatal("expected Device.Reboot() to be invoked")
+	}
+
+	// Ensure Web UI exposes the Reboot button.
+	reqUI := httptest.NewRequest(http.MethodGet, "/", nil)
+	rrUI := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrUI, reqUI)
+	if rrUI.Code != http.StatusOK || !strings.Contains(rrUI.Body.String(), "rebootDevice()") {
+		t.Fatalf("expected index.html to contain rebootDevice() control")
+	}
+}

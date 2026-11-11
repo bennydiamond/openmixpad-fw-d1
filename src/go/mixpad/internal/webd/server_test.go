@@ -89,10 +89,18 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 	if err := os.WriteFile(source, []byte(webDaemon), 0755); err != nil {
 		t.Fatal(err)
 	}
+	scriptSource := filepath.Join(dir, "wifi_failover.sh")
+	failoverScript := "#!/bin/sh\necho 'Usage: /oem/wifi_failover.sh {ap|sta}' >&2\nexit 1\n"
+	if err := os.WriteFile(scriptSource, []byte(failoverScript), 0755); err != nil {
+		t.Fatal(err)
+	}
 	specPath := filepath.Join(dir, "spec.json")
 	specData, _ := json.Marshal(updatepkg.PackageSpec{
 		Version: "web-test-v1",
-		Files:   []updatepkg.SpecFile{{Source: source, Path: "/oem/mixpad_webd", Mode: 0755}},
+		Files: []updatepkg.SpecFile{
+			{Source: source, Path: "/oem/mixpad_webd", Mode: 0755},
+			{Source: scriptSource, Path: "/oem/wifi_failover.sh", Mode: 0755},
+		},
 	})
 	if err := os.WriteFile(specPath, specData, 0600); err != nil {
 		t.Fatal(err)
@@ -169,6 +177,7 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 		t.Fatalf("component package version = %q", componentsResponse.Version)
 	}
 	found := false
+	foundScript := false
 	for _, component := range componentsResponse.Components {
 		if component.Path == "/oem/mixpad_webd" {
 			found = true
@@ -178,9 +187,19 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 				t.Fatalf("unexpected component checksum entry: %+v", component)
 			}
 		}
+		if component.Path == "/oem/wifi_failover.sh" {
+			foundScript = true
+			if component.Status != "verified" || component.Version != "web-test-v1" ||
+				component.VersionSource != "package" || component.VersionError != "" {
+				t.Fatalf("unexpected script component entry: %+v", component)
+			}
+		}
 	}
 	if !found {
 		t.Fatal("web daemon missing from component inventory")
+	}
+	if !foundScript {
+		t.Fatal("shell script component missing from component inventory")
 	}
 	expectedComponents := []string{
 		"/oem/mixpad_dimmer", "/oem/mixpad_thermald", "/oem/mixpad_uid",

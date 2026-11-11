@@ -204,7 +204,8 @@ func componentNameForPath(filePath string) string {
 }
 
 func reportComponentVersion(root, filePath, component string) (string, error) {
-	if filepath.Ext(filePath) == ".so" {
+	switch filepath.Ext(filePath) {
+	case ".so", ".sh":
 		return "", errVersionNotSupported
 	}
 	componentPath := filepath.Join(root, strings.TrimPrefix(filepath.Clean(filePath), string(filepath.Separator)))

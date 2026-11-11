@@ -6,12 +6,14 @@ import (
 	"os"
 	"strings"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/updatepkg"
 )
 
 const defaultPublicKey = "/oem/update-ed25519.pub"
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "mixpad_update:", err)
 		os.Exit(1)
@@ -23,6 +25,41 @@ func run(args []string) error {
 		return usage()
 	}
 	switch args[0] {
+	case "component-version":
+		flags := flag.NewFlagSet("component-version", flag.ContinueOnError)
+		spec := flags.String("spec", "deploy/package.json", "package spec JSON")
+		component := flags.String("component", "", "component name")
+		gitHash := flags.String("git-hash", "", "Git commit hash for component build provenance")
+		dirty := flags.Bool("dirty", false, "mark component versions as built from a dirty working tree")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *component == "" {
+			return fmt.Errorf("provide a component with --component")
+		}
+		version, err := updatepkg.ComponentVersion(*spec, *component,
+			updatepkg.BuildMetadata{GitHash: *gitHash, Dirty: *dirty})
+		if err != nil {
+			return err
+		}
+		fmt.Println(version)
+		return nil
+	case "version":
+		flags := flag.NewFlagSet("version", flag.ContinueOnError)
+		component := flags.String("component", "", "installed component name")
+		root := flags.String("root", "/", "device filesystem root")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *component == "" {
+			return fmt.Errorf("provide a component with --component")
+		}
+		version, err := updatepkg.InstalledComponentVersion(*root, *component)
+		if err != nil {
+			return err
+		}
+		fmt.Println(version)
+		return nil
 	case "keygen":
 		flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
 		privatePath := flags.String("private", "update-ed25519-private.pem", "output private signing key")
@@ -43,6 +80,8 @@ func run(args []string) error {
 		output := flags.String("out", "build/update/mixpad-update.tar.gz", "output archive path")
 		version := flags.String("version", "", "package version (overrides spec)")
 		components := flags.String("components", "", "comma-separated component names (default: all in spec)")
+		gitHash := flags.String("git-hash", "", "Git commit hash for component build provenance")
+		dirty := flags.Bool("dirty", false, "mark component versions as built from a dirty working tree")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -50,7 +89,8 @@ func run(args []string) error {
 		if strings.TrimSpace(*components) != "" {
 			selected = strings.Split(*components, ",")
 		}
-		if err := updatepkg.CreateSelectedPackage(*spec, *key, *output, *version, selected); err != nil {
+		if err := updatepkg.CreateSelectedPackageWithBuildMetadata(*spec, *key, *output, *version, selected,
+			updatepkg.BuildMetadata{GitHash: *gitHash, Dirty: *dirty}); err != nil {
 			return err
 		}
 		if *key == "" {
@@ -114,5 +154,5 @@ func run(args []string) error {
 }
 
 func usage() error {
-	return fmt.Errorf("usage: mixpad_update {keygen|package|apply|install|verify} [options]")
+	return fmt.Errorf("usage: mixpad_update {keygen|package|apply|install|verify|version} [options]")
 }

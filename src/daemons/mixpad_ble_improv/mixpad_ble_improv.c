@@ -16,6 +16,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef MIXPAD_VERSION
+#define MIXPAD_VERSION "dev+unknown"
+#endif
 #include <strings.h>
 #include <unistd.h>
 #include <dirent.h>
@@ -959,6 +963,10 @@ static void on_signal(int sig) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        puts(MIXPAD_VERSION);
+        return 0;
+    }
     memset(&g_daemon, 0, sizeof(g_daemon));
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);

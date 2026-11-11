@@ -3,6 +3,10 @@
 # Invoked at the end of /oem/system_init.sh after all Tier 0-2 failsafes are active.
 # All userland UI processes run inside Tier 4 cgroup bounds (<=50% CPU, memory-capped, OOM +400).
 
+if [ "$1" = "--version" ]; then
+    exec /oem/mixpad_update version --component user_services
+fi
+
 start_user_services() {
     # 1. Native Flutter Touch UI (Direct DRM/GBM Mali EGL on /dev/dri/card0)
     if [ -x /userdata/flutter_gui/mixpad_gui ]; then

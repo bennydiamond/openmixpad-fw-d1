@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/busutil"
 	"mixpad/internal/dimmerd"
 	"mixpad/internal/logx"
@@ -17,6 +18,7 @@ import (
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	dev := flag.String("dev", pl7211.DefaultPort, "PL7211 UART device")
 	gpio := flag.Int("reset-gpio", pl7211.DefaultResetGPIO, "PL7211 reset GPIO number")
 	conf := flag.String("conf", "", "optional standalone config file (default empty: stateless, uses org.mixpad.Config)")

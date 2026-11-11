@@ -10,12 +10,14 @@ import (
 	"os/signal"
 	"syscall"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/busutil"
 	"mixpad/internal/buttond"
 	"mixpad/internal/logx"
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	keyDev := flag.String("key", "/dev/input/event3", "evdev input device path for front button")
 	conf := flag.String("conf", "", "optional standalone config file (default empty: stateless, uses org.mixpad.Config)")
 	lock := flag.String("lock", "/var/run/mixpad_buttond.lock", "single-instance lock file")

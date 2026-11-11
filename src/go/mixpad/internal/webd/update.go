@@ -1,6 +1,7 @@
 package webd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"mixpad/internal/updatepkg"
 )
@@ -33,12 +35,15 @@ var updateComponents = []string{
 }
 
 type updateComponent struct {
-	Name          string `json:"name"`
-	Path          string `json:"path"`
-	Version       string `json:"version"`
-	SHA256        string `json:"sha256,omitempty"`
-	PackageSHA256 string `json:"package_sha256,omitempty"`
-	Status        string `json:"status"`
+	Name           string `json:"name"`
+	Path           string `json:"path"`
+	Version        string `json:"version"`
+	PackageVersion string `json:"package_version,omitempty"`
+	VersionSource  string `json:"version_source,omitempty"`
+	VersionError   string `json:"version_error,omitempty"`
+	SHA256         string `json:"sha256,omitempty"`
+	PackageSHA256  string `json:"package_sha256,omitempty"`
+	Status         string `json:"status"`
 }
 
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
@@ -96,17 +101,21 @@ func (s *Server) handleUpdateComponents(w http.ResponseWriter, r *http.Request) 
 	components := make([]updateComponent, 0, len(updateComponents))
 	for _, filePath := range updateComponents {
 		component := updateComponent{
-			Name:    filepath.Base(filePath),
-			Path:    filePath,
-			Version: "Unknown",
+			Name: filepath.Base(filePath),
+			Path: filePath,
 		}
 		if expected, ok := managed[filePath]; ok {
 			component.PackageSHA256 = expected.SHA256
 			if expected.Version != "" {
-				component.Version = expected.Version
+				component.PackageVersion = expected.Version
 			} else {
-				component.Version = version
+				component.PackageVersion = version
 			}
+		}
+		component.Version = component.PackageVersion
+		componentName := componentNameForPath(filePath)
+		if expected, ok := managed[filePath]; ok && expected.Component != "" {
+			componentName = expected.Component
 		}
 		checksum, err := updatepkg.FileSHA256(s.o.UpdateRoot, filePath)
 		switch {
@@ -126,12 +135,58 @@ func (s *Server) handleUpdateComponents(w http.ResponseWriter, r *http.Request) 
 				component.Status = "modified"
 			}
 		}
+		if component.Status != "missing" {
+			if reported, reportErr := reportComponentVersion(s.o.UpdateRoot, filePath, componentName); reportErr == nil {
+				component.Version = reported
+				component.VersionSource = "component"
+			} else if !errors.Is(reportErr, errVersionNotSupported) {
+				component.VersionSource = "package"
+				component.VersionError = reportErr.Error()
+			} else if component.Version != "" {
+				component.VersionSource = "package"
+			}
+		}
 		components = append(components, component)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":    version,
 		"components": components,
 	})
+}
+
+var errVersionNotSupported = errors.New("component does not expose a version command")
+
+func componentNameForPath(filePath string) string {
+	switch filePath {
+	case "/oem/user_services.sh":
+		return "user_services"
+	case "/userdata/flutter_gui/bundle/lib/libapp.so":
+		return "mixpad_flutter_gui"
+	default:
+		return strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	}
+}
+
+func reportComponentVersion(root, filePath, component string) (string, error) {
+	if filepath.Ext(filePath) == ".so" {
+		return "", errVersionNotSupported
+	}
+	componentPath := filepath.Join(root, strings.TrimPrefix(filepath.Clean(filePath), string(filepath.Separator)))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, componentPath, "--version").CombinedOutput()
+	if err != nil {
+		detail := strings.TrimSpace(string(output))
+		if detail != "" {
+			return "", fmt.Errorf("%s --version: %w: %s", component, err, detail)
+		}
+		return "", fmt.Errorf("%s --version: %w", component, err)
+	}
+	version := strings.TrimSpace(string(output))
+	if version == "" || strings.ContainsAny(version, "\r\n") {
+		return "", fmt.Errorf("%s --version returned an invalid version", component)
+	}
+	return version, nil
 }
 
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {

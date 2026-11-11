@@ -36,6 +36,10 @@
 #include <signal.h>
 #include <stdint.h>
 
+#ifndef MIXPAD_VERSION
+#define MIXPAD_VERSION "dev+unknown"
+#endif
+
 #define MAX_INPUT_DEVICES       16
 #define RAPID_PRESS_TARGET      7
 #define RAPID_PRESS_GAP_MS      1200   /* Max 1.2s between rapid presses */
@@ -112,6 +116,10 @@ static int is_button_device(int fd, char *name_buf, size_t name_len) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        puts(MIXPAD_VERSION);
+        return 0;
+    }
     int daemon_mode = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-d") == 0 || strcmp(argv[i], "--daemon") == 0) {

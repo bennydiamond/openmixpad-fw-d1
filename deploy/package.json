@@ -1,21 +1,22 @@
 {
   "version": "dev",
+  "rollback_budget_bytes": 38797312,
   "files": [
-    { "source": "build/arm64/mixpad_update", "path": "/oem/mixpad_update", "mode": 493, "component": "mixpad_update" },
-    { "source": "build/arm64/mixpad_configd", "path": "/oem/mixpad_configd", "mode": 493, "component": "mixpad_configd" },
-    { "source": "build/arm64/mixpad_dimmerd", "path": "/oem/mixpad_dimmerd", "mode": 493, "component": "mixpad_dimmerd" },
-    { "source": "build/arm64/mixpad_buttond", "path": "/oem/mixpad_buttond", "mode": 493, "component": "mixpad_buttond" },
-    { "source": "build/arm64/mixpad_dimmer_coordinator", "path": "/oem/mixpad_dimmer_coordinator", "mode": 493, "component": "mixpad_dimmer_coordinator" },
-    { "source": "build/arm64/mixpad_energyd", "path": "/oem/mixpad_energyd", "mode": 493, "component": "mixpad_energyd" },
-    { "source": "build/arm64/mixpad_webd", "path": "/oem/mixpad_webd", "mode": 493, "component": "mixpad_webd" },
-    { "source": "build/arm64/mixpad_dimmer", "path": "/oem/mixpad_dimmer", "mode": 493, "component": "mixpad_dimmer" },
-    { "source": "build/arm64/mixpad_thermald", "path": "/oem/mixpad_thermald", "mode": 493, "component": "mixpad_thermald" },
-    { "source": "build/arm64/mixpad_uid", "path": "/oem/mixpad_uid", "mode": 493, "component": "mixpad_uid" },
-    { "source": "src/daemons/mixpad_ble_improv/mixpad_ble_improv", "path": "/oem/mixpad_ble_improv", "mode": 493, "component": "mixpad_ble_improv" },
-    { "source": "src/daemons/mixpad_btn_daemon/mixpad_btn_daemon", "path": "/oem/mixpad_btn_daemon", "mode": 493, "component": "mixpad_btn_daemon" },
-    { "source": "src/daemons/mixpad_portal/mixpad_portal", "path": "/oem/mixpad_portal", "mode": 493, "component": "mixpad_portal" },
-    { "source": "services/user_services.sh", "path": "/oem/user_services.sh", "mode": 493, "component": "user_services" },
-    { "source": "build/update/mixpad_flutter_gui_libapp.so", "path": "/userdata/flutter_gui/bundle/lib/libapp.so", "mode": 420, "component": "mixpad_flutter_gui" }
+    { "source": "build/arm64/mixpad_update", "path": "/oem/mixpad_update", "mode": 493, "component": "mixpad_update", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_configd", "path": "/oem/mixpad_configd", "mode": 493, "component": "mixpad_configd", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_dimmerd", "path": "/oem/mixpad_dimmerd", "mode": 493, "component": "mixpad_dimmerd", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_buttond", "path": "/oem/mixpad_buttond", "mode": 493, "component": "mixpad_buttond", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_dimmer_coordinator", "path": "/oem/mixpad_dimmer_coordinator", "mode": 493, "component": "mixpad_dimmer_coordinator", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_energyd", "path": "/oem/mixpad_energyd", "mode": 493, "component": "mixpad_energyd", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_webd", "path": "/oem/mixpad_webd", "mode": 493, "component": "mixpad_webd", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_dimmer", "path": "/oem/mixpad_dimmer", "mode": 493, "component": "mixpad_dimmer", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_thermald", "path": "/oem/mixpad_thermald", "mode": 493, "component": "mixpad_thermald", "version": "0.1.0" },
+    { "source": "build/arm64/mixpad_uid", "path": "/oem/mixpad_uid", "mode": 493, "component": "mixpad_uid", "version": "0.1.0" },
+    { "source": "src/daemons/mixpad_ble_improv/mixpad_ble_improv", "path": "/oem/mixpad_ble_improv", "mode": 493, "component": "mixpad_ble_improv", "version": "0.1.0" },
+    { "source": "src/daemons/mixpad_btn_daemon/mixpad_btn_daemon", "path": "/oem/mixpad_btn_daemon", "mode": 493, "component": "mixpad_btn_daemon", "version": "0.1.0" },
+    { "source": "src/daemons/mixpad_portal/mixpad_portal", "path": "/oem/mixpad_portal", "mode": 493, "component": "mixpad_portal", "version": "0.1.0" },
+    { "source": "services/user_services.sh", "path": "/oem/user_services.sh", "mode": 493, "component": "user_services", "version": "0.1.0" },
+    { "source": "build/update/mixpad_flutter_gui_libapp.so", "path": "/userdata/flutter_gui/bundle/lib/libapp.so", "mode": 420, "component": "mixpad_flutter_gui", "version": "0.1.0" }
   ],
   "restart": ["system"]
 }

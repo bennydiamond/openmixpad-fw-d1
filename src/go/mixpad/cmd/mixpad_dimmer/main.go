@@ -14,10 +14,12 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/pl7211"
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	portFlag := flag.String("port", pl7211.DefaultPort, "UART device path (direct mode)")
 	gpioFlag := flag.Int("reset-gpio", pl7211.DefaultResetGPIO, "PL7211 reset GPIO number")
 	directFlag := flag.Bool("direct", false, "force direct UART access instead of D-Bus")

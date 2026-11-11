@@ -10,12 +10,14 @@ import (
 	"os/signal"
 	"syscall"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/busutil"
 	"mixpad/internal/configd"
 	"mixpad/internal/logx"
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	confDir := flag.String("dir", "/userdata/cfg", "persistent config directory")
 	lock := flag.String("lock", "/var/run/mixpad_configd.lock", "single-instance lock file")
 	bus := flag.String("bus", "system", "D-Bus to use: system|session")

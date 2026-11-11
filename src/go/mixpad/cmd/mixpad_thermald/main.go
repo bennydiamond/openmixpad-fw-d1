@@ -10,11 +10,13 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/logx"
 	"mixpad/internal/thermald"
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	targetTemp := flag.Float64("target", 65.0, "Thermal target ceiling in Celsius (default 65.0)")
 	pollInterval := flag.Duration("poll", 1*time.Second, "Temperature polling resolution")
 	heartbeatSec := flag.Int("heartbeat", 60, "Syslog heartbeat interval in seconds")

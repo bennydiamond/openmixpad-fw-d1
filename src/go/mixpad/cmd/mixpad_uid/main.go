@@ -10,12 +10,14 @@ import (
 	"os/signal"
 	"syscall"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/busutil"
 	"mixpad/internal/logx"
 	"mixpad/internal/uid"
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	tcpAddr := flag.String("tcp", ":9090", "TCP remote control listen address (e.g. :9090)")
 	unixSock := flag.String("socket", uid.UnixSocket, "Unix domain socket path for Flutter UI IPC")
 	bus := flag.String("bus", "system", "D-Bus bus to use: system|session")
@@ -56,4 +58,3 @@ func main() {
 	d.Run(ctx)
 	fmt.Fprintln(os.Stderr, "mixpad_uid: stopped")
 }
-

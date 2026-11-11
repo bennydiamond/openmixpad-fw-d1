@@ -8,12 +8,14 @@ import (
 	"os/signal"
 	"syscall"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/busutil"
 	"mixpad/internal/coordinator"
 	"mixpad/internal/logx"
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	conf := flag.String("conf", "", "optional standalone config file (default empty: stateless, uses org.mixpad.Config)")
 	lock := flag.String("lock", "/var/run/mixpad_dimmer_coordinator.lock", "single-instance lock file")
 	bus := flag.String("bus", "system", "D-Bus to use: system|session")

@@ -20,22 +20,27 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
 const (
-	maxPackageSize = 512 << 20
-	maxFiles       = 4096
-	maxManifest    = 1 << 20
-	installedState = "/userdata/update-manifest.json"
+	maxPackageSize     = 512 << 20
+	maxFiles           = 4096
+	maxManifest        = 1 << 20
+	maxRollbackBytes   = 37 << 20
+	rollbackSlackBytes = 1 << 20
+	installedState     = "/userdata/update-manifest.json"
 )
 
 type Manifest struct {
-	Version       string      `json:"version"`
-	PackageSHA256 string      `json:"package_sha256,omitempty"`
-	Files         []FileEntry `json:"files"`
-	Restart       []string    `json:"restart,omitempty"`
+	Version             string      `json:"version"`
+	PackageSHA256       string      `json:"package_sha256,omitempty"`
+	RollbackBudgetBytes int64       `json:"rollback_budget_bytes,omitempty"`
+	Files               []FileEntry `json:"files"`
+	Restart             []string    `json:"restart,omitempty"`
 }
 
 type FileEntry struct {
@@ -47,9 +52,10 @@ type FileEntry struct {
 }
 
 type PackageSpec struct {
-	Version string     `json:"version"`
-	Files   []SpecFile `json:"files"`
-	Restart []string   `json:"restart,omitempty"`
+	Version             string     `json:"version"`
+	RollbackBudgetBytes int64      `json:"rollback_budget_bytes,omitempty"`
+	Files               []SpecFile `json:"files"`
+	Restart             []string   `json:"restart,omitempty"`
 }
 
 type SpecFile struct {
@@ -57,6 +63,7 @@ type SpecFile struct {
 	Path      string `json:"path"`
 	Mode      uint32 `json:"mode"`
 	Component string `json:"component,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 type ReleaseMetadata struct {
@@ -75,6 +82,7 @@ type releasePayload struct {
 type ApplyOptions struct {
 	PublicKeyPath string
 	Root          string
+	Stop          func([]string) error
 	Restart       func([]string) error
 }
 
@@ -109,6 +117,10 @@ func CreatePackage(specPath, privateKeyPath, outputPath, version string) error {
 }
 
 func CreateSelectedPackage(specPath, privateKeyPath, outputPath, version string, selected []string) error {
+	return CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath, version, selected, BuildMetadata{})
+}
+
+func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath, version string, selected []string, build BuildMetadata) error {
 	specData, err := os.ReadFile(specPath)
 	if err != nil {
 		return fmt.Errorf("read package spec: %w", err)
@@ -119,6 +131,12 @@ func CreateSelectedPackage(specPath, privateKeyPath, outputPath, version string,
 	}
 	if version != "" {
 		spec.Version = version
+	}
+	if spec.RollbackBudgetBytes == 0 {
+		spec.RollbackBudgetBytes = maxRollbackBytes
+	}
+	if spec.RollbackBudgetBytes < 0 || spec.RollbackBudgetBytes > maxRollbackBytes {
+		return fmt.Errorf("rollback budget must be between 1 and %d bytes", maxRollbackBytes)
 	}
 	if len(selected) != 0 {
 		selectedSet := make(map[string]bool, len(selected))
@@ -148,7 +166,10 @@ func CreateSelectedPackage(specPath, privateKeyPath, outputPath, version string,
 		}
 		spec.Files = files
 	}
-	manifest := Manifest{Version: spec.Version, Restart: spec.Restart}
+	manifest := Manifest{
+		Version:  spec.Version,
+		Restart: spec.Restart,
+	}
 	if err := validateManifestHeader(manifest); err != nil {
 		return err
 	}
@@ -160,6 +181,7 @@ func CreateSelectedPackage(specPath, privateKeyPath, outputPath, version string,
 	sourceSizes := make([]int64, 0, len(spec.Files))
 	seen := make(map[string]bool, len(spec.Files))
 	var total int64
+	var rollbackPayloadBytes int64
 	for _, file := range spec.Files {
 		if err := validateTargetPath(file.Path); err != nil {
 			return err
@@ -174,12 +196,31 @@ func CreateSelectedPackage(specPath, privateKeyPath, outputPath, version string,
 		if file.Source == "" || file.Mode > 0777 {
 			return fmt.Errorf("invalid source or mode for %q", file.Path)
 		}
+		componentVersion := spec.Version
+		if file.Version != "" || build.GitHash != "" {
+			componentBaseVersion := file.Version
+			if componentBaseVersion == "" {
+				componentBaseVersion = spec.Version
+			}
+			componentVersion, err = FormatComponentVersion(componentBaseVersion, build)
+			if err != nil {
+				return fmt.Errorf("component %q: %w", file.Component, err)
+			}
+		}
 		info, err := os.Stat(file.Source)
 		if err != nil {
 			return fmt.Errorf("stat source %q: %w", file.Source, err)
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("source %q is not a regular file", file.Source)
+		}
+		if isCriticalUpdateFile(FileEntry{Component: file.Component}) {
+			rollbackPayloadBytes += info.Size()
+			required := rollbackPayloadBytes + maxManifest
+			if required > spec.RollbackBudgetBytes {
+				return fmt.Errorf("critical rollback payloads require at least %d bytes including manifest allowance, exceeding /orb_data budget %d bytes",
+					required, spec.RollbackBudgetBytes)
+			}
 		}
 		total += info.Size()
 		if total > maxPackageSize {
@@ -194,7 +235,7 @@ func CreateSelectedPackage(specPath, privateKeyPath, outputPath, version string,
 			Mode:      file.Mode,
 			SHA256:    hash,
 			Component: file.Component,
-			Version:   spec.Version,
+			Version:   componentVersion,
 		})
 		sources = append(sources, file.Source)
 		sourceHashes = append(sourceHashes, hash)
@@ -365,27 +406,49 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 			}
 		}()
 	}
-	installed, err := installFiles(root, installManifest, installStaged)
+	backupDir, err := prepareCriticalBackups(root, installManifest)
 	if err != nil {
-		return err
+		return fmt.Errorf("prepare critical component backups: %w", err)
 	}
+	stop := opts.Stop
+	if stop == nil {
+		stop = StopServices
+	}
+	if root == "/" {
+		if err := stop(manifest.Restart); err != nil {
+			_ = removeBackupDirectory(backupDir)
+			return errors.Join(fmt.Errorf("stop services before update: %w", err), restartServices(opts, manifest.Restart))
+		}
+	}
+	installed, err := installFiles(root, backupDir, installManifest, installStaged)
+	if err != nil {
+		rollbackErr := rollbackCritical(installed)
+		if rollbackErr == nil {
+			rollbackErr = removeBackupDirectory(backupDir)
+		}
+		return errors.Join(fmt.Errorf("install update package; non-critical partial changes may remain: %w", err),
+			rollbackErr, restartServices(opts, manifest.Restart))
+	}
+	if err := restartServices(opts, manifest.Restart); err != nil {
+		rollbackErr := rollbackCritical(installed)
+		if rollbackErr == nil {
+			rollbackErr = removeBackupDirectory(backupDir)
+		}
+		restartErr := restartServices(opts, manifest.Restart)
+		return errors.Join(fmt.Errorf("restart services after update: %w", err), rollbackErr, restartErr)
+	}
+	if err := removeBackupDirectory(backupDir); err != nil {
+		return fmt.Errorf("update installed, but remove critical rollback copies: %w", err)
+	}
+	return nil
+}
+
+func restartServices(opts ApplyOptions, services []string) error {
 	restart := opts.Restart
 	if restart == nil {
 		restart = RestartServices
 	}
-	if err := restart(manifest.Restart); err != nil {
-		rollbackErr := rollback(installed)
-		restartErr := restart(manifest.Restart)
-		return errors.Join(fmt.Errorf("restart services after update: %w", err), rollbackErr, restartErr)
-	}
-	for _, item := range installed {
-		if item.backup != "" {
-			if err := os.Remove(item.backup); err != nil {
-				return fmt.Errorf("update installed, but could not remove backup %q: %w", item.backup, err)
-			}
-		}
-	}
-	return nil
+	return restart(services)
 }
 
 func prepareOEMMount(root string, manifest Manifest) (func() error, error) {
@@ -775,94 +838,297 @@ func (r *limitedReader) Read(p []byte) (int, error) {
 type installedFile struct {
 	target      string
 	backup      string
+	backupMode  os.FileMode
 	hadOriginal bool
+	critical    bool
 }
 
-func installFiles(root string, manifest Manifest, staged []string) ([]installedFile, error) {
+func isCriticalUpdateFile(file FileEntry) bool {
+	if file.Path == installedState {
+		return true
+	}
+	switch file.Component {
+	case "mixpad_update", "mixpad_webd", "mixpad_configd":
+		return true
+	default:
+		return false
+	}
+}
+
+func prepareCriticalBackups(root string, manifest Manifest) (string, error) {
+	budget := manifest.RollbackBudgetBytes
+	if budget == 0 {
+		budget = maxRollbackBytes
+	}
+	if budget < 0 || budget > maxRollbackBytes {
+		return "", fmt.Errorf("package rollback budget %d exceeds supported maximum %d", budget, maxRollbackBytes)
+	}
+	needsBackup := false
+	var requiredBytes int64
+	for _, entry := range manifest.Files {
+		if !isCriticalUpdateFile(entry) {
+			continue
+		}
+		target, err := safeTarget(root, entry.Path)
+		if err != nil {
+			return "", fmt.Errorf("resolve critical destination %q: %w", entry.Path, err)
+		}
+		info, err := os.Lstat(target)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("inspect critical destination %q: %w", entry.Path, err)
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("critical destination %q is not a regular file", entry.Path)
+		}
+		needsBackup = true
+		requiredBytes += info.Size()
+		if requiredBytes+rollbackSlackBytes > budget {
+			return "", fmt.Errorf("critical rollback copies require %d bytes plus %d bytes slack, exceeding /orb_data budget %d bytes",
+				requiredBytes, rollbackSlackBytes, budget)
+		}
+	}
+	if !needsBackup {
+		return "", nil
+	}
+	orbData := "/orb_data"
+	if root != "/" {
+		orbData = filepath.Join(root, "orb_data")
+	}
+	info, err := os.Lstat(orbData)
+	if err != nil {
+		return "", fmt.Errorf("inspect /orb_data rollback filesystem: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("/orb_data rollback path is not a real directory")
+	}
+	var filesystem syscall.Statfs_t
+	if err := syscall.Statfs(orbData, &filesystem); err != nil {
+		return "", fmt.Errorf("inspect /orb_data free space: %w", err)
+	}
+	available := int64(filesystem.Bavail) * int64(filesystem.Bsize)
+	if available < requiredBytes+rollbackSlackBytes {
+		return "", fmt.Errorf("/orb_data has %d bytes available; critical rollback needs %d bytes plus %d bytes slack",
+			available, requiredBytes, rollbackSlackBytes)
+	}
+	backupDir, err := os.MkdirTemp(orbData, ".mixpad-update-rollback-")
+	if err != nil {
+		return "", fmt.Errorf("create rollback directory in /orb_data: %w", err)
+	}
+	return backupDir, nil
+}
+
+func installFiles(root, backupDir string, manifest Manifest, staged []string) ([]installedFile, error) {
 	installed := make([]installedFile, 0, len(staged))
 	for i, entry := range manifest.Files {
 		target, err := safeTarget(root, entry.Path)
 		if err != nil {
-			return installed, errors.Join(fmt.Errorf("resolve destination %q: %w", entry.Path, err), rollback(installed))
+			return installed, fmt.Errorf("resolve destination %q: %w", entry.Path, err)
 		}
 		dir := filepath.Dir(target)
 		if err := mkdirSafe(root, filepath.Dir(entry.Path)); err != nil {
-			return installed, errors.Join(fmt.Errorf("create destination directory for %q: %w", entry.Path, err), rollback(installed))
+			return installed, fmt.Errorf("create destination directory for %q: %w", entry.Path, err)
 		}
-		temp, err := os.CreateTemp(dir, ".mixpad-update-stage-")
-		if err != nil {
-			return installed, errors.Join(fmt.Errorf("stage destination %q: %w", entry.Path, err), rollback(installed))
-		}
-		copyFile, copyErr := os.Open(staged[i])
-		if copyErr == nil {
-			_, copyErr = io.Copy(temp, copyFile)
-			copyErr = errors.Join(copyErr, copyFile.Close())
-		}
-		if copyErr == nil {
-			copyErr = temp.Chmod(os.FileMode(entry.Mode))
-		}
-		if copyErr == nil {
-			copyErr = temp.Sync()
-		}
-		tempPath := temp.Name()
-		copyErr = errors.Join(copyErr, temp.Close())
-		if copyErr != nil {
-			_ = os.Remove(tempPath)
-			return installed, errors.Join(fmt.Errorf("prepare destination %q: %w", entry.Path, copyErr), rollback(installed))
-		}
-		item := installedFile{target: target}
+		item := installedFile{target: target, critical: isCriticalUpdateFile(entry)}
 		info, err := os.Lstat(target)
 		if err == nil {
 			if !info.Mode().IsRegular() {
-				_ = os.Remove(tempPath)
-				return installed, errors.Join(fmt.Errorf("destination %q is not a regular file", entry.Path), rollback(installed))
+				return installed, fmt.Errorf("destination %q is not a regular file", entry.Path)
 			}
-			backupFile, err := os.CreateTemp(dir, ".mixpad-update-backup-")
-			if err != nil {
-				_ = os.Remove(tempPath)
-				return installed, errors.Join(fmt.Errorf("prepare backup for %q: %w", entry.Path, err), rollback(installed))
+			if item.critical {
+				if backupDir == "" {
+					return installed, fmt.Errorf("rollback directory is unavailable for critical component %q", entry.Component)
+				}
+				item.backup, err = copyFileToTemp(target, backupDir, "critical-", info.Mode().Perm())
+				if err != nil {
+					return installed, fmt.Errorf("back up critical component %q to /orb_data: %w", entry.Component, err)
+				}
+				item.backupMode = info.Mode().Perm()
+				item.hadOriginal = true
 			}
-			item.backup = backupFile.Name()
-			if err := errors.Join(backupFile.Close(), os.Remove(item.backup)); err != nil {
-				_ = os.Remove(tempPath)
-				return installed, errors.Join(fmt.Errorf("prepare backup for %q: %w", entry.Path, err), rollback(installed))
+			if err := os.Remove(target); err != nil {
+				if item.backup != "" {
+					_ = os.Remove(item.backup)
+				}
+				return installed, fmt.Errorf("remove existing destination %q to free space: %w", entry.Path, err)
 			}
-			if err := os.Rename(target, item.backup); err != nil {
-				_ = os.Remove(tempPath)
-				return installed, errors.Join(fmt.Errorf("back up %q: %w", entry.Path, err), rollback(installed))
-			}
-			item.hadOriginal = true
 		} else if !errors.Is(err, os.ErrNotExist) {
-			_ = os.Remove(tempPath)
-			return installed, errors.Join(fmt.Errorf("inspect destination %q: %w", entry.Path, err), rollback(installed))
+			return installed, fmt.Errorf("inspect destination %q: %w", entry.Path, err)
+		}
+		if item.critical {
+			installed = append(installed, item)
+		}
+
+		tempPath, err := copyFileToTemp(staged[i], dir, ".mixpad-update-stage-", os.FileMode(entry.Mode))
+		if err != nil {
+			return installed, fmt.Errorf("prepare destination %q after removing its prior file: %w", entry.Path, err)
 		}
 		if err := os.Rename(tempPath, target); err != nil {
-			if item.hadOriginal {
-				_ = os.Rename(item.backup, target)
-			}
 			_ = os.Remove(tempPath)
-			return installed, errors.Join(fmt.Errorf("install %q: %w", entry.Path, err), rollback(installed))
+			return installed, fmt.Errorf("install %q: %w", entry.Path, err)
 		}
-		installed = append(installed, item)
 	}
 	return installed, nil
 }
 
-func rollback(installed []installedFile) error {
+func copyFileToTemp(source, directory, pattern string, mode os.FileMode) (string, error) {
+	temp, err := os.CreateTemp(directory, pattern)
+	if err != nil {
+		return "", err
+	}
+	tempPath := temp.Name()
+	src, err := os.Open(source)
+	if err == nil {
+		_, err = io.Copy(temp, src)
+		err = errors.Join(err, src.Close())
+	}
+	if err == nil {
+		err = temp.Chmod(mode)
+	}
+	if err == nil {
+		err = temp.Sync()
+	}
+	err = errors.Join(err, temp.Close())
+	if err != nil {
+		_ = os.Remove(tempPath)
+		return "", err
+	}
+	return tempPath, nil
+}
+
+func rollbackCritical(installed []installedFile) error {
 	var errs []error
 	for i := len(installed) - 1; i >= 0; i-- {
 		item := installed[i]
+		if !item.critical {
+			continue
+		}
 		if err := os.Remove(item.target); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, fmt.Errorf("remove updated file %q: %w", item.target, err))
+			errs = append(errs, fmt.Errorf("remove updated critical component %q: %w", item.target, err))
 			continue
 		}
 		if item.hadOriginal {
-			if err := os.Rename(item.backup, item.target); err != nil {
-				errs = append(errs, fmt.Errorf("restore backup %q: %w", item.target, err))
+			tempPath, err := copyFileToTemp(item.backup, filepath.Dir(item.target), ".mixpad-update-restore-", item.backupMode)
+			if err == nil {
+				err = os.Rename(tempPath, item.target)
+			}
+			if err != nil {
+				if tempPath != "" {
+					_ = os.Remove(tempPath)
+				}
+				errs = append(errs, fmt.Errorf("restore critical component %q: %w", item.target, err))
 			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func removeBackupDirectory(backupDir string) error {
+	if backupDir == "" {
+		return nil
+	}
+	if err := os.RemoveAll(backupDir); err != nil {
+		return fmt.Errorf("remove rollback directory %q: %w", backupDir, err)
+	}
+	return nil
+}
+
+func StopServices(services []string) error {
+	for _, service := range services {
+		var script string
+		switch service {
+		case "system":
+			script = "/oem/system_init.sh"
+		case "user":
+			script = "/oem/user_services.sh"
+		default:
+			return fmt.Errorf("unsupported stop target %q", service)
+		}
+		if err := exec.Command(script, "stop").Run(); err != nil {
+			return fmt.Errorf("stop %s services: %w", service, err)
+		}
+	}
+	if err := stopManagedProcesses(); err != nil {
+		return fmt.Errorf("stop managed component processes: %w", err)
+	}
+	return nil
+}
+
+func stopManagedProcesses() error {
+	names := make(map[string]bool)
+	for _, name := range []string{
+		"mixpad_configd", "mixpad_dimmerd", "mixpad_buttond",
+		"mixpad_dimmer_coordinator", "mixpad_energyd", "mixpad_webd",
+		"mixpad_dimmer", "mixpad_thermald", "mixpad_uid",
+		"mixpad_ble_improv", "mixpad_btn_daemon", "mixpad_portal",
+		"mixpad_gui", "thermal_supervisor.sh",
+	} {
+		if len(name) > 15 {
+			name = name[:15]
+		}
+		names[name] = true
+	}
+	pids, err := managedProcessIDs(names)
+	if err != nil {
+		return err
+	}
+	for _, pid := range pids {
+		if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return fmt.Errorf("terminate PID %d: %w", pid, err)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		pids, err = managedProcessIDs(names)
+		if err != nil {
+			return err
+		}
+		if len(pids) == 0 {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, pid := range pids {
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return fmt.Errorf("force terminate PID %d: %w", pid, err)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	pids, err = managedProcessIDs(names)
+	if err != nil {
+		return err
+	}
+	if len(pids) != 0 {
+		return fmt.Errorf("managed processes remain after termination: %v", pids)
+	}
+	return nil
+}
+
+func managedProcessIDs(names map[string]bool) ([]int, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, fmt.Errorf("read process table: %w", err)
+	}
+	var pids []int
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		command, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm"))
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+				continue
+			}
+			return nil, fmt.Errorf("read process %d name: %w", pid, err)
+		}
+		if names[strings.TrimSpace(string(command))] {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
 }
 
 func RestartServices(services []string) error {
@@ -887,6 +1153,9 @@ func RestartServices(services []string) error {
 func validateManifestHeader(manifest Manifest) error {
 	if strings.TrimSpace(manifest.Version) == "" || len(manifest.Version) > 128 {
 		return errors.New("package version must be between 1 and 128 characters")
+	}
+	if manifest.RollbackBudgetBytes < 0 || manifest.RollbackBudgetBytes > maxRollbackBytes {
+		return fmt.Errorf("rollback budget must not exceed %d bytes", maxRollbackBytes)
 	}
 	for _, service := range manifest.Restart {
 		if service != "system" && service != "user" {

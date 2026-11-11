@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/logx"
 	"mixpad/internal/webd"
 )
@@ -28,6 +29,7 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 }
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	var (
 		bus        = flag.String("bus", "system", "D-Bus to connect to: system|session|<address>")
 		addr       = flag.String("addr", ":8080", "Primary HTTP listen address")

@@ -67,7 +67,8 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := filepath.Join(dir, "mixpad_webd")
-	if err := os.WriteFile(source, []byte("new web daemon"), 0755); err != nil {
+	webDaemon := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 0.1.0+g123456789abc; exit 0; fi\nexit 0\n"
+	if err := os.WriteFile(source, []byte(webDaemon), 0755); err != nil {
 		t.Fatal(err)
 	}
 	specPath := filepath.Join(dir, "spec.json")
@@ -84,6 +85,9 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 	}
 	root := filepath.Join(dir, "device")
 	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "orb_data"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	s := newTestServer(t, Options{UpdateKeyPath: publicPath, UpdateRoot: root})
@@ -128,7 +132,7 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 		t.Fatalf("install failed: %d %s", installRR.Code, installRR.Body.String())
 	}
 	installed, err := os.ReadFile(filepath.Join(root, "oem", "mixpad_webd"))
-	if err != nil || string(installed) != "new web daemon" {
+	if err != nil || string(installed) != webDaemon {
 		t.Fatalf("installed file = %q, err=%v", installed, err)
 	}
 
@@ -152,7 +156,9 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 	for _, component := range componentsResponse.Components {
 		if component.Path == "/oem/mixpad_webd" {
 			found = true
-			if component.Status != "verified" || component.SHA256 == "" || component.PackageSHA256 != component.SHA256 {
+			if component.Status != "verified" || component.SHA256 == "" || component.PackageSHA256 != component.SHA256 ||
+				component.Version != "0.1.0+g123456789abc" || component.PackageVersion != "web-test-v1" ||
+				component.VersionSource != "component" {
 				t.Fatalf("unexpected component checksum entry: %+v", component)
 			}
 		}
@@ -195,6 +201,9 @@ func TestUpdateURLCheckThenExplicitInstall(t *testing.T) {
 	}
 	root := filepath.Join(dir, "device")
 	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "orb_data"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	oldSource := filepath.Join(dir, "old-mixpad_webd")

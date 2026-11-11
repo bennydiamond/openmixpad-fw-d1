@@ -9,12 +9,14 @@ import (
 	"os/signal"
 	"syscall"
 
+	"mixpad/internal/buildinfo"
 	"mixpad/internal/busutil"
 	"mixpad/internal/energyd"
 	"mixpad/internal/logx"
 )
 
 func main() {
+	buildinfo.ExitIfVersionRequested()
 	storePath := flag.String("store", energyd.DefaultStorePath, "path to energy JSON store")
 	lock := flag.String("lock", "/var/run/mixpad_energyd.lock", "single-instance lock file")
 	bus := flag.String("bus", "system", "D-Bus to use: system|session")
@@ -54,4 +56,3 @@ func main() {
 	svc.Run(ctx)
 	d.Shutdown()
 }
-

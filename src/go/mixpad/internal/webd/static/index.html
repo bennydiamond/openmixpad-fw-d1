@@ -1886,7 +1886,7 @@
       <div class="metric-box" style="margin-bottom:16px;">
         <div class="metric-label">Installed Package Version</div>
         <div class="metric-value" id="updateCurrentVersion">Checking...</div>
-        <div class="metric-sub">Each component shows the version from the package that last updated it; SHA-256 verifies its current file.</div>
+        <div class="metric-sub">Each component reports its own version when supported; SHA-256 verifies its current file.</div>
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
@@ -1920,14 +1920,14 @@
         <div class="card-header" style="margin-bottom:8px;">
           <div>
             <div class="card-title">Installed Components</div>
-            <div class="card-subtitle">Checksums are read from the current device files. “Modified” means the current file differs from its recorded package hash.</div>
+            <div class="card-subtitle">Versions are reported by components when supported; the package version is shown separately. “Modified” means the current file differs from its recorded package hash.</div>
           </div>
           <button class="btn btn-secondary" onclick="loadUpdateComponents()">Refresh</button>
         </div>
         <div class="component-table-wrap">
           <table class="component-table">
-            <thead><tr><th>Component</th><th>Version</th><th>SHA-256 (device)</th><th>Package check</th></tr></thead>
-            <tbody id="updateComponentsBody"><tr><td colspan="4">Loading component inventory...</td></tr></tbody>
+            <thead><tr><th>Component</th><th>Version</th><th>Package version</th><th>SHA-256 (device)</th><th>Package check</th></tr></thead>
+            <tbody id="updateComponentsBody"><tr><td colspan="5">Loading component inventory...</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -2608,7 +2608,8 @@
       body.innerHTML = (data.components || []).map(component => `
         <tr>
           <td><strong>${escapeHtml(component.name)}</strong><br><code>${escapeHtml(component.path)}</code></td>
-          <td>${escapeHtml(component.version)}</td>
+          <td>${escapeHtml(component.version || 'Unknown')}${component.version_source ? `<br><small>${escapeHtml(component.version_source)}</small>` : ''}${component.version_error ? `<br><small>${escapeHtml(component.version_error)}</small>` : ''}</td>
+          <td>${escapeHtml(component.package_version || '—')}</td>
           <td><code>${escapeHtml(component.sha256 || '—')}</code></td>
           <td><span class="component-status">${escapeHtml(component.status)}</span>
             ${component.package_sha256 ? `<br><small>recorded: <code>${escapeHtml(component.package_sha256)}</code></small>` : ''}
@@ -2616,7 +2617,7 @@
         </tr>
       `).join('');
     } catch (e) {
-      body.innerHTML = `<tr><td colspan="4">${escapeHtml(e.message || 'Failed to load components')}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="5">${escapeHtml(e.message || 'Failed to load components')}</td></tr>`;
     }
   }
 

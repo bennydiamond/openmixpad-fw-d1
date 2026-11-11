@@ -118,6 +118,9 @@ func TestUnsignedPackageIsAcceptedButPayloadHashesAreEnforced(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(root, "orb_data"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := ApplyPackage(archive, ApplyOptions{
 		Root:    root,
 		Restart: func([]string) error { return nil },
@@ -180,6 +183,62 @@ func TestCreateSelectedPackageIncludesOnlyRequestedComponents(t *testing.T) {
 	}
 }
 
+func TestPackageRecordsPerComponentSemVerAndBuildMetadata(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first")
+	second := filepath.Join(dir, "second")
+	if err := os.WriteFile(first, []byte("first"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte("second"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "spec.json")
+	specData, err := json.Marshal(PackageSpec{
+		Version: "release-label",
+		Files: []SpecFile{
+			{Source: first, Path: "/oem/first", Mode: 0755, Component: "first", Version: "1.2.3"},
+			{Source: second, Path: "/oem/second", Mode: 0755, Component: "second", Version: "2.0.0-rc.1"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(specPath, specData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "versioned.tar.gz")
+	if err := CreateSelectedPackageWithBuildMetadata(
+		specPath, "", archive, "release-2026", nil,
+		BuildMetadata{GitHash: "abcdef123456", Dirty: true},
+	); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := InspectPackage(archive, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Version != "release-2026" {
+		t.Fatalf("package release version = %q", manifest.Version)
+	}
+	if manifest.RollbackBudgetBytes != 0 {
+		t.Fatalf("package manifest rollback budget = %d, want omitted for older-updater compatibility", manifest.RollbackBudgetBytes)
+	}
+	wantVersions := map[string]string{
+		"first":  "1.2.3+gabcdef123456.dirty",
+		"second": "2.0.0-rc.1+gabcdef123456.dirty",
+	}
+	for _, file := range manifest.Files {
+		if got, want := file.Version, wantVersions[file.Component]; got != want {
+			t.Errorf("component %q version = %q, want %q", file.Component, got, want)
+		}
+		delete(wantVersions, file.Component)
+	}
+	if len(wantVersions) != 0 {
+		t.Fatalf("package omitted components: %v", wantVersions)
+	}
+}
+
 func TestPartialInstallPreservesOtherComponentVersions(t *testing.T) {
 	dir := t.TempDir()
 	privatePath, publicPath := filepath.Join(dir, "private.pem"), filepath.Join(dir, "public.pem")
@@ -188,6 +247,9 @@ func TestPartialInstallPreservesOtherComponentVersions(t *testing.T) {
 	}
 	root := filepath.Join(dir, "device")
 	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "orb_data"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -358,7 +420,7 @@ func TestUnsignedReleaseMetadataIsAccepted(t *testing.T) {
 	}
 }
 
-func TestApplyRollsBackWhenRestartFails(t *testing.T) {
+func TestApplyRollsBackCriticalComponentsWhenRestartFails(t *testing.T) {
 	dir := t.TempDir()
 	privatePath, publicPath := filepath.Join(dir, "private.pem"), filepath.Join(dir, "public.pem")
 	if err := GenerateKeys(privatePath, publicPath); err != nil {
@@ -367,7 +429,13 @@ func TestApplyRollsBackWhenRestartFails(t *testing.T) {
 	source := filepath.Join(dir, "service")
 	_ = os.WriteFile(source, []byte("new"), 0755)
 	specPath := filepath.Join(dir, "spec.json")
-	specData, _ := json.Marshal(PackageSpec{Version: "v1", Files: []SpecFile{{Source: source, Path: "/oem/service", Mode: 0755}}, Restart: []string{"user"}})
+	specData, _ := json.Marshal(PackageSpec{
+		Version: "v1",
+		Files: []SpecFile{{
+			Source: source, Path: "/oem/mixpad_webd", Mode: 0755, Component: "mixpad_webd",
+		}},
+		Restart: []string{"user"},
+	})
 	_ = os.WriteFile(specPath, specData, 0600)
 	archive := filepath.Join(dir, "update.tar.gz")
 	if err := CreatePackage(specPath, privatePath, archive, ""); err != nil {
@@ -375,7 +443,9 @@ func TestApplyRollsBackWhenRestartFails(t *testing.T) {
 	}
 	root := filepath.Join(dir, "target")
 	_ = os.MkdirAll(filepath.Join(root, "oem"), 0755)
-	_ = os.WriteFile(filepath.Join(root, "oem", "service"), []byte("old"), 0755)
+	_ = os.MkdirAll(filepath.Join(root, "userdata"), 0755)
+	_ = os.MkdirAll(filepath.Join(root, "orb_data"), 0755)
+	_ = os.WriteFile(filepath.Join(root, "oem", "mixpad_webd"), []byte("old"), 0755)
 	err := ApplyPackage(archive, ApplyOptions{
 		PublicKeyPath: publicPath,
 		Root:          root,
@@ -384,12 +454,154 @@ func TestApplyRollsBackWhenRestartFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected restart error")
 	}
-	got, readErr := os.ReadFile(filepath.Join(root, "oem", "service"))
+	got, readErr := os.ReadFile(filepath.Join(root, "oem", "mixpad_webd"))
 	if readErr != nil || string(got) != "old" {
-		t.Fatalf("rollback file = %q, err=%v", got, readErr)
+		t.Fatalf("critical component after rollback = %q, err=%v", got, readErr)
 	}
 	if _, err := InstalledManifest(root); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("rollback left installed version state behind: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "orb_data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("rollback directory was not removed: %v", entries)
+	}
+}
+
+func TestInstallFilesReplacesExistingFileWithoutKeepingBackup(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "oem", "service")
+	if err := os.WriteFile(target, []byte("old"), 0751); err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(payload, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := installFiles(root, "", Manifest{
+		Files: []FileEntry{{Path: "/oem/service", Mode: 0755}},
+	}, []string{payload}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "replacement" {
+		t.Fatalf("installed file = %q, err=%v", got, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotMode, wantMode := info.Mode().Perm(), os.FileMode(0755); gotMode != wantMode {
+		t.Fatalf("installed file mode = %04o, want %04o", gotMode, wantMode)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "oem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "service" {
+		t.Fatalf("unexpected temporary or backup files left behind: %v", entries)
+	}
+}
+
+func TestCriticalBackupsUseOrbDataAndCanRestoreFiles(t *testing.T) {
+	root := t.TempDir()
+	orbData := filepath.Join(root, "orb_data")
+	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(orbData, 0755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "oem", "mixpad_webd")
+	if err := os.WriteFile(target, []byte("old critical"), 0751); err != nil {
+		t.Fatal(err)
+	}
+	backupDir, err := prepareCriticalBackups(root, Manifest{
+		RollbackBudgetBytes: maxRollbackBytes,
+		Files: []FileEntry{{
+			Path: "/oem/mixpad_webd", Component: "mixpad_webd",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(backupDir, orbData+string(filepath.Separator)) {
+		t.Fatalf("rollback directory is not under /orb_data: %q", backupDir)
+	}
+	if err := removeBackupDirectory(backupDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareCriticalBackups(root, Manifest{
+		RollbackBudgetBytes: 1,
+		Files: []FileEntry{{
+			Path: "/oem/mixpad_webd", Component: "mixpad_webd",
+		}},
+	}); err == nil {
+		t.Fatal("rollback budget limit was not enforced")
+	}
+	payload := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(payload, []byte("new critical"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backupDir, err = os.MkdirTemp(orbData, ".mixpad-update-rollback-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := installFiles(root, backupDir, Manifest{
+		Files: []FileEntry{{
+			Path: "/oem/mixpad_webd", Mode: 0755, Component: "mixpad_webd",
+		}},
+	}, []string{payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(installed) != 1 || !strings.HasPrefix(installed[0].backup, orbData+string(filepath.Separator)) {
+		t.Fatalf("critical backup is not under /orb_data: %+v", installed)
+	}
+	if entries, err := os.ReadDir(backupDir); err != nil || len(entries) != 1 {
+		t.Fatalf("rollback backup not retained before commit: entries=%v err=%v", entries, err)
+	}
+	if err := rollbackCritical(installed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "old critical" {
+		t.Fatalf("restored critical component = %q, err=%v", got, err)
+	}
+	if err := os.RemoveAll(backupDir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPackageRejectsCriticalPayloadOverRollbackBudget(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "webd")
+	if err := os.WriteFile(source, []byte("critical component"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "spec.json")
+	specData, err := json.Marshal(PackageSpec{
+		Version:             "v1",
+		RollbackBudgetBytes: 1,
+		Files: []SpecFile{{
+			Source: source, Path: "/oem/mixpad_webd", Mode: 0755, Component: "mixpad_webd",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(specPath, specData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreatePackage(specPath, "", filepath.Join(dir, "update.tar.gz"), ""); err == nil ||
+		!strings.Contains(err.Error(), "/orb_data budget") {
+		t.Fatalf("package error = %v, want rollback budget rejection", err)
 	}
 }
 

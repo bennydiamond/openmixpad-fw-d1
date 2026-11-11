@@ -55,7 +55,10 @@ destinations, permissions, and restart scope. Each entry has a component name;
 select a subset or add optional components with `UPDATE_COMPONENTS`
 (comma-separated). By default, the package includes the updater, web/config/
 hardware daemons, and `user_services`; less commonly updated programs are
-available by selecting their component names.
+available by selecting their component names. Bump the relevant component's
+SemVer `version` in the spec when its shipped behavior changes. Builds append
+the current Git hash and `.dirty` when the worktree has uncommitted changes;
+the release-level `UPDATE_VERSION` remains separate.
 
 ```sh
 make -C src update-package \
@@ -154,12 +157,12 @@ keep `/oem` busy while restoring its read-only mount.
 
 The web console supports uploading a package file as well. Uploading verifies
 and stages it; installation still requires a separate confirmation. The page
-lists current component SHA-256 values and compares them with the last installed
-package manifest. Each tracked component retains the version from the package
-that last updated it. Partial updates preserve recorded checksums and versions
-for components not included in that update. A first successful managed update
-establishes the checksum baseline for the files it includes on an existing
-device.
+lists component-reported versions (or the package-recorded version for
+non-executable artifacts), package versions, current SHA-256 values, and
+compares hashes with the last installed package manifest. Partial updates
+preserve recorded checksums and versions for components not included in that
+update. A first successful managed update establishes the checksum baseline
+for the files it includes on an existing device.
 
 The download command is deliberately explicit: the web console calls it only
 after the user accepts the update. The updater does not poll, auto-download, or
@@ -198,6 +201,16 @@ with a source, component name, absolute destination under `/oem` or `/userdata`,
 and numeric Unix mode. Do not list mutable configuration or user data unless
 replacing it is intentional.
 
-Rollback covers file-install and restart errors, not later crashes or device
-power loss. For releases that require boot-time rollback, use an A/B or
-filesystem-snapshot strategy instead.
+To fit large updates on the limited `/oem` partition, the updater stops managed
+processes and removes each old destination before copying in its replacement.
+It temporarily keeps copies of `mixpad_update`, `mixpad_webd`,
+`mixpad_configd`, and the installed update manifest under `/orb_data`; these
+are restored if installation or service restart fails. The package spec sets a
+37 MiB rollback budget based on the device's measured `/orb_data` free space,
+leaving about 1.5 MiB of partition slack. Package generation checks the sizes
+of critical package payloads, and the device updater checks the actual backup
+sizes and free space before stopping services. The budget is kept out of the
+package manifest for compatibility with older deployed updaters. Other
+components are not rolled back. Successful updates remove the temporary
+backups. A power loss can leave a partial update; automatic recovery after
+reboot is not implemented.

@@ -23,6 +23,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef MIXPAD_VERSION
+#define MIXPAD_VERSION "dev+unknown"
+#endif
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -768,6 +772,10 @@ static void handle_client(int client_fd) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        puts(MIXPAD_VERSION);
+        return 0;
+    }
     (void)argc;
     (void)argv;
 

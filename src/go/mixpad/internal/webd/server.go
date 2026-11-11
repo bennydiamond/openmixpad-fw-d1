@@ -58,14 +58,16 @@ type LogEntry struct {
 
 // Options configures the web daemon.
 type Options struct {
-	Device        device.Device // Optional custom device engine (e.g. for testing)
-	Bus           string        // D-Bus address: "system" | "session" | address
-	WebRoot       string        // Optional disk override directory (e.g. "/oem/www")
-	BasicAuth  string        // Optional "user:password" for HTTP Basic Auth
-	UpdateRoot string        // Device root override for updater tests
-	LogPath    string        // Path to syslog file
-	ScreenSock    string        // Path to mixpad_drm_view UNIX socket
-	Log           *log.Logger   // Logger instance
+	Device           device.Device // Optional custom device engine (e.g. for testing)
+	Bus              string        // D-Bus address: "system" | "session" | address
+	WebRoot          string        // Optional disk override directory (e.g. "/oem/www")
+	BasicAuth        string        // Optional "user:password" for HTTP Basic Auth
+	UpdateRoot       string        // Device root override for updater tests
+	UpdaterBinary    string        // Optional override for /orb_data/recovery/mixpad_updater
+	UpdateStatusPath string        // Optional override for /tmp/mixpad_update_status.json
+	LogPath          string        // Path to syslog file
+	ScreenSock       string        // Path to mixpad_drm_view UNIX socket
+	Log              *log.Logger   // Logger instance
 }
 
 // Server bridges HTTP/REST/SSE clients to the device engine.
@@ -114,6 +116,13 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	}
 	if o.UpdateRoot == "" {
 		o.UpdateRoot = "/"
+	}
+	if o.UpdateStatusPath == "" {
+		if o.UpdateRoot == "/" {
+			o.UpdateStatusPath = "/tmp/mixpad_update_status.json"
+		} else {
+			o.UpdateStatusPath = filepath.Join(o.UpdateRoot, "tmp", "mixpad_update_status.json")
+		}
 	}
 
 	dev := o.Device
@@ -211,6 +220,7 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/", s.handleStatic)
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
+	s.mux.HandleFunc("/api/health", s.handleHealthz)
 	s.mux.HandleFunc("/metrics", s.handleMetrics)
 
 	// Device discovery & unified state/sensor endpoints (Home Assistant ready)
@@ -324,7 +334,7 @@ func (s *Server) withAccessLog(next http.Handler) http.Handler {
 			s.reqErrors.Add(1)
 		}
 
-		if r.URL.Path != "/healthz" && r.URL.Path != "/metrics" {
+		if r.URL.Path != "/healthz" && r.URL.Path != "/api/health" && r.URL.Path != "/metrics" {
 			dur := time.Since(start)
 			s.o.Log.Printf("info: %s %s %d %dB in %v (remote=%s)",
 				r.Method, r.URL.Path, status, rec.bytes, dur, r.RemoteAddr)
@@ -356,7 +366,7 @@ func (s *Server) withBasicAuth(next http.Handler) http.Handler {
 	passBytes := []byte(pass)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/api/health" {
 			next.ServeHTTP(w, r)
 			return
 		}

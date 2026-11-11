@@ -7,8 +7,49 @@ if [ "$1" = "--version" ]; then
     exec /oem/mixpad_update version --component user_services
 fi
 
-start_user_services() {
-    # 1. Native Flutter Touch UI (Direct DRM/GBM Mali EGL on /dev/dri/card0)
+WATCHDOG_PID_FILE="/tmp/mixpad_ui_watchdog.pid"
+
+is_update_or_recovery_active() {
+    if pidof mixpad_updater >/dev/null 2>&1 || pidof mixpad_recovery_web >/dev/null 2>&1; then
+        return 0
+    fi
+    if [ -f /tmp/update_active.pid ]; then
+        upid=$(cat /tmp/update_active.pid 2>/dev/null)
+        case "$upid" in
+            ''|*[!0-9]*) ;;
+            *)
+                if kill -0 "$upid" 2>/dev/null; then
+                    return 0
+                fi
+                ;;
+        esac
+    fi
+    return 1
+}
+
+resolve_recovery_dir() {
+    for d in /orb_data/recovery /orb_data/recovery.prev; do
+        if [ -x "$d/mixpad_recovery_lcd" ] && [ -x "$d/mixpad_recovery_web" ]; then
+            printf '%s\n' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_curl_bin() {
+    if [ -x /rom/usr/bin/curl ]; then
+        printf '%s\n' /rom/usr/bin/curl
+        return 0
+    fi
+    if [ -x /usr/bin/curl ]; then
+        printf '%s\n' /usr/bin/curl
+        return 0
+    fi
+    return 1
+}
+
+launch_gui() {
     if [ -x /userdata/flutter_gui/mixpad_gui ]; then
         killall -9 mixpad_gui 2>/dev/null
         fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
@@ -18,6 +59,142 @@ start_user_services() {
             exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
         ) >/tmp/mixpad_gui.log 2>&1 &
     fi
+}
+
+launch_webd() {
+    if [ -x /oem/mixpad_webd ]; then
+        killall mixpad_webd 2>/dev/null
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=16MiB GOGC=50
+            exec nice -n 0 /oem/mixpad_webd
+        ) >/dev/null 2>&1 &
+    fi
+}
+
+stop_watchdog() {
+    if [ -f "$WATCHDOG_PID_FILE" ]; then
+        wpid=$(cat "$WATCHDOG_PID_FILE" 2>/dev/null)
+        case "$wpid" in
+            ''|*[!0-9]*) ;;
+            *)
+                if [ "$wpid" != "$$" ]; then
+                    kill "$wpid" 2>/dev/null
+                fi
+                ;;
+        esac
+        rm -f "$WATCHDOG_PID_FILE"
+    fi
+}
+
+enter_recovery_mode() {
+    reason=$1
+    logger -t mixpad_user_services -p daemon.err "Entering Recovery Mode: ${reason:-health check failure}" 2>/dev/null
+    if [ -n "$reason" ] && [ -d /orb_data ]; then
+        printf '%s\n' "$reason" > /orb_data/last_update_error.log 2>/dev/null
+    fi
+
+    stop_watchdog
+    killall mixpad_gui mixpad_uid mixpad_webd mixpad_recovery_lcd mixpad_recovery_web 2>/dev/null
+    sleep 1
+    fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
+
+    echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null
+    for b in /sys/class/backlight/*; do
+        [ -d "$b" ] && echo 220 > "$b/brightness" 2>/dev/null
+    done
+
+    rec_dir=$(resolve_recovery_dir) || {
+        logger -t mixpad_user_services -p daemon.emerg "No valid recovery binaries found in /orb_data/recovery" 2>/dev/null
+        return 1
+    }
+    "$rec_dir/mixpad_recovery_lcd" --recovery >/tmp/mixpad_recovery_lcd.log 2>&1 &
+    "$rec_dir/mixpad_recovery_web" --recovery >/tmp/mixpad_recovery_web.log 2>&1 &
+    return 0
+}
+
+run_watchdog() {
+    echo "$$" > "$WATCHDOG_PID_FILE"
+    trap 'rm -f "$WATCHDOG_PID_FILE"' EXIT
+
+    curl_bin=$(find_curl_bin 2>/dev/null || true)
+    gui_fails=0
+    webd_fails=0
+    gui_ok_streak=0
+    webd_ok_streak=0
+    warmup_left=10
+
+    sleep 5
+    while true; do
+        if pidof mixpad_recovery_web >/dev/null 2>&1; then
+            exit 0
+        fi
+        if is_update_or_recovery_active; then
+            sleep 5
+            continue
+        fi
+
+        if [ -x /userdata/flutter_gui/mixpad_gui ]; then
+            if ! pidof mixpad_gui >/dev/null 2>&1; then
+                gui_fails=$((gui_fails + 1))
+                gui_ok_streak=0
+                logger -t mixpad_user_services -p daemon.warning "mixpad_gui missing ($gui_fails/3)" 2>/dev/null
+                if [ "$gui_fails" -ge 3 ]; then
+                    enter_recovery_mode "mixpad_gui failed to stay active (3 rapid failures)"
+                    exit 1
+                fi
+                launch_gui
+            else
+                gui_ok_streak=$((gui_ok_streak + 5))
+                if [ "$gui_ok_streak" -ge 60 ]; then
+                    gui_fails=0
+                fi
+            fi
+        fi
+
+        if [ -x /oem/mixpad_webd ] && ! pidof mixpad_portal >/dev/null 2>&1; then
+            webd_ok=1
+            if ! pidof mixpad_webd >/dev/null 2>&1; then
+                webd_ok=0
+            elif [ "$warmup_left" -le 0 ] && [ -n "$curl_bin" ]; then
+                if ! "$curl_bin" -sf --max-time 2 http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
+                    webd_ok=0
+                fi
+            fi
+            if [ "$webd_ok" -eq 0 ]; then
+                webd_fails=$((webd_fails + 1))
+                webd_ok_streak=0
+                logger -t mixpad_user_services -p daemon.warning "mixpad_webd unhealthy or missing ($webd_fails/3)" 2>/dev/null
+                if [ "$webd_fails" -ge 3 ]; then
+                    enter_recovery_mode "mixpad_webd failed health check (3 attempts)"
+                    exit 1
+                fi
+                launch_webd
+            else
+                webd_ok_streak=$((webd_ok_streak + 5))
+                if [ "$webd_ok_streak" -ge 60 ]; then
+                    webd_fails=0
+                fi
+            fi
+        fi
+
+        if [ "$warmup_left" -gt 0 ]; then
+            warmup_left=$((warmup_left - 5))
+        fi
+        sleep 5
+    done
+}
+
+start_user_services() {
+    if [ -f /orb_data/.update_in_progress ] && ! pidof mixpad_updater >/dev/null 2>&1; then
+        enter_recovery_mode "Interrupted update detected (/orb_data/.update_in_progress present)"
+        return
+    fi
+
+    stop_watchdog
+
+    # 1. Native Flutter Touch UI (Direct DRM/GBM Mali EGL on /dev/dri/card0)
+    launch_gui
 
     # 2. Start the coordinator before the button publisher so its Action
     #    subscription is active before the first normal user interaction.
@@ -77,17 +254,14 @@ start_user_services() {
     fi
 
     # 6. Web Control & Configuration Daemon (HTTP/SSE on :80 and :8080, Tier 3: nice 0, OOM 0)
-    if [ -x /oem/mixpad_webd ]; then
-        killall mixpad_webd 2>/dev/null
-        (
-            ulimit -c 0
-            export GOMEMLIMIT=16MiB GOGC=50
-            exec nice -n 0 /oem/mixpad_webd
-        ) >/dev/null 2>&1 &
-    fi
+    launch_webd
+
+    # 7. Launch bounded crash-loop supervisor (yields automatically during active updates)
+    run_watchdog >/dev/null 2>&1 &
 }
 
 stop_user_services() {
+    stop_watchdog
     killall mixpad_gui mixpad_uid mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
 }
 
@@ -98,13 +272,16 @@ case "$1" in
     stop)
         stop_user_services
         ;;
+    recovery)
+        enter_recovery_mode "${2:-}"
+        ;;
     restart|reload)
         stop_user_services
         sleep 1
         start_user_services
         ;;
     *)
-        echo "Usage: $0 {start|stop|restart}"
+        echo "Usage: $0 {start|stop|restart|recovery [reason]}"
         exit 1
         ;;
 esac

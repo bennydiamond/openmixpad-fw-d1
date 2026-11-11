@@ -224,8 +224,11 @@ UPDATE_COMPONENT_LIST = $(subst $(comma), ,$(UPDATE_COMPONENTS))
 UPDATE_NATIVE_TARGETS = $(if $(strip $(UPDATE_COMPONENTS)),\
 	$(if $(filter mixpad_ble_improv,$(UPDATE_COMPONENT_LIST)),$(BLE_IMPROV_TARGET)) \
 	$(if $(filter mixpad_btn_daemon,$(UPDATE_COMPONENT_LIST)),$(BTN_TARGET)) \
-	$(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET)),\
-	$(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET)))
+	$(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET)) \
+	$(if $(filter mixpad_recovery_lcd,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_LCD_TARGET)) \
+	$(if $(filter mixpad_updater,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_UPDATER_TARGET)) \
+	$(if $(filter mixpad_recovery_web,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_WEB_TARGET)),\
+	$(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET) $(RECOVERY)))
 
 go: update-tool
 	mkdir -p $(GO_BUILD_DIR)
@@ -258,7 +261,7 @@ update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
 		if [ "$(UPDATE_PROFILE)" = "ui" ]; then \
 			components="mixpad_webd"; \
 		else \
-			components="mixpad_update,mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,mixpad_dimmer,mixpad_thermald,mixpad_uid,mixpad_ble_improv,mixpad_btn_daemon,mixpad_portal,user_services"; \
+			components="mixpad_update,mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,mixpad_dimmer,mixpad_thermald,mixpad_uid,mixpad_ble_improv,mixpad_btn_daemon,mixpad_portal,system_init,user_services,wifi_failover,mixpad_updater,mixpad_recovery_web,mixpad_recovery_lcd"; \
 		fi; \
 		echo "Note: FLUTTER_APP_SO not set; building $(UPDATE_PROFILE) package without mixpad_flutter_gui"; \
 	fi; \

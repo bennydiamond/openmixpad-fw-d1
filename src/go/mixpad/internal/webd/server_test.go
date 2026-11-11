@@ -57,6 +57,31 @@ func newTestServer(t *testing.T, o Options) *Server {
 	return s
 }
 
+func waitForUpdateComplete(t *testing.T, s *Server) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		req := httptest.NewRequest(http.MethodGet, "/api/update/status", nil)
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status endpoint failed: %d %s", rr.Code, rr.Body.String())
+		}
+		var st map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		switch st["phase"] {
+		case "complete":
+			return
+		case "failed":
+			t.Fatalf("async update failed: %v", st)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for update completion")
+}
+
 func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "mixpad_webd")
@@ -118,9 +143,10 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 	installReq.Header.Set("Content-Type", "application/json")
 	installRR := httptest.NewRecorder()
 	s.Handler().ServeHTTP(installRR, installReq)
-	if installRR.Code != http.StatusOK {
-		t.Fatalf("install failed: %d %s", installRR.Code, installRR.Body.String())
+	if installRR.Code != http.StatusAccepted {
+		t.Fatalf("install failed: got %d want %d: %s", installRR.Code, http.StatusAccepted, installRR.Body.String())
 	}
+	waitForUpdateComplete(t, s)
 	installed, err := os.ReadFile(filepath.Join(root, "oem", "mixpad_webd"))
 	if err != nil || string(installed) != webDaemon {
 		t.Fatalf("installed file = %q, err=%v", installed, err)
@@ -271,15 +297,111 @@ func TestUpdateURLCheckThenExplicitInstall(t *testing.T) {
 	installReq.Header.Set("Content-Type", "application/json")
 	installRR := httptest.NewRecorder()
 	s.Handler().ServeHTTP(installRR, installReq)
-	if installRR.Code != http.StatusOK {
-		t.Fatalf("URL install failed: %d %s", installRR.Code, installRR.Body.String())
+	if installRR.Code != http.StatusAccepted {
+		t.Fatalf("URL install failed: got %d want %d: %s", installRR.Code, http.StatusAccepted, installRR.Body.String())
 	}
+	waitForUpdateComplete(t, s)
 	if packageRequests != 1 {
 		t.Fatalf("explicit install downloaded package %d times, want 1", packageRequests)
 	}
 	installed, err := os.ReadFile(filepath.Join(root, "oem", "mixpad_webd"))
 	if err != nil || string(installed) != "remote web daemon" {
 		t.Fatalf("installed URL package file = %q, err=%v", installed, err)
+	}
+}
+
+func TestHealthEndpointAndDetachedUpdaterHandoff(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "device")
+	_ = os.MkdirAll(filepath.Join(root, "tmp"), 0755)
+	_ = os.MkdirAll(filepath.Join(root, "oem"), 0755)
+
+	source := filepath.Join(dir, "app")
+	if err := os.WriteFile(source, []byte("hello"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "spec.json")
+	specData, _ := json.Marshal(updatepkg.PackageSpec{
+		Version: "handoff-v1",
+		Files:   []updatepkg.SpecFile{{Source: source, Path: "/oem/app", Mode: 0755}},
+	})
+	if err := os.WriteFile(specPath, specData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "pkg.tar.gz")
+	if err := updatepkg.CreatePackage(specPath, archive, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	argsRecord := filepath.Join(dir, "updater-args.txt")
+	mockUpdater := filepath.Join(dir, "mock_updater")
+	script := "#!/bin/sh\nprintf '%s\n' \"$*\" > '" + argsRecord + "'\n" +
+		"echo '{\"phase\":\"complete\",\"progress\":100,\"step\":\"done\",\"version\":\"handoff-v1\"}' > '" +
+		filepath.Join(root, "tmp", "mixpad_update_status.json") + "'\n"
+	if err := os.WriteFile(mockUpdater, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newTestServer(t, Options{
+		UpdateRoot:    root,
+		UpdaterBinary: mockUpdater,
+		BasicAuth:     "admin:secret",
+	})
+	defer s.Close()
+
+	// Both /healthz and /api/health bypass BasicAuth and return 200.
+	for _, p := range []string{"/healthz", "/api/health"} {
+		hr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(hr, httptest.NewRequest(http.MethodGet, p, nil))
+		if hr.Code != http.StatusOK {
+			t.Fatalf("%s returned %d, want 200", p, hr.Code)
+		}
+	}
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("package", "pkg.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgBytes, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write(pkgBytes)
+	_ = mw.Close()
+
+	upReq := httptest.NewRequest(http.MethodPost, "/api/update/upload", &body)
+	upReq.Header.Set("Content-Type", mw.FormDataContentType())
+	upReq.SetBasicAuth("admin", "secret")
+	upRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(upRR, upReq)
+	if upRR.Code != http.StatusOK {
+		t.Fatalf("upload failed: %d %s", upRR.Code, upRR.Body.String())
+	}
+
+	instReq := httptest.NewRequest(http.MethodPost, "/api/update/install", strings.NewReader(`{"source":"upload"}`))
+	instReq.Header.Set("Content-Type", "application/json")
+	instReq.SetBasicAuth("admin", "secret")
+	instRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(instRR, instReq)
+	if instRR.Code != http.StatusAccepted {
+		t.Fatalf("install returned %d, want 202: %s", instRR.Code, instRR.Body.String())
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if raw, readErr := os.ReadFile(argsRecord); readErr == nil {
+			got := string(raw)
+			if !strings.Contains(got, "apply --package ") || !strings.Contains(got, "update.tar.gz") {
+				t.Fatalf("unexpected updater args: %q", got)
+			}
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if _, err := os.Stat(argsRecord); err != nil {
+		t.Fatalf("mock updater was not invoked: %v", err)
 	}
 }
 

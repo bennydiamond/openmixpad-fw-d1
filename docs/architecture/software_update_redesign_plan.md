@@ -115,18 +115,18 @@
 - [x] Add build target in `src/Makefile` and verify streaming upload, URL fetch, `SIGUSR1` `:80` yield, and updater integration on host (67 KB stripped ARM64 ELF; device-level verification moves to Phase 6).
 
 ### Phase 5: Integration with `mixpad_webd`, Init Scripts & `wifi_failover.sh`
-- [ ] Update `src/go/mixpad/internal/webd/update.go`:
-  - Stream uploads via `r.MultipartReader()` to `/tmp/update.tar.gz`.
-  - On `/api/update/install`, validate package header/Pass-1 or hand off to `/orb_data/recovery/mixpad_updater` detached (`setsid` / new session) and immediately return `202 Accepted`.
-  - Ensure `/api/health` exists for the updater's startup health gate.
-- [ ] Update `src/go/mixpad/internal/webd/static/index.html`:
-  - On `202 Accepted`, transition into inline progress monitor polling `/api/update/status` (surviving the 1–2s handoff to `mixpad_recovery_web` on the same port) and auto-reload once `mixpad_webd` is healthy again.
-- [ ] Update `services/wifi_failover.sh`:
-  - In `start_station_mode()`, skip launching `mixpad_webd` when `pidof mixpad_recovery_web` is active **or** `/tmp/update_active.pid` holds a live PID (`kill -0`).
-- [ ] Update `services/system_init.sh` & `services/user_services.sh`:
-  - Check `/orb_data/.update_in_progress` at startup: if present, skip normal UI/web launch and start `/orb_data/recovery/` in Recovery Mode immediately.
-  - Add bounded startup health check & crash-loop supervisor for `mixpad_webd` and `mixpad_gui` (e.g., 3 rapid failures $\rightarrow$ tear down UI/web and launch `/orb_data/recovery/` in Recovery Mode).
-- [ ] Update `deploy/bootstrap.sh`, `deploy/push.sh`, and `deploy/update-device.sh` to clean any stock Orvibo content on `/orb_data` (preserving `lost+found`), provision `/orb_data/recovery/`, and use the new package flow.
+- [x] Update `src/go/mixpad/internal/webd/update.go` & `server.go`:
+  - Stream uploads via `r.MultipartReader()` with `statvfs` guard directly to `/tmp/update.tar.gz`.
+  - On `/api/update/install`, validate package or hand off to `/orb_data/recovery/mixpad_updater` detached (`Setsid: true`) and immediately return `202 Accepted`.
+  - Register `/api/health` alongside `/healthz` (and `/api/health` 503 alias in `mixpad_recovery_web.c`) for updater & watchdog health probes.
+- [x] Update `src/go/mixpad/internal/webd/static/index.html`:
+  - On `202 Accepted`, transition into inline progress monitor polling `/api/update/status` (surviving the 1–2s handoff to `mixpad_recovery_web` on the same port) and auto-reload once `/api/health` is healthy again.
+- [x] Update `services/wifi_failover.sh`:
+  - In `start_station_mode()`, skip launching `mixpad_webd` or UI services when `pidof mixpad_recovery_web` is active **or** `/tmp/update_active.pid` holds a live PID (`kill -0`); in `start_recovery_ap_mode()`, send `SIGUSR1` to `mixpad_recovery_web` to yield `:80` to `mixpad_portal` while keeping `:8080` open.
+- [x] Update `services/system_init.sh` & `services/user_services.sh`:
+  - Check `/orb_data/.update_in_progress` at boot (when `mixpad_updater` is not running): skip normal UI/web launch and start `/orb_data/recovery/` in Recovery Mode immediately.
+  - Add bounded startup health check & crash-loop supervisor (`3` failures $\rightarrow$ tear down UI/web and launch `/orb_data/recovery/` in Recovery Mode) while yielding during active updates and `mixpad_portal` AP failover.
+- [x] Update `deploy/package.json`, `src/Makefile`, `deploy/bootstrap.sh`, `deploy/push.sh`, and `deploy/update-device.sh` to include the C recovery suite & init scripts in `full` packages, clean stock Orvibo content on `/orb_data`, provision `/orb_data/recovery/`, and invoke `/orb_data/recovery/mixpad_updater`.
 
 ### Phase 6: End-to-End Hardware Verification & Docs
 - [ ] Test normal `full` update via Web UI (verify LCD progress bar/spinner, Web UI live progress, auto-reload, zero `EBUSY` on `/oem` ro remount).

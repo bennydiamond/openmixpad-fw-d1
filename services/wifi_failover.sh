@@ -70,6 +70,25 @@ is_station_healthy() {
     return 0
 }
 
+update_recovery_active() {
+    if pidof mixpad_recovery_web >/dev/null 2>&1; then
+        return 0
+    fi
+    if [ -f /tmp/update_active.pid ]; then
+        upid=$(cat /tmp/update_active.pid 2>/dev/null)
+        case "$upid" in
+            ''|*[!0-9]*) ;;
+            *)
+                if kill -0 "$upid" 2>/dev/null; then
+                    return 0
+                fi
+                ;;
+        esac
+        rm -f /tmp/update_active.pid
+    fi
+    return 1
+}
+
 start_station_mode() {
     log_msg "Switching to Station Mode (connecting to configured AP)..."
     rm -f /tmp/ble_provisioning_active
@@ -89,8 +108,8 @@ start_station_mode() {
     rm -f /tmp/mixpad_screen.sock
     sleep 1
 
-    # Restart user services & Flutter UI if not running
-    if ! pidof mixpad_gui >/dev/null 2>&1; then
+    # Restart user services & Flutter UI if not running (unless updating or in Recovery Mode)
+    if ! update_recovery_active && ! pidof mixpad_gui >/dev/null 2>&1; then
         if [ -x /oem/user_services.sh ]; then
             /oem/user_services.sh start &
         elif [ -x /userdata/flutter_gui/mixpad_gui ]; then
@@ -117,8 +136,8 @@ start_station_mode() {
         /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &
     fi
 
-    # Ensure mixpad_webd is running on :80/:8080 in Station mode
-    if [ -x /oem/mixpad_webd ] && ! pidof mixpad_webd >/dev/null 2>&1; then
+    # Ensure mixpad_webd is running on :80/:8080 in Station mode (unless updating or in Recovery Mode)
+    if ! update_recovery_active && [ -x /oem/mixpad_webd ] && ! pidof mixpad_webd >/dev/null 2>&1; then
         (
             ulimit -c 0
             export GOMEMLIMIT=16MiB GOGC=50
@@ -185,8 +204,9 @@ start_recovery_ap_mode() {
     fi
 
     # Tear down station daemons with SIGKILL so dhcpcd cannot wipe AP IP,
-    # and release port 80 from mixpad_webd so mixpad_portal can bind it.
+    # release port 80 from mixpad_webd, and tell mixpad_recovery_web to yield :80 (keeping :8080 active).
     killall mixpad_webd 2>/dev/null
+    killall -USR1 mixpad_recovery_web 2>/dev/null
     killall -9 wpa_supplicant dhcpcd hostapd dnsmasq 2>/dev/null
     sleep 1
 

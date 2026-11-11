@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"mixpad/internal/updatepkg"
@@ -30,7 +31,12 @@ var updateComponents = []string{
 	"/oem/mixpad_ble_improv",
 	"/oem/mixpad_btn_daemon",
 	"/oem/mixpad_portal",
+	"/oem/system_init.sh",
 	"/oem/user_services.sh",
+	"/oem/wifi_failover.sh",
+	"/orb_data/recovery/mixpad_updater",
+	"/orb_data/recovery/mixpad_recovery_web",
+	"/orb_data/recovery/mixpad_recovery_lcd",
 	"/userdata/flutter_gui/bundle/lib/libapp.so",
 }
 
@@ -62,6 +68,28 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 		currentVersion = manifest.Version
 		currentSHA256 = manifest.PackageSHA256
 	}
+	type liveStatus struct {
+		Phase    string `json:"phase"`
+		Progress int    `json:"progress"`
+		Step     string `json:"step"`
+		Error    string `json:"error"`
+		Version  string `json:"version"`
+	}
+	live := liveStatus{Phase: "idle"}
+	if statusPath := s.updateStatusPath(); statusPath != "" {
+		if raw, readErr := os.ReadFile(statusPath); readErr == nil {
+			_ = json.Unmarshal(raw, &live)
+		}
+	}
+	if live.Phase == "" {
+		live.Phase = "idle"
+	}
+	lastErr := ""
+	errLogPath := filepath.Join(s.o.UpdateRoot, "orb_data", "last_update_error.log")
+	if raw, readErr := os.ReadFile(errLogPath); readErr == nil {
+		lastErr = strings.TrimSpace(string(raw))
+	}
+
 	s.updateMu.Lock()
 	pendingVersion := s.pendingVersion
 	pendingSHA256 := s.pendingSHA256
@@ -70,11 +98,17 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	pendingAvailable := pendingVersion != "" &&
 		(pendingVersion != currentVersion || (pendingSHA256 != "" && pendingSHA256 != currentSHA256))
 	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":                     "normal",
+		"phase":                    live.Phase,
+		"progress":                 live.Progress,
+		"step":                     live.Step,
+		"error":                    live.Error,
+		"last_error_log":           lastErr,
 		"current_version":          currentVersion,
 		"current_version_known":    currentVersion != "",
 		"pending_upload_version":   pendingVersion,
 		"pending_upload_available": pendingAvailable,
-		"update_running":           running,
+		"update_running":           running || (live.Phase != "" && live.Phase != "idle" && live.Phase != "complete" && live.Phase != "failed"),
 	})
 }
 
@@ -156,8 +190,12 @@ var errVersionNotSupported = errors.New("component does not expose a version com
 
 func componentNameForPath(filePath string) string {
 	switch filePath {
+	case "/oem/system_init.sh":
+		return "system_init"
 	case "/oem/user_services.sh":
 		return "user_services"
+	case "/oem/wifi_failover.sh":
+		return "wifi_failover"
 	case "/userdata/flutter_gui/bundle/lib/libapp.so":
 		return "mixpad_flutter_gui"
 	default:
@@ -238,6 +276,58 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) stageDir() string {
+	if s.o.UpdateRoot == "/" {
+		return "/tmp"
+	}
+	return filepath.Join(s.o.UpdateRoot, "tmp")
+}
+
+func (s *Server) updateStatusPath() string {
+	if s.o.UpdateStatusPath != "" {
+		return s.o.UpdateStatusPath
+	}
+	if s.o.UpdateRoot == "/" {
+		return "/tmp/mixpad_update_status.json"
+	}
+	return filepath.Join(s.o.UpdateRoot, "tmp", "mixpad_update_status.json")
+}
+
+func (s *Server) writeUpdateStatusFile(phase string, progress int, step, errMsg, version string) {
+	statusPath := s.updateStatusPath()
+	_ = os.MkdirAll(filepath.Dir(statusPath), 0755)
+	payload, err := json.Marshal(map[string]any{
+		"phase":    phase,
+		"progress": progress,
+		"step":     step,
+		"error":    errMsg,
+		"version":  version,
+	})
+	if err != nil {
+		return
+	}
+	tmpPath := statusPath + ".tmp"
+	if err := os.WriteFile(tmpPath, append(payload, '\n'), 0644); err == nil {
+		_ = os.Rename(tmpPath, statusPath)
+	}
+}
+
+func checkStageFreeSpace(dir string, requiredBytes int64) error {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return nil
+	}
+	avail := uint64(st.Bavail) * uint64(st.Bsize)
+	need := uint64(8 << 20)
+	if requiredBytes > 0 {
+		need = uint64(requiredBytes) + (4 << 20)
+	}
+	if avail < need {
+		return fmt.Errorf("insufficient space in %s: %d MiB available, need %d MiB", dir, avail>>20, need>>20)
+	}
+	return nil
+}
+
 func (s *Server) handleUpdateUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -251,56 +341,94 @@ func (s *Server) handleUpdateUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.updateMu.Unlock()
 
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "uploaded package exceeds the size limit")
-		} else {
-			writeError(w, http.StatusBadRequest, "invalid package upload")
-		}
+	stageDir := s.stageDir()
+	if err := os.MkdirAll(stageDir, 0755); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("prepare staging dir: %v", err))
 		return
 	}
-	if r.MultipartForm != nil {
-		defer r.MultipartForm.RemoveAll()
+	if err := checkStageFreeSpace(stageDir, r.ContentLength); err != nil {
+		writeError(w, http.StatusInsufficientStorage, err.Error())
+		return
 	}
-	uploaded, _, err := r.FormFile("package")
+
+	mr, err := r.MultipartReader()
 	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid multipart upload request")
+		return
+	}
+
+	var uploaded io.ReadCloser
+	for {
+		part, nextErr := mr.NextPart()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(nextErr, &maxErr) {
+				writeError(w, http.StatusRequestEntityTooLarge, "uploaded package exceeds the size limit")
+			} else {
+				writeError(w, http.StatusBadRequest, "invalid package upload")
+			}
+			return
+		}
+		if part.FormName() == "package" || (uploaded == nil && part.FileName() != "") {
+			uploaded = part
+			break
+		}
+		_ = part.Close()
+	}
+	if uploaded == nil {
 		writeError(w, http.StatusBadRequest, "select an update package file")
 		return
 	}
 	defer uploaded.Close()
-	temp, err := os.CreateTemp("", "mixpad-web-upload-*.tar.gz")
+
+	partPath := filepath.Join(stageDir, "update.tar.gz.part")
+	finalPath := filepath.Join(stageDir, "update.tar.gz")
+	temp, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("create upload staging file: %v", err))
 		return
 	}
-	tempPath := temp.Name()
-	keep := false
+	keepPart := false
 	defer func() {
 		_ = temp.Close()
-		if !keep {
-			_ = os.Remove(tempPath)
+		if !keepPart {
+			_ = os.Remove(partPath)
 		}
 	}()
-	n, err := io.Copy(temp, io.LimitReader(uploaded, (512<<20)+1))
+
+	buf := make([]byte, 64*1024)
+	n, err := io.CopyBuffer(temp, io.LimitReader(uploaded, (512<<20)+1), buf)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("save update package: %v", err))
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "uploaded package exceeds the size limit")
+		} else {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("save update package: %v", err))
+		}
 		return
 	}
 	if n > 512<<20 {
 		writeError(w, http.StatusRequestEntityTooLarge, "uploaded package exceeds the size limit")
 		return
 	}
+	if err := temp.Sync(); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("sync uploaded package: %v", err))
+		return
+	}
 	if err := temp.Close(); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("close uploaded package: %v", err))
 		return
 	}
-	manifest, err := updatepkg.InspectPackage(tempPath)
+
+	manifest, err := updatepkg.InspectPackage(partPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	packageSHA256, err := updatepkg.PackageSHA256(tempPath)
+	packageSHA256, err := updatepkg.PackageSHA256(partPath)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("hash uploaded package: %v", err))
 		return
@@ -313,20 +441,27 @@ func (s *Server) handleUpdateUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, currentErr.Error())
 		return
 	}
+
+	if err := os.Rename(partPath, finalPath); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("finalize uploaded package: %v", err))
+		return
+	}
+	keepPart = true
+
 	s.updateMu.Lock()
 	if s.updateRunning {
 		s.updateMu.Unlock()
+		_ = os.Remove(finalPath)
 		writeError(w, http.StatusConflict, "an update is already running")
 		return
 	}
 	oldPending := s.pendingUpdate
-	s.pendingUpdate = tempPath
+	s.pendingUpdate = finalPath
 	s.pendingVersion = manifest.Version
 	s.pendingSHA256 = packageSHA256
 	s.checkedRelease = nil
-	keep = true
 	s.updateMu.Unlock()
-	if oldPending != "" {
+	if oldPending != "" && oldPending != finalPath {
 		if err := os.Remove(oldPending); err != nil && !errors.Is(err, os.ErrNotExist) {
 			s.o.Log.Printf("warning: remove replaced staged update %q: %v", oldPending, err)
 		}
@@ -338,6 +473,16 @@ func (s *Server) handleUpdateUpload(w http.ResponseWriter, r *http.Request) {
 			(packageSHA256 != "" && (currentErr != nil || packageSHA256 != currentManifest.PackageSHA256)),
 		"current_known": currentVersion != "",
 	})
+}
+
+func (s *Server) resolveUpdaterBinary() string {
+	if s.o.UpdaterBinary != "" {
+		return s.o.UpdaterBinary
+	}
+	if s.o.UpdateRoot == "/" {
+		return "/orb_data/recovery/mixpad_updater"
+	}
+	return ""
 }
 
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
@@ -352,113 +497,175 @@ func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid install request")
 		return
 	}
+
 	s.updateMu.Lock()
 	if s.updateRunning {
 		s.updateMu.Unlock()
 		writeError(w, http.StatusConflict, "an update is already running")
 		return
 	}
-	s.updateRunning = true
 	pending := s.pendingUpdate
-	pendingVersion := s.pendingVersion
-	installVersion := pendingVersion
-	installedSuccessfully := false
+	installVersion := s.pendingVersion
 	var release *updatepkg.ReleaseMetadata
 	if s.checkedRelease != nil {
-		copy := *s.checkedRelease
-		release = &copy
+		cp := *s.checkedRelease
+		release = &cp
 	}
-	if request.Source == "url" && release != nil {
-		installVersion = release.Version
-	}
-	s.updateMu.Unlock()
-	defer func() {
-		s.updateMu.Lock()
-		s.updateRunning = false
-		if request.Source == "upload" && installedSuccessfully {
-			s.pendingUpdate = ""
-			s.pendingVersion = ""
-			s.pendingSHA256 = ""
-		}
-		s.updateMu.Unlock()
-		if request.Source == "upload" && installedSuccessfully && pending != "" {
-			if err := os.Remove(pending); err != nil && !errors.Is(err, os.ErrNotExist) {
-				s.o.Log.Printf("warning: remove installed update package %q: %v", pending, err)
-			}
-		}
-	}()
-
-	var err error
 	switch request.Source {
 	case "upload":
 		if pending == "" {
+			s.updateMu.Unlock()
 			writeError(w, http.StatusConflict, "upload a valid update package before installing")
 			return
 		}
-		err = s.runUpdateInstaller(request.Source, pending, nil)
+		if _, err := updatepkg.InspectPackage(pending); err != nil {
+			s.updateMu.Unlock()
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	case "url":
 		if release == nil {
+			s.updateMu.Unlock()
 			writeError(w, http.StatusConflict, "check the update URL before installing")
 			return
 		}
 		currentManifest, currentErr := updatepkg.InstalledManifest(s.o.UpdateRoot)
 		if currentErr == nil && release.Version == currentManifest.Version &&
 			(release.PackageSHA256 == "" || release.PackageSHA256 == currentManifest.PackageSHA256) {
+			s.updateMu.Unlock()
 			writeError(w, http.StatusConflict, "the checked release is already installed")
 			return
 		} else if currentErr != nil && !errors.Is(currentErr, os.ErrNotExist) {
+			s.updateMu.Unlock()
 			writeError(w, http.StatusInternalServerError, currentErr.Error())
 			return
 		}
-		err = s.runUpdateInstaller(request.Source, "", release)
+		installVersion = release.Version
 	case "":
+		s.updateMu.Unlock()
 		writeError(w, http.StatusBadRequest, "choose an update source")
 		return
 	default:
+		s.updateMu.Unlock()
 		writeError(w, http.StatusBadRequest, "unsupported update source")
 		return
 	}
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	s.updateRunning = true
+	s.updateMu.Unlock()
+
+	if err := s.startAsyncUpdate(request.Source, pending, release, installVersion); err != nil {
+		s.updateMu.Lock()
+		s.updateRunning = false
+		s.updateMu.Unlock()
+		s.writeUpdateStatusFile("failed", 0, "Failed to launch updater", err.Error(), installVersion)
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	installedSuccessfully = true
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"version": installVersion,
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":       true,
+		"accepted": true,
+		"phase":    "verifying",
+		"version":  installVersion,
 	})
 }
 
-func (s *Server) runUpdateInstaller(source, packagePath string, release *updatepkg.ReleaseMetadata) error {
-	if s.o.UpdateRoot != "/" {
-		switch source {
-		case "upload":
-			return updatepkg.ApplyPackage(packagePath, updatepkg.ApplyOptions{
-				Root: s.o.UpdateRoot,
-			})
-		case "url":
-			return updatepkg.DownloadAndApplyVersionAndHash(release.PackageURL, release.Version, release.PackageSHA256, updatepkg.ApplyOptions{
-				Root: s.o.UpdateRoot,
-			})
-		}
+func (s *Server) startAsyncUpdate(source, packagePath string, release *updatepkg.ReleaseMetadata, installVersion string) error {
+	s.writeUpdateStatusFile("verifying", 5, "Launching recovery updater...", "", installVersion)
+
+	updaterBin := s.resolveUpdaterBinary()
+	if updaterBin == "" {
+		go func() {
+			var err error
+			switch source {
+			case "upload":
+				err = updatepkg.ApplyPackage(packagePath, updatepkg.ApplyOptions{Root: s.o.UpdateRoot})
+			case "url":
+				err = updatepkg.DownloadAndApplyVersionAndHash(release.PackageURL, release.Version, release.PackageSHA256, updatepkg.ApplyOptions{
+					Root: s.o.UpdateRoot,
+				})
+			}
+			s.updateMu.Lock()
+			s.updateRunning = false
+			if err == nil && source == "upload" {
+				s.pendingUpdate = ""
+				s.pendingVersion = ""
+				s.pendingSHA256 = ""
+			}
+			s.updateMu.Unlock()
+			if err != nil {
+				s.writeUpdateStatusFile("failed", 0, "Update failed", err.Error(), installVersion)
+				return
+			}
+			if source == "upload" && packagePath != "" {
+				_ = os.Remove(packagePath)
+			}
+			s.writeUpdateStatusFile("complete", 100, "Update complete", "", installVersion)
+		}()
+		return nil
 	}
 
-	var command *exec.Cmd
+	info, err := os.Stat(updaterBin)
+	if err != nil || info.IsDir() || info.Mode()&0111 == 0 {
+		return fmt.Errorf("recovery updater %q is missing or not executable", updaterBin)
+	}
+
+	args := make([]string, 0, 10)
 	switch source {
 	case "upload":
-		command = exec.Command("/oem/mixpad_update", "apply",
-			"--package", packagePath)
+		args = append(args, "apply", "--package", packagePath)
 	case "url":
-		command = exec.Command("/oem/mixpad_update", "install",
-			"--url", release.PackageURL,
-			"--version", release.Version,
-			"--sha256", release.PackageSHA256)
-	default:
-		return fmt.Errorf("unsupported update source %q", source)
+		args = append(args, "install", "--url", release.PackageURL)
+		if release.PackageSHA256 != "" {
+			args = append(args, "--sha256", release.PackageSHA256)
+		}
 	}
-	output, err := command.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("update installer failed: %w: %s", err, strings.TrimSpace(string(output)))
+	if s.o.UpdateRoot != "/" {
+		args = append(args, "--root", s.o.UpdateRoot, "--no-services")
 	}
+	if statusPath := s.updateStatusPath(); statusPath != "" {
+		args = append(args, "--status-file", statusPath)
+	}
+
+	stageDir := s.stageDir()
+	_ = os.MkdirAll(stageDir, 0755)
+	devNull, _ := os.OpenFile(os.DevNull, os.O_RDONLY, 0)
+	logFile, _ := os.OpenFile(filepath.Join(stageDir, "mixpad_updater.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+
+	cmd := exec.Command(updaterBin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if devNull != nil {
+		cmd.Stdin = devNull
+	}
+	if logFile != nil {
+		cmd.Stdout = logFile
+		cmd.Stderr = logFile
+	}
+
+	startErr := cmd.Start()
+	if devNull != nil {
+		_ = devNull.Close()
+	}
+	if logFile != nil {
+		_ = logFile.Close()
+	}
+	if startErr != nil {
+		return fmt.Errorf("start recovery updater: %w", startErr)
+	}
+
+	go func() {
+		waitErr := cmd.Wait()
+		s.updateMu.Lock()
+		s.updateRunning = false
+		if waitErr == nil && source == "upload" {
+			s.pendingUpdate = ""
+			s.pendingVersion = ""
+			s.pendingSHA256 = ""
+		}
+		s.updateMu.Unlock()
+		if waitErr != nil {
+			s.o.Log.Printf("warning: detached updater exited: %v", waitErr)
+		}
+	}()
 	return nil
 }

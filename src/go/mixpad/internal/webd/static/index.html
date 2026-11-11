@@ -1874,7 +1874,7 @@
       </div>
     </div>
 
-    <!-- TAB 10: Signed Software Update -->
+    <!-- TAB 10: Software Update -->
     <div class="tab-panel" id="tab-update">
       <div class="card-header">
         <div>
@@ -1887,6 +1887,20 @@
         <div class="metric-label">Installed Package Version</div>
         <div class="metric-value" id="updateCurrentVersion">Checking...</div>
         <div class="metric-sub">Each component reports its own version when supported; SHA-256 verifies its current file.</div>
+      </div>
+
+      <div class="card" id="updateProgressPanel" style="display:none; padding:16px; margin-bottom:14px; box-shadow:none;">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <div class="card-title" id="updateProgressPhase">UPDATING</div>
+            <div class="card-subtitle" id="updateProgressStep">Starting updater...</div>
+          </div>
+          <strong id="updateProgressPct">0%</strong>
+        </div>
+        <div style="width:100%; height:10px; border-radius:999px; background:rgba(255,255,255,.10); overflow:hidden;">
+          <div id="updateProgressBar" style="width:0%; height:100%; background:#38bdf8; transition:width .25s ease;"></div>
+        </div>
+        <div class="update-result" id="updateProgressErr" style="display:none; margin-top:10px; color:#fca5a5;"></div>
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
@@ -2701,26 +2715,113 @@
     }
   }
 
+  let updatePollTimer = null;
+
+  function renderUpdateProgress(phase, pct, step, errMsg) {
+    const panel = document.getElementById('updateProgressPanel');
+    panel.style.display = 'block';
+    document.getElementById('updateProgressPhase').textContent = (phase || 'updating').toUpperCase();
+    const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
+    document.getElementById('updateProgressBar').style.width = `${clamped}%`;
+    document.getElementById('updateProgressPct').textContent = `${clamped}%`;
+    document.getElementById('updateProgressStep').textContent = step || 'Applying update...';
+    const errEl = document.getElementById('updateProgressErr');
+    if (errMsg) {
+      errEl.style.display = 'block';
+      errEl.textContent = errMsg;
+    } else {
+      errEl.style.display = 'none';
+      errEl.textContent = '';
+    }
+  }
+
+  function startUpdateProgressMonitor(resultEl, targetVersion) {
+    if (updatePollTimer) {
+      clearInterval(updatePollTimer);
+      updatePollTimer = null;
+    }
+    let sawRestarting = false;
+    renderUpdateProgress('verifying', 5, 'Handing off to recovery updater...', '');
+
+    const pollOnce = async () => {
+      try {
+        const res = await fetch('/api/update/status', { cache: 'no-store' });
+        if (!res.ok) {
+          renderUpdateProgress('updating', Number(document.getElementById('updateProgressPct').textContent.replace('%', '')) || 10, 'Reconnecting to updater...', '');
+          return;
+        }
+        const st = await res.json();
+        const phase = st.phase || (st.mode === 'recovery' ? 'recovery' : 'idle');
+        if (phase === 'restarting') sawRestarting = true;
+
+        if (phase === 'failed' || st.mode === 'recovery') {
+          clearInterval(updatePollTimer);
+          updatePollTimer = null;
+          const msg = st.error || st.last_error_log || 'Update failed; device is in Recovery Mode.';
+          renderUpdateProgress(phase, st.progress || 0, st.step || 'Recovery Mode active', msg);
+          setUpdatePill('Recovery Mode', 'err');
+          if (resultEl) resultEl.textContent = msg;
+          return;
+        }
+
+        if (phase === 'complete' || (sawRestarting && st.mode === 'normal' && !st.update_running)) {
+          try {
+            const hr = await fetch('/api/health', { cache: 'no-store' });
+            if (hr.ok) {
+              clearInterval(updatePollTimer);
+              updatePollTimer = null;
+              renderUpdateProgress('complete', 100, `Update ${targetVersion || ''} complete.`, '');
+              if (resultEl) resultEl.textContent = `Update ${targetVersion || st.version || ''} installed.`;
+              setUpdatePill('Update Installed', 'live');
+              updateCandidateSource = '';
+              setTimeout(() => location.reload(), 1200);
+              return;
+            }
+          } catch (_) {
+            /* wait until restarted webd answers /api/health */
+          }
+          renderUpdateProgress('restarting', 100, 'Waiting for MixPad web console to come back online...', '');
+          return;
+        }
+
+        if (phase !== 'idle') {
+          renderUpdateProgress(phase, st.progress || 10, st.step || 'Updating...', '');
+          setUpdatePill('Updating...', 'warn');
+        } else if (sawRestarting) {
+          clearInterval(updatePollTimer);
+          updatePollTimer = null;
+          renderUpdateProgress('complete', 100, 'Services restarted.', '');
+          setUpdatePill('Update Installed', 'live');
+          setTimeout(() => location.reload(), 1000);
+        }
+      } catch (_) {
+        renderUpdateProgress('handoff', Number(document.getElementById('updateProgressPct').textContent.replace('%', '')) || 10, 'Transitioning to recovery web server...', '');
+      }
+    };
+
+    updatePollTimer = setInterval(pollOnce, 650);
+    pollOnce();
+  }
+
   async function installUpdate(source) {
     if (updateCandidateSource !== source) {
       showToast('Check or upload a package before installing.', true);
       return;
     }
-    if (!window.confirm('Install this update now? The web service and other MixPad services will stop during installation, so this page and the device screen will be temporarily unavailable until services restart.')) return;
+    if (!window.confirm('Install this update now? MixPad UI and web services will temporarily switch to the Recovery UI until installation finishes.')) return;
     document.getElementById('btnInstallUpload').disabled = true;
     document.getElementById('btnInstallURL').disabled = true;
     const result = document.getElementById(source === 'upload' ? 'updateUploadResult' : 'updateCheckResult');
-    result.textContent = 'Installing update and restarting services...';
+    result.textContent = 'Starting recovery updater...';
+    setUpdatePill('Updating...', 'warn');
     try {
       const data = await apiPost('/api/update/install', { source });
-      result.textContent = `Update ${data.version} installed.`;
-      setUpdatePill('Update Installed', 'live');
-      updateCandidateSource = '';
-      setTimeout(() => { loadUpdateStatus(); loadUpdateComponents(); }, 1500);
+      result.textContent = `Installing update ${data.version || ''}...`;
+      startUpdateProgressMonitor(result, data.version || '');
     } catch (e) {
-      result.textContent =
-        `${e.message || 'Update request failed.'} If services restarted, reconnect and check the installed version.`;
-      setUpdatePill('Update Result Unknown', 'warn');
+      result.textContent = e.message || 'Update request failed.';
+      setUpdatePill('Update Failed', 'err');
+      loadUpdateStatus();
     }
   }
 

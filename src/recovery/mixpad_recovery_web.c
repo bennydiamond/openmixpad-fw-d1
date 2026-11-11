@@ -1246,8 +1246,9 @@ static void handle_client(int cfd, server_cfg_t *cfg) {
                            RECOVERY_HTML, sizeof(RECOVERY_HTML) - 1);
     } else if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/api/update/status") == 0) {
         handle_get_status(cfd, cfg);
-    } else if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/healthz") == 0) {
-        /* Distinguish recovery UI from normal mixpad_webd (recovery returns 503 on /healthz). */
+    } else if (strcmp(req.method, "GET") == 0 &&
+               (strcmp(req.path, "/healthz") == 0 || strcmp(req.path, "/api/health") == 0)) {
+        /* Distinguish recovery UI from normal mixpad_webd (recovery returns 503 on health probes). */
         send_http_response(cfd, 503, "Service Unavailable", "application/json",
                            "{\"status\":\"recovery\"}\n", 22);
     } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/update/upload") == 0) {

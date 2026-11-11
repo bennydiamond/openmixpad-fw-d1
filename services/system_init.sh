@@ -98,9 +98,14 @@ run_system_init() {
     fi
 
     # ==========================================================================
-    # PRIORITY 3: USER-FACING SERVICES (UI, DIMMER, INTEGRATIONS)
+    # PRIORITY 3: USER-FACING SERVICES (OR COLD-BOOT RECOVERY CHECK)
     # ==========================================================================
-    if [ -x /oem/user_services.sh ]; then
+    if [ -f /orb_data/.update_in_progress ] && ! pidof mixpad_updater >/dev/null 2>&1; then
+        logger -t mixpad_system_init -p daemon.err "Interrupted update marker /orb_data/.update_in_progress present; starting Recovery Mode" 2>/dev/null
+        if [ -x /oem/user_services.sh ]; then
+            /oem/user_services.sh recovery "Interrupted update detected on boot (/orb_data/.update_in_progress)."
+        fi
+    elif [ -x /oem/user_services.sh ]; then
         /oem/user_services.sh start
     fi
 }

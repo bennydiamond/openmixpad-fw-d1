@@ -8,6 +8,9 @@ fi
 
 device=$1
 updater=build/arm64/mixpad_update
+recovery_updater=src/recovery/mixpad_updater
+recovery_web=src/recovery/mixpad_recovery_web
+recovery_lcd=src/recovery/mixpad_recovery_lcd
 ssh_target() {
     if [ -n "${SSH_IDENTITY_FILE:-}" ]; then
         ssh -o ForwardX11=no -i "$SSH_IDENTITY_FILE" "$@"
@@ -35,8 +38,8 @@ on_exit() {
 }
 trap on_exit EXIT
 
-if [ ! -x "$updater" ]; then
-    echo "Build the device updater first: make -C src go" >&2
+if [ ! -x "$recovery_updater" ] || [ ! -x "$recovery_web" ] || [ ! -x "$recovery_lcd" ]; then
+    echo "Build the C recovery binaries first: make -C src recovery CC=aarch64-linux-gnu-gcc" >&2
     exit 1
 fi
 
@@ -52,10 +55,6 @@ case ",$mount_options," in
             exit 1
         fi
         oem_was_readonly=1
-        if ! ssh_target "$device" 'awk '\''$2 == "/oem" { print $4 }'\'' /proc/mounts | grep -qE "(^|,)rw(,|$)"'; then
-            echo "/oem did not become read-write on $device." >&2
-            exit 1
-        fi
         ;;
     *,rw,*) ;;
     *)
@@ -66,7 +65,7 @@ esac
 
 ssh_target "$device" 'rm -f /oem/update-ed25519.pub'
 
-if ! ssh_target "$device" 'test -x /oem/mixpad_update'; then
+if [ -x "$updater" ] && ! ssh_target "$device" 'test -x /oem/mixpad_update'; then
     ssh_target "$device" 'cat > /oem/mixpad_update.new && chmod 0755 /oem/mixpad_update.new && mv /oem/mixpad_update.new /oem/mixpad_update' < "$updater"
 fi
 
@@ -85,4 +84,9 @@ if awk '\''$2 == "/orb_data" { found = 1 } END { exit !found }'\'' /proc/mounts;
 fi
 '
 
-echo "Updater and /orb_data recovery layout are ready on $device."
+for bin_path in "$recovery_updater" "$recovery_web" "$recovery_lcd"; do
+    bin_name=$(basename "$bin_path")
+    ssh_target "$device" "cat > '/orb_data/recovery/$bin_name.new' && chmod 0755 '/orb_data/recovery/$bin_name.new' && mv '/orb_data/recovery/$bin_name.new' '/orb_data/recovery/$bin_name'" < "$bin_path"
+done
+
+echo "Updater and /orb_data/recovery binaries provisioned on $device."

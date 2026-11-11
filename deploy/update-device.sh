@@ -26,7 +26,9 @@ if [ ! -r "$ssh_identity" ]; then
 fi
 
 version=${UPDATE_VERSION:-$(date -u +%Y.%m.%d-%H%M%S)}
+cc_bin=${CC:-aarch64-linux-gnu-gcc}
 make -C "$repo_root/src" update-package \
+    CC="$cc_bin" \
     UPDATE_PROFILE="$profile" \
     UPDATE_VERSION="$version" \
     UPDATE_COMPONENTS="$components"

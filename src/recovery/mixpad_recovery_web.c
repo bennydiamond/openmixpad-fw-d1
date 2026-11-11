@@ -1,0 +1,1433 @@
+/*
+ * mixpad_recovery_web.c - Minimal C Recovery & Update Progress HTTP Server for MixPad D1
+ *
+ * Links only libz.so.1 and libc.so.6 (reusing pkg_stream.c + sha256.c).
+ *
+ * Ports:
+ *   - Always binds :8080 (or --port).
+ *   - Conditionally binds :80 (or --http-port) when free and mixpad_portal is not active.
+ *   - Drops :80 immediately on SIGUSR1 (used during AP failover handoff to mixpad_portal).
+ *
+ * Endpoints:
+ *   - GET  /                    Embedded recovery & update progress SPA
+ *   - GET  /api/update/status   JSON phase, progress, step, error, recovery_version
+ *   - POST /api/update/upload   Streaming 64 KB multipart/raw upload -> Pass 1 -> launch updater
+ *   - POST /api/update/fetch    Download descriptor JSON or direct .tar.gz via curl -> Pass 1 -> launch updater
+ *   - POST /api/system/reboot   Sync and reboot device (or report test-mode cleanly)
+ */
+
+#define _GNU_SOURCE
+#include "pkg_stream.h"
+#include "sha256.h"
+
+#include <arpa/inet.h>
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <libgen.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifndef MIXPAD_VERSION
+#define MIXPAD_VERSION "0.1.0"
+#endif
+
+#define DEFAULT_STATUS_FILE "/tmp/mixpad_update_status.json"
+#define DEFAULT_PRIMARY_PORT 8080
+#define DEFAULT_HTTP_PORT    80
+#define STREAM_BUF_SIZE      65536
+#define FREE_SPACE_SLACK     (8ULL * 1024ULL * 1024ULL)
+#define MIN_FETCH_FREE_BYTES (16ULL * 1024ULL * 1024ULL)
+#define MAX_FETCH_BYTES      (128ULL * 1024ULL * 1024ULL)
+
+typedef struct {
+    int recovery_mode;
+    int no_services;
+    int primary_port;
+    int http_port;
+    const char *root_dir;
+    const char *status_path;
+    char recovery_dir[512];
+    int primary_fd;
+    int http_fd;
+} server_cfg_t;
+
+static volatile sig_atomic_t g_running = 1;
+static volatile sig_atomic_t g_drop_http80 = 0;
+
+static void on_term(int sig) {
+    (void)sig;
+    g_running = 0;
+}
+
+static void on_usr1(int sig) {
+    (void)sig;
+    g_drop_http80 = 1;
+}
+
+/* ---- Safe integer/path/process helpers (avoiding glibc >=2.38 __isoc23_* symbols) ---- */
+
+static int parse_u64_dec(const char *s, uint64_t *out) {
+    if (!s) return -1;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s < '0' || *s > '9') return -1;
+    uint64_t v = 0;
+    while (*s >= '0' && *s <= '9') {
+        uint64_t d = (uint64_t)(*s - '0');
+        if (v > (UINT64_MAX - d) / 10ULL) return -1;
+        v = v * 10ULL + d;
+        s++;
+    }
+    *out = v;
+    return 0;
+}
+
+static void join_path(const char *root_dir, const char *abs_path, char *out, size_t out_sz) {
+    if (!root_dir || strcmp(root_dir, "/") == 0) {
+        snprintf(out, out_sz, "%s", abs_path);
+    } else {
+        size_t len = strlen(root_dir);
+        while (len > 0 && root_dir[len - 1] == '/') len--;
+        snprintf(out, out_sz, "%.*s%s", (int)len, root_dir, abs_path);
+    }
+}
+
+static void resolve_recovery_dir(server_cfg_t *cfg) {
+    char self_exe[512];
+    ssize_t n = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
+    if (n > 0) {
+        self_exe[n] = '\0';
+        char copy[512];
+        snprintf(copy, sizeof(copy), "%s", self_exe);
+        const char *dir = dirname(copy);
+        char upd[560];
+        snprintf(upd, sizeof(upd), "%s/mixpad_updater", dir);
+        if (access(upd, X_OK) == 0) {
+            snprintf(cfg->recovery_dir, sizeof(cfg->recovery_dir), "%s", dir);
+            return;
+        }
+    }
+    join_path(cfg->root_dir, "/orb_data/recovery", cfg->recovery_dir, sizeof(cfg->recovery_dir));
+}
+
+static int proc_is_running(const char *target_name) {
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    struct dirent *ent;
+    int found = 0;
+    pid_t self = getpid();
+
+    while ((ent = readdir(d)) != NULL) {
+        uint64_t pid = 0;
+        const char *p = ent->d_name;
+        int is_num = (*p >= '1' && *p <= '9');
+        for (const char *q = p; *q && is_num; q++) {
+            if (*q < '0' || *q > '9') is_num = 0;
+        }
+        if (!is_num || parse_u64_dec(p, &pid) != 0 || (pid_t)pid == self) continue;
+
+        char comm_path[300];
+        snprintf(comm_path, sizeof(comm_path), "/proc/%s/comm", ent->d_name);
+        FILE *f = fopen(comm_path, "r");
+        if (!f) continue;
+        char comm[64];
+        if (fgets(comm, sizeof(comm), f)) {
+            size_t l = strlen(comm);
+            while (l > 0 && (comm[l - 1] == '\n' || comm[l - 1] == '\r')) comm[--l] = '\0';
+            if (strcmp(comm, target_name) == 0) {
+                /* Skip zombie/dead tasks whose parent hasn't reaped them yet. */
+                char stat_path[300];
+                snprintf(stat_path, sizeof(stat_path), "/proc/%s/stat", ent->d_name);
+                FILE *sf = fopen(stat_path, "r");
+                int is_zombie = 0;
+                if (sf) {
+                    char sline[256];
+                    if (fgets(sline, sizeof(sline), sf)) {
+                        char *rp = strrchr(sline, ')');
+                        if (rp && rp[1] == ' ' && (rp[2] == 'Z' || rp[2] == 'X')) {
+                            is_zombie = 1;
+                        }
+                    }
+                    fclose(sf);
+                }
+                if (!is_zombie) {
+                    found = 1;
+                    fclose(f);
+                    break;
+                }
+            }
+        }
+        fclose(f);
+    }
+    closedir(d);
+    return found;
+}
+
+static void json_escape(const char *src, char *dst, size_t dst_sz) {
+    size_t j = 0;
+    for (size_t i = 0; src && src[i] && j + 7 < dst_sz; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if (c == '"' || c == '\\') {
+            dst[j++] = '\\';
+            dst[j++] = (char)c;
+        } else if (c == '\n') {
+            dst[j++] = '\\';
+            dst[j++] = 'n';
+        } else if (c == '\r') {
+            dst[j++] = '\\';
+            dst[j++] = 'r';
+        } else if (c == '\t') {
+            dst[j++] = '\\';
+            dst[j++] = 't';
+        } else if (c < 0x20) {
+            j += (size_t)snprintf(dst + j, dst_sz - j, "\\u%04x", c);
+        } else {
+            dst[j++] = (char)c;
+        }
+    }
+    dst[j] = '\0';
+}
+
+static int read_small_file(const char *path, char *buf, size_t buf_sz) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, buf_sz - 1);
+    close(fd);
+    if (n < 0) return -1;
+    buf[n] = '\0';
+    return (int)n;
+}
+
+static int send_all(int fd, const void *data, size_t len) {
+    const uint8_t *p = (const uint8_t *)data;
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = write(fd, p + off, len - off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+static void send_http_response(int fd, int status, const char *reason,
+                               const char *content_type, const char *body, size_t body_len) {
+    char hdr[512];
+    int hlen = snprintf(hdr, sizeof(hdr),
+                        "HTTP/1.1 %d %s\r\n"
+                        "Content-Type: %s\r\n"
+                        "Content-Length: %zu\r\n"
+                        "Cache-Control: no-store\r\n"
+                        "Connection: close\r\n"
+                        "\r\n",
+                        status, reason, content_type, body_len);
+    if (hlen > 0) {
+        if (send_all(fd, hdr, (size_t)hlen) == 0 && body_len > 0) {
+            send_all(fd, body, body_len);
+        }
+    }
+}
+
+static void send_json_error(int fd, int status, const char *reason, const char *msg) {
+    char esc[384], body[512];
+    json_escape(msg ? msg : reason, esc, sizeof(esc));
+    int len = snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"%s\"}\n", esc);
+    if (len > 0) {
+        send_http_response(fd, status, reason, "application/json", body, (size_t)len);
+    }
+}
+
+/* ---- Embedded single-page recovery & progress web UI ---- */
+
+static const char RECOVERY_HTML[] =
+"<!doctype html>\n"
+"<html lang=\"en\">\n"
+"<head>\n"
+"<meta charset=\"utf-8\">\n"
+"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+"<title>MixPad D1 Recovery &amp; Update</title>\n"
+"<style>\n"
+"*{box-sizing:border-box}\n"
+"body{margin:0;background:#0d1117;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;padding:24px 16px}\n"
+".wrap{max-width:680px;margin:0 auto}\n"
+".hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #30363d;padding-bottom:14px;margin-bottom:20px}\n"
+".hdr h1{font-size:20px;margin:0}\n"
+".badge{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#1f6feb33;color:#79c0ff;border:1px solid #388bdf66}\n"
+".badge.fail{background:#f8514926;color:#ff7b72;border-color:#f8514966}\n"
+".badge.ok{background:#2ea04326;color:#56d364;border-color:#2ea04366}\n"
+".card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:18px;margin-bottom:16px}\n"
+".card h2{font-size:15px;margin:0 0 10px;color:#f0f6fc}\n"
+".muted{color:#8b949e;font-size:13px}\n"
+".bar-bg{height:14px;background:#0d1117;border:1px solid #30363d;border-radius:7px;overflow:hidden;margin:10px 0}\n"
+".bar-fill{height:100%;width:0%;background:linear-gradient(90deg,#1f6feb,#58a6ff);transition:width .25s ease}\n"
+".err-box{background:#3b1219;border:1px solid #f85149;color:#ffdcd7;padding:10px 12px;border-radius:8px;font-size:13px;white-space:pre-wrap;margin-top:10px;display:none}\n"
+".row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n"
+"input[type=text],input[type=file]{flex:1;min-width:200px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px 10px;font-size:13px}\n"
+"button{background:#238636;color:#fff;border:0;border-radius:6px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer}\n"
+"button:hover{background:#2ea043}\n"
+"button:disabled{opacity:.5;cursor:not-allowed}\n"
+"button.sec{background:#21262d;border:1px solid #30363d}\n"
+"button.sec:hover{background:#30363d}\n"
+"button.warn{background:#da3633}\n"
+".msg{margin-top:10px;font-size:13px}\n"
+"</style>\n"
+"</head>\n"
+"<body>\n"
+"<div class=\"wrap\">\n"
+"  <div class=\"hdr\">\n"
+"    <div>\n"
+"      <h1>MixPad D1 Recovery &amp; Updater</h1>\n"
+"      <div class=\"muted\" id=\"verLine\">Recovery runtime</div>\n"
+"    </div>\n"
+"    <span class=\"badge\" id=\"modeBadge\">RECOVERY</span>\n"
+"  </div>\n"
+"\n"
+"  <div class=\"card\">\n"
+"    <h2>Update Status</h2>\n"
+"    <div id=\"stepLine\">Idle — ready for update package.</div>\n"
+"    <div class=\"bar-bg\"><div class=\"bar-fill\" id=\"barFill\"></div></div>\n"
+"    <div class=\"muted\" id=\"pctLine\">0%</div>\n"
+"    <div class=\"err-box\" id=\"errBox\"></div>\n"
+"  </div>\n"
+"\n"
+"  <div id=\"formsWrap\">\n"
+"    <div class=\"card\">\n"
+"      <h2>Upload Update Package (.tar.gz)</h2>\n"
+"      <div class=\"muted\">Streams directly to /tmp and validates SHA-256 checksums before touching flash.</div>\n"
+"      <form id=\"uploadForm\" class=\"row\">\n"
+"        <input type=\"file\" id=\"pkgFile\" name=\"package\" accept=\".tar.gz,.tgz,application/gzip\" required>\n"
+"        <button type=\"submit\" id=\"uploadBtn\">Upload &amp; Install</button>\n"
+"      </form>\n"
+"      <div class=\"msg muted\" id=\"uploadMsg\"></div>\n"
+"    </div>\n"
+"\n"
+"    <div class=\"card\">\n"
+"      <h2>Install from URL</h2>\n"
+"      <div class=\"muted\">Accepts a release descriptor (<code>mixpad-update.json</code>) or direct <code>.tar.gz</code> URL.</div>\n"
+"      <form id=\"fetchForm\" class=\"row\">\n"
+"        <input type=\"text\" id=\"urlInput\" name=\"url\" placeholder=\"https://example.com/mixpad-update.json\" required>\n"
+"        <button type=\"submit\" id=\"fetchBtn\">Fetch &amp; Install</button>\n"
+"      </form>\n"
+"      <div class=\"msg muted\" id=\"fetchMsg\"></div>\n"
+"    </div>\n"
+"\n"
+"    <div class=\"card row\" style=\"justify-content:space-between;align-items:center\">\n"
+"      <span class=\"muted\">Physical safety note: holding the wall button 30s also forces a hardware reboot.</span>\n"
+"      <button type=\"button\" class=\"sec\" id=\"rebootBtn\">Reboot Device</button>\n"
+"    </div>\n"
+"  </div>\n"
+"</div>\n"
+"<script>\n"
+"const qs = id => document.getElementById(id);\n"
+"let sawUpdate = false;\n"
+"function setBusy(busy) {\n"
+"  qs('uploadBtn').disabled = busy;\n"
+"  qs('fetchBtn').disabled = busy;\n"
+"}\n"
+"async function pollStatus() {\n"
+"  try {\n"
+"    const r = await fetch('/api/update/status', {cache: 'no-store'});\n"
+"    if (!r.ok) throw new Error('HTTP ' + r.status);\n"
+"    const s = await r.json();\n"
+"    const active = ['verifying','preparing','installing','restarting','downloading'].includes(s.phase);\n"
+"    if (active) sawUpdate = true;\n"
+"    qs('verLine').textContent = 'Recovery ' + (s.recovery_version || '') + (s.version ? ' • Target ' + s.version : '');\n"
+"    const badge = qs('modeBadge');\n"
+"    badge.className = 'badge' + (s.phase === 'failed' ? ' fail' : (s.phase === 'complete' ? ' ok' : ''));\n"
+"    badge.textContent = (s.phase || s.mode || 'recovery').toUpperCase();\n"
+"    qs('stepLine').textContent = s.step || (active ? 'Updating...' : 'Ready for recovery package.');\n"
+"    const pct = Math.max(0, Math.min(100, Number(s.progress || 0)));\n"
+"    qs('barFill').style.width = pct + '%';\n"
+"    qs('pctLine').textContent = pct + '% (' + (s.phase || 'idle') + ')';\n"
+"    const errTxt = s.error || s.last_error_log || '';\n"
+"    if (errTxt) { qs('errBox').style.display = 'block'; qs('errBox').textContent = errTxt; }\n"
+"    else { qs('errBox').style.display = 'none'; }\n"
+"    qs('formsWrap').style.display = active ? 'none' : 'block';\n"
+"    if (s.phase === 'complete' && sawUpdate) {\n"
+"      setTimeout(() => location.replace('/'), 1500);\n"
+"    }\n"
+"  } catch (e) {\n"
+"    if (sawUpdate) {\n"
+"      qs('stepLine').textContent = 'Handing off to main MixPad web console...';\n"
+"      fetch('/healthz', {cache:'no-store'}).then(hr => { if (hr.ok) location.replace('/'); }).catch(() => {});\n"
+"    }\n"
+"  }\n"
+"}\n"
+"qs('uploadForm').addEventListener('submit', e => {\n"
+"  e.preventDefault();\n"
+"  const file = qs('pkgFile').files[0];\n"
+"  if (!file) return;\n"
+"  setBusy(true);\n"
+"  qs('uploadMsg').textContent = 'Uploading... 0%';\n"
+"  const fd = new FormData();\n"
+"  fd.append('package', file);\n"
+"  const xhr = new XMLHttpRequest();\n"
+"  xhr.open('POST', '/api/update/upload');\n"
+"  xhr.upload.onprogress = ev => {\n"
+"    if (ev.lengthComputable) {\n"
+"      qs('uploadMsg').textContent = 'Uploading... ' + Math.round((ev.loaded / ev.total) * 100) + '%';\n"
+"    }\n"
+"  };\n"
+"  xhr.onload = () => {\n"
+"    setBusy(false);\n"
+"    try {\n"
+"      const j = JSON.parse(xhr.responseText || '{}');\n"
+"      if (xhr.status >= 200 && xhr.status < 300) {\n"
+"        sawUpdate = true;\n"
+"        qs('uploadMsg').textContent = 'Verified! Applying update...';\n"
+"        pollStatus();\n"
+"      } else {\n"
+"        qs('uploadMsg').textContent = 'Error: ' + (j.error || ('HTTP ' + xhr.status));\n"
+"      }\n"
+"    } catch (_) { qs('uploadMsg').textContent = 'Upload failed (HTTP ' + xhr.status + ')'; }\n"
+"  };\n"
+"  xhr.onerror = () => { setBusy(false); qs('uploadMsg').textContent = 'Network error during upload.'; };\n"
+"  xhr.send(fd);\n"
+"});\n"
+"qs('fetchForm').addEventListener('submit', async e => {\n"
+"  e.preventDefault();\n"
+"  setBusy(true);\n"
+"  qs('fetchMsg').textContent = 'Downloading & verifying...';\n"
+"  try {\n"
+"    const r = await fetch('/api/update/fetch', {\n"
+"      method: 'POST',\n"
+"      headers: {'Content-Type': 'application/json'},\n"
+"      body: JSON.stringify({url: qs('urlInput').value.trim()})\n"
+"    });\n"
+"    const j = await r.json();\n"
+"    if (r.ok) { sawUpdate = true; qs('fetchMsg').textContent = 'Verified! Applying update...'; pollStatus(); }\n"
+"    else { qs('fetchMsg').textContent = 'Error: ' + (j.error || ('HTTP ' + r.status)); }\n"
+"  } catch (err) { qs('fetchMsg').textContent = 'Request failed: ' + err; }\n"
+"  setBusy(false);\n"
+"});\n"
+"qs('rebootBtn').addEventListener('click', async () => {\n"
+"  qs('rebootBtn').disabled = true;\n"
+"  await fetch('/api/system/reboot', {method: 'POST'}).catch(() => {});\n"
+"  qs('stepLine').textContent = 'Rebooting device...';\n"
+"});\n"
+"pollStatus();\n"
+"setInterval(pollStatus, 800);\n"
+"</script>\n"
+"</body>\n"
+"</html>\n";
+
+/* ---- Update triggering & space checks ---- */
+
+static int check_tmp_free_space(const char *tmp_dir, uint64_t required_bytes, char *err, size_t err_sz) {
+    struct statvfs sv;
+    if (statvfs(tmp_dir, &sv) != 0) {
+        snprintf(err, err_sz, "statvfs %s: %s", tmp_dir, strerror(errno));
+        return -1;
+    }
+    uint64_t avail = (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize;
+    if (avail < required_bytes) {
+        snprintf(err, err_sz, "insufficient /tmp space (have %llu MiB, need %llu MiB)",
+                 (unsigned long long)(avail >> 20), (unsigned long long)(required_bytes >> 20));
+        return -1;
+    }
+    return 0;
+}
+
+static int launch_updater_apply(const server_cfg_t *cfg, const char *pkg_path,
+                                char *err, size_t err_sz) {
+    char updater_bin[560];
+    snprintf(updater_bin, sizeof(updater_bin), "%s/mixpad_updater", cfg->recovery_dir);
+    if (access(updater_bin, X_OK) != 0) {
+        snprintf(err, err_sz, "updater missing or not executable");
+        return -1;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        snprintf(err, err_sz, "fork updater: %s", strerror(errno));
+        return -1;
+    }
+    if (pid == 0) {
+        setsid();
+        /* Double-fork so mixpad_updater reparents to init (no SIGCHLD_IGN needed). */
+        pid_t gpid = fork();
+        if (gpid != 0) _exit(gpid < 0 ? 1 : 0);
+
+        int nfd = open("/dev/null", O_RDWR);
+        if (nfd >= 0) {
+            dup2(nfd, STDIN_FILENO);
+            close(nfd);
+        }
+        int lfd = open("/tmp/mixpad_updater.log", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (lfd >= 0) {
+            dup2(lfd, STDOUT_FILENO);
+            dup2(lfd, STDERR_FILENO);
+            if (lfd > STDERR_FILENO) close(lfd);
+        }
+        char *argv[10];
+        int argc = 0;
+        argv[argc++] = updater_bin;
+        argv[argc++] = "apply";
+        argv[argc++] = "--package";
+        argv[argc++] = (char *)pkg_path;
+        argv[argc++] = "--root";
+        argv[argc++] = (char *)cfg->root_dir;
+        argv[argc++] = "--status-file";
+        argv[argc++] = (char *)cfg->status_path;
+        if (cfg->no_services) argv[argc++] = "--no-services";
+        argv[argc] = NULL;
+        execv(updater_bin, argv);
+        _exit(127);
+    }
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return 0;
+}
+
+/* ---- Request parsing helpers ---- */
+
+typedef struct {
+    char method[16];
+    char path[256];
+    uint64_t content_length;
+    int has_content_length;
+    char content_type[256];
+} http_req_hdr_t;
+
+static const char *find_header_value(const char *hdrs, const char *name) {
+    size_t nlen = strlen(name);
+    const char *line = hdrs;
+    while (*line) {
+        const char *eol = strstr(line, "\r\n");
+        if (!eol) break;
+        if (eol == line) break;
+        if ((size_t)(eol - line) > nlen && strncasecmp(line, name, nlen) == 0 && line[nlen] == ':') {
+            const char *val = line + nlen + 1;
+            while (*val == ' ' || *val == '\t') val++;
+            return val;
+        }
+        line = eol + 2;
+    }
+    return NULL;
+}
+
+static void copy_header_line(const char *val, char *out, size_t out_sz) {
+    if (!val) { out[0] = '\0'; return; }
+    size_t i = 0;
+    while (val[i] && val[i] != '\r' && val[i] != '\n' && i + 1 < out_sz) {
+        out[i] = val[i];
+        i++;
+    }
+    out[i] = '\0';
+}
+
+/* Buffered socket reader so leftover bytes after \r\n\r\n are fed straight into streaming body parsers. */
+typedef struct {
+    int fd;
+    uint8_t buf[STREAM_BUF_SIZE];
+    size_t pos;
+    size_t len;
+} sock_stream_t;
+
+static ssize_t ss_read_chunk(sock_stream_t *ss, uint8_t *dst, size_t max_bytes) {
+    if (ss->pos < ss->len) {
+        size_t avail = ss->len - ss->pos;
+        size_t take = avail < max_bytes ? avail : max_bytes;
+        memcpy(dst, ss->buf + ss->pos, take);
+        ss->pos += take;
+        return (ssize_t)take;
+    }
+    for (;;) {
+        ssize_t n = read(ss->fd, dst, max_bytes);
+        if (n < 0 && errno == EINTR) continue;
+        return n;
+    }
+}
+
+static int read_http_headers(sock_stream_t *ss, http_req_hdr_t *req) {
+    memset(req, 0, sizeof(*req));
+    size_t hdr_end = 0;
+    while (ss->len < sizeof(ss->buf) - 1) {
+        ss->buf[ss->len] = '\0';
+        char *found = strstr((char *)ss->buf, "\r\n\r\n");
+        if (found) {
+            hdr_end = (size_t)((uint8_t *)found - ss->buf) + 4;
+            ss->pos = hdr_end;
+            break;
+        }
+        ssize_t n = read(ss->fd, ss->buf + ss->len, sizeof(ss->buf) - 1 - ss->len);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (n == 0) return -1;
+        ss->len += (size_t)n;
+        if (ss->len >= 16384) return -1; /* disallow oversized headers */
+    }
+    if (hdr_end == 0) return -1;
+
+    char hdr_copy[16385];
+    size_t copy_len = hdr_end < sizeof(hdr_copy) - 1 ? hdr_end : sizeof(hdr_copy) - 1;
+    memcpy(hdr_copy, ss->buf, copy_len);
+    hdr_copy[copy_len] = '\0';
+
+    char *eol = strstr(hdr_copy, "\r\n");
+    if (!eol) return -1;
+    *eol = '\0';
+
+    /* Request line: METHOD SP PATH SP HTTP/1.x */
+    char *sp1 = strchr(hdr_copy, ' ');
+    if (!sp1) return -1;
+    *sp1 = '\0';
+    char *sp2 = strchr(sp1 + 1, ' ');
+    if (!sp2) return -1;
+    *sp2 = '\0';
+
+    if (strlen(hdr_copy) >= sizeof(req->method)) return -1;
+    snprintf(req->method, sizeof(req->method), "%.15s", hdr_copy);
+    char *q = strchr(sp1 + 1, '?');
+    if (q) *q = '\0';
+    if (strlen(sp1 + 1) >= sizeof(req->path)) return -1;
+    snprintf(req->path, sizeof(req->path), "%.255s", sp1 + 1);
+
+    const char *rest = eol + 2;
+    const char *cl = find_header_value(rest, "Content-Length");
+    if (cl) {
+        char cl_buf[32];
+        copy_header_line(cl, cl_buf, sizeof(cl_buf));
+        if (parse_u64_dec(cl_buf, &req->content_length) != 0) return -1;
+        req->has_content_length = 1;
+    }
+    copy_header_line(find_header_value(rest, "Content-Type"), req->content_type, sizeof(req->content_type));
+    return 0;
+}
+
+/* ---- Streaming 64 KB multipart/raw package uploader ---- */
+
+static int extract_boundary(const char *ct, char *out, size_t out_sz) {
+    const char *b = strcasestr(ct, "boundary=");
+    if (!b) return -1;
+    b += 9;
+    if (*b == '"') {
+        b++;
+        const char *end = strchr(b, '"');
+        if (!end || (size_t)(end - b) >= out_sz) return -1;
+        memcpy(out, b, (size_t)(end - b));
+        out[end - b] = '\0';
+    } else {
+        size_t i = 0;
+        while (b[i] && b[i] != ';' && b[i] != ' ' && b[i] != '\t' && i + 1 < out_sz) {
+            out[i] = b[i];
+            i++;
+        }
+        out[i] = '\0';
+    }
+    return out[0] ? 0 : -1;
+}
+
+static int write_exact_fd(int fd, const uint8_t *buf, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        ssize_t nw = write(fd, buf + off, len - off);
+        if (nw < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        off += (size_t)nw;
+    }
+    return 0;
+}
+
+static int stream_multipart_to_file(sock_stream_t *ss, uint64_t content_len,
+                                    const char *boundary, const char *dest_path,
+                                    char *err, size_t err_sz) {
+    char start_delim[140];
+    char mid_delim[144];
+    int start_len = snprintf(start_delim, sizeof(start_delim), "--%s", boundary);
+    int mid_len = snprintf(mid_delim, sizeof(mid_delim), "\r\n--%s", boundary);
+    if (start_len <= 2 || mid_len <= 4) {
+        snprintf(err, err_sz, "invalid multipart boundary");
+        return -1;
+    }
+
+    int out_fd = open(dest_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (out_fd < 0) {
+        snprintf(err, err_sz, "create package file: %s", strerror(errno));
+        return -1;
+    }
+
+    enum { ST_PREAMBLE = 0, ST_PART_HDR, ST_PART_BODY, ST_DRAIN } state = ST_PREAMBLE;
+    uint8_t work[STREAM_BUF_SIZE + 512];
+    size_t wlen = 0;
+    uint64_t remaining = content_len;
+    uint64_t file_bytes = 0;
+    int got_file = 0;
+
+    while (remaining > 0 || wlen > 0) {
+        if (remaining > 0 && wlen < STREAM_BUF_SIZE) {
+            size_t space = sizeof(work) - wlen - 1;
+            size_t want = remaining < space ? (size_t)remaining : space;
+            ssize_t nr = ss_read_chunk(ss, work + wlen, want);
+            if (nr <= 0) {
+                close(out_fd);
+                unlink(dest_path);
+                snprintf(err, err_sz, "unexpected EOF while reading upload");
+                return -1;
+            }
+            wlen += (size_t)nr;
+            remaining -= (uint64_t)nr;
+        }
+
+        if (state == ST_PREAMBLE) {
+            work[wlen] = '\0';
+            char *pos = strstr((char *)work, start_delim);
+            if (!pos) {
+                if (remaining == 0) break;
+                size_t keep = (size_t)start_len;
+                if (wlen > keep) {
+                    memmove(work, work + wlen - keep, keep);
+                    wlen = keep;
+                }
+                continue;
+            }
+            size_t skip = (size_t)((uint8_t *)pos - work) + (size_t)start_len;
+            if (wlen < skip + 2) {
+                if (remaining == 0) break;
+                continue;
+            }
+            if (work[skip] == '-' && work[skip + 1] == '-') {
+                state = ST_DRAIN;
+                wlen = 0;
+                continue;
+            }
+            if (work[skip] == '\r' && work[skip + 1] == '\n') skip += 2;
+            else if (work[skip] == '\n') skip += 1;
+            memmove(work, work + skip, wlen - skip);
+            wlen -= skip;
+            state = ST_PART_HDR;
+        }
+
+        if (state == ST_PART_HDR) {
+            work[wlen] = '\0';
+            char *hend = strstr((char *)work, "\r\n\r\n");
+            if (!hend) {
+                if (remaining == 0 || wlen > 8192) {
+                    close(out_fd);
+                    unlink(dest_path);
+                    snprintf(err, err_sz, "malformed multipart headers");
+                    return -1;
+                }
+                continue;
+            }
+            size_t hdr_bytes = (size_t)((uint8_t *)hend - work) + 4;
+            int is_target_file = (!got_file &&
+                                  (strcasestr((char *)work, "filename=") != NULL ||
+                                   strcasestr((char *)work, "name=\"package\"") != NULL));
+            memmove(work, work + hdr_bytes, wlen - hdr_bytes);
+            wlen -= hdr_bytes;
+            if (is_target_file) {
+                got_file = 1;
+                state = ST_PART_BODY;
+            } else {
+                state = ST_PREAMBLE;
+            }
+        }
+
+        if (state == ST_PART_BODY) {
+            /* Scan work[0..wlen] for mid_delim using memmem so NUL bytes inside tar.gz are preserved. */
+            uint8_t *match = memmem(work, wlen, mid_delim, (size_t)mid_len);
+            if (match) {
+                size_t chunk_len = (size_t)(match - work);
+                if (chunk_len > 0) {
+                    if (write_exact_fd(out_fd, work, chunk_len) != 0) {
+                        close(out_fd);
+                        unlink(dest_path);
+                        snprintf(err, err_sz, "write package file: %s", strerror(errno));
+                        return -1;
+                    }
+                    file_bytes += (uint64_t)chunk_len;
+                }
+                size_t after = chunk_len + (size_t)mid_len;
+                memmove(work, work + after, wlen - after);
+                wlen -= after;
+                state = ST_DRAIN;
+                continue;
+            }
+
+            if (remaining == 0) {
+                close(out_fd);
+                unlink(dest_path);
+                snprintf(err, err_sz, "missing closing multipart boundary");
+                return -1;
+            }
+
+            size_t tail_keep = (size_t)mid_len - 1;
+            if (wlen > tail_keep) {
+                size_t flush_len = wlen - tail_keep;
+                if (write_exact_fd(out_fd, work, flush_len) != 0) {
+                    close(out_fd);
+                    unlink(dest_path);
+                    snprintf(err, err_sz, "write package file: %s", strerror(errno));
+                    return -1;
+                }
+                file_bytes += (uint64_t)flush_len;
+                memmove(work, work + flush_len, tail_keep);
+                wlen = tail_keep;
+            }
+        }
+
+        if (state == ST_DRAIN) {
+            wlen = 0;
+            if (remaining > 0) {
+                size_t want = remaining < sizeof(work) ? (size_t)remaining : sizeof(work);
+                ssize_t nr = ss_read_chunk(ss, work, want);
+                if (nr <= 0) break;
+                remaining -= (uint64_t)nr;
+            }
+        }
+    }
+
+    fsync(out_fd);
+    close(out_fd);
+    if (!got_file || file_bytes == 0) {
+        unlink(dest_path);
+        snprintf(err, err_sz, "uploaded form contains no package file");
+        return -1;
+    }
+    return 0;
+}
+
+static int stream_raw_body_to_file(sock_stream_t *ss, uint64_t content_len,
+                                   const char *dest_path, char *err, size_t err_sz) {
+    int out_fd = open(dest_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (out_fd < 0) {
+        snprintf(err, err_sz, "create package file: %s", strerror(errno));
+        return -1;
+    }
+    uint8_t buf[STREAM_BUF_SIZE];
+    uint64_t rem = content_len;
+    while (rem > 0) {
+        size_t want = rem < sizeof(buf) ? (size_t)rem : sizeof(buf);
+        ssize_t nr = ss_read_chunk(ss, buf, want);
+        if (nr <= 0) {
+            close(out_fd);
+            unlink(dest_path);
+            snprintf(err, err_sz, "truncated upload body");
+            return -1;
+        }
+        if (write_exact_fd(out_fd, buf, (size_t)nr) != 0) {
+            close(out_fd);
+            unlink(dest_path);
+            snprintf(err, err_sz, "write package file: %s", strerror(errno));
+            return -1;
+        }
+        rem -= (uint64_t)nr;
+    }
+    fsync(out_fd);
+    close(out_fd);
+    return 0;
+}
+
+/* ---- URL fetch helper via immutable /rom/usr/bin/curl ---- */
+
+static int validate_http_url(const char *url) {
+    if (!url || (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0)) {
+        return -1;
+    }
+    size_t len = strlen(url);
+    if (len < 10 || len > 512) return -1;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)url[i];
+        if (c <= 0x20 || c >= 0x7f) return -1;
+    }
+    return 0;
+}
+
+static int json_extract_string_field(const char *json, const char *key, char *out, size_t out_sz) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return -1;
+    p += strlen(pat);
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p != ':') return -1;
+    p++;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p != '"') return -1;
+    p++;
+
+    size_t j = 0;
+    while (*p && *p != '"' && j + 1 < out_sz) {
+        if (*p == '\\' && p[1]) {
+            p++;
+        }
+        out[j++] = *p++;
+    }
+    if (*p != '"') return -1;
+    out[j] = '\0';
+    return 0;
+}
+
+static void url_decode_inplace(char *s) {
+    char *dst = s;
+    for (const char *src = s; *src; src++) {
+        if (*src == '+') {
+            *dst++ = ' ';
+        } else if (*src == '%' && isxdigit((unsigned char)src[1]) && isxdigit((unsigned char)src[2])) {
+            char hex[3] = { src[1], src[2], '\0' };
+            unsigned int val = 0;
+            for (int k = 0; k < 2; k++) {
+                char c = hex[k];
+                val <<= 4;
+                if (c >= '0' && c <= '9') val |= (unsigned int)(c - '0');
+                else if (c >= 'a' && c <= 'f') val |= (unsigned int)(c - 'a' + 10);
+                else val |= (unsigned int)(c - 'A' + 10);
+            }
+            *dst++ = (char)val;
+            src += 2;
+        } else {
+            *dst++ = *src;
+        }
+    }
+    *dst = '\0';
+}
+
+static int resolve_relative_url(const char *base_url, const char *rel, char *out, size_t out_sz) {
+    if (strncmp(rel, "http://", 7) == 0 || strncmp(rel, "https://", 8) == 0) {
+        return snprintf(out, out_sz, "%s", rel) < (int)out_sz ? 0 : -1;
+    }
+    const char *scheme_end = strstr(base_url, "://");
+    if (!scheme_end) return -1;
+    const char *host_start = scheme_end + 3;
+    const char *path_start = strchr(host_start, '/');
+
+    if (rel[0] == '/') {
+        if (path_start) {
+            return snprintf(out, out_sz, "%.*s%s", (int)(path_start - base_url), base_url, rel) < (int)out_sz ? 0 : -1;
+        }
+        return snprintf(out, out_sz, "%s%s", base_url, rel) < (int)out_sz ? 0 : -1;
+    }
+
+    const char *last_slash = strrchr(base_url, '/');
+    if (!last_slash || last_slash < host_start) {
+        return snprintf(out, out_sz, "%s/%s", base_url, rel) < (int)out_sz ? 0 : -1;
+    }
+    return snprintf(out, out_sz, "%.*s%s", (int)(last_slash + 1 - base_url), base_url, rel) < (int)out_sz ? 0 : -1;
+}
+
+static int run_curl_download(const char *url, const char *dest_path, char *err, size_t err_sz) {
+    const char *curl_bin = access("/rom/usr/bin/curl", X_OK) == 0 ? "/rom/usr/bin/curl" : "/usr/bin/curl";
+    if (access(curl_bin, X_OK) != 0) {
+        snprintf(err, err_sz, "curl binary not found");
+        return -1;
+    }
+
+    char max_sz_str[32];
+    snprintf(max_sz_str, sizeof(max_sz_str), "%llu", (unsigned long long)MAX_FETCH_BYTES);
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        snprintf(err, err_sz, "fork curl: %s", strerror(errno));
+        return -1;
+    }
+    if (pid == 0) {
+        int err_fd = open("/tmp/mixpad_curl.err", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (err_fd >= 0) {
+            dup2(err_fd, STDERR_FILENO);
+            if (err_fd > STDERR_FILENO) close(err_fd);
+        }
+        char *const argv[] = {
+            (char *)curl_bin, "--fail", "--location", "--silent", "--show-error",
+            "--connect-timeout", "10", "--max-filesize", max_sz_str,
+            "--output", (char *)dest_path, (char *)url, NULL
+        };
+        execv(curl_bin, argv);
+        _exit(127);
+    }
+
+    int st = 0;
+    if (waitpid(pid, &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        char curl_err[256];
+        if (read_small_file("/tmp/mixpad_curl.err", curl_err, sizeof(curl_err)) > 0) {
+            size_t l = strlen(curl_err);
+            while (l > 0 && (curl_err[l - 1] == '\n' || curl_err[l - 1] == '\r')) curl_err[--l] = '\0';
+            snprintf(err, err_sz, "curl failed: %s", curl_err);
+        } else {
+            snprintf(err, err_sz, "curl download failed");
+        }
+        unlink(dest_path);
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- HTTP handlers ---- */
+
+static void handle_get_status(int cfd, const server_cfg_t *cfg) {
+    char status_raw[1024];
+    int has_status = (read_small_file(cfg->status_path, status_raw, sizeof(status_raw)) > 0);
+
+    char phase[64] = "idle";
+    char step[256] = "";
+    char error[384] = "";
+    char version[96] = "";
+    uint64_t progress = 0;
+
+    if (has_status) {
+        json_extract_string_field(status_raw, "phase", phase, sizeof(phase));
+        json_extract_string_field(status_raw, "step", step, sizeof(step));
+        json_extract_string_field(status_raw, "error", error, sizeof(error));
+        json_extract_string_field(status_raw, "version", version, sizeof(version));
+        const char *pp = strstr(status_raw, "\"progress\"");
+        if (pp) {
+            pp = strchr(pp, ':');
+            if (pp) parse_u64_dec(pp + 1, &progress);
+        }
+    }
+
+    char last_err_path[512];
+    join_path(cfg->root_dir, "/orb_data/last_update_error.log", last_err_path, sizeof(last_err_path));
+    char last_err_raw[384] = "";
+    read_small_file(last_err_path, last_err_raw, sizeof(last_err_raw));
+
+    char e_phase[96], e_step[320], e_err[448], e_last[448], e_ver[128];
+    json_escape(phase, e_phase, sizeof(e_phase));
+    json_escape(step, e_step, sizeof(e_step));
+    json_escape(error, e_err, sizeof(e_err));
+    json_escape(last_err_raw, e_last, sizeof(e_last));
+    json_escape(version, e_ver, sizeof(e_ver));
+
+    char body[2048];
+    int blen = snprintf(body, sizeof(body),
+                        "{\n"
+                        "  \"mode\": \"%s\",\n"
+                        "  \"phase\": \"%s\",\n"
+                        "  \"progress\": %llu,\n"
+                        "  \"step\": \"%s\",\n"
+                        "  \"error\": \"%s\",\n"
+                        "  \"last_error_log\": \"%s\",\n"
+                        "  \"version\": \"%s\",\n"
+                        "  \"recovery_version\": \"%s\",\n"
+                        "  \"port_80_active\": %s\n"
+                        "}\n",
+                        cfg->recovery_mode ? "recovery" : "updating",
+                        e_phase, (unsigned long long)progress, e_step, e_err, e_last,
+                        e_ver, MIXPAD_VERSION, (cfg->http_fd >= 0 ? "true" : "false"));
+    if (blen > 0) {
+        send_http_response(cfd, 200, "OK", "application/json", body, (size_t)blen);
+    }
+}
+
+static void handle_post_upload(int cfd, sock_stream_t *ss, const http_req_hdr_t *req,
+                               const server_cfg_t *cfg) {
+    char err[256];
+    if (proc_is_running("mixpad_updater")) {
+        send_json_error(cfd, 409, "Conflict", "An update is already in progress.");
+        return;
+    }
+    if (!req->has_content_length || req->content_length == 0) {
+        send_json_error(cfd, 400, "Bad Request", "Missing or empty Content-Length.");
+        return;
+    }
+
+    char tmp_dir[512];
+    join_path(cfg->root_dir, "/tmp", tmp_dir, sizeof(tmp_dir));
+    if (strcmp(cfg->root_dir, "/") != 0) {
+        mkdir(tmp_dir, 0777);
+    }
+    if (check_tmp_free_space(tmp_dir, req->content_length + FREE_SPACE_SLACK, err, sizeof(err)) != 0) {
+        send_json_error(cfd, 507, "Insufficient Storage", err);
+        return;
+    }
+
+    char pkg_path[560];
+    snprintf(pkg_path, sizeof(pkg_path), "%s/update.tar.gz", tmp_dir);
+
+    char boundary[128];
+    int rc;
+    if (extract_boundary(req->content_type, boundary, sizeof(boundary)) == 0) {
+        rc = stream_multipart_to_file(ss, req->content_length, boundary, pkg_path, err, sizeof(err));
+    } else {
+        rc = stream_raw_body_to_file(ss, req->content_length, pkg_path, err, sizeof(err));
+    }
+    if (rc != 0) {
+        send_json_error(cfd, 400, "Bad Request", err);
+        return;
+    }
+
+    pkg_manifest_t m;
+    if (pkg_inspect_archive(pkg_path, &m, NULL, NULL, err, sizeof(err)) != 0) {
+        unlink(pkg_path);
+        send_json_error(cfd, 400, "Bad Request", err);
+        return;
+    }
+
+    if (launch_updater_apply(cfg, pkg_path, err, sizeof(err)) != 0) {
+        pkg_manifest_free(&m);
+        send_json_error(cfd, 500, "Internal Server Error", err);
+        return;
+    }
+
+    char e_ver[128], resp[320];
+    json_escape(m.version, e_ver, sizeof(e_ver));
+    int rlen = snprintf(resp, sizeof(resp),
+                        "{\"ok\":true,\"phase\":\"verifying\",\"type\":\"%s\",\"version\":\"%s\"}\n",
+                        m.type, e_ver);
+    pkg_manifest_free(&m);
+    if (rlen > 0) {
+        send_http_response(cfd, 202, "Accepted", "application/json", resp, (size_t)rlen);
+    }
+}
+
+static void handle_post_fetch(int cfd, sock_stream_t *ss, const http_req_hdr_t *req,
+                              const server_cfg_t *cfg) {
+    char err[256];
+    if (proc_is_running("mixpad_updater")) {
+        send_json_error(cfd, 409, "Conflict", "An update is already in progress.");
+        return;
+    }
+    if (!req->has_content_length || req->content_length == 0 || req->content_length > 4096) {
+        send_json_error(cfd, 400, "Bad Request", "Expected JSON or form body <= 4 KiB.");
+        return;
+    }
+
+    char body[4097];
+    size_t got = 0;
+    while (got < req->content_length) {
+        ssize_t n = ss_read_chunk(ss, (uint8_t *)body + got, req->content_length - got);
+        if (n <= 0) {
+            send_json_error(cfd, 400, "Bad Request", "Truncated request body.");
+            return;
+        }
+        got += (size_t)n;
+    }
+    body[got] = '\0';
+
+    char url[512] = "";
+    if (json_extract_string_field(body, "url", url, sizeof(url)) != 0) {
+        char *u = strstr(body, "url=");
+        if (u) {
+            u += 4;
+            char *amp = strchr(u, '&');
+            if (amp) *amp = '\0';
+            snprintf(url, sizeof(url), "%s", u);
+            url_decode_inplace(url);
+        }
+    }
+    if (validate_http_url(url) != 0) {
+        send_json_error(cfd, 400, "Bad Request", "Invalid http:// or https:// URL.");
+        return;
+    }
+
+    char tmp_dir[512];
+    join_path(cfg->root_dir, "/tmp", tmp_dir, sizeof(tmp_dir));
+    if (strcmp(cfg->root_dir, "/") != 0) mkdir(tmp_dir, 0777);
+    if (check_tmp_free_space(tmp_dir, MIN_FETCH_FREE_BYTES, err, sizeof(err)) != 0) {
+        send_json_error(cfd, 507, "Insufficient Storage", err);
+        return;
+    }
+
+    char probe_path[560], pkg_path[560];
+    snprintf(probe_path, sizeof(probe_path), "%s/fetch_probe.tmp", tmp_dir);
+    snprintf(pkg_path, sizeof(pkg_path), "%s/update.tar.gz", tmp_dir);
+
+    if (run_curl_download(url, probe_path, err, sizeof(err)) != 0) {
+        send_json_error(cfd, 502, "Bad Gateway", err);
+        return;
+    }
+
+    uint8_t magic[2] = {0, 0};
+    int pfd = open(probe_path, O_RDONLY | O_CLOEXEC);
+    if (pfd < 0 || read(pfd, magic, 2) != 2) {
+        if (pfd >= 0) close(pfd);
+        unlink(probe_path);
+        send_json_error(cfd, 400, "Bad Request", "Downloaded file is empty.");
+        return;
+    }
+    close(pfd);
+
+    if (magic[0] == 0x1fu && magic[1] == 0x8bu) {
+        /* Direct .tar.gz archive */
+        if (rename(probe_path, pkg_path) != 0) {
+            unlink(probe_path);
+            send_json_error(cfd, 500, "Internal Server Error", "Failed to stage downloaded package.");
+            return;
+        }
+    } else {
+        /* Treat as mixpad-update.json release descriptor */
+        char desc[4096];
+        if (read_small_file(probe_path, desc, sizeof(desc)) <= 0) {
+            unlink(probe_path);
+            send_json_error(cfd, 400, "Bad Request", "Invalid release descriptor.");
+            return;
+        }
+        unlink(probe_path);
+
+        char pkg_rel[512] = "";
+        char exp_sha[80] = "";
+        if (json_extract_string_field(desc, "package_url", pkg_rel, sizeof(pkg_rel)) != 0) {
+            send_json_error(cfd, 400, "Bad Request", "Descriptor missing package_url.");
+            return;
+        }
+        json_extract_string_field(desc, "package_sha256", exp_sha, sizeof(exp_sha));
+
+        char resolved_url[600];
+        if (resolve_relative_url(url, pkg_rel, resolved_url, sizeof(resolved_url)) != 0 ||
+            validate_http_url(resolved_url) != 0) {
+            send_json_error(cfd, 400, "Bad Request", "Invalid package_url in descriptor.");
+            return;
+        }
+        if (run_curl_download(resolved_url, pkg_path, err, sizeof(err)) != 0) {
+            send_json_error(cfd, 502, "Bad Gateway", err);
+            return;
+        }
+        if (exp_sha[0]) {
+            char actual_sha[SHA256_HEX_SIZE];
+            if (sha256_file(pkg_path, actual_sha, NULL) != 0 || strcmp(actual_sha, exp_sha) != 0) {
+                unlink(pkg_path);
+                send_json_error(cfd, 400, "Bad Request", "Downloaded package SHA-256 does not match descriptor.");
+                return;
+            }
+        }
+    }
+
+    pkg_manifest_t m;
+    if (pkg_inspect_archive(pkg_path, &m, NULL, NULL, err, sizeof(err)) != 0) {
+        unlink(pkg_path);
+        send_json_error(cfd, 400, "Bad Request", err);
+        return;
+    }
+
+    if (launch_updater_apply(cfg, pkg_path, err, sizeof(err)) != 0) {
+        pkg_manifest_free(&m);
+        send_json_error(cfd, 500, "Internal Server Error", err);
+        return;
+    }
+
+    char e_ver[128], resp[320];
+    json_escape(m.version, e_ver, sizeof(e_ver));
+    int rlen = snprintf(resp, sizeof(resp),
+                        "{\"ok\":true,\"phase\":\"verifying\",\"type\":\"%s\",\"version\":\"%s\"}\n",
+                        m.type, e_ver);
+    pkg_manifest_free(&m);
+    if (rlen > 0) {
+        send_http_response(cfd, 202, "Accepted", "application/json", resp, (size_t)rlen);
+    }
+}
+
+static void handle_client(int cfd, server_cfg_t *cfg) {
+    struct timeval tv = { .tv_sec = 30, .tv_usec = 0 };
+    setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    sock_stream_t ss;
+    memset(&ss, 0, sizeof(ss));
+    ss.fd = cfd;
+
+    http_req_hdr_t req;
+    if (read_http_headers(&ss, &req) != 0) {
+        return;
+    }
+
+    if (strcmp(req.method, "GET") == 0 && (strcmp(req.path, "/") == 0 || strcmp(req.path, "/index.html") == 0)) {
+        send_http_response(cfd, 200, "OK", "text/html; charset=utf-8",
+                           RECOVERY_HTML, sizeof(RECOVERY_HTML) - 1);
+    } else if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/api/update/status") == 0) {
+        handle_get_status(cfd, cfg);
+    } else if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/healthz") == 0) {
+        /* Distinguish recovery UI from normal mixpad_webd (recovery returns 503 on /healthz). */
+        send_http_response(cfd, 503, "Service Unavailable", "application/json",
+                           "{\"status\":\"recovery\"}\n", 22);
+    } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/update/upload") == 0) {
+        handle_post_upload(cfd, &ss, &req, cfg);
+    } else if (strcmp(req.method, "POST") == 0 &&
+               (strcmp(req.path, "/api/update/fetch") == 0 || strcmp(req.path, "/api/update/url") == 0)) {
+        handle_post_fetch(cfd, &ss, &req, cfg);
+    } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/system/reboot") == 0) {
+        send_http_response(cfd, 200, "OK", "application/json", "{\"ok\":true}\n", 12);
+        if (!cfg->no_services) {
+            pid_t p = fork();
+            if (p == 0) {
+                setsid();
+                pid_t gp = fork();
+                if (gp != 0) _exit(0);
+                usleep(200000);
+                sync();
+                char *const argv[] = { "/sbin/reboot", NULL };
+                execv("/sbin/reboot", argv);
+                _exit(0);
+            }
+            if (p > 0) {
+                int st = 0;
+                while (waitpid(p, &st, 0) < 0 && errno == EINTR) {}
+            }
+        }
+    } else {
+        send_json_error(cfd, 404, "Not Found", "Endpoint not found.");
+    }
+}
+
+/* ---- Socket setup ---- */
+
+static int bind_listen_port(int port) {
+    if (port <= 0 || port > 65535) return -1;
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+
+    int yes = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 16) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static void print_usage(const char *prog) {
+    fprintf(stderr,
+            "Usage: %s [options]\n"
+            "  --version               Print version and exit\n"
+            "  --recovery              Run in Recovery Mode (default)\n"
+            "  --updating              Run in active Updating monitor mode\n"
+            "  --status-file PATH      Status JSON path (default %s)\n"
+            "  --port N                Primary recovery HTTP port (default %d)\n"
+            "  --http-port N           Secondary HTTP port when free (default %d; 0 disables)\n"
+            "  --root DIR              Filesystem root override (default /)\n"
+            "  --no-services           Skip device reboot/service actions (for testing)\n",
+            prog, DEFAULT_STATUS_FILE, DEFAULT_PRIMARY_PORT, DEFAULT_HTTP_PORT);
+}
+
+int main(int argc, char **argv) {
+    server_cfg_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.recovery_mode = 1;
+    cfg.primary_port = DEFAULT_PRIMARY_PORT;
+    cfg.http_port = DEFAULT_HTTP_PORT;
+    cfg.root_dir = "/";
+    cfg.status_path = DEFAULT_STATUS_FILE;
+    cfg.primary_fd = -1;
+    cfg.http_fd = -1;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--version") == 0) {
+            printf("mixpad_recovery_web %s\n", MIXPAD_VERSION);
+            return 0;
+        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            print_usage(argv[0]);
+            return 0;
+        } else if (strcmp(argv[i], "--recovery") == 0) {
+            cfg.recovery_mode = 1;
+        } else if (strcmp(argv[i], "--updating") == 0) {
+            cfg.recovery_mode = 0;
+        } else if (strcmp(argv[i], "--no-services") == 0) {
+            cfg.no_services = 1;
+        } else if (strcmp(argv[i], "--status-file") == 0 && i + 1 < argc) {
+            cfg.status_path = argv[++i];
+        } else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) {
+            cfg.root_dir = argv[++i];
+        } else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
+            uint64_t v = 0;
+            if (parse_u64_dec(argv[++i], &v) != 0 || v > 65535) return 2;
+            cfg.primary_port = (int)v;
+        } else if (strcmp(argv[i], "--http-port") == 0 && i + 1 < argc) {
+            uint64_t v = 0;
+            if (parse_u64_dec(argv[++i], &v) != 0 || v > 65535) return 2;
+            cfg.http_port = (int)v;
+        } else {
+            fprintf(stderr, "Unknown option: %s\n", argv[i]);
+            print_usage(argv[0]);
+            return 2;
+        }
+    }
+
+    resolve_recovery_dir(&cfg);
+
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_term;
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+    sa.sa_handler = on_usr1;
+    sigaction(SIGUSR1, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN);
+
+    cfg.primary_fd = bind_listen_port(cfg.primary_port);
+    if (cfg.primary_fd < 0) {
+        fprintf(stderr, "Failed to bind primary recovery port %d: %s\n",
+                cfg.primary_port, strerror(errno));
+        return 1;
+    }
+
+    if (cfg.http_port > 0 && !proc_is_running("mixpad_portal")) {
+        cfg.http_fd = bind_listen_port(cfg.http_port);
+        /* Failing to bind :80 is non-fatal (:8080 remains bound). */
+    }
+
+    while (g_running) {
+        if (g_drop_http80 && cfg.http_fd >= 0) {
+            close(cfg.http_fd);
+            cfg.http_fd = -1;
+            g_drop_http80 = 0;
+        }
+
+        struct pollfd pfds[2];
+        nfds_t nfds = 0;
+        pfds[nfds].fd = cfg.primary_fd;
+        pfds[nfds].events = POLLIN;
+        nfds++;
+        if (cfg.http_fd >= 0) {
+            pfds[nfds].fd = cfg.http_fd;
+            pfds[nfds].events = POLLIN;
+            nfds++;
+        }
+
+        int pr = poll(pfds, nfds, 500);
+        if (pr <= 0) {
+            /* Also yield :80 automatically if mixpad_portal starts in AP failover mode */
+            if (cfg.http_fd >= 0 && proc_is_running("mixpad_portal")) {
+                close(cfg.http_fd);
+                cfg.http_fd = -1;
+            }
+            continue;
+        }
+
+        for (nfds_t i = 0; i < nfds; i++) {
+            if (!(pfds[i].revents & POLLIN)) continue;
+            for (;;) {
+                int cfd = accept(pfds[i].fd, NULL, NULL);
+                if (cfd < 0) {
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                    if (errno == EINTR) continue;
+                    break;
+                }
+                int fl = fcntl(cfd, F_GETFL, 0);
+                if (fl >= 0) fcntl(cfd, F_SETFL, fl & ~O_NONBLOCK);
+                handle_client(cfd, &cfg);
+                close(cfd);
+            }
+        }
+    }
+
+    if (cfg.http_fd >= 0) close(cfg.http_fd);
+    if (cfg.primary_fd >= 0) close(cfg.primary_fd);
+    return 0;
+}

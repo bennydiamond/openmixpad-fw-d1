@@ -105,14 +105,14 @@
   - On any failure: persist error to `/orb_data/last_update_error.log`, re-takeover LCD + `recovery_web` in failed/recovery state for user re-upload. (Live device orchestration tested in Phase 6; host `--root` apply, two-slot handoff, and corrupt/traversal rejection tests passed.)
 
 ### Phase 4: C Recovery Web UI (`mixpad_recovery_web`)
-- [ ] Implement lightweight C HTTP server (`src/recovery/mixpad_recovery_web.c`) binding `:8080` and conditionally `:80` (yielding `:80` if `mixpad_portal` is running in AP failover mode).
-- [ ] Endpoints & UI:
+- [x] Implement lightweight C HTTP server (`src/recovery/mixpad_recovery_web.c`) binding `:8080` and conditionally `:80` (yielding `:80` if `mixpad_portal` is running in AP failover mode or on `SIGUSR1`).
+- [x] Endpoints & UI:
   - `GET /`: embedded minimal single-page HTML/CSS/JS UI showing live update progress/logs (during active update) or error details + package upload & URL fetch forms (in Recovery Mode).
-  - `GET /api/update/status` (and/or SSE `/api/update/events`): current phase, percentage, active file/step, last error, recovery version.
-  - `POST /api/update/upload`: streaming multipart parser writing 64 KB chunks directly to `/tmp/update.tar.gz` (with `statvfs` free-space guard for multi-tens-of-MB packages), validating Pass 1, and triggering `mixpad_updater`.
-  - `POST /api/update/fetch` (or `/api/update/url`): validates `http://`/`https://` URL and spawns immutable `/usr/bin/curl` (`/rom/usr/bin/curl`) to stream either a `mixpad-update.json` descriptor + package or a direct `.tar.gz` URL to `/tmp/update.tar.gz`, then runs Pass 1 and triggers `mixpad_updater`.
-  - `POST /api/system/reboot` (optional convenience button in Recovery Mode).
-- [ ] Add build target in `src/Makefile` and test streaming upload + status reporting on host and device.
+  - `GET /api/update/status`: current phase, percentage, active file/step, last error, recovery version, and `:80` bind state.
+  - `POST /api/update/upload`: streaming multipart & raw parser writing 64 KB chunks directly to `/tmp/update.tar.gz` (with `statvfs` free-space guard for multi-tens-of-MB packages), validating Pass 1, and triggering `mixpad_updater`.
+  - `POST /api/update/fetch` (and `/api/update/url` alias): validates `http://`/`https://` URL and spawns immutable `/rom/usr/bin/curl` to stream either a `mixpad-update.json` descriptor + package or a direct `.tar.gz` URL to `/tmp/update.tar.gz`, then runs Pass 1 and triggers `mixpad_updater`.
+  - `POST /api/system/reboot`: reboots device from Recovery Mode.
+- [x] Add build target in `src/Makefile` and verify streaming upload, URL fetch, `SIGUSR1` `:80` yield, and updater integration on host (67 KB stripped ARM64 ELF; device-level verification moves to Phase 6).
 
 ### Phase 5: Integration with `mixpad_webd`, Init Scripts & `wifi_failover.sh`
 - [ ] Update `src/go/mixpad/internal/webd/update.go`:

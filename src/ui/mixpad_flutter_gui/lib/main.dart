@@ -344,11 +344,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _lastUserTouchTime = DateTime.now();
     _brightness = val;
     _brightnessNotifier.value = val;
-    if (!_powerState && val > 0.05) {
-      setState(() {
-        _powerState = true;
-      });
-      UiIpcService.instance.sendDimmerPower(true);
+    // While the light is OFF, dragging only previews the target brightness so
+    // the user can pick a level before lighting up on finger release.
+    if (!_powerState) {
+      return;
     }
     // High performance IPC to daemon without full-tree rebuild
     HardwareService.instance.setBrightness(val);
@@ -358,6 +357,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _lastUserTouchTime = DateTime.now();
     _brightness = val;
     _brightnessNotifier.value = val;
+    if (!_powerState) {
+      setState(() {
+        _powerState = true;
+      });
+    }
     HardwareService.instance.setBrightness(val, immediate: true);
   }
 
@@ -713,10 +717,17 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                               valueListenable: _brightnessNotifier,
                               builder: (context, bright, _) {
                                 final int pct = (bright * 100).round();
+                                final String label = _powerState
+                                    ? (_isDimmerMode ? '$pct%' : 'ON')
+                                    : (_isUserDraggingSlider && _isDimmerMode ? 'OFF · $pct%' : 'OFF');
                                 return Text(
-                                  _powerState ? (_isDimmerMode ? '$pct%' : 'ON') : 'OFF',
+                                  label,
                                   style: TextStyle(
-                                    color: _powerState ? Colors.black : Colors.white38,
+                                    color: _powerState
+                                        ? Colors.black
+                                        : (_isUserDraggingSlider && _isDimmerMode
+                                            ? Colors.white70
+                                            : Colors.white38),
                                     fontSize: 14,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.5,

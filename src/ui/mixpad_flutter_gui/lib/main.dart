@@ -72,8 +72,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   String _entityName = 'Living Room';
   bool _isDimmerMode = true;
 
-  // Touch tracking for edge gestures
+  // Touch tracking for edge and sheet dismiss gestures
   double? _dragStartY;
+  double? _sheetDragStartY;
 
   // Pre-blurred power-button glow (on) / drop shadow (off); see _buildGlowImages.
   ui.Image? _glowOnImage;
@@ -759,173 +760,224 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     );
   }
 
+  void _closeNotifications() {
+    if (!_showNotifications) return;
+    setState(() => _showNotifications = false);
+    _reportUiState();
+  }
+
+  void _closeQuickSettings() {
+    if (!_showSettings) return;
+    setState(() {
+      _showSettings = false;
+      _confirmReboot = false;
+    });
+    _reportUiState();
+  }
+
+  /// Wraps a full-screen overlay sheet with vertical swipe-to-dismiss handling.
+  Widget _wrapVerticalDismiss({
+    required bool active,
+    required bool dismissDown,
+    required VoidCallback onDismiss,
+    required Widget child,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: (details) {
+        _sheetDragStartY = details.globalPosition.dy;
+      },
+      onVerticalDragUpdate: (details) {
+        if (!active || _sheetDragStartY == null) return;
+        final delta = details.globalPosition.dy - _sheetDragStartY!;
+        if (dismissDown ? delta > 25 : -delta > 25) {
+          _sheetDragStartY = null;
+          onDismiss();
+        }
+      },
+      onVerticalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (active && (dismissDown ? velocity > 250 : velocity < -250)) {
+          onDismiss();
+        }
+        _sheetDragStartY = null;
+      },
+      onVerticalDragCancel: () => _sheetDragStartY = null,
+      child: child,
+    );
+  }
+
   Widget _buildNotificationShade() {
-    return Container(
-      color: const Color(0xF2121212),
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Notifications',
-                style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-              ),
-              GestureDetector(
-                onTap: () => setState(() => _showNotifications = false),
-                child: const Icon(Icons.keyboard_arrow_up, color: Colors.white70, size: 22),
-              ),
-            ],
-          ),
-          const Divider(color: Colors.white24, height: 16),
-          const Expanded(
-            child: Center(
-              child: Text(
-                'No new alerts\n\nAll devices normal',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white38, fontSize: 12),
+    return _wrapVerticalDismiss(
+      active: _showNotifications,
+      dismissDown: false,
+      onDismiss: _closeNotifications,
+      child: Container(
+        color: const Color(0xF2121212),
+        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Notifications',
+                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                ),
+                GestureDetector(
+                  onTap: _closeNotifications,
+                  child: const Icon(Icons.keyboard_arrow_up, color: Colors.white70, size: 22),
+                ),
+              ],
+            ),
+            const Divider(color: Colors.white24, height: 16),
+            const Expanded(
+              child: Center(
+                child: Text(
+                  'No new alerts\n\nAll devices normal',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white38, fontSize: 12),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildQuickSettingsSheet() {
-    return Container(
-      color: const Color(0xF2121212),
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Quick Settings',
-                style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-              ),
-              GestureDetector(
-                onTap: () => setState(() {
-                  _showSettings = false;
-                  _confirmReboot = false;
-                }),
-                child: const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 22),
-              ),
-            ],
-          ),
-          const Divider(color: Colors.white24, height: 16),
-          const Text('IP: 192.168.1.231', style: TextStyle(color: Colors.white70, fontSize: 12)),
-          const SizedBox(height: 6),
-          const Text('Wi-Fi: Connected', style: TextStyle(color: Colors.white70, fontSize: 12)),
-          const SizedBox(height: 6),
-          const Text('Display: 170x320 60Hz', style: TextStyle(color: Colors.white70, fontSize: 12)),
-          const Spacer(),
-          if (_rebooting)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8.0),
-                child: Text(
-                  'Committing & rebooting...',
-                  style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w600),
-                ),
-              ),
-            )
-          else if (_confirmReboot)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    return _wrapVerticalDismiss(
+      active: _showSettings,
+      dismissDown: true,
+      onDismiss: _closeQuickSettings,
+      child: Container(
+        color: const Color(0xF2121212),
+        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'Save dimmer state & reboot?',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                  'Quick Settings',
+                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() => _confirmReboot = false),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          decoration: BoxDecoration(
-                            color: Colors.white12,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'Cancel',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _rebooting = true;
-                            _confirmReboot = false;
-                          });
-                          UiIpcService.instance.sendReboot();
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFDC2626),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'Reboot',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                GestureDetector(
+                  onTap: _closeQuickSettings,
+                  child: const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 22),
                 ),
               ],
-            )
-          else
-            GestureDetector(
-              onTap: () => setState(() => _confirmReboot = true),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0x2EEF4444),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0x88EF4444), width: 1),
+            ),
+            const Divider(color: Colors.white24, height: 16),
+            const Text('IP: 192.168.1.231', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            const SizedBox(height: 6),
+            const Text('Wi-Fi: Connected', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            const SizedBox(height: 6),
+            const Text('Display: 170x320 60Hz', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            const Spacer(),
+            if (_rebooting)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8.0),
+                  child: Text(
+                    'Committing & rebooting...',
+                    style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
-                    Icon(Icons.restart_alt, color: Color(0xFFFCA5A5), size: 15),
-                    SizedBox(width: 5),
-                    Text(
-                      'Reboot Device',
-                      style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w700),
-                    ),
-                  ],
+              )
+            else if (_confirmReboot)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Save dimmer state & reboot?',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _confirmReboot = false),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            decoration: BoxDecoration(
+                              color: Colors.white12,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Cancel',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _rebooting = true;
+                              _confirmReboot = false;
+                            });
+                            UiIpcService.instance.sendReboot();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDC2626),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Reboot',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              )
+            else
+              GestureDetector(
+                onTap: () => setState(() => _confirmReboot = true),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0x2EEF4444),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0x88EF4444), width: 1),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      Icon(Icons.restart_alt, color: Color(0xFFFCA5A5), size: 15),
+                      SizedBox(width: 5),
+                      Text(
+                        'Reboot Device',
+                        style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
                 ),
               ),
+            const SizedBox(height: 6),
+            Center(
+              child: TextButton.icon(
+                onPressed: _closeQuickSettings,
+                icon: const Icon(Icons.close, color: Colors.white70, size: 16),
+                label: const Text('Close', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              ),
             ),
-          const SizedBox(height: 6),
-          Center(
-            child: TextButton.icon(
-              onPressed: () => setState(() {
-                _showSettings = false;
-                _confirmReboot = false;
-              }),
-              icon: const Icon(Icons.close, color: Colors.white70, size: 16),
-              label: const Text('Close', style: TextStyle(color: Colors.white70, fontSize: 12)),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

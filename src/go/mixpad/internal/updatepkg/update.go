@@ -3,14 +3,9 @@ package updatepkg
 import (
 	"archive/tar"
 	"compress/gzip"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +16,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,101 +24,80 @@ import (
 )
 
 const (
-	maxPackageSize     = 512 << 20
-	maxFiles           = 4096
-	maxManifest        = 1 << 20
-	maxRollbackBytes   = 37 << 20
-	rollbackSlackBytes = 1 << 20
-	installedState     = "/userdata/update-manifest.json"
+	FormatVersionV2 = 2
+
+	ProfileFull = "full"
+	ProfileUI   = "ui"
+
+	maxPackageSize = 512 << 20
+	maxFiles       = 4096
+	maxManifest    = 1 << 20
+	installedState = "/userdata/update-manifest.json"
+	recoveryPrefix = "/orb_data/recovery/"
 )
 
 type Manifest struct {
-	Version             string      `json:"version"`
-	PackageSHA256       string      `json:"package_sha256,omitempty"`
-	RollbackBudgetBytes int64       `json:"rollback_budget_bytes,omitempty"`
-	Files               []FileEntry `json:"files"`
-	Restart             []string    `json:"restart,omitempty"`
+	FormatVersion int         `json:"format_version,omitempty"`
+	Type          string      `json:"type,omitempty"`
+	Version       string      `json:"version"`
+	PackageSHA256 string      `json:"package_sha256,omitempty"`
+	Recovery      []FileEntry `json:"recovery,omitempty"`
+	Files         []FileEntry `json:"files"`
 }
 
 type FileEntry struct {
 	Path      string `json:"path"`
 	Mode      uint32 `json:"mode"`
+	Size      int64  `json:"size,omitempty"`
 	SHA256    string `json:"sha256"`
 	Component string `json:"component,omitempty"`
 	Version   string `json:"version,omitempty"`
 }
 
 type PackageSpec struct {
-	Version             string     `json:"version"`
-	RollbackBudgetBytes int64      `json:"rollback_budget_bytes,omitempty"`
-	Files               []SpecFile `json:"files"`
-	Restart             []string   `json:"restart,omitempty"`
+	Version string     `json:"version"`
+	Files   []SpecFile `json:"files"`
 }
 
 type SpecFile struct {
-	Source    string `json:"source"`
-	Path      string `json:"path"`
-	Mode      uint32 `json:"mode"`
-	Component string `json:"component,omitempty"`
-	Version   string `json:"version,omitempty"`
+	Source    string   `json:"source"`
+	Path      string   `json:"path"`
+	Mode      uint32   `json:"mode"`
+	Component string   `json:"component,omitempty"`
+	Version   string   `json:"version,omitempty"`
+	Profiles  []string `json:"profiles,omitempty"`
+	Role      string   `json:"role,omitempty"`
 }
 
 type ReleaseMetadata struct {
 	Version       string `json:"version"`
-	PackageURL    string `json:"package_url"`
-	PackageSHA256 string `json:"package_sha256,omitempty"`
-	Signature     string `json:"signature,omitempty"`
-}
-
-type releasePayload struct {
-	Version       string `json:"version"`
+	Type          string `json:"type,omitempty"`
 	PackageURL    string `json:"package_url"`
 	PackageSHA256 string `json:"package_sha256,omitempty"`
 }
 
 type ApplyOptions struct {
-	PublicKeyPath string
-	Root          string
-	Log           *log.Logger
-	Stop          func([]string) error
-	Restart       func([]string) error
+	Root    string
+	Log     *log.Logger
+	Stop    func([]string) error
+	Restart func([]string) error
 }
 
-func GenerateKeys(privatePath, publicPath string) error {
-	if privatePath == "" || publicPath == "" || privatePath == publicPath {
-		return errors.New("private and public key paths must be different and non-empty")
-	}
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return fmt.Errorf("generate signing key: %w", err)
-	}
-	privateDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
-	if err != nil {
-		return fmt.Errorf("encode private key: %w", err)
-	}
-	publicDER, err := x509.MarshalPKIXPublicKey(publicKey)
-	if err != nil {
-		return fmt.Errorf("encode public key: %w", err)
-	}
-	if err := writeExclusive(privatePath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateDER}), 0600); err != nil {
-		return fmt.Errorf("write private key: %w", err)
-	}
-	if err := writeExclusive(publicPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: publicDER}), 0644); err != nil {
-		_ = os.Remove(privatePath)
-		return fmt.Errorf("write public key: %w", err)
-	}
-	return nil
+func CreatePackage(specPath, outputPath, version string) error {
+	return CreateProfilePackageWithBuildMetadata(specPath, outputPath, version, ProfileFull, nil, BuildMetadata{})
 }
 
-func CreatePackage(specPath, privateKeyPath, outputPath, version string) error {
-	return CreateSelectedPackage(specPath, privateKeyPath, outputPath, version, nil)
+func CreateSelectedPackageWithBuildMetadata(specPath, outputPath, version string, selected []string, build BuildMetadata) error {
+	return CreateProfilePackageWithBuildMetadata(specPath, outputPath, version, ProfileFull, selected, build)
 }
 
-func CreateSelectedPackage(specPath, privateKeyPath, outputPath, version string, selected []string) error {
-	return CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath, version, selected, BuildMetadata{})
-}
-
-func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath, version string, selected []string, build BuildMetadata) error {
+func CreateProfilePackageWithBuildMetadata(specPath, outputPath, version, profile string, selected []string, build BuildMetadata) error {
+	if profile == "" {
+		profile = ProfileFull
+	}
+	if !isValidProfile(profile) {
+		return fmt.Errorf("unsupported package profile %q (want %q or %q)", profile, ProfileFull, ProfileUI)
+	}
 	specData, err := os.ReadFile(specPath)
 	if err != nil {
 		return fmt.Errorf("read package spec: %w", err)
@@ -134,62 +109,45 @@ func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath
 	if version != "" {
 		spec.Version = version
 	}
-	if spec.RollbackBudgetBytes == 0 {
-		spec.RollbackBudgetBytes = maxRollbackBytes
-	}
-	if spec.RollbackBudgetBytes < 0 || spec.RollbackBudgetBytes > maxRollbackBytes {
-		return fmt.Errorf("rollback budget must be between 1 and %d bytes", maxRollbackBytes)
-	}
-	if len(selected) != 0 {
-		selectedSet := make(map[string]bool, len(selected))
-		for _, component := range selected {
-			component = strings.TrimSpace(component)
-			if component == "" {
-				return errors.New("component selection contains an empty name")
-			}
-			selectedSet[component] = true
-		}
-		available := make(map[string]bool)
-		files := make([]SpecFile, 0, len(spec.Files))
-		for _, file := range spec.Files {
-			if file.Component == "" {
-				files = append(files, file)
-				continue
-			}
-			available[file.Component] = true
-			if selectedSet[file.Component] {
-				files = append(files, file)
-			}
-		}
-		for component := range selectedSet {
-			if !available[component] {
-				return fmt.Errorf("unknown update component %q", component)
-			}
-		}
-		spec.Files = files
-	}
-	manifest := Manifest{
-		Version: spec.Version,
-		Restart: spec.Restart,
-	}
-	if err := validateManifestHeader(manifest); err != nil {
+	spec.Files, err = filterSpecFiles(spec.Files, profile, selected)
+	if err != nil {
 		return err
 	}
-	if len(spec.Files) == 0 || len(spec.Files) > maxFiles {
-		return fmt.Errorf("package must contain between 1 and %d files", maxFiles)
+
+	manifest := Manifest{
+		FormatVersion: FormatVersionV2,
+		Type:          profile,
+		Version:       spec.Version,
 	}
-	sources := make([]string, 0, len(spec.Files))
-	sourceHashes := make([]string, 0, len(spec.Files))
-	sourceSizes := make([]int64, 0, len(spec.Files))
+	if err := validateManifestHeader(manifest, true); err != nil {
+		return err
+	}
+
+	type packagedSource struct {
+		tarName string
+		source  string
+		size    int64
+		sha256  string
+	}
+
 	seen := make(map[string]bool, len(spec.Files))
 	var total int64
-	var rollbackPayloadBytes int64
+	var recoveryItems []packagedSource
+	var payloadItems []packagedSource
+
 	for _, file := range spec.Files {
-		if err := validateTargetPath(file.Path); err != nil {
-			return err
-		}
-		if isReservedStatePath(file.Path) {
-			return fmt.Errorf("destination %q is reserved for updater state", file.Path)
+		isRecovery := file.Role == "recovery" || strings.HasPrefix(file.Path, recoveryPrefix)
+		if isRecovery {
+			if err := validateRecoveryPath(file.Path); err != nil {
+				return err
+			}
+		} else {
+			if err := validateTargetPath(file.Path); err != nil {
+				return err
+			}
+			if isReservedStatePath(file.Path) {
+				return fmt.Errorf("destination %q is reserved for updater state", file.Path)
+			}
 		}
 		if seen[file.Path] {
 			return fmt.Errorf("duplicate destination %q", file.Path)
@@ -198,6 +156,7 @@ func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath
 		if file.Source == "" || file.Mode > 0777 {
 			return fmt.Errorf("invalid source or mode for %q", file.Path)
 		}
+
 		componentVersion := spec.Version
 		if file.Version != "" || build.GitHash != "" {
 			componentBaseVersion := file.Version
@@ -209,20 +168,13 @@ func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath
 				return fmt.Errorf("component %q: %w", file.Component, err)
 			}
 		}
+
 		info, err := os.Stat(file.Source)
 		if err != nil {
 			return fmt.Errorf("stat source %q: %w", file.Source, err)
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("source %q is not a regular file", file.Source)
-		}
-		if isCriticalUpdateFile(FileEntry{Component: file.Component}) {
-			rollbackPayloadBytes += info.Size()
-			required := rollbackPayloadBytes + maxManifest
-			if required > spec.RollbackBudgetBytes {
-				return fmt.Errorf("critical rollback payloads require at least %d bytes including manifest allowance, exceeding /orb_data budget %d bytes",
-					required, spec.RollbackBudgetBytes)
-			}
 		}
 		total += info.Size()
 		if total > maxPackageSize {
@@ -232,32 +184,38 @@ func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath
 		if err != nil {
 			return fmt.Errorf("hash source %q: %w", file.Source, err)
 		}
-		manifest.Files = append(manifest.Files, FileEntry{
+
+		entry := FileEntry{
 			Path:      file.Path,
 			Mode:      file.Mode,
+			Size:      info.Size(),
 			SHA256:    hash,
 			Component: file.Component,
 			Version:   componentVersion,
-		})
-		sources = append(sources, file.Source)
-		sourceHashes = append(sourceHashes, hash)
-		sourceSizes = append(sourceSizes, info.Size())
+		}
+		if isRecovery {
+			tarName := fmt.Sprintf("recovery/%04d", len(recoveryItems))
+			manifest.Recovery = append(manifest.Recovery, entry)
+			recoveryItems = append(recoveryItems, packagedSource{tarName: tarName, source: file.Source, size: info.Size(), sha256: hash})
+		} else {
+			tarName := fmt.Sprintf("payload/%04d", len(payloadItems))
+			manifest.Files = append(manifest.Files, entry)
+			payloadItems = append(payloadItems, packagedSource{tarName: tarName, source: file.Source, size: info.Size(), sha256: hash})
+		}
 	}
+
+	if len(manifest.Files) == 0 || len(manifest.Files)+len(manifest.Recovery) > maxFiles {
+		return fmt.Errorf("package must contain between 1 and %d target files", maxFiles)
+	}
+
 	manifestData, err := json.Marshal(manifest)
 	if err != nil {
 		return fmt.Errorf("encode manifest: %w", err)
 	}
-	var privateKey ed25519.PrivateKey
-	if privateKeyPath != "" {
-		privateKey, err = readPrivateKey(privateKeyPath)
-		if err != nil {
-			return err
-		}
+	if len(manifestData) > maxManifest {
+		return fmt.Errorf("encoded manifest exceeds %d bytes", maxManifest)
 	}
-	var signature []byte
-	if privateKey != nil {
-		signature = ed25519.Sign(privateKey, manifestData)
-	}
+
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
 		return fmt.Errorf("create package output directory: %w", err)
 	}
@@ -273,56 +231,32 @@ func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath
 			_ = os.Remove(tempPath)
 		}
 	}()
+
 	gz := gzip.NewWriter(out)
 	gz.Header.ModTime = time.Unix(0, 0)
 	tw := tar.NewWriter(gz)
-	writeEntry := func(name string, data []byte, mode int64) error {
-		header := &tar.Header{Name: name, Mode: mode, Size: int64(len(data)), Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0), Format: tar.FormatUSTAR}
-		if err := tw.WriteHeader(header); err != nil {
-			return err
-		}
-		_, err := tw.Write(data)
-		return err
+
+	manifestHeader := &tar.Header{
+		Name:     "manifest.json",
+		Mode:     0644,
+		Size:     int64(len(manifestData)),
+		Typeflag: tar.TypeReg,
+		ModTime:  time.Unix(0, 0),
+		Format:   tar.FormatUSTAR,
 	}
-	if err := writeEntry("manifest.json", manifestData, 0644); err != nil {
+	if err := tw.WriteHeader(manifestHeader); err != nil {
+		return fmt.Errorf("write package manifest header: %w", err)
+	}
+	if _, err := tw.Write(manifestData); err != nil {
 		return fmt.Errorf("write package manifest: %w", err)
 	}
-	if privateKey != nil {
-		if err := writeEntry("manifest.sig", []byte(base64.StdEncoding.EncodeToString(signature)), 0644); err != nil {
-			return fmt.Errorf("write package signature: %w", err)
+
+	for _, item := range append(recoveryItems, payloadItems...) {
+		if err := writeTarSource(tw, item.tarName, item.source, item.size, item.sha256); err != nil {
+			return err
 		}
 	}
-	for i, source := range sources {
-		file, err := os.Open(source)
-		if err != nil {
-			return fmt.Errorf("open source %q: %w", source, err)
-		}
-		info, err := file.Stat()
-		if err != nil || !info.Mode().IsRegular() || info.Size() != sourceSizes[i] {
-			_ = file.Close()
-			if err == nil {
-				err = errors.New("source changed after hashing")
-			}
-			return fmt.Errorf("stat source %q: %w", source, err)
-		}
-		name := fmt.Sprintf("payload/%04d", i)
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: info.Size(), Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0), Format: tar.FormatUSTAR}); err != nil {
-			file.Close()
-			return fmt.Errorf("write payload header: %w", err)
-		}
-		hash := sha256.New()
-		written, copyErr := io.Copy(io.MultiWriter(tw, hash), file)
-		closeErr := file.Close()
-		if copyErr != nil {
-			return errors.Join(fmt.Errorf("write payload %q: %w", source, copyErr), closeErr)
-		}
-		if closeErr != nil {
-			return fmt.Errorf("close source %q: %w", source, closeErr)
-		}
-		if written != sourceSizes[i] || hex.EncodeToString(hash.Sum(nil)) != sourceHashes[i] {
-			return fmt.Errorf("source %q changed while packaging", source)
-		}
-	}
+
 	if err := tw.Close(); err != nil {
 		return fmt.Errorf("finish package archive: %w", err)
 	}
@@ -342,8 +276,90 @@ func CreateSelectedPackageWithBuildMetadata(specPath, privateKeyPath, outputPath
 		return fmt.Errorf("publish package %q: %w", outputPath, err)
 	}
 	ok = true
-	if err := writeReleaseMetadata(outputPath, manifest, privateKey); err != nil {
+	if err := writeReleaseMetadata(outputPath, manifest); err != nil {
 		return fmt.Errorf("publish package release metadata: %w", err)
+	}
+	return nil
+}
+
+func filterSpecFiles(all []SpecFile, profile string, selected []string) ([]SpecFile, error) {
+	selectedSet := make(map[string]bool, len(selected))
+	for _, component := range selected {
+		component = strings.TrimSpace(component)
+		if component == "" {
+			return nil, errors.New("component selection contains an empty name")
+		}
+		selectedSet[component] = true
+	}
+
+	available := make(map[string]bool, len(all))
+	filtered := make([]SpecFile, 0, len(all))
+	for _, file := range all {
+		if file.Component != "" {
+			available[file.Component] = true
+		}
+		if !specFileMatchesProfile(file, profile) {
+			continue
+		}
+		if len(selectedSet) != 0 && file.Component != "" && !selectedSet[file.Component] {
+			continue
+		}
+		filtered = append(filtered, file)
+	}
+	for component := range selectedSet {
+		if !available[component] {
+			return nil, fmt.Errorf("unknown update component %q", component)
+		}
+	}
+	if len(filtered) == 0 {
+		return nil, fmt.Errorf("no files selected for profile %q", profile)
+	}
+	return filtered, nil
+}
+
+func specFileMatchesProfile(file SpecFile, profile string) bool {
+	if len(file.Profiles) == 0 {
+		return profile == ProfileFull
+	}
+	return slices.Contains(file.Profiles, profile)
+}
+
+func writeTarSource(tw *tar.Writer, name, source string, expectedSize int64, expectedSHA256 string) error {
+	file, err := os.Open(source)
+	if err != nil {
+		return fmt.Errorf("open source %q: %w", source, err)
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != expectedSize {
+		_ = file.Close()
+		if err == nil {
+			err = errors.New("source changed after hashing")
+		}
+		return fmt.Errorf("stat source %q: %w", source, err)
+	}
+	header := &tar.Header{
+		Name:     name,
+		Mode:     0600,
+		Size:     info.Size(),
+		Typeflag: tar.TypeReg,
+		ModTime:  time.Unix(0, 0),
+		Format:   tar.FormatUSTAR,
+	}
+	if err := tw.WriteHeader(header); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("write archive header %q: %w", name, err)
+	}
+	hash := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(tw, hash), file)
+	closeErr := file.Close()
+	if copyErr != nil {
+		return errors.Join(fmt.Errorf("write payload %q: %w", source, copyErr), closeErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close source %q: %w", source, closeErr)
+	}
+	if written != expectedSize || hex.EncodeToString(hash.Sum(nil)) != expectedSHA256 {
+		return fmt.Errorf("source %q changed while packaging", source)
 	}
 	return nil
 }
@@ -353,53 +369,38 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 	if root == "" {
 		root = "/"
 	}
-	stage, err := os.MkdirTemp("", "mixpad-update-")
-	if err != nil {
-		return fmt.Errorf("create staging directory: %w", err)
-	}
-	defer os.RemoveAll(stage)
-	manifest, staged, err := verifyAndStage(packagePath, opts.PublicKeyPath, stage)
+	manifest, err := InspectPackage(packagePath)
 	if err != nil {
 		return err
 	}
 	if opts.Log != nil {
-		opts.Log.Printf("notice: update package validated version=%q files=%d", manifest.Version, len(manifest.Files))
+		opts.Log.Printf("notice: update package validated type=%q version=%q files=%d", manifest.Type, manifest.Version, len(manifest.Files))
 	}
+
 	stateManifest := manifest
 	stateManifest.PackageSHA256, err = PackageSHA256(packagePath)
 	if err != nil {
 		return fmt.Errorf("hash update package for installed state: %w", err)
 	}
-	previous, previousErr := InstalledManifest(root)
-	if previousErr == nil {
-		previousFiles := append([]FileEntry(nil), previous.Files...)
-		for i := range previousFiles {
-			if previousFiles[i].Version == "" {
-				previousFiles[i].Version = previous.Version
+	if manifest.Type == ProfileUI {
+		previous, previousErr := InstalledManifest(root)
+		if previousErr == nil {
+			previousFiles := append([]FileEntry(nil), previous.Files...)
+			for i := range previousFiles {
+				if previousFiles[i].Version == "" {
+					previousFiles[i].Version = previous.Version
+				}
 			}
+			stateManifest.Files = mergeInstalledFiles(previousFiles, manifest.Files)
+		} else if !errors.Is(previousErr, os.ErrNotExist) {
+			return fmt.Errorf("read previous installed update state: %w", previousErr)
 		}
-		stateManifest.Files = mergeInstalledFiles(previousFiles, manifest.Files)
-	} else if !errors.Is(previousErr, os.ErrNotExist) {
-		return fmt.Errorf("read previous installed update state: %w", previousErr)
 	}
 	stateData, err := json.Marshal(stateManifest)
 	if err != nil {
 		return fmt.Errorf("encode installed package state: %w", err)
 	}
-	stateFile, err := os.CreateTemp(stage, "installed-state-")
-	if err != nil {
-		return fmt.Errorf("stage installed package state: %w", err)
-	}
-	if _, err := stateFile.Write(stateData); err != nil {
-		stateFile.Close()
-		return fmt.Errorf("write installed package state: %w", err)
-	}
-	if err := stateFile.Close(); err != nil {
-		return fmt.Errorf("close installed package state: %w", err)
-	}
-	installManifest := stateManifest
-	installManifest.Files = append(append([]FileEntry(nil), manifest.Files...), FileEntry{Path: installedState, Mode: 0644})
-	installStaged := append(append([]string(nil), staged...), stateFile.Name())
+
 	restoreOEM, err := prepareOEMMount(root, manifest)
 	if err != nil {
 		return err
@@ -411,13 +412,8 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 			}
 		}()
 	}
-	backupDir, err := prepareCriticalBackups(root, installManifest)
-	if err != nil {
-		if opts.Log != nil {
-			opts.Log.Printf("error: prepare critical component backups: %v", err)
-		}
-		return fmt.Errorf("prepare critical component backups: %w", err)
-	}
+
+	restartScope := restartTargetsForType(manifest.Type)
 	stop := opts.Stop
 	if stop == nil {
 		stop = StopServices
@@ -426,50 +422,53 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 		if opts.Log != nil {
 			opts.Log.Printf("info: stopping managed services before update")
 		}
-		if err := stop(manifest.Restart); err != nil {
-			_ = removeBackupDirectory(backupDir)
+		if err := stop(restartScope); err != nil {
 			if opts.Log != nil {
 				opts.Log.Printf("error: stop managed services before update: %v", err)
 			}
-			return errors.Join(fmt.Errorf("stop services before update: %w", err), restartServices(opts, manifest.Restart))
+			return errors.Join(fmt.Errorf("stop services before update: %w", err), restartServicesIfTargeted(root, opts, restartScope))
 		}
 	}
+
 	if opts.Log != nil {
-		opts.Log.Printf("info: installing %d update files", len(installManifest.Files))
+		opts.Log.Printf("info: streaming %d update files", len(manifest.Files))
 	}
-	installed, err := installFiles(root, backupDir, installManifest, installStaged)
-	if err != nil {
-		rollbackErr := rollbackCritical(installed)
-		if rollbackErr == nil {
-			rollbackErr = removeBackupDirectory(backupDir)
-		}
+	if err := streamExtractPackage(packagePath, root, manifest); err != nil {
 		if opts.Log != nil {
-			opts.Log.Printf("error: install update package failed; rollback error=%v: %v", rollbackErr, err)
+			opts.Log.Printf("error: install update package failed: %v", err)
 		}
-		return errors.Join(fmt.Errorf("install update package; non-critical partial changes may remain: %w", err),
-			rollbackErr, restartServices(opts, manifest.Restart))
+		return errors.Join(fmt.Errorf("install update package: %w", err), restartServicesIfTargeted(root, opts, restartScope))
 	}
-	if opts.Log != nil {
-		opts.Log.Printf("info: update files installed; restarting services")
+	if err := writeTargetBytes(root, installedState, 0644, stateData); err != nil {
+		return errors.Join(fmt.Errorf("write installed update state: %w", err), restartServicesIfTargeted(root, opts, restartScope))
 	}
-	if err := restartServices(opts, manifest.Restart); err != nil {
-		rollbackErr := rollbackCritical(installed)
-		if rollbackErr == nil {
-			rollbackErr = removeBackupDirectory(backupDir)
-		}
-		restartErr := restartServices(opts, manifest.Restart)
+
+	if root == "/" || opts.Restart != nil {
 		if opts.Log != nil {
-			opts.Log.Printf("error: restart after update failed; rollback error=%v restart error=%v: %v", rollbackErr, restartErr, err)
+			opts.Log.Printf("info: update files installed; restarting services")
 		}
-		return errors.Join(fmt.Errorf("restart services after update: %w", err), rollbackErr, restartErr)
-	}
-	if err := removeBackupDirectory(backupDir); err != nil {
-		if opts.Log != nil {
-			opts.Log.Printf("warning: update installed but rollback cleanup failed: %v", err)
+		if err := restartServicesIfTargeted(root, opts, restartScope); err != nil {
+			if opts.Log != nil {
+				opts.Log.Printf("error: restart after update failed: %v", err)
+			}
+			return fmt.Errorf("restart services after update: %w", err)
 		}
-		return fmt.Errorf("update installed, but remove critical rollback copies: %w", err)
 	}
 	return nil
+}
+
+func restartTargetsForType(pkgType string) []string {
+	if pkgType == ProfileUI {
+		return []string{"user"}
+	}
+	return []string{"system"}
+}
+
+func restartServicesIfTargeted(root string, opts ApplyOptions, services []string) error {
+	if root != "/" && opts.Restart == nil {
+		return nil
+	}
+	return restartServices(opts, services)
 }
 
 func restartServices(opts ApplyOptions, services []string) error {
@@ -478,6 +477,211 @@ func restartServices(opts ApplyOptions, services []string) error {
 		restart = RestartServices
 	}
 	return restart(services)
+}
+
+func InspectPackage(packagePath string) (Manifest, error) {
+	return scanPackage(packagePath, func(entry FileEntry, tarName string, r io.Reader) error {
+		return verifyStreamHashAndSize(r, entry.Size, entry.SHA256, entry.Path)
+	})
+}
+
+func streamExtractPackage(packagePath, root string, expected Manifest) error {
+	got, err := scanPackage(packagePath, func(entry FileEntry, tarName string, r io.Reader) error {
+		return installStreamedEntry(root, entry, r)
+	})
+	if err != nil {
+		return err
+	}
+	if got.Version != expected.Version || len(got.Files) != len(expected.Files) {
+		return errors.New("package changed between verification and installation")
+	}
+	return nil
+}
+
+func scanPackage(packagePath string, onEntry func(entry FileEntry, tarName string, r io.Reader) error) (Manifest, error) {
+	info, err := os.Stat(packagePath)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("stat package: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxPackageSize {
+		return Manifest{}, fmt.Errorf("package must be a regular file no larger than %d bytes", maxPackageSize)
+	}
+	file, err := os.Open(packagePath)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("open package: %w", err)
+	}
+	defer file.Close()
+
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("open compressed package: %w", err)
+	}
+	defer gz.Close()
+
+	uncompressed := &limitedReader{r: gz, remaining: maxPackageSize + 1}
+	tr := tar.NewReader(uncompressed)
+
+	header, err := tr.Next()
+	if err != nil || header.Name != "manifest.json" || header.Typeflag != tar.TypeReg || header.Size > maxManifest {
+		return Manifest{}, errors.New("package must begin with a regular manifest.json")
+	}
+	manifestData, err := io.ReadAll(tr)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("read manifest: %w", err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(manifestData, &manifest); err != nil {
+		return Manifest{}, fmt.Errorf("parse manifest: %w", err)
+	}
+	canonical, err := json.Marshal(manifest)
+	if err != nil || string(canonical) != string(manifestData) {
+		return Manifest{}, errors.New("manifest is not in canonical form")
+	}
+	if err := validateManifest(manifest, true); err != nil {
+		return Manifest{}, err
+	}
+
+	for i, entry := range manifest.Recovery {
+		header, err = tr.Next()
+		expected := fmt.Sprintf("recovery/%04d", i)
+		if err != nil || header.Name != expected || header.Typeflag != tar.TypeReg || header.Size < 0 {
+			return Manifest{}, fmt.Errorf("package recovery entry %d is invalid", i)
+		}
+		if entry.Size != 0 && header.Size != entry.Size {
+			return Manifest{}, fmt.Errorf("size mismatch for %q", entry.Path)
+		}
+		entry.Size = header.Size
+		if err := onEntry(entry, expected, io.LimitReader(tr, header.Size+1)); err != nil {
+			return Manifest{}, err
+		}
+	}
+
+	for i, entry := range manifest.Files {
+		header, err = tr.Next()
+		expected := fmt.Sprintf("payload/%04d", i)
+		if err != nil || header.Name != expected || header.Typeflag != tar.TypeReg || header.Size < 0 {
+			return Manifest{}, fmt.Errorf("package payload entry %d is invalid", i)
+		}
+		if entry.Size != 0 && header.Size != entry.Size {
+			return Manifest{}, fmt.Errorf("size mismatch for %q", entry.Path)
+		}
+		entry.Size = header.Size
+		if err := onEntry(entry, expected, io.LimitReader(tr, header.Size+1)); err != nil {
+			return Manifest{}, err
+		}
+	}
+
+	if _, err := tr.Next(); err != io.EOF {
+		return Manifest{}, errors.New("package contains unexpected or trailing archive entries")
+	}
+	if uncompressed.remaining == 0 {
+		return Manifest{}, fmt.Errorf("uncompressed package exceeds %d bytes", maxPackageSize)
+	}
+	return manifest, nil
+}
+
+func verifyStreamHashAndSize(r io.Reader, expectedSize int64, expectedSHA256, label string) error {
+	hash := sha256.New()
+	n, err := io.Copy(hash, r)
+	if err != nil {
+		return fmt.Errorf("read %q: %w", label, err)
+	}
+	if n != expectedSize {
+		return fmt.Errorf("unexpected EOF while reading %q", label)
+	}
+	if hex.EncodeToString(hash.Sum(nil)) != expectedSHA256 {
+		return fmt.Errorf("SHA-256 mismatch for %q", label)
+	}
+	return nil
+}
+
+func installStreamedEntry(root string, entry FileEntry, r io.Reader) error {
+	var target string
+	var err error
+	if strings.HasPrefix(entry.Path, recoveryPrefix) {
+		target, err = safeRecoveryTarget(root, entry.Path)
+	} else {
+		target, err = safeTarget(root, entry.Path)
+	}
+	if err != nil {
+		return fmt.Errorf("resolve destination %q: %w", entry.Path, err)
+	}
+	if err := mkdirSafe(root, filepath.Dir(entry.Path)); err != nil {
+		return fmt.Errorf("create destination directory for %q: %w", entry.Path, err)
+	}
+	if info, err := os.Lstat(target); err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("destination %q is not a regular file", entry.Path)
+		}
+		if err := os.Remove(target); err != nil {
+			return fmt.Errorf("remove existing destination %q: %w", entry.Path, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect destination %q: %w", entry.Path, err)
+	}
+
+	dir := filepath.Dir(target)
+	temp, err := os.CreateTemp(dir, ".mixpad-update-stage-")
+	if err != nil {
+		return fmt.Errorf("create staged destination %q: %w", entry.Path, err)
+	}
+	tempPath := temp.Name()
+	hash := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(temp, hash), r)
+	if copyErr == nil && n != entry.Size {
+		copyErr = io.ErrUnexpectedEOF
+	}
+	if copyErr == nil && hex.EncodeToString(hash.Sum(nil)) != entry.SHA256 {
+		copyErr = fmt.Errorf("SHA-256 mismatch for %q", entry.Path)
+	}
+	if copyErr == nil {
+		copyErr = temp.Chmod(os.FileMode(entry.Mode))
+	}
+	if copyErr == nil {
+		copyErr = temp.Sync()
+	}
+	closeErr := temp.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.Remove(tempPath)
+		return errors.Join(fmt.Errorf("install %q: %w", entry.Path, copyErr), closeErr)
+	}
+	if err := os.Rename(tempPath, target); err != nil {
+		_ = os.Remove(tempPath)
+		return fmt.Errorf("install %q: %w", entry.Path, err)
+	}
+	return nil
+}
+
+func writeTargetBytes(root, targetPath string, mode os.FileMode, data []byte) error {
+	target, err := safeTarget(root, targetPath)
+	if err != nil {
+		return err
+	}
+	if err := mkdirSafe(root, filepath.Dir(targetPath)); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(target), ".mixpad-update-state-")
+	if err != nil {
+		return err
+	}
+	tempPath := temp.Name()
+	_, writeErr := temp.Write(data)
+	if writeErr == nil {
+		writeErr = temp.Chmod(mode)
+	}
+	if writeErr == nil {
+		writeErr = temp.Sync()
+	}
+	closeErr := temp.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(tempPath)
+		return errors.Join(writeErr, closeErr)
+	}
+	if err := os.Rename(tempPath, target); err != nil {
+		_ = os.Remove(tempPath)
+		return err
+	}
+	return nil
 }
 
 func prepareOEMMount(root string, manifest Manifest) (func() error, error) {
@@ -533,12 +737,7 @@ func oemMountOptions() ([]string, bool, error) {
 }
 
 func hasMountOption(options []string, wanted string) bool {
-	for _, option := range options {
-		if option == wanted {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(options, wanted)
 }
 
 func remountOEM(mode string) error {
@@ -569,11 +768,7 @@ func remountOEM(mode string) error {
 }
 
 func DownloadAndApply(url string, opts ApplyOptions) error {
-	return DownloadAndApplyVersion(url, "", opts)
-}
-
-func DownloadAndApplyVersion(url, expectedVersion string, opts ApplyOptions) error {
-	return DownloadAndApplyVersionAndHash(url, expectedVersion, "", opts)
+	return DownloadAndApplyVersionAndHash(url, "", "", opts)
 }
 
 func DownloadAndApplyVersionAndHash(url, expectedVersion, expectedSHA256 string, opts ApplyOptions) error {
@@ -603,7 +798,7 @@ func DownloadAndApplyVersionAndHash(url, expectedVersion, expectedSHA256 string,
 			opts.Log.Printf("notice: downloaded update package SHA-256 verified")
 		}
 	}
-	manifest, err := InspectPackage(file, opts.PublicKeyPath)
+	manifest, err := InspectPackage(file)
 	if err != nil {
 		return err
 	}
@@ -616,8 +811,8 @@ func DownloadAndApplyVersionAndHash(url, expectedVersion, expectedSHA256 string,
 	return ApplyPackage(file, opts)
 }
 
-func downloadPackage(url string) (string, error) {
-	parsed, err := validateHTTPURL(url)
+func downloadPackage(rawURL string) (string, error) {
+	parsed, err := validateHTTPURL(rawURL)
 	if err != nil {
 		return "", err
 	}
@@ -667,17 +862,7 @@ func downloadPackage(url string) (string, error) {
 	return name, nil
 }
 
-func InspectPackage(packagePath, publicKeyPath string) (Manifest, error) {
-	stage, err := os.MkdirTemp("", "mixpad-update-inspect-")
-	if err != nil {
-		return Manifest{}, fmt.Errorf("create inspection directory: %w", err)
-	}
-	defer os.RemoveAll(stage)
-	manifest, _, err := verifyAndStage(packagePath, publicKeyPath, stage)
-	return manifest, err
-}
-
-func CheckReleaseURL(releaseURL, publicKeyPath string) (ReleaseMetadata, error) {
+func CheckReleaseURL(releaseURL string) (ReleaseMetadata, error) {
 	releaseURLParsed, err := validateHTTPURL(releaseURL)
 	if err != nil {
 		return ReleaseMetadata{}, err
@@ -715,27 +900,11 @@ func CheckReleaseURL(releaseURL, publicKeyPath string) (ReleaseMetadata, error) 
 	if err := json.Unmarshal(data, &release); err != nil {
 		return ReleaseMetadata{}, fmt.Errorf("parse release metadata: %w", err)
 	}
-	payload := releasePayload{Version: release.Version, PackageURL: release.PackageURL}
-	payload.PackageSHA256 = release.PackageSHA256
-	payloadData, err := json.Marshal(payload)
-	if err != nil {
-		return ReleaseMetadata{}, fmt.Errorf("encode release metadata: %w", err)
-	}
-	if release.Signature != "" {
-		if publicKeyPath == "" {
-			return ReleaseMetadata{}, errors.New("release metadata is signed but no trusted public key was provided")
-		}
-		publicKey, err := readPublicKey(publicKeyPath)
-		if err != nil {
-			return ReleaseMetadata{}, err
-		}
-		signature, err := base64.StdEncoding.DecodeString(release.Signature)
-		if err != nil || !ed25519.Verify(publicKey, payloadData, signature) {
-			return ReleaseMetadata{}, errors.New("release metadata signature is invalid")
-		}
-	}
 	if strings.TrimSpace(release.Version) == "" || len(release.Version) > 128 {
 		return ReleaseMetadata{}, errors.New("release metadata has an invalid version")
+	}
+	if release.Type != "" && !isValidProfile(release.Type) {
+		return ReleaseMetadata{}, fmt.Errorf("release metadata has an invalid type %q", release.Type)
 	}
 	if release.PackageSHA256 != "" {
 		decodedHash, err := hex.DecodeString(release.PackageSHA256)
@@ -755,110 +924,6 @@ func CheckReleaseURL(releaseURL, publicKeyPath string) (ReleaseMetadata, error) 
 	return release, nil
 }
 
-func verifyAndStage(packagePath, publicKeyPath, stage string) (Manifest, []string, error) {
-	info, err := os.Stat(packagePath)
-	if err != nil {
-		return Manifest{}, nil, fmt.Errorf("stat package: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxPackageSize {
-		return Manifest{}, nil, fmt.Errorf("package must be a regular file no larger than %d bytes", maxPackageSize)
-	}
-	file, err := os.Open(packagePath)
-	if err != nil {
-		return Manifest{}, nil, fmt.Errorf("open package: %w", err)
-	}
-	defer file.Close()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return Manifest{}, nil, fmt.Errorf("open compressed package: %w", err)
-	}
-	defer gz.Close()
-	uncompressed := &limitedReader{r: gz, remaining: maxPackageSize + 1}
-	tr := tar.NewReader(uncompressed)
-	header, err := tr.Next()
-	if err != nil || header.Name != "manifest.json" || header.Typeflag != tar.TypeReg || header.Size > maxManifest {
-		return Manifest{}, nil, errors.New("package must begin with a regular manifest.json")
-	}
-	manifestData, err := io.ReadAll(tr)
-	if err != nil {
-		return Manifest{}, nil, fmt.Errorf("read manifest: %w", err)
-	}
-	var manifest Manifest
-	if err := json.Unmarshal(manifestData, &manifest); err != nil {
-		return Manifest{}, nil, fmt.Errorf("parse manifest: %w", err)
-	}
-	canonical, err := json.Marshal(manifest)
-	if err != nil || string(canonical) != string(manifestData) {
-		return Manifest{}, nil, errors.New("manifest is not in canonical form")
-	}
-	if err := validateManifest(manifest); err != nil {
-		return Manifest{}, nil, err
-	}
-	header, err = tr.Next()
-	if err != nil {
-		return Manifest{}, nil, errors.New("package is missing payload files")
-	}
-	if header.Name == "manifest.sig" {
-		if header.Typeflag != tar.TypeReg || header.Size > 256 {
-			return Manifest{}, nil, errors.New("package signature entry is invalid")
-		}
-		sigText, err := io.ReadAll(tr)
-		if err != nil {
-			return Manifest{}, nil, fmt.Errorf("read manifest signature: %w", err)
-		}
-		if publicKeyPath == "" {
-			return Manifest{}, nil, errors.New("package is signed but no trusted public key was provided")
-		}
-		publicKey, err := readPublicKey(publicKeyPath)
-		if err != nil {
-			return Manifest{}, nil, err
-		}
-		signature, err := base64.StdEncoding.DecodeString(string(sigText))
-		if err != nil || !ed25519.Verify(publicKey, manifestData, signature) {
-			return Manifest{}, nil, errors.New("manifest signature is invalid")
-		}
-		header, err = tr.Next()
-		if err != nil {
-			return Manifest{}, nil, errors.New("package is missing payload files")
-		}
-	}
-	staged := make([]string, 0, len(manifest.Files))
-	for i, entry := range manifest.Files {
-		if i > 0 {
-			header, err = tr.Next()
-		}
-		expected := fmt.Sprintf("payload/%04d", i)
-		if err != nil || header.Name != expected || header.Typeflag != tar.TypeReg || header.Size < 0 {
-			return Manifest{}, nil, fmt.Errorf("package payload entry %d is invalid", i)
-		}
-		temp, err := os.CreateTemp(stage, "payload-")
-		if err != nil {
-			return Manifest{}, nil, fmt.Errorf("create staged payload: %w", err)
-		}
-		hash := sha256.New()
-		n, copyErr := io.Copy(io.MultiWriter(temp, hash), io.LimitReader(tr, header.Size+1))
-		if copyErr == nil && n != header.Size {
-			copyErr = io.ErrUnexpectedEOF
-		}
-		if copyErr == nil && hex.EncodeToString(hash.Sum(nil)) != entry.SHA256 {
-			copyErr = fmt.Errorf("SHA-256 mismatch for %q", entry.Path)
-		}
-		closeErr := temp.Close()
-		if copyErr != nil || closeErr != nil {
-			_ = os.Remove(temp.Name())
-			return Manifest{}, nil, errors.Join(fmt.Errorf("stage %q: %w", entry.Path, copyErr), closeErr)
-		}
-		staged = append(staged, temp.Name())
-	}
-	if _, err := tr.Next(); err != io.EOF {
-		return Manifest{}, nil, errors.New("package contains unexpected or trailing archive entries")
-	}
-	if uncompressed.remaining == 0 {
-		return Manifest{}, nil, fmt.Errorf("uncompressed package exceeds %d bytes", maxPackageSize)
-	}
-	return manifest, staged, nil
-}
-
 type limitedReader struct {
 	r         io.Reader
 	remaining int64
@@ -874,206 +939,6 @@ func (r *limitedReader) Read(p []byte) (int, error) {
 	n, err := r.r.Read(p)
 	r.remaining -= int64(n)
 	return n, err
-}
-
-type installedFile struct {
-	target      string
-	backup      string
-	backupMode  os.FileMode
-	hadOriginal bool
-	critical    bool
-}
-
-func isCriticalUpdateFile(file FileEntry) bool {
-	if file.Path == installedState {
-		return true
-	}
-	switch file.Component {
-	case "mixpad_update", "mixpad_webd", "mixpad_configd":
-		return true
-	default:
-		return false
-	}
-}
-
-func prepareCriticalBackups(root string, manifest Manifest) (string, error) {
-	budget := manifest.RollbackBudgetBytes
-	if budget == 0 {
-		budget = maxRollbackBytes
-	}
-	if budget < 0 || budget > maxRollbackBytes {
-		return "", fmt.Errorf("package rollback budget %d exceeds supported maximum %d", budget, maxRollbackBytes)
-	}
-	needsBackup := false
-	var requiredBytes int64
-	for _, entry := range manifest.Files {
-		if !isCriticalUpdateFile(entry) {
-			continue
-		}
-		target, err := safeTarget(root, entry.Path)
-		if err != nil {
-			return "", fmt.Errorf("resolve critical destination %q: %w", entry.Path, err)
-		}
-		info, err := os.Lstat(target)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", fmt.Errorf("inspect critical destination %q: %w", entry.Path, err)
-		}
-		if !info.Mode().IsRegular() {
-			return "", fmt.Errorf("critical destination %q is not a regular file", entry.Path)
-		}
-		needsBackup = true
-		requiredBytes += info.Size()
-		if requiredBytes+rollbackSlackBytes > budget {
-			return "", fmt.Errorf("critical rollback copies require %d bytes plus %d bytes slack, exceeding /orb_data budget %d bytes",
-				requiredBytes, rollbackSlackBytes, budget)
-		}
-	}
-	if !needsBackup {
-		return "", nil
-	}
-	orbData := "/orb_data"
-	if root != "/" {
-		orbData = filepath.Join(root, "orb_data")
-	}
-	info, err := os.Lstat(orbData)
-	if err != nil {
-		return "", fmt.Errorf("inspect /orb_data rollback filesystem: %w", err)
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("/orb_data rollback path is not a real directory")
-	}
-	var filesystem syscall.Statfs_t
-	if err := syscall.Statfs(orbData, &filesystem); err != nil {
-		return "", fmt.Errorf("inspect /orb_data free space: %w", err)
-	}
-	available := int64(filesystem.Bavail) * int64(filesystem.Bsize)
-	if available < requiredBytes+rollbackSlackBytes {
-		return "", fmt.Errorf("/orb_data has %d bytes available; critical rollback needs %d bytes plus %d bytes slack",
-			available, requiredBytes, rollbackSlackBytes)
-	}
-	backupDir, err := os.MkdirTemp(orbData, ".mixpad-update-rollback-")
-	if err != nil {
-		return "", fmt.Errorf("create rollback directory in /orb_data: %w", err)
-	}
-	return backupDir, nil
-}
-
-func installFiles(root, backupDir string, manifest Manifest, staged []string) ([]installedFile, error) {
-	installed := make([]installedFile, 0, len(staged))
-	for i, entry := range manifest.Files {
-		target, err := safeTarget(root, entry.Path)
-		if err != nil {
-			return installed, fmt.Errorf("resolve destination %q: %w", entry.Path, err)
-		}
-		dir := filepath.Dir(target)
-		if err := mkdirSafe(root, filepath.Dir(entry.Path)); err != nil {
-			return installed, fmt.Errorf("create destination directory for %q: %w", entry.Path, err)
-		}
-		item := installedFile{target: target, critical: isCriticalUpdateFile(entry)}
-		info, err := os.Lstat(target)
-		if err == nil {
-			if !info.Mode().IsRegular() {
-				return installed, fmt.Errorf("destination %q is not a regular file", entry.Path)
-			}
-			if item.critical {
-				if backupDir == "" {
-					return installed, fmt.Errorf("rollback directory is unavailable for critical component %q", entry.Component)
-				}
-				item.backup, err = copyFileToTemp(target, backupDir, "critical-", info.Mode().Perm())
-				if err != nil {
-					return installed, fmt.Errorf("back up critical component %q to /orb_data: %w", entry.Component, err)
-				}
-				item.backupMode = info.Mode().Perm()
-				item.hadOriginal = true
-			}
-			if err := os.Remove(target); err != nil {
-				if item.backup != "" {
-					_ = os.Remove(item.backup)
-				}
-				return installed, fmt.Errorf("remove existing destination %q to free space: %w", entry.Path, err)
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return installed, fmt.Errorf("inspect destination %q: %w", entry.Path, err)
-		}
-		if item.critical {
-			installed = append(installed, item)
-		}
-
-		tempPath, err := copyFileToTemp(staged[i], dir, ".mixpad-update-stage-", os.FileMode(entry.Mode))
-		if err != nil {
-			return installed, fmt.Errorf("prepare destination %q after removing its prior file: %w", entry.Path, err)
-		}
-		if err := os.Rename(tempPath, target); err != nil {
-			_ = os.Remove(tempPath)
-			return installed, fmt.Errorf("install %q: %w", entry.Path, err)
-		}
-	}
-	return installed, nil
-}
-
-func copyFileToTemp(source, directory, pattern string, mode os.FileMode) (string, error) {
-	temp, err := os.CreateTemp(directory, pattern)
-	if err != nil {
-		return "", err
-	}
-	tempPath := temp.Name()
-	src, err := os.Open(source)
-	if err == nil {
-		_, err = io.Copy(temp, src)
-		err = errors.Join(err, src.Close())
-	}
-	if err == nil {
-		err = temp.Chmod(mode)
-	}
-	if err == nil {
-		err = temp.Sync()
-	}
-	err = errors.Join(err, temp.Close())
-	if err != nil {
-		_ = os.Remove(tempPath)
-		return "", err
-	}
-	return tempPath, nil
-}
-
-func rollbackCritical(installed []installedFile) error {
-	var errs []error
-	for i := len(installed) - 1; i >= 0; i-- {
-		item := installed[i]
-		if !item.critical {
-			continue
-		}
-		if err := os.Remove(item.target); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, fmt.Errorf("remove updated critical component %q: %w", item.target, err))
-			continue
-		}
-		if item.hadOriginal {
-			tempPath, err := copyFileToTemp(item.backup, filepath.Dir(item.target), ".mixpad-update-restore-", item.backupMode)
-			if err == nil {
-				err = os.Rename(tempPath, item.target)
-			}
-			if err != nil {
-				if tempPath != "" {
-					_ = os.Remove(tempPath)
-				}
-				errs = append(errs, fmt.Errorf("restore critical component %q: %w", item.target, err))
-			}
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func removeBackupDirectory(backupDir string) error {
-	if backupDir == "" {
-		return nil
-	}
-	if err := os.RemoveAll(backupDir); err != nil {
-		return fmt.Errorf("remove rollback directory %q: %w", backupDir, err)
-	}
-	return nil
 }
 
 func StopServices(services []string) error {
@@ -1183,37 +1048,55 @@ func RestartServices(services []string) error {
 		default:
 			return fmt.Errorf("unsupported restart target %q", service)
 		}
-		err := command.Run()
-		if err != nil {
+		if err := command.Run(); err != nil {
 			return fmt.Errorf("restart %s services: %w", service, err)
 		}
 	}
 	return nil
 }
 
-func validateManifestHeader(manifest Manifest) error {
+func isValidProfile(profile string) bool {
+	return profile == ProfileFull || profile == ProfileUI
+}
+
+func validateManifestHeader(manifest Manifest, strictV2 bool) error {
+	if strictV2 {
+		if manifest.FormatVersion != FormatVersionV2 {
+			return fmt.Errorf("unsupported manifest format_version %d", manifest.FormatVersion)
+		}
+		if !isValidProfile(manifest.Type) {
+			return fmt.Errorf("unsupported manifest type %q", manifest.Type)
+		}
+	} else {
+		if manifest.FormatVersion != 0 && manifest.FormatVersion != FormatVersionV2 {
+			return fmt.Errorf("unsupported manifest format_version %d", manifest.FormatVersion)
+		}
+		if manifest.Type != "" && !isValidProfile(manifest.Type) {
+			return fmt.Errorf("unsupported manifest type %q", manifest.Type)
+		}
+	}
 	if strings.TrimSpace(manifest.Version) == "" || len(manifest.Version) > 128 {
 		return errors.New("package version must be between 1 and 128 characters")
-	}
-	if manifest.RollbackBudgetBytes < 0 || manifest.RollbackBudgetBytes > maxRollbackBytes {
-		return fmt.Errorf("rollback budget must not exceed %d bytes", maxRollbackBytes)
-	}
-	for _, service := range manifest.Restart {
-		if service != "system" && service != "user" {
-			return fmt.Errorf("unsupported restart target %q", service)
-		}
 	}
 	return nil
 }
 
-func validateManifest(manifest Manifest) error {
-	if err := validateManifestHeader(manifest); err != nil {
+func validateManifest(manifest Manifest, strictV2 bool) error {
+	if err := validateManifestHeader(manifest, strictV2); err != nil {
 		return err
 	}
-	if len(manifest.Files) == 0 || len(manifest.Files) > maxFiles {
+	if len(manifest.Files) == 0 || len(manifest.Files)+len(manifest.Recovery) > maxFiles {
 		return fmt.Errorf("manifest must contain between 1 and %d files", maxFiles)
 	}
-	seen := make(map[string]bool, len(manifest.Files))
+	seen := make(map[string]bool, len(manifest.Files)+len(manifest.Recovery))
+	for _, file := range manifest.Recovery {
+		if err := validateRecoveryPath(file.Path); err != nil {
+			return err
+		}
+		if err := validateFileEntry(file, seen); err != nil {
+			return err
+		}
+	}
 	for _, file := range manifest.Files {
 		if err := validateTargetPath(file.Path); err != nil {
 			return err
@@ -1221,16 +1104,26 @@ func validateManifest(manifest Manifest) error {
 		if isReservedStatePath(file.Path) {
 			return fmt.Errorf("destination %q is reserved for updater state", file.Path)
 		}
-		if seen[file.Path] {
-			return fmt.Errorf("duplicate destination %q", file.Path)
+		if err := validateFileEntry(file, seen); err != nil {
+			return err
 		}
-		seen[file.Path] = true
-		if file.Mode > 0777 {
-			return fmt.Errorf("invalid file mode for %q", file.Path)
-		}
-		if decoded, err := hex.DecodeString(file.SHA256); err != nil || len(decoded) != sha256.Size {
-			return fmt.Errorf("invalid SHA-256 for %q", file.Path)
-		}
+	}
+	return nil
+}
+
+func validateFileEntry(file FileEntry, seen map[string]bool) error {
+	if seen[file.Path] {
+		return fmt.Errorf("duplicate destination %q", file.Path)
+	}
+	seen[file.Path] = true
+	if file.Mode > 0777 {
+		return fmt.Errorf("invalid file mode for %q", file.Path)
+	}
+	if file.Size < 0 {
+		return fmt.Errorf("invalid file size for %q", file.Path)
+	}
+	if decoded, err := hex.DecodeString(file.SHA256); err != nil || len(decoded) != sha256.Size {
+		return fmt.Errorf("invalid SHA-256 for %q", file.Path)
 	}
 	return nil
 }
@@ -1258,7 +1151,7 @@ func InstalledManifest(root string) (Manifest, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return Manifest{}, fmt.Errorf("parse installed update state: %w", err)
 	}
-	if err := validateManifest(manifest); err != nil {
+	if err := validateManifest(manifest, false); err != nil {
 		return Manifest{}, fmt.Errorf("validate installed update state: %w", err)
 	}
 	if manifest.PackageSHA256 != "" {
@@ -1266,10 +1159,6 @@ func InstalledManifest(root string) (Manifest, error) {
 		if err != nil || len(decodedHash) != sha256.Size {
 			return Manifest{}, errors.New("installed update state has an invalid package SHA-256")
 		}
-	}
-	canonical, err := json.Marshal(manifest)
-	if err != nil || string(canonical) != string(data) {
-		return Manifest{}, errors.New("installed update state is not canonical")
 	}
 	return manifest, nil
 }
@@ -1337,7 +1226,13 @@ func FileSHA256(root, target string) (string, error) {
 	if root == "" {
 		root = "/"
 	}
-	filePath, err := safeTarget(root, target)
+	var filePath string
+	var err error
+	if strings.HasPrefix(target, recoveryPrefix) {
+		filePath, err = safeRecoveryTarget(root, target)
+	} else {
+		filePath, err = safeTarget(root, target)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1362,27 +1257,16 @@ func PackageSHA256(packagePath string) (string, error) {
 	return hashFile(packagePath)
 }
 
-func writeReleaseMetadata(packagePath string, manifest Manifest, privateKey ed25519.PrivateKey) error {
+func writeReleaseMetadata(packagePath string, manifest Manifest) error {
 	packageSHA256, err := PackageSHA256(packagePath)
 	if err != nil {
 		return fmt.Errorf("hash update package: %w", err)
 	}
-	payload := releasePayload{
+	release := ReleaseMetadata{
 		Version:       manifest.Version,
+		Type:          manifest.Type,
 		PackageURL:    filepath.Base(packagePath),
 		PackageSHA256: packageSHA256,
-	}
-	payloadData, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("encode release payload: %w", err)
-	}
-	release := ReleaseMetadata{
-		Version:       payload.Version,
-		PackageURL:    payload.PackageURL,
-		PackageSHA256: payload.PackageSHA256,
-	}
-	if privateKey != nil {
-		release.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, payloadData))
 	}
 	data, err := json.MarshalIndent(release, "", "  ")
 	if err != nil {
@@ -1435,12 +1319,9 @@ func isReservedStatePath(target string) bool {
 	return target == installedState
 }
 
-func validateTargetPath(target string) error {
+func validateCleanAbsPath(target string) error {
 	if !path.IsAbs(target) || path.Clean(target) != target || strings.ContainsRune(target, '\\') {
 		return fmt.Errorf("destination must be a clean absolute path: %q", target)
-	}
-	if !strings.HasPrefix(target, "/oem/") && !strings.HasPrefix(target, "/userdata/") {
-		return fmt.Errorf("destination %q is outside the allowed /oem and /userdata trees", target)
 	}
 	for _, part := range strings.Split(strings.TrimPrefix(target, "/"), "/") {
 		if part == "" || part == "." || part == ".." {
@@ -1450,8 +1331,35 @@ func validateTargetPath(target string) error {
 	return nil
 }
 
+func validateTargetPath(target string) error {
+	if err := validateCleanAbsPath(target); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(target, "/oem/") && !strings.HasPrefix(target, "/userdata/") {
+		return fmt.Errorf("destination %q is outside the allowed /oem and /userdata trees", target)
+	}
+	return nil
+}
+
+func validateRecoveryPath(target string) error {
+	if err := validateCleanAbsPath(target); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(target, recoveryPrefix) {
+		return fmt.Errorf("recovery destination %q must be under %s", target, recoveryPrefix)
+	}
+	return nil
+}
+
 func safeTarget(root, target string) (string, error) {
 	if err := validateTargetPath(target); err != nil {
+		return "", err
+	}
+	return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(target, "/"))), nil
+}
+
+func safeRecoveryTarget(root, target string) (string, error) {
+	if err := validateRecoveryPath(target); err != nil {
 		return "", err
 	}
 	return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(target, "/"))), nil
@@ -1491,46 +1399,6 @@ func mkdirSafe(root, targetDir string) error {
 	return nil
 }
 
-func readPrivateKey(filePath string) (ed25519.PrivateKey, error) {
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("read signing key: %w", err)
-	}
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return nil, errors.New("signing key is not PEM encoded")
-	}
-	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("parse signing key: %w", err)
-	}
-	privateKey, ok := key.(ed25519.PrivateKey)
-	if !ok {
-		return nil, errors.New("signing key is not Ed25519")
-	}
-	return privateKey, nil
-}
-
-func readPublicKey(filePath string) (ed25519.PublicKey, error) {
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("read trusted public key: %w", err)
-	}
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return nil, errors.New("trusted public key is not PEM encoded")
-	}
-	key, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("parse trusted public key: %w", err)
-	}
-	publicKey, ok := key.(ed25519.PublicKey)
-	if !ok {
-		return nil, errors.New("trusted public key is not Ed25519")
-	}
-	return publicKey, nil
-}
-
 func hashFile(filePath string) (string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -1542,25 +1410,4 @@ func hashFile(filePath string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-func writeExclusive(filePath string, data []byte, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(filePath), 0700); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(filePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		_ = os.Remove(filePath)
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		_ = os.Remove(filePath)
-		return err
-	}
-	return file.Close()
 }

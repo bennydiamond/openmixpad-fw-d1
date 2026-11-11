@@ -61,10 +61,9 @@ type Options struct {
 	Device        device.Device // Optional custom device engine (e.g. for testing)
 	Bus           string        // D-Bus address: "system" | "session" | address
 	WebRoot       string        // Optional disk override directory (e.g. "/oem/www")
-	BasicAuth     string        // Optional "user:password" for HTTP Basic Auth
-	UpdateKeyPath string        // Trusted Ed25519 update key path
-	UpdateRoot    string        // Device root override for updater tests
-	LogPath       string        // Path to syslog file
+	BasicAuth  string        // Optional "user:password" for HTTP Basic Auth
+	UpdateRoot string        // Device root override for updater tests
+	LogPath    string        // Path to syslog file
 	ScreenSock    string        // Path to mixpad_drm_view UNIX socket
 	Log           *log.Logger   // Logger instance
 }
@@ -112,9 +111,6 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	}
 	if o.ScreenSock == "" {
 		o.ScreenSock = "/tmp/mixpad_screen.sock"
-	}
-	if o.UpdateKeyPath == "" {
-		o.UpdateKeyPath = "/oem/update-ed25519.pub"
 	}
 	if o.UpdateRoot == "" {
 		o.UpdateRoot = "/"

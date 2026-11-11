@@ -28,9 +28,6 @@ func newTestServer(t *testing.T, o Options) *Server {
 	if o.Log == nil {
 		o.Log = log.New(io.Discard, "", 0)
 	}
-	if o.UpdateKeyPath == "" {
-		o.UpdateKeyPath = "/oem/update-ed25519.pub"
-	}
 	if o.UpdateRoot == "" {
 		o.UpdateRoot = "/"
 	}
@@ -62,10 +59,6 @@ func newTestServer(t *testing.T, o Options) *Server {
 
 func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 	dir := t.TempDir()
-	privatePath, publicPath := filepath.Join(dir, "private.pem"), filepath.Join(dir, "public.pem")
-	if err := updatepkg.GenerateKeys(privatePath, publicPath); err != nil {
-		t.Fatal(err)
-	}
 	source := filepath.Join(dir, "mixpad_webd")
 	webDaemon := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 0.1.0+g123456789abc; exit 0; fi\nexit 0\n"
 	if err := os.WriteFile(source, []byte(webDaemon), 0755); err != nil {
@@ -80,17 +73,14 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := filepath.Join(dir, "update.tar.gz")
-	if err := updatepkg.CreatePackage(specPath, privatePath, archive, ""); err != nil {
+	if err := updatepkg.CreatePackage(specPath, archive, ""); err != nil {
 		t.Fatal(err)
 	}
 	root := filepath.Join(dir, "device")
 	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "orb_data"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	s := newTestServer(t, Options{UpdateKeyPath: publicPath, UpdateRoot: root})
+	s := newTestServer(t, Options{UpdateRoot: root})
 	defer s.Close()
 
 	var body bytes.Buffer
@@ -195,15 +185,8 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 
 func TestUpdateURLCheckThenExplicitInstall(t *testing.T) {
 	dir := t.TempDir()
-	privatePath, publicPath := filepath.Join(dir, "private.pem"), filepath.Join(dir, "public.pem")
-	if err := updatepkg.GenerateKeys(privatePath, publicPath); err != nil {
-		t.Fatal(err)
-	}
 	root := filepath.Join(dir, "device")
 	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "orb_data"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	oldSource := filepath.Join(dir, "old-mixpad_webd")
@@ -219,13 +202,12 @@ func TestUpdateURLCheckThenExplicitInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldArchive := filepath.Join(dir, "previous.tar.gz")
-	if err := updatepkg.CreatePackage(oldSpecPath, privatePath, oldArchive, ""); err != nil {
+	if err := updatepkg.CreatePackage(oldSpecPath, oldArchive, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := updatepkg.ApplyPackage(oldArchive, updatepkg.ApplyOptions{
-		PublicKeyPath: publicPath,
-		Root:          root,
-		Restart:       func([]string) error { return nil },
+		Root:    root,
+		Restart: func([]string) error { return nil },
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +224,7 @@ func TestUpdateURLCheckThenExplicitInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := filepath.Join(dir, "mixpad-update.tar.gz")
-	if err := updatepkg.CreatePackage(specPath, privatePath, archive, ""); err != nil {
+	if err := updatepkg.CreatePackage(specPath, archive, ""); err != nil {
 		t.Fatal(err)
 	}
 	releaseData, err := os.ReadFile(filepath.Join(dir, "mixpad-update.json"))
@@ -263,7 +245,7 @@ func TestUpdateURLCheckThenExplicitInstall(t *testing.T) {
 	}))
 	defer releaseServer.Close()
 
-	s := newTestServer(t, Options{UpdateKeyPath: publicPath, UpdateRoot: root})
+	s := newTestServer(t, Options{UpdateRoot: root})
 	defer s.Close()
 
 	checkReq := httptest.NewRequest(http.MethodPost, "/api/update/check",

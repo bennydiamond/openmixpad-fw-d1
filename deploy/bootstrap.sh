@@ -7,7 +7,6 @@ if [ "$#" -ne 1 ]; then
 fi
 
 device=$1
-public_key=${UPDATE_PUBLIC_KEY-}
 updater=build/arm64/mixpad_update
 ssh_target() {
     if [ -n "${SSH_IDENTITY_FILE:-}" ]; then
@@ -40,10 +39,6 @@ if [ ! -x "$updater" ]; then
     echo "Build the device updater first: make -C src go" >&2
     exit 1
 fi
-if [ -n "$public_key" ] && [ ! -f "$public_key" ]; then
-    echo "Trusted public key not found: $public_key" >&2
-    exit 1
-fi
 
 mount_options=$(ssh_target "$device" 'awk '\''$2 == "/oem" { print $4 }'\'' /proc/mounts')
 if [ -z "$mount_options" ]; then
@@ -69,17 +64,25 @@ case ",$mount_options," in
         ;;
 esac
 
-if ssh_target "$device" 'test -f /oem/update-ed25519.pub'; then
-    if [ -n "$public_key" ] && ! ssh_target "$device" 'cmp -s /oem/update-ed25519.pub -' < "$public_key"; then
-        echo "Device update key differs from $public_key; refusing to replace its trust key." >&2
-        exit 1
-    fi
-elif [ -n "$public_key" ]; then
-    ssh_target "$device" 'cat > /oem/update-ed25519.pub.new && chmod 0644 /oem/update-ed25519.pub.new && mv /oem/update-ed25519.pub.new /oem/update-ed25519.pub' < "$public_key"
-fi
+ssh_target "$device" 'rm -f /oem/update-ed25519.pub'
 
 if ! ssh_target "$device" 'test -x /oem/mixpad_update'; then
     ssh_target "$device" 'cat > /oem/mixpad_update.new && chmod 0755 /oem/mixpad_update.new && mv /oem/mixpad_update.new /oem/mixpad_update' < "$updater"
 fi
 
-echo "Updater is ready on $device."
+ssh_target "$device" '
+if awk '\''$2 == "/orb_data" { found = 1 } END { exit !found }'\'' /proc/mounts; then
+    for entry in /orb_data/* /orb_data/.*; do
+        base=${entry##*/}
+        case "$base" in
+            .|..|lost+found|.update_in_progress|recovery|recovery.*|"*"|".*")
+                continue
+                ;;
+        esac
+        rm -rf "$entry"
+    done
+    mkdir -p /orb_data/recovery
+fi
+'
+
+echo "Updater and /orb_data recovery layout are ready on $device."

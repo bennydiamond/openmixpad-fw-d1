@@ -25,4 +25,4 @@ fi
 
 ssh_target "$device" "cat > '$remote_package'" < "$package"
 ssh_target "$device" \
-    "set +e; cp /oem/mixpad_update '$remote_updater'; status=\$?; if [ \$status -eq 0 ]; then chmod 700 '$remote_updater'; status=\$?; fi; if [ \$status -eq 0 ]; then '$remote_updater' apply --package '$remote_package' --public-key /oem/update-ed25519.pub; status=\$?; fi; rm -f '$remote_package' '$remote_updater'; exit \$status"
+    "set +e; cp /oem/mixpad_update '$remote_updater'; status=\$?; if [ \$status -eq 0 ]; then chmod 700 '$remote_updater'; status=\$?; fi; if [ \$status -eq 0 ]; then '$remote_updater' apply --package '$remote_package'; status=\$?; fi; rm -f '$remote_package' '$remote_updater'; exit \$status"

@@ -1891,7 +1891,7 @@
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
         <div class="card-title">Upload an update package</div>
-        <div class="card-subtitle" style="margin-bottom:12px;">Choose a <code>.tar.gz</code> package. File checksums are always verified; a signature is checked when the package includes one. It will be staged, but not installed until you confirm.</div>
+        <div class="card-subtitle" style="margin-bottom:12px;">Choose a <code>.tar.gz</code> package. File SHA-256 checksums are verified before staging; it will not be installed until you confirm.</div>
         <div class="field">
           <label for="updatePackageFile">Update package</label>
           <input type="file" id="updatePackageFile" accept=".tar.gz,application/gzip" />
@@ -2674,7 +2674,7 @@
     }
     const button = document.getElementById('btnUploadPackage');
     button.disabled = true;
-    result.textContent = 'Uploading and verifying package file checksums and any included signature...';
+    result.textContent = 'Uploading and verifying package file SHA-256 checksums...';
     try {
       const form = new FormData();
       form.append('package', file);

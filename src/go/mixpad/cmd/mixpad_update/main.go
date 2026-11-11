@@ -12,8 +12,6 @@ import (
 	"mixpad/internal/updatepkg"
 )
 
-const defaultPublicKey = "/oem/update-ed25519.pub"
-
 func main() {
 	buildinfo.ExitIfVersionRequested()
 	logger := logx.New("mixpad_update", false)
@@ -69,26 +67,13 @@ func run(args []string, logger *log.Logger) error {
 		}
 		fmt.Println(version)
 		return nil
-	case "keygen":
-		flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
-		privatePath := flags.String("private", "update-ed25519-private.pem", "output private signing key")
-		publicPath := flags.String("public", "update-ed25519.pub", "output public verification key")
-		if err := flags.Parse(args[1:]); err != nil {
-			return err
-		}
-		if err := updatepkg.GenerateKeys(*privatePath, *publicPath); err != nil {
-			return err
-		}
-		fmt.Println("Created Ed25519 update signing keys.")
-		fmt.Println("Keep the private key offline; provision the public key to the device once.")
-		return nil
 	case "package":
 		flags := flag.NewFlagSet("package", flag.ContinueOnError)
 		spec := flags.String("spec", "deploy/package.json", "package spec JSON")
-		key := flags.String("key", "", "Ed25519 private key PEM")
 		output := flags.String("out", "build/update/mixpad-update.tar.gz", "output archive path")
 		version := flags.String("version", "", "package version (overrides spec)")
-		components := flags.String("components", "", "comma-separated component names (default: all in spec)")
+		profile := flags.String("profile", updatepkg.ProfileFull, "package profile: full or ui")
+		components := flags.String("components", "", "optional comma-separated component filter within profile")
 		gitHash := flags.String("git-hash", "", "Git commit hash for component build provenance")
 		dirty := flags.Bool("dirty", false, "mark component versions as built from a dirty working tree")
 		if err := flags.Parse(args[1:]); err != nil {
@@ -98,44 +83,38 @@ func run(args []string, logger *log.Logger) error {
 		if strings.TrimSpace(*components) != "" {
 			selected = strings.Split(*components, ",")
 		}
-		if err := updatepkg.CreateSelectedPackageWithBuildMetadata(*spec, *key, *output, *version, selected,
+		if err := updatepkg.CreateProfilePackageWithBuildMetadata(*spec, *output, *version, *profile, selected,
 			updatepkg.BuildMetadata{GitHash: *gitHash, Dirty: *dirty}); err != nil {
 			return err
 		}
-		if *key == "" {
-			fmt.Printf("Created checksum-validated unsigned update package %s\n", *output)
-		} else {
-			fmt.Printf("Created signed update package %s\n", *output)
-		}
+		fmt.Printf("Created %s update package %s\n", *profile, *output)
 		return nil
 	case "apply":
 		flags := flag.NewFlagSet("apply", flag.ContinueOnError)
-		archive := flags.String("package", "", "local signed update archive")
-		publicKey := flags.String("public-key", defaultPublicKey, "trusted Ed25519 public key PEM")
+		archive := flags.String("package", "", "local update archive")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if *archive == "" {
 			return fmt.Errorf("provide an archive with --package")
 		}
-		if err := updatepkg.ApplyPackage(*archive, updatepkg.ApplyOptions{PublicKeyPath: *publicKey, Log: logger}); err != nil {
+		if err := updatepkg.ApplyPackage(*archive, updatepkg.ApplyOptions{Log: logger}); err != nil {
 			return err
 		}
 		fmt.Println("Update applied successfully.")
 		return nil
 	case "install":
 		flags := flag.NewFlagSet("install", flag.ContinueOnError)
-		url := flags.String("url", "", "HTTP(S) URL of a signed update archive")
-		version := flags.String("version", "", "expected release version from signed metadata")
-		sha256 := flags.String("sha256", "", "expected package SHA-256 from signed release metadata")
-		publicKey := flags.String("public-key", defaultPublicKey, "trusted Ed25519 public key PEM")
+		url := flags.String("url", "", "HTTP(S) URL of an update archive")
+		version := flags.String("version", "", "expected release version from metadata")
+		sha256 := flags.String("sha256", "", "expected package SHA-256 from metadata")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if *url == "" {
 			return fmt.Errorf("provide a package URL with --url")
 		}
-		if err := updatepkg.DownloadAndApplyVersionAndHash(*url, *version, *sha256, updatepkg.ApplyOptions{PublicKeyPath: *publicKey, Log: logger}); err != nil {
+		if err := updatepkg.DownloadAndApplyVersionAndHash(*url, *version, *sha256, updatepkg.ApplyOptions{Log: logger}); err != nil {
 			return err
 		}
 		fmt.Println("Update applied successfully.")
@@ -163,5 +142,5 @@ func run(args []string, logger *log.Logger) error {
 }
 
 func usage() error {
-	return fmt.Errorf("usage: mixpad_update {keygen|package|apply|install|verify|version} [options]")
+	return fmt.Errorf("usage: mixpad_update {package|apply|install|verify|version|component-version} [options]")
 }

@@ -7,74 +7,65 @@ commands, component selection, and device operations, see
 
 ## Components
 
-- `src/go/mixpad/cmd/mixpad_update` provides package creation, application,
-  download, key generation, and installed-file verification commands.
-- `src/go/mixpad/internal/updatepkg` implements the package format, hash and
-  optional signature checks, safe staging, installation, and
+- `src/go/mixpad/cmd/mixpad_update` provides package creation (`--profile full|ui`),
+  local application, remote download, and installed-file verification commands.
+- `src/go/mixpad/internal/updatepkg` implements the v2 package format, SHA-256 +
+  size integrity checks, two-pass streaming installation, and
   `/userdata/update-manifest.json` installed state.
 - `src/go/mixpad/internal/webd/update.go` implements release checks, package
   upload, user-approved install, and component inventory endpoints.
 - `deploy/package.json` maps component names to built files, destinations,
-  modes, and restart groups. `src/Makefile` builds selected targets and invokes
-  the package tool. `deploy/update-device.sh` is the SSH build/bootstrap/push/
-  verify workflow.
+  modes, and supported update profiles (`full`, `ui`). `src/Makefile` builds
+  target artifacts and invokes the package tool. `deploy/update-device.sh`
+  runs the SSH build/bootstrap/push/verify workflow.
 
-The target updater is a static Go binary and does not require Python, rsync, or
-tar on the device. Deployments use SSH; device-initiated package downloads
-support HTTP and HTTPS.
+The package/CLI tool is a static Go binary and does not require Python, rsync,
+or tar on the device. Deployments use SSH; device-initiated package downloads
+support HTTP and HTTPS. (See `docs/architecture/software_update_redesign_plan.md`
+for the upcoming C recovery runtime phases under `/orb_data/recovery`.)
 
-## Package format and integrity
+## Package format and integrity (v2)
 
-Packages are gzip-compressed tar archives. Entries are ordered as:
+Packages are gzip-compressed tar archives with entries ordered as:
 
-1. `manifest.json`: canonical JSON with package version, restart groups, and
-   each destination path, mode, component, and expected SHA-256.
-2. `manifest.sig` (optional): base64 Ed25519 signature over the exact manifest
-   bytes.
-3. `payload/0000`, `payload/0001`, ...: regular files in manifest order.
+1. `manifest.json`: canonical JSON containing:
+   - `format_version`: `2`
+   - `type`: `"full"` or `"ui"`
+   - `version`: release/package label
+   - `recovery`: ordered list of permanent recovery payload metadata entries
+     (paths under `/orb_data/recovery.next/...`, populated when recovery binaries
+     are included)
+   - `files`: ordered list of target payload entries (`path`, `mode`, `size`,
+     `sha256`, `component`, `version`) with destinations under `/oem/...` or
+     `/userdata/...`
+2. `recovery/0000`, `recovery/0001`, ... (when `recovery` is non-empty): regular
+   files matching `manifest.recovery` order.
+3. `payload/0000`, `payload/0001`, ...: regular files matching `manifest.files`
+   order.
 
-The updater always hashes each staged payload and rejects a mismatch with the
-manifest before installing anything. It also checks archive structure, size,
-file count, paths, and file types; destinations must be under `/oem` or
-`/userdata`. Package payloads are staged under the updater's temporary
-directory (normally the device's `/tmp` tmpfs). To fit large updates on the
-constrained `/oem` partition, managed processes are stopped and the updater
-removes each existing destination before copying its replacement beside that
-destination. Old copies of `mixpad_update`, `mixpad_webd`, `mixpad_configd`,
-and the installed update manifest are retained temporarily under `/orb_data`.
-The package spec fixes this partition's rollback budget at 37 MiB, based on the
-device's measured free space with about 1.5 MiB reserved as slack. Package
-generation rejects critical payloads larger than the budget (including a
-manifest allowance); installation separately checks the actual old-file sizes
-and `/orb_data` free space plus 1 MiB before stopping services. The budget is
-an updater policy rather than a manifest field so older deployed updaters can
-parse packages while upgrading to the rollback-capable updater. Installation or
-restart failures restore those critical files; other updated components are
-not rolled back. Successful updates remove the temporary backups. A power loss
-can leave a partial update and backup files; the updater does not automatically
-recover after reboot.
+Every package payload entry carries its expected byte `size` and `sha256` digest
+in `manifest.json`. Integrity is validated exclusively via SHA-256 (plus whole-archive
+SHA-256 in the release descriptor `mixpad-update.json`); there is no Ed25519 signing
+or device key provisioning so any community builder can produce packages.
 
-Package and release-descriptor signatures are optional. If a package contains
-`manifest.sig`, the updater requires a trusted public key and verifies it; an
-invalid signature or unavailable key rejects the package. If the signature
-entry is absent, checksum validation still applies and no key is needed. The
-same rule applies to release descriptors: descriptors without a signature are
-accepted, while a present signature must validate with the configured key.
-When using the web console or updater CLI for signed packages, the device must
-have the matching public key at `/oem/update-ed25519.pub`. SSH bootstrap can
-provision that key when explicitly configured.
+Archive validation and installation use a two-pass streaming model so full payload
+trees do not need to be unpacked concurrently into `/tmp`:
 
-SHA-256 detects accidental corruption and ensures payloads match the
-package's manifest. For unsigned packages, it does not authenticate the
-publisher: an attacker able to replace both manifest and payload can create a
-different internally consistent package. HTTPS protects the download in
-transit when its certificate validates; optional signatures provide
-publisher authentication independently of transport.
+1. **Pass 1 (dry validation)**: Streams `manifest.json`, validates schema rules
+   (`format_version == 2`, `type`, unique safe destination paths, bounds), and
+   hashes/counts every `recovery/*` and `payload/*` entry on the fly before any
+   managed service is stopped.
+2. **Pass 2 (streaming install)**: Stops the target service scope (`system` for
+   `"full"`, `user` for `"ui"`), streams each `payload/*` entry directly into a
+   temporary file alongside its destination (removing the existing target binary
+   first on constrained `/oem` if needed, `fsync` + atomic rename), updates
+   `/userdata/update-manifest.json`, and restarts services.
 
-The release descriptor (`mixpad-update.json`) records the package version,
-relative archive URL, and whole-archive SHA-256. The whole-archive hash lets a
-client detect a changed or corrupted download after checking the descriptor.
-If the descriptor is signed, its signature covers the version, URL, and hash.
+No payload backups are stored on `/orb_data`.
+
+The release descriptor (`mixpad-update.json`) records the package `version`,
+relative archive `url`, and whole-archive `sha256` so clients can verify the
+downloaded archive before invoking the installer.
 
 ## Component versions
 
@@ -96,8 +87,8 @@ Managed Go and native C executables support `--version`. The `user_services.sh`
 launcher reports its installed component version through the updater's local
 manifest; Flutter's `libapp.so` is a non-executable snapshot and uses its
 package-recorded version. The updater stores each included component's full
-version in `/userdata/update-manifest.json`. Partial updates retain the
-versions and hashes for untouched components.
+version in `/userdata/update-manifest.json`. Profile/partial updates (`ui`) retain
+the versions and hashes for untouched components.
 
 The OTA component inventory displays the component-reported version where
 available, the package-recorded version separately, and the current file's
@@ -106,30 +97,25 @@ failure is surfaced in the inventory rather than hiding the error.
 
 ## Update flow
 
-1. The developer selects components from `deploy/package.json`.
-2. `make update-package` builds the selected artifacts for ARM64 and creates
-   the tar archive and adjacent release descriptor. Signing is disabled by
-   default; set `UPDATE_SIGNING_KEY` to produce a signed package and descriptor.
-3. For SSH deployment, `deploy/update-device.sh` optionally bootstraps the
-   updater, pushes the archive, and asks the device to verify selected
-   components. `deploy/push.sh` runs a temporary updater copy from `/tmp`;
-   this permits updating `/oem/mixpad_update` without keeping `/oem` busy.
-4. For HTTP(S), a user checks a release descriptor in the web console. The
-   console fetches metadata first; installation starts only after user
-   confirmation. Upload follows the same explicit confirmation flow. Before
-   starting, the console warns that `mixpad_webd` and other managed services
-   stop during installation, so the web page and device screen are temporarily
-   unavailable until services restart.
-5. The updater validates the package (including all hashes and any present
-   signature), stages all selected files, installs them, and runs the declared
-   restart groups. A read-only `/oem` is temporarily remounted read-write and
-   restored read-only.
+1. The developer chooses a package profile (`UPDATE_PROFILE=full` or
+   `UPDATE_PROFILE=ui`, optionally narrowed via `UPDATE_COMPONENTS`).
+2. `make update-package` builds the required artifacts for ARM64 and creates
+   `build/update/mixpad-update.tar.gz` plus the adjacent `mixpad-update.json`
+   release descriptor.
+3. For SSH deployment, `deploy/update-device.sh` runs `deploy/bootstrap.sh`
+   (ensuring `/oem/mixpad_update` exists and `/orb_data` is clean of stock
+   Orvibo files), pushes the archive, and runs `/oem/mixpad_update verify`.
+   `deploy/push.sh` executes a temporary updater copy from `/tmp` so updating
+   `/oem/mixpad_update` never keeps `/oem` busy.
+4. For HTTP(S), a user checks a release descriptor or uploads a package in the
+   web console; installation begins only after explicit confirmation.
+5. The updater runs Pass 1 verification, stops the profile's service scope,
+   streams files into place (remounting read-only `/oem` read-write and restoring
+   read-only afterward), records `/userdata/update-manifest.json`, and restarts
+   services.
 
 The updater does not poll or install automatically. During CLI/web installs it
 emits syslog events under the `mixpad_update` tag for package validation,
 download hash checks, service stopping/restarting, installation results, and
-failures. The device's syslog configuration determines retention; with the
-standard setup these events are available in `/var/log/messages` and the web
-console's Logs page. Package generation and deployment examples, including
-optional signing and unsigned package commands, are maintained in
+failures. Package generation and deployment examples are maintained in
 [`deploy/README.md`](../../deploy/README.md).

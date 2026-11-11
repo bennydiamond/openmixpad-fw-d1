@@ -160,9 +160,9 @@ $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 GO_BUILD_DIR = $(abspath ../build/arm64)
 GO_SRCS_DIR = $(abspath go/mixpad)
 UPDATE_TOOL = $(abspath ../build/mixpad-update)
-UPDATE_SIGNING_KEY ?=
+UPDATE_PROFILE ?= full
 UPDATE_VERSION ?= dev
-UPDATE_COMPONENTS ?= mixpad_update,mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,user_services
+UPDATE_COMPONENTS ?=
 FLUTTER_APP_SO ?=
 UPDATE_GIT_HASH := $(shell git rev-parse --short=12 HEAD)
 UPDATE_DIRTY_FLAG := $(shell if [ -n "$$(git status --porcelain --untracked-files=normal)" ]; then printf '%s' '--dirty'; fi)
@@ -171,10 +171,11 @@ COMPONENT_VERSION = $(shell $(UPDATE_TOOL) component-version --spec "$(abspath .
 GO_VERSION_LDFLAGS = -s -w -X mixpad/internal/buildinfo.Version=$(call COMPONENT_VERSION,$(1))
 comma := ,
 UPDATE_COMPONENT_LIST = $(subst $(comma), ,$(UPDATE_COMPONENTS))
-UPDATE_NATIVE_TARGETS = \
+UPDATE_NATIVE_TARGETS = $(if $(strip $(UPDATE_COMPONENTS)),\
 	$(if $(filter mixpad_ble_improv,$(UPDATE_COMPONENT_LIST)),$(BLE_IMPROV_TARGET)) \
 	$(if $(filter mixpad_btn_daemon,$(UPDATE_COMPONENT_LIST)),$(BTN_TARGET)) \
-	$(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET))
+	$(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET)),\
+	$(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET)))
 
 go: update-tool
 	mkdir -p $(GO_BUILD_DIR)
@@ -194,14 +195,24 @@ update-tool:
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 go build -o $(UPDATE_TOOL) ./cmd/mixpad_update
 
 update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
-	@if [ -n "$(UPDATE_SIGNING_KEY)" ] && [ ! -f "$(abspath $(UPDATE_SIGNING_KEY))" ]; then echo "Missing signing key: $(abspath $(UPDATE_SIGNING_KEY))" >&2; exit 1; fi
-	@case ",$(UPDATE_COMPONENTS)," in *,mixpad_flutter_gui,*) \
-		test -n "$(FLUTTER_APP_SO)" || { echo "Set FLUTTER_APP_SO to the built Flutter app.so artifact" >&2; exit 1; }; \
+	@mkdir -p ../build/update
+	@if [ -n "$(FLUTTER_APP_SO)" ]; then \
 		test -f "$(FLUTTER_APP_SO)" || { echo "Flutter app artifact not found: $(FLUTTER_APP_SO)" >&2; exit 1; }; \
-		mkdir -p ../build/update; \
-		cp "$(FLUTTER_APP_SO)" ../build/update/mixpad_flutter_gui_libapp.so ;; \
-	esac
-	cd .. && ./build/mixpad-update package --spec deploy/package.json $(if $(strip $(UPDATE_SIGNING_KEY)),--key "$(abspath $(UPDATE_SIGNING_KEY))",) --out build/update/mixpad-update.tar.gz --version "$(UPDATE_VERSION)" --components "$(UPDATE_COMPONENTS)" $(UPDATE_BUILD_FLAGS)
+		cp "$(FLUTTER_APP_SO)" ../build/update/mixpad_flutter_gui_libapp.so; \
+	fi
+	@components="$(UPDATE_COMPONENTS)"; \
+	case ",$$components," in *,mixpad_flutter_gui,*) \
+		test -f ../build/update/mixpad_flutter_gui_libapp.so || { echo "Set FLUTTER_APP_SO to the built Flutter app.so artifact" >&2; exit 1; } ;; \
+	esac; \
+	if [ -z "$$components" ] && [ ! -f ../build/update/mixpad_flutter_gui_libapp.so ]; then \
+		if [ "$(UPDATE_PROFILE)" = "ui" ]; then \
+			components="mixpad_webd"; \
+		else \
+			components="mixpad_update,mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,mixpad_dimmer,mixpad_thermald,mixpad_uid,mixpad_ble_improv,mixpad_btn_daemon,mixpad_portal,user_services"; \
+		fi; \
+		echo "Note: FLUTTER_APP_SO not set; building $(UPDATE_PROFILE) package without mixpad_flutter_gui"; \
+	fi; \
+	cd .. && ./build/mixpad-update package --spec deploy/package.json --profile "$(UPDATE_PROFILE)" --out build/update/mixpad-update.tar.gz --version "$(UPDATE_VERSION)" $${components:+--components "$$components"} $(UPDATE_BUILD_FLAGS)
 
 deploy: update-package
 	@test -n "$(DEVICE)" || { echo "Set DEVICE, e.g. DEVICE=root@192.0.2.10" >&2; exit 1; }

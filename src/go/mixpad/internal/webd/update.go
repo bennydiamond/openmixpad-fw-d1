@@ -62,7 +62,6 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 		currentVersion = manifest.Version
 		currentSHA256 = manifest.PackageSHA256
 	}
-	_, keyErr := os.Stat(s.o.UpdateKeyPath)
 	s.updateMu.Lock()
 	pendingVersion := s.pendingVersion
 	pendingSHA256 := s.pendingSHA256
@@ -76,7 +75,6 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 		"pending_upload_version":   pendingVersion,
 		"pending_upload_available": pendingAvailable,
 		"update_running":           running,
-		"signing_key_available":    keyErr == nil,
 	})
 }
 
@@ -209,7 +207,7 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	s.updateMu.Unlock()
 
-	release, err := updatepkg.CheckReleaseURL(request.URL, s.o.UpdateKeyPath)
+	release, err := updatepkg.CheckReleaseURL(request.URL)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -297,7 +295,7 @@ func (s *Server) handleUpdateUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("close uploaded package: %v", err))
 		return
 	}
-	manifest, err := updatepkg.InspectPackage(tempPath, s.o.UpdateKeyPath)
+	manifest, err := updatepkg.InspectPackage(tempPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -436,13 +434,11 @@ func (s *Server) runUpdateInstaller(source, packagePath string, release *updatep
 		switch source {
 		case "upload":
 			return updatepkg.ApplyPackage(packagePath, updatepkg.ApplyOptions{
-				PublicKeyPath: s.o.UpdateKeyPath,
-				Root:          s.o.UpdateRoot,
+				Root: s.o.UpdateRoot,
 			})
 		case "url":
 			return updatepkg.DownloadAndApplyVersionAndHash(release.PackageURL, release.Version, release.PackageSHA256, updatepkg.ApplyOptions{
-				PublicKeyPath: s.o.UpdateKeyPath,
-				Root:          s.o.UpdateRoot,
+				Root: s.o.UpdateRoot,
 			})
 		}
 	}
@@ -451,14 +447,12 @@ func (s *Server) runUpdateInstaller(source, packagePath string, release *updatep
 	switch source {
 	case "upload":
 		command = exec.Command("/oem/mixpad_update", "apply",
-			"--package", packagePath,
-			"--public-key", s.o.UpdateKeyPath)
+			"--package", packagePath)
 	case "url":
 		command = exec.Command("/oem/mixpad_update", "install",
 			"--url", release.PackageURL,
 			"--version", release.Version,
-			"--sha256", release.PackageSHA256,
-			"--public-key", s.o.UpdateKeyPath)
+			"--sha256", release.PackageSHA256)
 	default:
 		return fmt.Errorf("unsupported update source %q", source)
 	}

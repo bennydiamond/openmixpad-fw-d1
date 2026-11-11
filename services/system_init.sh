@@ -35,8 +35,8 @@ run_system_init() {
     # 3. Hardware GPIO Export for PL7211 Dimmer MCU Reset (GPIO 104)
     if [ ! -d /sys/class/gpio/gpio104 ]; then
         echo 104 > /sys/class/gpio/export 2>/dev/null
-        echo out > /sys/class/gpio/gpio104/direction 2>/dev/null
-        echo 1 > /sys/class/gpio/gpio104/value 2>/dev/null
+        # Use "high" so sysfs sets output=1 atomically without pulsing reset LOW.
+        echo high > /sys/class/gpio/gpio104/direction 2>/dev/null
     fi
 
     # 4. Central Configuration Daemon (org.mixpad.Config - launched before hardware/user daemons)

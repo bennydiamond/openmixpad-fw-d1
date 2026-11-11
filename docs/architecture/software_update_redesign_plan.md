@@ -136,7 +136,7 @@
   - [x] Simulated broken `mixpad_webd` binary $\rightarrow$ health gate triggers automatic fallback to `/orb_data/recovery/` (`UPDATE FAILED` LCD + `:8080` Web upload recovery).
   - [x] Power-cut during update (`/orb_data/.update_in_progress` left on disk) $\rightarrow$ cold boot lands directly in Recovery Mode (`mixpad_recovery_lcd` + `mixpad_recovery_web` + failsafes active).
   - [x] Trigger Wi-Fi AP failover via `/tmp/wifi_force_ap` while in Recovery Mode $\rightarrow$ `mixpad_portal` works on `:80` and `mixpad_recovery_web` remains accessible on `:8080`.
-  - [ ] Hold physical button 30s during update $\rightarrow$ clean forced reboot works without interference (requires physical hardware button hold).
+  - [x] Hold physical button 30s during update $\rightarrow$ clean forced reboot works without interference (lands cleanly in cold-boot Recovery Mode).
 - [x] Update `docs/architecture/software_updates.md` and `deploy/README.md` to match the implemented system.
 
 ---

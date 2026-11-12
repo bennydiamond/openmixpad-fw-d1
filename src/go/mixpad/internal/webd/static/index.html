@@ -1017,6 +1017,156 @@
     border-color: var(--danger);
     color: #fca5a5;
   }
+
+  /* Operating Mode Dedicated Card & Controls */
+  .mode-switch-card {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 18px 20px;
+    margin-bottom: 22px;
+  }
+  .mode-btn-group {
+    display: inline-flex;
+    background: rgba(10, 15, 28, 0.7);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 4px;
+    gap: 4px;
+  }
+  .mode-toggle-btn {
+    padding: 7px 16px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    transition: all 0.15s ease;
+  }
+  .mode-toggle-btn:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .mode-toggle-btn.active.mode-dimmer {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.4);
+    color: #38bdf8;
+    box-shadow: 0 2px 8px rgba(56, 189, 248, 0.2);
+  }
+  .mode-toggle-btn.active.mode-switch {
+    background: rgba(16, 185, 129, 0.18);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #34d399;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.2);
+  }
+
+  /* Safety Confirmation Modal */
+  .modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(4, 7, 15, 0.82);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 16px;
+  }
+  .modal-backdrop.show {
+    display: flex;
+    animation: modalFadeIn 0.2s ease-out;
+  }
+  @keyframes modalFadeIn {
+    from { opacity: 0; transform: scale(0.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  .modal-box {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.7);
+    max-width: 520px;
+    width: 100%;
+    overflow: hidden;
+  }
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--border);
+  }
+  .modal-title {
+    font-size: 16px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .modal-close-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 22px;
+    cursor: pointer;
+    line-height: 1;
+    padding: 4px;
+    border-radius: 4px;
+  }
+  .modal-close-btn:hover {
+    color: var(--text-primary);
+  }
+  .modal-body {
+    padding: 22px;
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 22px;
+    background: rgba(0, 0, 0, 0.25);
+    border-top: 1px solid var(--border);
+  }
+  .warning-callout {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    border-radius: var(--radius-sm);
+    padding: 14px;
+    margin-top: 14px;
+    color: #fca5a5;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .warning-callout strong {
+    color: #fef2f2;
+    display: block;
+    margin-bottom: 4px;
+  }
+  .info-callout {
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: var(--radius-sm);
+    padding: 14px;
+    margin-top: 14px;
+    color: #bae6fd;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .info-callout strong {
+    color: #f0f9ff;
+    display: block;
+    margin-bottom: 4px;
+  }
 </style>
 </head>
 <body>
@@ -1150,6 +1300,33 @@
 
     <!-- TAB 1: Dimmer & Coordinator Settings -->
     <div class="tab-panel active" id="tab-dimmer">
+      <!-- Dedicated Operating Mode & Load Protection Card -->
+      <div class="mode-switch-card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:260px;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+              <span style="font-size:15px; font-weight:700; color:var(--text-primary);">Load Operating Mode</span>
+              <span id="activeModeBadge" class="pill" style="font-size:11px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase;">
+                --
+              </span>
+            </div>
+            <p id="activeModeDesc" style="font-size:13px; color:var(--text-secondary); line-height:1.5; margin:0;">
+              Loading operating mode...
+            </p>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div class="mode-btn-group">
+              <button type="button" id="btnModeSelectSwitch" class="mode-toggle-btn mode-switch" onclick="requestModeChange('switch')">
+                Switch (Full-Sine Relay)
+              </button>
+              <button type="button" id="btnModeSelectDimmer" class="mode-toggle-btn mode-dimmer" onclick="requestModeChange('dimmer')">
+                Dimmer (Phase-Cut)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="card-header">
         <div>
           <div class="card-title">Dimmer &amp; Coordinator Parameters</div>
@@ -1164,17 +1341,6 @@
             <span class="hint">1..40 chars</span>
           </label>
           <input type="text" id="cfg_dimmer_name" maxlength="40" placeholder="Living Room" value="Living Room" />
-        </div>
-
-        <div class="field">
-          <label>
-            <span class="label-text">Operating Mode <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Continuous phase-cut dimming or binary full-conduction relay ON/OFF switch.</span></span></span>
-            <span class="hint">dimmer | switch</span>
-          </label>
-          <select id="cfg_dimmer_mode" onchange="applyDimmerModeUI(this.value); drawCurvePreview();">
-            <option value="dimmer">Dimmer (Continuous Phase-Cut)</option>
-            <option value="switch">Switch (Full-Sine Relay ON/OFF)</option>
-          </select>
         </div>
 
         <div class="field">
@@ -2108,6 +2274,23 @@
   </section>
 </main>
 
+<!-- Operating Mode Confirmation Modal -->
+<div id="modeWarningModal" class="modal-backdrop" onclick="if(event.target === this) cancelModeChange();">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalModeTitle">
+    <div class="modal-header">
+      <div id="modalModeTitle" class="modal-title">Confirm Mode Change</div>
+      <button type="button" class="modal-close-btn" onclick="cancelModeChange()" aria-label="Close dialog">&times;</button>
+    </div>
+    <div id="modalModeBody" class="modal-body">
+      <!-- Dynamic confirmation and warning content injected here -->
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="cancelModeChange()">Cancel</button>
+      <button type="button" id="btnConfirmModeChange" class="btn btn-primary" onclick="confirmModeChange()">Confirm</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -2560,6 +2743,139 @@
     }
   }
 
+  function updateOperatingModeDisplay(mode) {
+    const isSwitch = (mode === 'switch');
+    const badge = document.getElementById('activeModeBadge');
+    const desc = document.getElementById('activeModeDesc');
+    const btnSwitch = document.getElementById('btnModeSelectSwitch');
+    const btnDimmer = document.getElementById('btnModeSelectDimmer');
+
+    if (badge) {
+      if (isSwitch) {
+        badge.textContent = 'Switch Mode';
+        badge.style.background = 'rgba(16, 185, 129, 0.15)';
+        badge.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+        badge.style.color = '#6ee7b7';
+      } else {
+        badge.textContent = 'Dimmer Mode';
+        badge.style.background = 'rgba(56, 189, 248, 0.15)';
+        badge.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+        badge.style.color = '#38bdf8';
+      }
+    }
+
+    if (desc) {
+      if (isSwitch) {
+        desc.textContent = 'Operating as a full-sine binary relay. The load receives 0% (OFF) or 100% full AC conduction (ON). Dimming controls and phase cutting are disabled to protect non-dimmable fixtures.';
+      } else {
+        desc.textContent = 'Operating as a continuous phase-cut dimmer. AC conduction angle is modulated according to the selected dimming curve and limits. Use only with dimmable fixtures.';
+      }
+    }
+
+    if (btnSwitch) btnSwitch.classList.toggle('active', isSwitch);
+    if (btnDimmer) btnDimmer.classList.toggle('active', !isSwitch);
+  }
+
+  let pendingTargetMode = null;
+
+  function requestModeChange(targetMode) {
+    const currentMode = appState.dimmer?.Mode || appState.dimmer?.mode || (appState.config?.dimmer?.mode) || 'dimmer';
+    if (targetMode === currentMode) return;
+
+    pendingTargetMode = targetMode;
+    const modal = document.getElementById('modeWarningModal');
+    const title = document.getElementById('modalModeTitle');
+    const body = document.getElementById('modalModeBody');
+    const confirmBtn = document.getElementById('btnConfirmModeChange');
+
+    if (targetMode === 'dimmer') {
+      title.innerHTML = '⚠️ Caution: Switch to Dimmer Mode?';
+      body.innerHTML = `
+        <p>You are about to enable <strong>Continuous Phase-Cut Dimming</strong> on this load circuit.</p>
+        <div class="warning-callout">
+          <strong>⚠️ POTENTIAL FIRE &amp; HARDWARE DAMAGE HAZARD</strong>
+          Phase-cut dimming rapidly chops AC voltage waveforms. If your attached fixture or bulbs are 
+          <strong>non-dimmable</strong> (such as standard non-dimmable LEDs, CFL tubes, fluorescent ballasts, transformers, exhaust fans, or motor appliances), 
+          operating in Dimmer mode can cause severe overheating, violent flickering, acoustic buzz, permanent component destruction, or fire hazard.
+        </div>
+        <p style="margin-top: 14px; font-size: 13px;">
+          Please confirm that <strong>all connected fixtures and bulbs are explicitly certified as dimmable</strong> before proceeding.
+        </p>
+      `;
+      confirmBtn.className = 'btn btn-danger';
+      confirmBtn.textContent = 'I Understand, Enable Dimmer Mode';
+    } else {
+      title.innerHTML = 'Switch to Relay Mode (Binary ON/OFF)?';
+      body.innerHTML = `
+        <p>You are switching the load operating mode to <strong>Switch (Full-Sine Relay ON/OFF)</strong>.</p>
+        <div class="info-callout">
+          <strong>Binary 0% or 100% Full Conduction</strong>
+          The internal TRIAC will only operate at 0% (OFF) or full 100% sine-wave AC conduction (ON). 
+          All phase-cut dimming features (dimming curves, min/max conduction steps, brightness slider, and hold-to-ramp) 
+          will be disabled to protect your non-dimmable load.
+        </div>
+      `;
+      confirmBtn.className = 'btn btn-primary';
+      confirmBtn.textContent = 'Switch to Switch Mode';
+    }
+
+    modal.classList.add('show');
+  }
+
+  function cancelModeChange() {
+    pendingTargetMode = null;
+    const modal = document.getElementById('modeWarningModal');
+    if (modal) modal.classList.remove('show');
+  }
+
+  async function confirmModeChange() {
+    if (!pendingTargetMode) return;
+    const targetMode = pendingTargetMode;
+    const confirmBtn = document.getElementById('btnConfirmModeChange');
+    if (confirmBtn) {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Applying...';
+    }
+
+    try {
+      // 1. Immediately apply to configuration and dimmer engine
+      await apiPost('/api/config/dimmer', { mode: targetMode });
+      await apiPost('/api/dimmer', { mode: targetMode });
+
+      // 2. Update local state
+      if (!appState.dimmer) appState.dimmer = {};
+      appState.dimmer.Mode = targetMode;
+      appState.dimmer.mode = targetMode;
+      if (appState.config && appState.config.dimmer) {
+        appState.config.dimmer.mode = targetMode;
+      }
+
+      // 3. Update UI immediately
+      applyDimmerModeUI(targetMode);
+      updateOperatingModeDisplay(targetMode);
+      drawCurvePreview();
+
+      cancelModeChange();
+      showToast(`Operating mode switched to ${targetMode.toUpperCase()}`);
+    } catch (err) {
+      showToast(`Failed to change mode: ${err.message}`, true);
+      cancelModeChange();
+    } finally {
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+      }
+    }
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modal = document.getElementById('modeWarningModal');
+      if (modal && modal.classList.contains('show')) {
+        cancelModeChange();
+      }
+    }
+  });
+
   function updateDimmerUI(d) {
     if (!d) return;
     appState.dimmer = Object.assign(appState.dimmer, d);
@@ -2567,6 +2883,7 @@
     const isOn = st.State !== undefined ? Boolean(st.State) : (st.state === 'ON' || st.powered === true);
     const mode = st.Mode || st.mode || (appState.config?.dimmer?.mode) || 'dimmer';
     applyDimmerModeUI(mode);
+    updateOperatingModeDisplay(mode);
     const bright = (mode === 'switch') ? (isOn ? 100 : 0) : Number(st.Brightness ?? (st.brightness ?? 0));
     const curve = st.Curve || st.curve || 'logarithmic';
 
@@ -2653,7 +2970,6 @@
     if (cfg.dimmer) {
       const dm = cfg.dimmer;
       setVal('cfg_dimmer_name', dm.name || 'Living Room');
-      setVal('cfg_dimmer_mode', dm.mode);
       setVal('cfg_dimmer_curve', dm.curve);
       setVal('cfg_dimmer_min_step', dm.min_step);
       setVal('cfg_dimmer_max_step', dm.max_step);
@@ -2664,7 +2980,9 @@
       setVal('cfg_dimmer_power_on', dm.power_on);
       setVal('cfg_dimmer_fade_on_ms', dm.fade_on_ms || dm.fade_ms || 200);
       setVal('cfg_dimmer_fade_out_ms', dm.fade_out_ms || dm.fade_ms || 200);
-      applyDimmerModeUI(dm.mode || 'dimmer');
+      const mode = dm.mode || appState.dimmer?.Mode || appState.dimmer?.mode || 'dimmer';
+      applyDimmerModeUI(mode);
+      updateOperatingModeDisplay(mode);
     }
     if (cfg.coordinator) {
       const listenVal = cfg.coordinator.listen_button !== 'false';
@@ -2786,8 +3104,8 @@
   function drawCurvePreview() {
     const svg = document.getElementById('curveSvg');
     if (!svg) return;
-    const mode = document.getElementById('cfg_dimmer_mode').value;
-    const curve = document.getElementById('cfg_dimmer_curve').value;
+    const mode = appState.dimmer?.Mode || appState.dimmer?.mode || (appState.config?.dimmer?.mode) || 'dimmer';
+    const curve = document.getElementById('cfg_dimmer_curve')?.value || 'logarithmic';
     const minStep = Math.max(1, Math.min(1023, parseInt(document.getElementById('cfg_dimmer_min_step').value || '150', 10)));
     const maxStep = Math.max(minStep, Math.min(1024, parseInt(document.getElementById('cfg_dimmer_max_step').value || '1024', 10)));
 
@@ -3329,9 +3647,10 @@
 
   async function saveDimmerAndCoord() {
     try {
+      const mode = appState.dimmer?.Mode || appState.dimmer?.mode || (appState.config?.dimmer?.mode) || 'dimmer';
       await apiPost('/api/config/dimmer', {
         name: document.getElementById('cfg_dimmer_name').value.trim() || 'Living Room',
-        mode: document.getElementById('cfg_dimmer_mode').value,
+        mode: mode,
         curve: document.getElementById('cfg_dimmer_curve').value,
         min_step: String(document.getElementById('cfg_dimmer_min_step').value),
         max_step: String(document.getElementById('cfg_dimmer_max_step').value),

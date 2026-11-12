@@ -50,9 +50,12 @@ func TestTelemetryNormalization(t *testing.T) {
 
 	// 2. Test formatDisplayEntity
 	disp := map[string]any{
-		"state":          "ON",
-		"brightness":     uint32(204),
-		"brightness_pct": uint32(80),
+		"state":                    "ON",
+		"brightness":               uint32(204),
+		"brightness_pct":           uint32(80),
+		"asleep":                   false,
+		"night_active":             true,
+		"effective_brightness_pct": uint32(20),
 	}
 	formattedDisp := formatDisplayEntity(disp)
 	if formattedDisp["state"] != "ON" {
@@ -63,6 +66,15 @@ func TestTelemetryNormalization(t *testing.T) {
 	}
 	if formattedDisp["brightness_pct"] != uint32(80) {
 		t.Fatalf("expected brightness_pct 80, got %v", formattedDisp["brightness_pct"])
+	}
+	if formattedDisp["asleep"] != false {
+		t.Fatalf("expected asleep false, got %v", formattedDisp["asleep"])
+	}
+	if formattedDisp["night_active"] != true {
+		t.Fatalf("expected night_active true, got %v", formattedDisp["night_active"])
+	}
+	if formattedDisp["effective_brightness_pct"] != uint32(20) {
+		t.Fatalf("expected effective_brightness_pct 20, got %v", formattedDisp["effective_brightness_pct"])
 	}
 
 	// 3. Test formatDimmerEntity

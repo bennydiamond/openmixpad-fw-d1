@@ -77,7 +77,7 @@ Immediately upon connection, the server sends a full `state` message, followed b
 | **`state`** | Initial WebSocket connect | Complete state dictionary (`dimmer`, `button`, `display`, `sensors`, `config`, `system`). |
 | **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118, "PowerWatts": 42, "RawConductionStep": 768, "RelayClosed": true }` |
 | **`button`** | `org.mixpad.Button.Action` / `StateChanged` | `{"Pressed": false, "LastGesture": "single_click", "DurationMs": 135, "last_gesture": "single_click", "last_duration_ms": 135}` |
-| **`display`** | `org.mixpad.Config.NamespaceChanged("display")` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false}` |
+| **`display`** | `org.mixpad.Config.NamespaceChanged("display")` / `DisplayPowerChanged` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "effective_brightness_pct": 80, "asleep": false, "night_active": false, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false, "night_brightness": 20, "night_screen_off": false, "night_sleep_timeout_sec": 10, "night_wake_on_button": true, "night_start": "22:00", "night_end": "07:00"}` |
 | **`sensors`** | Every 5 seconds | Full normalized hardware telemetry (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
 | **`config`** | `org.mixpad.Config.NamespaceChanged` | `{"namespace": "dimmer", "settings": {"mode": "dimmer", "curve": "logarithmic", ...}}` |
 | **`fault`** | `org.mixpad.Dimmer.HardwareFault` | `{"alarm_raw": 1, "alarm_status": "over_current"}` |
@@ -95,15 +95,15 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 { "id": 3, "cmd": "dimmer", "action": "toggle" }
 { "id": 4, "cmd": "dimmer", "action": "step", "delta": -10 }
 
-// 2. Control LCD Display Backlight & Screen Orchestrator
-{ "id": 5, "cmd": "display", "state": "ON", "brightness": 80, "auto_brightness": true, "command": "DEFAULT" }
+// 2. Control LCD Display Backlight
+{ "id": 5, "cmd": "display", "state": "ON", "brightness": 80, "auto_brightness": true }
 
 // 3. Update or Reset Persistent Config Namespace (/userdata/cfg/<ns>.json)
 { "id": 6, "cmd": "config.set", "namespace": "syslog", "settings": { "enabled": "true", "server": "192.168.1.10", "max_severity": "info" } }
 { "id": 7, "cmd": "config.reset", "namespace": "dimmer" }
 
-// 4. Send Screen Orchestrator Command (/tmp/mixpad_screen.sock)
-{ "id": 8, "cmd": "screen", "command": "DIMMER 15" }
+// 4. Remote UI Navigation / Touch Injection (org.mixpad.UI)
+{ "id": 8, "cmd": "screen", "command": "settings" }
 
 // 5. Query Snapshots / Heartbeat
 { "id": 9, "cmd": "get_state" }
@@ -128,17 +128,21 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | Method & Path | Description |
 | :--- | :--- |
 | `GET /api/info` (or `/api/device`) | Device discovery manifest (`device_id`, `hostname`, `manufacturer`, `model`, `mac_addr`, `ip_addr`, `ssid`, `capabilities`, `endpoints`). |
-| `GET /api/sensors` | Normalized SI + raw hardware sensor readings (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
-| `GET /api/state` | Unified state snapshot across all D-Bus daemons and hardware sensors. |
+| `GET /api/sensors` | Normalized SI + raw hardware sensor readings (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `dimmer`, `mic_hardware_muted`, `system`). |
+| `GET /api/state` | Unified state snapshot across all domains (`device_id`, `model`, `sw_version`, `dimmer`, `display`, `button`, `thermal`, `energy`, `sensors`, `config`, `system`). |
 | `GET /api/dimmer` | Current dimmer light entity state + `power_meter` telemetry. |
 | `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness":75}` or `brightness_255`) or action payload. |
 | `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
-| `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings. |
-| `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, or `screen_command`. |
-| `GET /api/button` | Physical wall pushbutton state (`Pressed`, `LastGesture`) and gesture timing configuration. |
-| `POST /api/screen` | Send IPC command (`{"command": "DEFAULT" \| "DIMMER 15" \| "RECOVERY" \| "RELEASE_RECOVERY"}`) to `/tmp/mixpad_screen.sock`. |
+| `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings + live `asleep`/`night_active`/`effective_brightness_pct`. |
+| `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), and `night_wake_on_button`. |
+| `GET /api/button` | Physical wall pushbutton state (`Pressed`, `LastGesture`), gesture timing configuration, and `mic_hardware_muted` privacy latch state. |
+| `POST /api/screen` | Send UI navigation command (`"home"`, `"settings"`, `"notifications"`, `"next"`, `"prev"`) or touch click (`{"command": "click", "x": 85, "y": 160}`) to `org.mixpad.UI`. |
+| `GET /api/system/time` | Current local time/date/timezone/UTC offset, `ntp_enabled`, `ntp_servers`, `ntpd_running`, `rtc_available`, and available `timezones`. |
+| `POST \| PUT /api/system/time` | Update `timezone`, `ntp_enabled`, `ntp_servers` (persisted via `org.mixpad.Config` `system` namespace) or set manual `datetime` / `date` + `time` and sync `/dev/rtc0` (`hwclock -w`). |
+| `POST /api/system/time/sync` | Trigger immediate one-shot NTP clock sync (`ntpd -q -n`) and write `/dev/rtc0`. |
+| `POST /api/system/reboot` | Commit settings and trigger device reboot (exposed in the Web UI `System & Time` tab reached via the header time pill). |
 | `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
-| `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator`, `button`, `display`, `network`, `mqtt`, `syslog`). |
+| `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator`, `button`, `display`, `system`, `network`, `mqtt`, `syslog`). |
 | `POST \| PUT /api/config/<ns>` | Validate and persist updates to versioned JSON in `/userdata/cfg/` (e.g. `network.json` triggers `/oem/apply_network.sh` live). |
 | `POST /api/config/<ns>/reset` | Restore factory defaults for the namespace's JSON file. |
 | `GET /api/wifi/status` | Current Wi-Fi link status (`connected`, `ssid`, `bssid`, `rssi`, `quality_pct`, `speed_mbps`, `freq`, `ip`, `mac`, `wpa_state`). |
@@ -165,15 +169,26 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
     "last_gesture_epoch_ms": 1794183900000,
     "last_gesture_sec_ago": 14,
     "last_gesture_time": "2026-11-08T20:25:00-05:00",
+    "mic_hardware_muted": false,
     "press_count": 5,
     "pressed": false
   },
-  "display": {
-    "brightness": 204,
-    "brightness_pct": 80,
-    "max_brightness": 255,
+  "dimmer": {
+    "brightness": 75,
+    "brightness_255": 191,
+    "powered": true,
     "state": "ON"
   },
+  "display": {
+    "asleep": false,
+    "brightness": 204,
+    "brightness_pct": 80,
+    "effective_brightness_pct": 80,
+    "max_brightness": 255,
+    "night_active": false,
+    "state": "ON"
+  },
+  "mic_hardware_muted": false,
   "power_meter": {
     "active_power_w": 42,
     "alarm_raw": 0,
@@ -278,7 +293,7 @@ flowchart LR
      - `light.mixpad_dimmer` (brightness `0..255`, on/off, effect/curve selection)
      - `light.mixpad_display` (LCD backlight brightness & power)
      - `sensor.*` (Voltage `V`, Active Power `W`, Conduction `%`, Ambient Illuminance `lx`, SoC/GPU Temperature `°C`, Wi-Fi RSSI `dBm`)
-     - `binary_sensor.*` (Physical Button Pressed, Hardware Fault Alarm, Relay Closed)
+     - `binary_sensor.*` (Physical Button Pressed, Hardware Fault Alarm, Relay Closed, Microphone Hardware Muted / Privacy Latch)
      - `event.mixpad_button` (`single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`)
      - `select.*` & `number.*` (Dimmer Mode, Dimming Curve, Fade Duration, Night Mode)
 

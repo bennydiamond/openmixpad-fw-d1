@@ -94,6 +94,13 @@ The MixPad D1 features a physical hardware privacy mute function toggled via the
   - `lo` (0): Microphones are powered and active (Red LED OFF).
   - `hi` (1): Microphones are hardware-muted (Red LED ON, microphone VDD bias cut).
 
+- **API Exposition (`mixpad_webd`)**:
+  `mixpad_webd` queries `gpio-118` / `Mic Status` and surfaces it in real-time across REST (`/api/sensors`, `/api/button`, `/api/state`) and WebSocket events as:
+  ```json
+  "mic_hardware_muted": false
+  ```
+  Home Assistant integrations consume this as `binary_sensor.mixpad_d1_mic_hardware_muted` to track privacy mute state or automate room Do-Not-Disturb modes.
+
 ---
 
 ## 3. Disassembly Analysis: Orvibo Audio Daemons

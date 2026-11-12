@@ -1,6 +1,8 @@
 package device
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
+
+	"mixpad/internal/systime"
 )
 
 var (
@@ -18,7 +23,9 @@ var (
 		"/sys/class/sensor_class/light_value",
 		"/sys/sensor_class/light_value",
 	}
-	backlightDir = "/sys/class/backlight/backlight"
+	backlightDir     = "/sys/class/backlight/backlight"
+	gpioDebugPath    = "/sys/kernel/debug/gpio"
+	gpio118ValuePath = "/sys/class/gpio/gpio118/value"
 )
 
 // roundFloat rounds a float64 to the specified number of decimal places.
@@ -65,6 +72,29 @@ func readALS() map[string]any {
 		"category":        cat,
 		"unit":            "lx",
 	}
+}
+
+// readMicHardwareMuted checks if the physical top privacy mute latch is active
+// (which physically cuts VDD bias to the MEMS microphones and illuminates the red LED, gpio-118 is hi).
+func readMicHardwareMuted() bool {
+	if b, err := os.ReadFile(gpio118ValuePath); err == nil {
+		return strings.TrimSpace(string(b)) == "1"
+	}
+	if b, err := os.ReadFile(gpioDebugPath); err == nil {
+		scanner := bufio.NewScanner(bytes.NewReader(b))
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.Contains(line, "gpio-118") || strings.Contains(line, "Mic Status") {
+				if strings.Contains(line, " in  hi") || strings.Contains(line, " in hi") {
+					return true
+				}
+				if strings.Contains(line, " in  lo") || strings.Contains(line, " in lo") {
+					return false
+				}
+			}
+		}
+	}
+	return false
 }
 
 // readThermal reads the SoC and GPU temperature, prioritizing thermald's authoritative
@@ -513,10 +543,19 @@ func collectSystemMetrics() map[string]any {
 	}
 
 	diskSummary, storageList := collectStorageMetrics()
+	tz := systime.DetectTimezone("", "")
+	nowLocal := systime.CurrentTime("", tz)
 
 	out := map[string]any{
 		"hostname":             hostname,
 		"uptime_sec":           uptimeSec,
+		"time_iso":             nowLocal.Format(time.RFC3339),
+		"date":                 nowLocal.Format("2006-01-02"),
+		"time":                 nowLocal.Format("15:04:05"),
+		"time_hhmm":            nowLocal.Format("15:04"),
+		"timezone":             tz,
+		"offset":               nowLocal.Format("-07:00"),
+		"ntp_running":          systime.IsNTPRunning(),
 		"load_avg_1m":          roundFloat(load1, 2),
 		"load_avg_5m":          roundFloat(load5, 2),
 		"mem_total_mb":         memTotalMB,
@@ -672,6 +711,15 @@ func formatDisplayEntity(disp map[string]any) map[string]any {
 	if nb, ok := disp["night_brightness"].(int); ok {
 		out["night_brightness"] = nb
 	}
+	if nso, ok := disp["night_screen_off"].(bool); ok {
+		out["night_screen_off"] = nso
+	}
+	if nst, ok := disp["night_sleep_timeout_sec"].(int); ok {
+		out["night_sleep_timeout_sec"] = nst
+	}
+	if nwb, ok := disp["night_wake_on_button"].(bool); ok {
+		out["night_wake_on_button"] = nwb
+	}
 	if ns, ok := disp["night_start"].(string); ok {
 		out["night_start"] = ns
 	}
@@ -680,6 +728,19 @@ func formatDisplayEntity(disp map[string]any) map[string]any {
 	}
 	if cb, ok := disp["configured_brightness"].(int); ok {
 		out["configured_brightness"] = cb
+	}
+	if a, ok := disp["asleep"].(bool); ok {
+		out["asleep"] = a
+	}
+	if na, ok := disp["night_active"].(bool); ok {
+		out["night_active"] = na
+	}
+	if ep, ok := disp["effective_brightness_pct"].(uint32); ok {
+		out["effective_brightness_pct"] = ep
+	} else if epi, ok := disp["effective_brightness_pct"].(int); ok {
+		out["effective_brightness_pct"] = uint32(epi)
+	} else if epf, ok := disp["effective_brightness_pct"].(float64); ok {
+		out["effective_brightness_pct"] = uint32(epf)
 	}
 	return out
 }

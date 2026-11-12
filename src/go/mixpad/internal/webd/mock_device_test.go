@@ -41,23 +41,37 @@ func (m *mockDevice) GetSensors() map[string]any {
 			"unit":       "°C",
 		},
 		"display": map[string]any{
-			"state":          "ON",
-			"brightness":     uint32(204),
-			"brightness_pct": uint32(80),
-			"max_brightness": uint32(255),
+			"state":                    "ON",
+			"brightness":               uint32(204),
+			"brightness_pct":           uint32(80),
+			"effective_brightness_pct": uint32(80),
+			"asleep":                   false,
+			"night_active":             false,
+			"max_brightness":           uint32(255),
 		},
 		"button": map[string]any{
-			"pressed":          false,
-			"last_gesture":     "single_click",
-			"last_duration_ms": 120,
-			"press_count":      1,
+			"pressed":            false,
+			"last_gesture":       "single_click",
+			"last_duration_ms":   120,
+			"press_count":        1,
+			"mic_hardware_muted": false,
 		},
-		"system": collectSystemMetrics(),
+		"dimmer": map[string]any{
+			"state":          "ON",
+			"brightness":     75,
+			"brightness_255": 191,
+		},
+		"system":             collectSystemMetrics(),
+		"mic_hardware_muted": false,
 	}
 }
 
 func (m *mockDevice) GetState() map[string]any {
 	return map[string]any{
+		"device_id":    "mixpad_d1",
+		"model":        "MixPad D1",
+		"manufacturer": "Orvibo",
+		"sw_version":   "1.1.0",
 		"dimmer": map[string]any{
 			"state":          "ON",
 			"brightness":     75,
@@ -67,11 +81,12 @@ func (m *mockDevice) GetState() map[string]any {
 			"voltage_v":      120,
 			"power_w":        42,
 		},
-		"button":  m.GetButton(),
-		"display": m.GetDisplay(),
-		"sensors": m.GetSensors(),
-		"config":  m.GetConfig(),
-		"system":  collectSystemMetrics(),
+		"button":             m.GetButton(),
+		"display":            m.GetDisplay(),
+		"sensors":            m.GetSensors(),
+		"config":             m.GetConfig(),
+		"system":             collectSystemMetrics(),
+		"mic_hardware_muted": false,
 	}
 }
 
@@ -93,19 +108,23 @@ func (m *mockDevice) GetDimmer() map[string]any {
 
 func (m *mockDevice) GetDisplay() map[string]any {
 	return map[string]any{
-		"state":          "ON",
-		"brightness":     uint32(204),
-		"brightness_pct": uint32(80),
-		"max_brightness": uint32(255),
+		"state":                    "ON",
+		"brightness":               uint32(204),
+		"brightness_pct":           uint32(80),
+		"effective_brightness_pct": uint32(80),
+		"asleep":                   false,
+		"night_active":             false,
+		"max_brightness":           uint32(255),
 	}
 }
 
 func (m *mockDevice) GetButton() map[string]any {
 	return map[string]any{
-		"pressed":          false,
-		"last_gesture":     "none",
-		"last_duration_ms": 0,
-		"press_count":      0,
+		"pressed":            false,
+		"last_gesture":       "none",
+		"last_duration_ms":   0,
+		"press_count":        0,
+		"mic_hardware_muted": false,
 	}
 }
 
@@ -159,6 +178,42 @@ func (m *mockDevice) Reboot() error {
 	m.rebootCalled = true
 	m.mu.Unlock()
 	return nil
+}
+
+func (m *mockDevice) GetTime() map[string]any {
+	return map[string]any{
+		"iso":           "2026-11-11T10:30:00-05:00",
+		"date":          "2026-11-11",
+		"time":          "10:30:00",
+		"time_hhmm":     "10:30",
+		"timezone":      "America/New_York",
+		"offset":        "-05:00",
+		"zone_abbr":     "EST",
+		"unix":          int64(1794411000),
+		"ntp_enabled":   true,
+		"ntp_servers":   "0.pool.ntp.org 1.pool.ntp.org",
+		"ntpd_running":  true,
+		"rtc_available": true,
+		"timezones":     []string{"America/New_York", "Etc/GMT+5", "UTC"},
+	}
+}
+
+func (m *mockDevice) SetTime(ctrl device.TimeControl) (map[string]any, error) {
+	st := m.GetTime()
+	if ctrl.Timezone != "" {
+		st["timezone"] = ctrl.Timezone
+	}
+	if ctrl.NTPEnabled != nil {
+		st["ntp_enabled"] = *ctrl.NTPEnabled
+	}
+	if ctrl.NTPServers != "" {
+		st["ntp_servers"] = ctrl.NTPServers
+	}
+	return st, nil
+}
+
+func (m *mockDevice) SyncTime() (map[string]any, error) {
+	return m.GetTime(), nil
 }
 
 func (m *mockDevice) GetWiFiStatus() map[string]any {

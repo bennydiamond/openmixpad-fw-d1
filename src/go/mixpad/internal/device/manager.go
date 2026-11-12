@@ -226,8 +226,14 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 			})
 		}
 
-	case configd.Path:
-		if sig.Name == configd.Iface+".NamespaceChanged" && len(sig.Body) >= 1 {
+		case configd.Path:
+		if sig.Name == configd.Iface+".DisplayPowerChanged" {
+			disp := m.fetchDisplayMap()
+			m.broadcast(Event{
+				Type: "display",
+				Data: formatDisplayEntity(disp),
+			})
+		} else if sig.Name == configd.Iface+".NamespaceChanged" && len(sig.Body) >= 1 {
 			ns, _ := sig.Body[0].(string)
 			if ns == "dimmer" {
 				m.invalidateDimmerName()
@@ -260,14 +266,17 @@ func (m *Manager) GetSensors() map[string]any {
 	disp := m.fetchDisplayMap()
 	btn := m.fetchButtonMap()
 	therm := m.fetchThermalMap()
+	micMuted := readMicHardwareMuted()
 
 	return map[string]any{
-		"power_meter":   normalizePowerMeter(dim, energy),
-		"ambient_light": readALS(),
-		"thermal":       therm,
-		"display":       formatDisplayEntity(disp),
-		"button":        btn,
-		"system":        collectSystemMetrics(),
+		"power_meter":        normalizePowerMeter(dim, energy),
+		"ambient_light":      readALS(),
+		"thermal":            therm,
+		"display":            formatDisplayEntity(disp),
+		"button":             btn,
+		"dimmer":             formatDimmerEntity(dim),
+		"system":             collectSystemMetrics(),
+		"mic_hardware_muted": micMuted,
 	}
 }
 
@@ -279,20 +288,38 @@ func (m *Manager) GetState() map[string]any {
 	btn := m.fetchButtonMap()
 	cfgs := m.fetchConfigNamespaces()
 	therm := m.fetchThermalMap()
+	micMuted := readMicHardwareMuted()
+	formattedDim := formatDimmerEntity(dim)
+	formattedDisp := formatDisplayEntity(disp)
+	sys := collectSystemMetrics()
+
+	deviceID, _ := sys["device_id"].(string)
+	hostname, _ := sys["hostname"].(string)
 
 	return map[string]any{
-		"dimmer":  formatDimmerEntity(dim),
-		"energy":  energy,
-		"button":  btn,
-		"display": formatDisplayEntity(disp),
-		"thermal": therm,
+		"device_id":          deviceID,
+		"hostname":           hostname,
+		"model":              "MixPad D1",
+		"manufacturer":       "Orvibo",
+		"sw_version":         "1.1.0",
+		"dimmer":             formattedDim,
+		"energy":             energy,
+		"button":             btn,
+		"display":            formattedDisp,
+		"thermal":            therm,
 		"sensors": map[string]any{
-			"power_meter":   normalizePowerMeter(dim, energy),
-			"ambient_light": readALS(),
-			"thermal":       therm,
+			"power_meter":        normalizePowerMeter(dim, energy),
+			"ambient_light":      readALS(),
+			"thermal":            therm,
+			"display":            formattedDisp,
+			"button":             btn,
+			"dimmer":             formattedDim,
+			"system":             sys,
+			"mic_hardware_muted": micMuted,
 		},
-		"config": cfgs,
-		"system": collectSystemMetrics(),
+		"config":             cfgs,
+		"system":             sys,
+		"mic_hardware_muted": micMuted,
 	}
 }
 
@@ -606,6 +633,7 @@ func (m *Manager) fetchButtonMap() map[string]any {
 		"last_gesture_time":     lastTimeStr,
 		"last_gesture_epoch_ms": lastEpochMs,
 		"last_gesture_sec_ago":  lastSecAgo,
+		"mic_hardware_muted":    readMicHardwareMuted(),
 	}
 
 	if m.conn != nil {
@@ -638,7 +666,10 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 
 	autoBrightness := true
 	nightEnabled := false
-	nightBrightness := 0
+	nightBrightness := 20
+	nightScreenOff := false
+	nightSleepTimeoutSec := 10
+	nightWakeOnButton := true
 	nightStart := "22:00"
 	nightEnd := "07:00"
 	cfgBrightness := 80
@@ -654,6 +685,17 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 			if n, err := strconv.Atoi(v); err == nil {
 				nightBrightness = n
 			}
+		}
+		if v, ok := vals["night_screen_off"]; ok {
+			nightScreenOff = strings.EqualFold(v, "true") || v == "1"
+		}
+		if v, ok := vals["night_sleep_timeout_sec"]; ok {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				nightSleepTimeoutSec = n
+			}
+		}
+		if v, ok := vals["night_wake_on_button"]; ok {
+			nightWakeOnButton = strings.EqualFold(v, "true") || v == "1"
 		}
 		if v, ok := vals["night_start"]; ok && v != "" {
 			nightStart = v
@@ -674,17 +716,36 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 		state = "OFF"
 	}
 
+	asleep := curBrightness255 == 0
+	nightActive := false
+	effectivePct := curPct
+	if m.conn != nil {
+		var a, na bool
+		var ep uint32
+		if err := m.conn.Object(configd.BusName, configd.Path).Call(configd.Iface+".GetDisplayPowerState", 0).Store(&a, &ep, &na); err == nil {
+			asleep = a
+			effectivePct = ep
+			nightActive = na
+		}
+	}
+
 	return map[string]any{
-		"state":                 state,
-		"brightness":            curBrightness255,
-		"brightness_pct":        curPct,
-		"max_brightness":        maxBrightness,
-		"auto_brightness":       autoBrightness,
-		"night_mode_enabled":    nightEnabled,
-		"night_brightness":      nightBrightness,
-		"night_start":           nightStart,
-		"night_end":             nightEnd,
-		"configured_brightness": cfgBrightness,
+		"state":                    state,
+		"brightness":               curBrightness255,
+		"brightness_pct":           curPct,
+		"effective_brightness_pct": effectivePct,
+		"asleep":                   asleep,
+		"night_active":             nightActive,
+		"max_brightness":           maxBrightness,
+		"auto_brightness":          autoBrightness,
+		"night_mode_enabled":       nightEnabled,
+		"night_brightness":         nightBrightness,
+		"night_screen_off":         nightScreenOff,
+		"night_sleep_timeout_sec":  nightSleepTimeoutSec,
+		"night_wake_on_button":     nightWakeOnButton,
+		"night_start":              nightStart,
+		"night_end":                nightEnd,
+		"configured_brightness":    cfgBrightness,
 	}
 }
 
@@ -693,7 +754,7 @@ func (m *Manager) fetchConfigNamespaces() map[string]map[string]string {
 	if m.conn == nil {
 		return out
 	}
-	for _, ns := range []string{"dimmer", "coordinator", "button", "display", "syslog", "network"} {
+	for _, ns := range configd.NamespaceOrder {
 		if vals, ok := configd.FetchNamespaceConn(m.conn, ns); ok {
 			out[ns] = vals
 		}

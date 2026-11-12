@@ -1033,8 +1033,8 @@
       <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill" id="pillUpdate" onclick="switchTab('update')" style="cursor:pointer;" title="Click to check for software updates"><span class="dot"></span><span id="pillUpdateText">Software Update</span></div>
+      <div class="pill" id="pillTime" onclick="switchTab('system')" style="cursor:pointer;" title="Click to configure Date, Time, Timezone &amp; System Reboot"><span class="dot"></span><span id="pillTimeText">--:--</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
-      <button type="button" class="btn btn-danger" id="btnRebootDevice" onclick="rebootDevice()" style="padding:5px 11px; font-size:11.5px; border-radius:999px;" title="Commit settings &amp; reboot device">Reboot</button>
     </div>
   </div>
 </header>
@@ -1134,6 +1134,7 @@
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
       <button class="tab-btn" onclick="switchTab('screen')">LCD UI Editor</button>
       <button class="tab-btn" onclick="switchTab('thermal')">Thermal &amp; Watchdog</button>
+      <button class="tab-btn" onclick="switchTab('system')">System &amp; Time</button>
       <button class="tab-btn" onclick="switchTab('update')">Software Update</button>
     </div>
 
@@ -1325,7 +1326,7 @@
     <div class="tab-panel" id="tab-display">
       <div class="card-header">
         <div>
-          <div class="card-title">LCD Backlight, Night Mode &amp; Screen Orchestrator</div>
+          <div class="card-title">LCD Backlight &amp; Night Mode</div>
           <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/display.json</code>) &amp; <code>/sys/class/backlight/backlight</code></div>
         </div>
       </div>
@@ -1338,8 +1339,9 @@
         </div>
 
         <div class="field">
-          <label>Night Mode Brightness (%) <span class="hint">0..100%</span></label>
-          <input type="number" id="cfg_disp_night_brightness" min="0" max="100" value="5" />
+          <label>Night Mode Brightness (%) <span class="hint" id="lblNightBrightVal">20%</span></label>
+          <input type="range" id="cfg_disp_night_brightness" min="1" max="100" value="20" class="bright-slider"
+                 oninput="document.getElementById('lblNightBrightVal').textContent = this.value + '%'" />
         </div>
 
         <div class="field">
@@ -1350,6 +1352,11 @@
         <div class="field">
           <label>Night Schedule End <span class="hint">HH:MM</span></label>
           <input type="time" id="cfg_disp_night_end" value="07:00" />
+        </div>
+
+        <div class="field" id="fieldNightSleepTimeout">
+          <label>Night LCD Auto-Off Timeout (sec) <span class="hint">1..3600s • default 10s</span></label>
+          <input type="number" id="cfg_disp_night_sleep_timeout_sec" min="1" max="3600" value="10" />
         </div>
       </div>
 
@@ -1367,23 +1374,35 @@
 
         <div class="toggle-row">
           <div class="toggle-title">
-            <span>Scheduled Night Mode Dimming</span>
-            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Dim or turn off the LCD backlight automatically during night hours.</span></span>
+            <span>Scheduled Night Mode</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Enable scheduled night mode dimming or LCD auto-off during night hours.</span></span>
           </div>
           <label class="switch">
             <input type="checkbox" id="cfg_disp_night_mode_enabled" />
             <span class="switch-slider"></span>
           </label>
         </div>
-      </div>
 
-      <div style="margin-top:18px;">
-        <div class="metric-label" style="margin-bottom:8px;">Screen Orchestrator View (<code>/tmp/mixpad_screen.sock</code>)</div>
-        <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <button class="btn btn-secondary" onclick="setScreenMode('DEFAULT')">Home Assistant Standby</button>
-          <button class="btn btn-secondary" onclick="setScreenMode('DIMMER 15')">Dimmer Overlay (15s)</button>
-          <button class="btn btn-secondary" onclick="setScreenMode('RECOVERY')">Preview Recovery Screen</button>
-          <button class="btn btn-secondary" onclick="setScreenMode('RELEASE_RECOVERY')">Release Recovery Lock</button>
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>Turn Off LCD in Night Mode</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When ON, turn the LCD off after idle timeout during night hours and wake to Night Mode Brightness. When OFF, stay at Night Mode Brightness.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_disp_night_screen_off" onchange="toggleNightScreenOffFields()" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row" id="rowNightWakeOnButton">
+          <div class="toggle-title">
+            <span>Wake Screen on Physical Button</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When ON, pressing the wall switch wakes the darkened night screen. When OFF, the button still switches the light without waking the screen.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_disp_night_wake_on_button" checked />
+            <span class="switch-slider"></span>
+          </label>
         </div>
       </div>
 
@@ -1899,7 +1918,84 @@
       </div>
     </div>
 
-    <!-- TAB 10: Software Update -->
+    <!-- TAB 10: System Date, Time, Timezone & Reboot -->
+    <div class="tab-panel" id="tab-system">
+      <div class="card-header">
+        <div>
+          <div class="card-title">System Clock, Timezone &amp; Power</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/system.json</code>) &amp; <code>/etc/localtime</code></div>
+        </div>
+        <button class="btn btn-secondary" onclick="loadSystemTime()">Refresh Clock</button>
+      </div>
+
+      <div class="metric-box" style="margin-bottom:16px;">
+        <div class="metric-label">Current Device Date &amp; Time</div>
+        <div class="metric-value" id="sysClockDisplay" style="font-size:20px;">--</div>
+        <div class="metric-sub" id="sysClockMeta">Timezone: -- • NTP: --</div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>Timezone <span class="hint">IANA zone (used by Night Mode &amp; logs)</span></label>
+          <select id="cfg_sys_timezone">
+            <option value="Etc/GMT+5">Etc/GMT+5</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>NTP Servers <span class="hint">space-separated hosts/IPs</span></label>
+          <input type="text" id="cfg_sys_ntp_servers" placeholder="0.pool.ntp.org 1.pool.ntp.org" />
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>Automatic Network Time (NTP)</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Keeps system clock synchronized via ntpd. Turn off if setting manual date and time without internet access.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_sys_ntp_enabled" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn btn-secondary" onclick="syncNTPNow()">Sync NTP Now</button>
+        <button class="btn btn-primary" onclick="saveSystemTimeSettings()">Save Timezone &amp; NTP</button>
+      </div>
+
+      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
+        <div class="metric-label" style="margin-bottom:10px;">Manual Date &amp; Time Override</div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Date <span class="hint">YYYY-MM-DD</span></label>
+            <input type="date" id="sys_manual_date" />
+          </div>
+          <div class="field">
+            <label>Hour / Time <span class="hint">24h HH:MM:SS</span></label>
+            <input type="time" id="sys_manual_time" step="1" />
+          </div>
+        </div>
+        <div class="actions-bar">
+          <button class="btn btn-secondary" onclick="useBrowserTime()">Fill Browser Time</button>
+          <button class="btn btn-primary" onclick="applyManualDateTime()">Set Manual Date &amp; Time</button>
+        </div>
+      </div>
+
+      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
+        <div class="metric-box" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <div class="metric-label">Device Power Control</div>
+            <div class="metric-sub" style="margin-top:4px;">Flushes pending config &amp; energy counters to flash before rebooting MixPad D1.</div>
+          </div>
+          <button type="button" class="btn btn-danger" id="btnRebootDevice" onclick="rebootDevice()" title="Commit settings &amp; reboot device">Reboot Device</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 11: Software Update -->
     <div class="tab-panel" id="tab-update">
       <div class="card-header">
         <div>
@@ -2005,7 +2101,7 @@
   }
 
   function switchTab(name) {
-    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen', 'thermal', 'update'];
+    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen', 'thermal', 'system', 'update'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });
@@ -2018,6 +2114,7 @@
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
     if (name === 'screen') { startScreenPolling(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
+    if (name === 'system') loadSystemTime();
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
 
@@ -2366,6 +2463,14 @@
       }
       document.getElementById('valWifiRssi').textContent = rssiText;
     }
+    if (s.mic_hardware_muted !== undefined || (s.button && s.button.mic_hardware_muted !== undefined)) {
+      const isMuted = !!(s.mic_hardware_muted || (s.button && s.button.mic_hardware_muted));
+      const rampEl = document.getElementById('valRampDir');
+      if (rampEl) {
+        rampEl.textContent = isMuted ? 'Mic: Muted (Hardware)' : 'Mic: Active';
+        rampEl.style.color = isMuted ? '#f87171' : '';
+      }
+    }
   }
 
   function formatUptime(sec) {
@@ -2427,10 +2532,26 @@
     appState.button = Object.assign(appState.button, b);
     const pressed = !!appState.button.Pressed;
     const last = appState.button.LastGesture || 'idle';
+    const micMuted = !!(appState.button.mic_hardware_muted !== undefined ? appState.button.mic_hardware_muted : b.mic_hardware_muted);
     document.getElementById('valLastGesture').textContent = pressed ? 'PRESSED' : last;
     const pill = document.getElementById('pillButton');
-    pill.className = pressed ? 'pill warn' : 'pill';
-    document.getElementById('pillButtonText').textContent = pressed ? 'Button Pressed' : `Last: ${last}`;
+    if (pill) {
+      if (micMuted) {
+        pill.className = 'pill err';
+        document.getElementById('pillButtonText').textContent = 'Mic Muted (Privacy)';
+      } else if (pressed) {
+        pill.className = 'pill warn';
+        document.getElementById('pillButtonText').textContent = 'Button Pressed';
+      } else {
+        pill.className = 'pill';
+        document.getElementById('pillButtonText').textContent = `Last: ${last}`;
+      }
+    }
+    const rampEl = document.getElementById('valRampDir');
+    if (rampEl) {
+      rampEl.textContent = micMuted ? 'Mic: Muted (Hardware)' : 'Mic: Active';
+      rampEl.style.color = micMuted ? '#f87171' : '';
+    }
   }
 
   function toggleDefaultOnField() {
@@ -2473,11 +2594,23 @@
     if (cfg.display) {
       setVal('cfg_disp_brightness', cfg.display.brightness);
       document.getElementById('lblDispBrightVal').textContent = (cfg.display.brightness || 80) + '%';
-      setVal('cfg_disp_night_brightness', cfg.display.night_brightness);
+      const nightBr = cfg.display.night_brightness || '20';
+      setVal('cfg_disp_night_brightness', nightBr);
+      document.getElementById('lblNightBrightVal').textContent = nightBr + '%';
       setVal('cfg_disp_night_start', cfg.display.night_start);
       setVal('cfg_disp_night_end', cfg.display.night_end);
+      setVal('cfg_disp_night_sleep_timeout_sec', cfg.display.night_sleep_timeout_sec || '10');
       document.getElementById('cfg_disp_auto_brightness').checked = cfg.display.auto_brightness === 'true';
       document.getElementById('cfg_disp_night_mode_enabled').checked = cfg.display.night_mode_enabled === 'true';
+      document.getElementById('cfg_disp_night_screen_off').checked = cfg.display.night_screen_off === 'true';
+      document.getElementById('cfg_disp_night_wake_on_button').checked = cfg.display.night_wake_on_button !== 'false';
+      toggleNightScreenOffFields();
+    }
+    if (cfg.system) {
+      ensureTimezoneOption(cfg.system.timezone || 'Etc/GMT+5');
+      setVal('cfg_sys_timezone', cfg.system.timezone || 'Etc/GMT+5');
+      document.getElementById('cfg_sys_ntp_enabled').checked = cfg.system.ntp_enabled !== 'false';
+      setVal('cfg_sys_ntp_servers', cfg.system.ntp_servers || '');
     }
     if (cfg.network) {
       setVal('cfg_net_hostname', cfg.network.hostname);
@@ -2513,6 +2646,18 @@
     document.getElementById('hdrUptime').textContent = formatUptime(sys.uptime_sec);
     if (sys.mem_avail_mb && sys.mem_total_mb) {
       document.getElementById('pillMem').textContent = `RAM ${sys.mem_avail_mb}/${sys.mem_total_mb} MB free`;
+    }
+    if (sys.time_hhmm) {
+      const tzShort = sys.timezone ? ` (${sys.timezone})` : '';
+      const pillEl = document.getElementById('pillTimeText');
+      if (pillEl) pillEl.textContent = `${sys.time_hhmm}${tzShort}`;
+      const clkEl = document.getElementById('sysClockDisplay');
+      if (clkEl && sys.date && sys.time) clkEl.textContent = `${sys.date} ${sys.time}`;
+      const metaEl = document.getElementById('sysClockMeta');
+      if (metaEl) {
+        const ntpTxt = sys.ntp_running ? 'ntpd active' : 'manual / ntpd off';
+        metaEl.textContent = `Timezone: ${sys.timezone || '--'} (${sys.offset || ''}) • NTP: ${ntpTxt}`;
+      }
     }
   }
 
@@ -2946,8 +3091,128 @@
     } catch (e) {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Reboot';
+        btn.textContent = 'Reboot Device';
       }
+      showToast(e.message, true);
+    }
+  }
+
+  function ensureTimezoneOption(tz) {
+    const sel = document.getElementById('cfg_sys_timezone');
+    if (!sel || !tz) return;
+    for (let i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value === tz) return;
+    }
+    const opt = document.createElement('option');
+    opt.value = tz;
+    opt.textContent = tz;
+    sel.appendChild(opt);
+  }
+
+  function renderSystemTimeState(st) {
+    if (!st) return;
+    if (Array.isArray(st.timezones) && st.timezones.length > 0) {
+      const sel = document.getElementById('cfg_sys_timezone');
+      if (sel) {
+        const current = st.timezone || sel.value;
+        sel.innerHTML = st.timezones.map(z => `<option value="${escapeHtml(z)}">${escapeHtml(z)}</option>`).join('');
+        ensureTimezoneOption(current);
+        sel.value = current;
+      }
+    } else if (st.timezone) {
+      ensureTimezoneOption(st.timezone);
+      setVal('cfg_sys_timezone', st.timezone);
+    }
+    const ntpChk = document.getElementById('cfg_sys_ntp_enabled');
+    if (ntpChk && typeof st.ntp_enabled === 'boolean') ntpChk.checked = st.ntp_enabled;
+    if (st.ntp_servers !== undefined) setVal('cfg_sys_ntp_servers', st.ntp_servers);
+
+    const clkEl = document.getElementById('sysClockDisplay');
+    if (clkEl && st.date && st.time) clkEl.textContent = `${st.date} ${st.time}`;
+    const metaEl = document.getElementById('sysClockMeta');
+    if (metaEl) {
+      const ntpLabel = st.ntp_enabled ? (st.ntpd_running ? 'Auto (ntpd running)' : 'Auto (ntpd stopped)') : 'Manual';
+      const rtcLabel = st.rtc_available ? ' • RTC ready' : '';
+      metaEl.textContent = `Timezone: ${st.timezone || '--'} (${st.zone_abbr || ''} ${st.offset || ''}) • NTP: ${ntpLabel}${rtcLabel}`;
+    }
+    const pillEl = document.getElementById('pillTimeText');
+    if (pillEl && st.time_hhmm) {
+      pillEl.textContent = `${st.time_hhmm} (${st.timezone || ''})`;
+    }
+    const dEl = document.getElementById('sys_manual_date');
+    const tEl = document.getElementById('sys_manual_time');
+    if (dEl && st.date && !dEl.value) dEl.value = st.date;
+    if (tEl && st.time && !tEl.value) tEl.value = st.time;
+  }
+
+  async function loadSystemTime() {
+    try {
+      const res = await fetch('/api/system/time', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to read system clock');
+      renderSystemTimeState(data);
+    } catch (e) {
+      showToast(e.message || 'Failed to load system clock', true);
+    }
+  }
+
+  async function saveSystemTimeSettings() {
+    try {
+      const payload = {
+        timezone: document.getElementById('cfg_sys_timezone').value,
+        ntp_enabled: document.getElementById('cfg_sys_ntp_enabled').checked,
+        ntp_servers: document.getElementById('cfg_sys_ntp_servers').value.trim()
+      };
+      const res = await apiPost('/api/system/time', payload);
+      if (res && res.time) renderSystemTimeState(res.time);
+      showToast('Timezone & NTP settings applied');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function syncNTPNow() {
+    try {
+      showToast('Syncing time with NTP...');
+      const res = await apiPost('/api/system/time/sync', {});
+      if (res && res.time) renderSystemTimeState(res.time);
+      showToast('NTP clock synchronized');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function useBrowserTime() {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    document.getElementById('sys_manual_date').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    document.getElementById('sys_manual_time').value = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) {
+        ensureTimezoneOption(tz);
+        setVal('cfg_sys_timezone', tz);
+      }
+    } catch (_) {}
+  }
+
+  async function applyManualDateTime() {
+    const dateVal = document.getElementById('sys_manual_date').value;
+    const timeVal = document.getElementById('sys_manual_time').value;
+    if (!dateVal || !timeVal) {
+      showToast('Select both date and time first', true);
+      return;
+    }
+    try {
+      const res = await apiPost('/api/system/time', {
+        timezone: document.getElementById('cfg_sys_timezone').value,
+        ntp_enabled: false,
+        date: dateVal,
+        time: timeVal
+      });
+      if (res && res.time) renderSystemTimeState(res.time);
+      showToast('Manual system date & time applied');
+    } catch (e) {
       showToast(e.message, true);
     }
   }
@@ -3003,14 +3268,28 @@
     }, 'Button timing');
   }
 
+  function toggleNightScreenOffFields() {
+    const offEl = document.getElementById('cfg_disp_night_screen_off');
+    const active = !!(offEl && offEl.checked);
+    const timeoutField = document.getElementById('fieldNightSleepTimeout');
+    const wakeRow = document.getElementById('rowNightWakeOnButton');
+    if (timeoutField) timeoutField.style.opacity = active ? '1.0' : '0.6';
+    if (wakeRow) wakeRow.style.opacity = active ? '1.0' : '0.6';
+  }
+
   function saveDisplayConfig() {
+    const timeoutRaw = parseInt(document.getElementById('cfg_disp_night_sleep_timeout_sec').value || '10', 10);
+    const timeoutSec = Math.max(1, Math.min(3600, isNaN(timeoutRaw) ? 10 : timeoutRaw));
     saveNamespace('display', {
       brightness: String(document.getElementById('cfg_disp_brightness').value),
       night_brightness: String(document.getElementById('cfg_disp_night_brightness').value),
       night_start: document.getElementById('cfg_disp_night_start').value,
       night_end: document.getElementById('cfg_disp_night_end').value,
       auto_brightness: document.getElementById('cfg_disp_auto_brightness').checked ? 'true' : 'false',
-      night_mode_enabled: document.getElementById('cfg_disp_night_mode_enabled').checked ? 'true' : 'false'
+      night_mode_enabled: document.getElementById('cfg_disp_night_mode_enabled').checked ? 'true' : 'false',
+      night_screen_off: document.getElementById('cfg_disp_night_screen_off').checked ? 'true' : 'false',
+      night_sleep_timeout_sec: String(timeoutSec),
+      night_wake_on_button: document.getElementById('cfg_disp_night_wake_on_button').checked ? 'true' : 'false'
     }, 'Display & Night Mode');
   }
 
@@ -3028,15 +3307,6 @@
         local_rotate: String(document.getElementById('cfg_syslog_local_rotate').value)
       });
       showToast('Hostname & rsyslog configuration applied');
-    } catch (e) {
-      showToast(e.message, true);
-    }
-  }
-
-  async function setScreenMode(command) {
-    try {
-      await apiPost('/api/screen', { command });
-      showToast(`Screen Orchestrator: ${command}`);
     } catch (e) {
       showToast(e.message, true);
     }

@@ -585,6 +585,40 @@ func TestWebSocketAndRESTInfoSensors(t *testing.T) {
 	if resSens.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 on /api/sensors, got %d", resSens.StatusCode)
 	}
+	var sensMap map[string]any
+	if err := json.NewDecoder(resSens.Body).Decode(&sensMap); err != nil {
+		t.Fatalf("failed to decode sensors JSON: %v", err)
+	}
+	if _, ok := sensMap["mic_hardware_muted"]; !ok {
+		t.Fatalf("expected mic_hardware_muted in /api/sensors response")
+	}
+	if _, ok := sensMap["dimmer"]; !ok {
+		t.Fatalf("expected dimmer in /api/sensors response")
+	}
+	dispMap, ok := sensMap["display"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected display object in /api/sensors response")
+	}
+	if _, ok := dispMap["asleep"]; !ok {
+		t.Fatalf("expected asleep in /api/sensors.display response")
+	}
+
+	// 2b. GET /api/button
+	resBtn, err := http.Get(ts.URL + "/api/button")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resBtn.Body.Close()
+	if resBtn.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /api/button, got %d", resBtn.StatusCode)
+	}
+	var btnMap map[string]any
+	if err := json.NewDecoder(resBtn.Body).Decode(&btnMap); err != nil {
+		t.Fatalf("failed to decode button JSON: %v", err)
+	}
+	if _, ok := btnMap["mic_hardware_muted"]; !ok {
+		t.Fatalf("expected mic_hardware_muted in /api/button response")
+	}
 
 	// 3. Connect to /api/ws over raw TCP and test RFC 6455 upgrade + RPC command
 	conn := ts.Listener.Addr().String()
@@ -820,11 +854,53 @@ func TestSystemRebootEndpoint(t *testing.T) {
 		t.Fatal("expected Device.Reboot() to be invoked")
 	}
 
-	// Ensure Web UI exposes the Reboot button.
+	// Ensure Web UI exposes the Reboot button inside the System & Time tab and has the time pill.
 	reqUI := httptest.NewRequest(http.MethodGet, "/", nil)
 	rrUI := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rrUI, reqUI)
-	if rrUI.Code != http.StatusOK || !strings.Contains(rrUI.Body.String(), "rebootDevice()") {
+	body := rrUI.Body.String()
+	if rrUI.Code != http.StatusOK || !strings.Contains(body, "rebootDevice()") {
 		t.Fatalf("expected index.html to contain rebootDevice() control")
+	}
+	if !strings.Contains(body, `id="pillTime"`) || !strings.Contains(body, `id="tab-system"`) {
+		t.Fatalf("expected index.html to contain pillTime and tab-system")
+	}
+	for _, id := range []string{
+		`id="cfg_disp_night_brightness"`,
+		`id="cfg_disp_night_screen_off"`,
+		`id="cfg_disp_night_sleep_timeout_sec"`,
+		`id="cfg_disp_night_wake_on_button"`,
+	} {
+		if !strings.Contains(body, id) {
+			t.Fatalf("expected index.html to contain %s", id)
+		}
+	}
+	tabIdx := strings.Index(body, `id="tab-system"`)
+	rebootIdx := strings.Index(body, `id="btnRebootDevice"`)
+	if tabIdx < 0 || rebootIdx < tabIdx {
+		t.Fatalf("expected btnRebootDevice inside tab-system (tabIdx=%d rebootIdx=%d)", tabIdx, rebootIdx)
+	}
+
+	// Exercise /api/system/time endpoints.
+	reqTimeGet := httptest.NewRequest(http.MethodGet, "/api/system/time", nil)
+	rrTimeGet := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrTimeGet, reqTimeGet)
+	if rrTimeGet.Code != http.StatusOK || !strings.Contains(rrTimeGet.Body.String(), `"timezone"`) {
+		t.Fatalf("GET /api/system/time = %d body=%s", rrTimeGet.Code, rrTimeGet.Body.String())
+	}
+
+	reqTimePost := httptest.NewRequest(http.MethodPost, "/api/system/time", strings.NewReader(`{"timezone":"UTC","ntp_enabled":false}`))
+	reqTimePost.Header.Set("Content-Type", "application/json")
+	rrTimePost := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrTimePost, reqTimePost)
+	if rrTimePost.Code != http.StatusOK || !strings.Contains(rrTimePost.Body.String(), `"UTC"`) {
+		t.Fatalf("POST /api/system/time = %d body=%s", rrTimePost.Code, rrTimePost.Body.String())
+	}
+
+	reqSync := httptest.NewRequest(http.MethodPost, "/api/system/time/sync", strings.NewReader(`{}`))
+	rrSync := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rrSync, reqSync)
+	if rrSync.Code != http.StatusOK {
+		t.Fatalf("POST /api/system/time/sync = %d body=%s", rrSync.Code, rrSync.Body.String())
 	}
 }

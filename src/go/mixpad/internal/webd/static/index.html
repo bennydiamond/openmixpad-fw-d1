@@ -1251,7 +1251,7 @@
         </div>
       </div>
 
-      <div style="margin-top: 14px;">
+      <div style="margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px;">
         <div class="toggle-row">
           <div class="toggle-title">
             <span>Physical Wall Button Controls Dimmer (<code>ListenButton</code>)</span>
@@ -1259,6 +1259,17 @@
           </div>
           <label class="switch">
             <input type="checkbox" id="cfg_coord_listen_button" checked />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>Ramp Brightness on Button Hold (<code>HoldRampEnabled</code>)</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, holding the physical wall button will not alter dimmer brightness, allowing a ~5s hold to toggle the hardware microphone privacy cut without modifying the light level.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_coord_hold_ramp_enabled" checked onchange="const el = document.getElementById('cfg_btn_hold_ramp_enabled'); if (el) el.checked = this.checked;" />
             <span class="switch-slider"></span>
           </label>
         </div>
@@ -1313,6 +1324,19 @@
             <span class="hint">40..1000 ms</span>
           </label>
           <input type="number" id="cfg_btn_hold_tick_ms" min="40" max="1000" step="10" value="200" />
+        </div>
+      </div>
+
+      <div style="margin-top: 14px;">
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>Ramp Dimmer Brightness on Button Hold</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, holding the physical button will not alter light brightness, allowing a ~5s hold to toggle the hardware microphone privacy cut without changing the light.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_btn_hold_ramp_enabled" checked onchange="const el = document.getElementById('cfg_coord_hold_ramp_enabled'); if (el) el.checked = this.checked;" />
+            <span class="switch-slider"></span>
+          </label>
         </div>
       </div>
 
@@ -2584,7 +2608,14 @@
       setVal('cfg_dimmer_fade_out_ms', dm.fade_out_ms || dm.fade_ms || 200);
     }
     if (cfg.coordinator) {
-      document.getElementById('cfg_coord_listen_button').checked = cfg.coordinator.listen_button === 'true';
+      const listenVal = cfg.coordinator.listen_button !== 'false';
+      const rampVal = cfg.coordinator.hold_ramp_enabled !== 'false';
+      const listenEl = document.getElementById('cfg_coord_listen_button');
+      if (listenEl) listenEl.checked = listenVal;
+      const rampEl = document.getElementById('cfg_coord_hold_ramp_enabled');
+      if (rampEl) rampEl.checked = rampVal;
+      const btnRampEl = document.getElementById('cfg_btn_hold_ramp_enabled');
+      if (btnRampEl) btnRampEl.checked = rampVal;
     }
     if (cfg.button) {
       setVal('cfg_btn_click_timeout_ms', cfg.button.click_timeout_ms);
@@ -3252,7 +3283,8 @@
         fade_ms: String(document.getElementById('cfg_dimmer_fade_on_ms').value)
       });
       await apiPost('/api/config/coordinator', {
-        listen_button: document.getElementById('cfg_coord_listen_button').checked ? 'true' : 'false'
+        listen_button: document.getElementById('cfg_coord_listen_button').checked ? 'true' : 'false',
+        hold_ramp_enabled: document.getElementById('cfg_coord_hold_ramp_enabled').checked ? 'true' : 'false'
       });
       showToast('Dimmer & Coordinator settings saved');
     } catch (e) {
@@ -3260,12 +3292,23 @@
     }
   }
 
-  function saveButtonConfig() {
-    saveNamespace('button', {
-      click_timeout_ms: String(document.getElementById('cfg_btn_click_timeout_ms').value),
-      hold_threshold_ms: String(document.getElementById('cfg_btn_hold_threshold_ms').value),
-      hold_tick_ms: String(document.getElementById('cfg_btn_hold_tick_ms').value)
-    }, 'Button timing');
+  async function saveButtonConfig() {
+    try {
+      await apiPost('/api/config/button', {
+        click_timeout_ms: String(document.getElementById('cfg_btn_click_timeout_ms').value),
+        hold_threshold_ms: String(document.getElementById('cfg_btn_hold_threshold_ms').value),
+        hold_tick_ms: String(document.getElementById('cfg_btn_hold_tick_ms').value)
+      });
+      const btnRampEl = document.getElementById('cfg_btn_hold_ramp_enabled');
+      if (btnRampEl) {
+        await apiPost('/api/config/coordinator', {
+          hold_ramp_enabled: btnRampEl.checked ? 'true' : 'false'
+        });
+      }
+      showToast('Button settings saved');
+    } catch (e) {
+      showToast(e.message, true);
+    }
   }
 
   function toggleNightScreenOffFields() {

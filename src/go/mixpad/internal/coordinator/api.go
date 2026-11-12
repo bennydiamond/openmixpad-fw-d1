@@ -131,7 +131,7 @@ func NewService(d *Daemon, bus string, logger *log.Logger) *busutil.Service {
 		Bus: bus, Name: BusName, Path: Path, Iface: Iface, XML: introspectXML, Log: logger,
 		Writable: map[string]bool{
 			"Mode": true, "State": true, "Brightness": true, "MinBrightnessStep": true, "MaxBrightnessStep": true,
-			"Curve": true, "FadeOnMs": true, "FadeOutMs": true, "FadeMs": true, "PowerOnBehavior": true, "DefaultOnBrightness": true, "DefaultOnEnabled": true, "MinOnBrightness": true, "ListenButton": true,
+			"Curve": true, "FadeOnMs": true, "FadeOutMs": true, "FadeMs": true, "PowerOnBehavior": true, "DefaultOnBrightness": true, "DefaultOnEnabled": true, "MinOnBrightness": true, "ListenButton": true, "HoldRampEnabled": true,
 		},
 		Snapshot: d.Snapshot,
 		Set: func(m map[string]dbus.Variant) *dbus.Error {
@@ -293,6 +293,7 @@ const introspectXML = `<interface name="org.mixpad.DimmerCoordinator">
 <property name="DefaultOnEnabled" type="b" access="readwrite"/>
 <property name="MinOnBrightness" type="u" access="readwrite"/>
 <property name="ListenButton" type="b" access="readwrite"/>
+<property name="HoldRampEnabled" type="b" access="readwrite"/>
 <property name="RampDirection" type="s" access="read"/>
 <property name="RawConductionStep" type="u" access="read"/>
 <property name="RelayClosed" type="b" access="read"/>

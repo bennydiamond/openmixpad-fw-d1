@@ -68,10 +68,11 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"coordinator": {
 		File: "dimmer_coordinator.json",
-		Keys: []string{"listen_button"},
+		Keys: []string{"listen_button", "hold_ramp_enabled"},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"listen_button": "true",
+				"listen_button":     "true",
+				"hold_ramp_enabled": "true",
 			}
 		},
 		Validate: validateCoordinator,
@@ -232,6 +233,11 @@ func validateDimmer(m map[string]string) error {
 func validateCoordinator(m map[string]string) error {
 	if m["listen_button"] != "true" && m["listen_button"] != "false" {
 		return invalid("coordinator.listen_button must be true|false")
+	}
+	if v, ok := m["hold_ramp_enabled"]; ok && v != "" {
+		if v != "true" && v != "false" {
+			return invalid("coordinator.hold_ramp_enabled must be true|false")
+		}
 	}
 	return nil
 }

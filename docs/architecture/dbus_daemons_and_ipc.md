@@ -228,15 +228,18 @@ where Min = `MinBrightnessStep` and Max = `MaxBrightnessStep`, using integer ari
 
 The coordinator reconnects its D-Bus signal matches after bus restarts, re-queries current well-known-name owners, and fetches dimmer `GetAll` state on startup and whenever dimmerd reappears. This avoids depending on startup order or on receiving an earlier broadcast.
 
-Button policy (enabled by default; persisted as `listen_button` in the coordinator config):
+Button policy (persisted in `/userdata/cfg/dimmer_coordinator.json` via `org.mixpad.Config` under the `coordinator` namespace: `listen_button` [default `true`] and `hold_ramp_enabled` [default `true`]):
 
 | Gesture | Coordinator reaction |
 | :--- | :--- |
 | `single_click` | `Toggle()` (when turning ON from OFF, restores previous brightness) |
 | `double_click` | `SetBrightness(100)` |
-| `hold_start` | Claims exclusive button hold ownership; if light is OFF, overrides previous brightness by calling `SetBrightness(1)` immediately, sets direction up, and starts a `500 ms` energize pause at 1%; else if brightness ≤10%, sets direction up; else if brightness ≥90%, sets direction down; otherwise retains direction |
-| `hold_tick` | Waits out the `500 ms` energize pause when starting from OFF, then calls `StepBrightness(±5)` in the current direction (never reverses direction mid-hold when crossing 90%/10% or reaching 100%/1%); if ramping down and held at 1% for 1.5 s, calls `TurnOff()` |
-| `hold_release` | Releases button hold ownership; if OFF or ≤10% set direction up, else if ≥90% set direction down, otherwise flip direction for the next hold |
+| `hold_start` | If `hold_ramp_enabled=false`, ignored completely. Otherwise, claims exclusive button hold ownership; if light is OFF, overrides previous brightness by calling `SetBrightness(1)` immediately, sets direction up, and starts a `500 ms` energize pause at 1%; else if brightness ≤10%, sets direction up; else if brightness ≥90%, sets direction down; otherwise retains direction |
+| `hold_tick` | If `hold_ramp_enabled=false`, ignored completely. Otherwise, waits out the `500 ms` energize pause when starting from OFF, then calls `StepBrightness(±5)` in the current direction (never reverses direction mid-hold when crossing 90%/10% or reaching 100%/1%); if ramping down and held at 1% for 1.5 s, calls `TurnOff()` |
+| `hold_release` | If `hold_ramp_enabled=false`, clears hold state without altering direction. Otherwise, releases button hold ownership; if OFF or ≤10% set direction up, else if ≥90% set direction down, otherwise flip direction for the next hold |
+
+> [!TIP]
+> **Hardware Mic Mute Independence**: The physical front button (`KEY_F2`) is wired on the PCB to an autonomous RC timing circuit that toggles the hardware microphone cut latch and Red LED after ~5 seconds of continuous hold. When `hold_ramp_enabled` is set to `false`, users can hold the button for 5 seconds to toggle microphone privacy without altering light state or brightness level.
 
 While a physical button hold is active (`hold_start` through `hold_release`), the physical button has strict precedence: external control calls (`TurnOn`, `TurnOff`, `Toggle`, `SetBrightness`, `StepBrightness`, `Configure`, etc.) are **immediately rejected** with `org.mixpad.Error.Busy` rather than queued, preventing stale MQTT/UI commands from executing when the user releases the button. `ListenButton=false` suppresses coordinator actions while buttond continues publishing gestures. Consumers should call this coordinator API rather than issue separate dimmerd calls so all control sources share the same interface.
 

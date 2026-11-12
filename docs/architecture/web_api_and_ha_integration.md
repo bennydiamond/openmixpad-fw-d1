@@ -142,7 +142,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `POST /api/system/time/sync` | Trigger immediate one-shot NTP clock sync (`ntpd -q -n`) and write `/dev/rtc0`. |
 | `POST /api/system/reboot` | Commit settings and trigger device reboot (exposed in the Web UI `System & Time` tab reached via the header time pill). |
 | `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
-| `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator`, `button`, `display`, `system`, `network`, `mqtt`, `syslog`). |
+| `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator` [`listen_button`, `hold_ramp_enabled`], `button`, `display`, `system`, `network`, `mqtt`, `syslog`). |
 | `POST \| PUT /api/config/<ns>` | Validate and persist updates to versioned JSON in `/userdata/cfg/` (e.g. `network.json` triggers `/oem/apply_network.sh` live). |
 | `POST /api/config/<ns>/reset` | Restore factory defaults for the namespace's JSON file. |
 | `GET /api/wifi/status` | Current Wi-Fi link status (`connected`, `ssid`, `bssid`, `rssi`, `quality_pct`, `speed_mbps`, `freq`, `ip`, `mac`, `wpa_state`). |

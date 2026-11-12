@@ -28,6 +28,14 @@ func TestDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("unexpected dimmer defaults: %v", dim)
 	}
 
+	coord, err := d.GetNamespace("coordinator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if coord["listen_button"] != "true" || coord["hold_ramp_enabled"] != "true" {
+		t.Fatalf("unexpected coordinator defaults: %v", coord)
+	}
+
 	// Valid config update persists immediately and emits NamespaceChanged.
 	if err := d.Set("dimmer", map[string]string{"mode": "dimmer", "curve": "scurve", "min_on": "15"}); err != nil {
 		t.Fatal(err)
@@ -57,6 +65,8 @@ func TestDefaultsAndValidation(t *testing.T) {
 		{"network", map[string]string{"hostname": "bad host!"}},
 		{"network", map[string]string{"dhcp": "false", "ip_address": "999.999.999.999"}},
 		{"network", map[string]string{"dhcp": "false", "ip_address": "192.168.1.50", "netmask": "invalid"}},
+		{"coordinator", map[string]string{"listen_button": "invalid"}},
+		{"coordinator", map[string]string{"hold_ramp_enabled": "notabool"}},
 	}
 	for _, tc := range bad {
 		if err := d.Set(tc.ns, tc.m); err == nil {

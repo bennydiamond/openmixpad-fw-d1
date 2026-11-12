@@ -50,6 +50,7 @@ type Daemon struct {
 	conn               *dbus.Conn
 	props              map[string]dbus.Variant
 	listen             bool
+	holdRamp           bool
 	rampDir            string
 	holding            bool
 	holdUntil          time.Time
@@ -75,6 +76,7 @@ func New(confPath string, logger *log.Logger, onChange func()) *Daemon {
 		onChange: onChange,
 		props:    defaultDimmerProperties(),
 		listen:   true,
+		holdRamp: true,
 		rampDir:  "up",
 	}
 	d.loadConfig()
@@ -110,11 +112,12 @@ func defaultDimmerProperties() map[string]dbus.Variant {
 func (d *Daemon) Snapshot() map[string]dbus.Variant {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	m := make(map[string]dbus.Variant, len(d.props)+4)
+	m := make(map[string]dbus.Variant, len(d.props)+5)
 	for k, v := range d.props {
 		m[k] = v
 	}
 	m["ListenButton"] = dbus.MakeVariant(d.listen)
+	m["HoldRampEnabled"] = dbus.MakeVariant(d.holdRamp)
 	m["RampDirection"] = dbus.MakeVariant(d.rampDir)
 	m["DimmerAvailable"] = dbus.MakeVariant(d.dimmerUp)
 	m["ButtonAvailable"] = dbus.MakeVariant(d.buttonUp)
@@ -301,6 +304,8 @@ func (d *Daemon) Configure(settings map[string]dbus.Variant) error {
 	apply := make(map[string]dbus.Variant, len(settings))
 	var updateListen bool
 	var listenEnabled bool
+	var updateHoldRamp bool
+	var holdRampEnabled bool
 	for k, v := range settings {
 		if k == "ListenButton" {
 			var ok bool
@@ -309,6 +314,15 @@ func (d *Daemon) Configure(settings map[string]dbus.Variant) error {
 				return &OpError{Kind: "InvalidArgument", Msg: "ListenButton must be boolean"}
 			}
 			updateListen = true
+			continue
+		}
+		if k == "HoldRampEnabled" {
+			var ok bool
+			holdRampEnabled, ok = v.Value().(bool)
+			if !ok {
+				return &OpError{Kind: "InvalidArgument", Msg: "HoldRampEnabled must be boolean"}
+			}
+			updateHoldRamp = true
 			continue
 		}
 		apply[k] = v
@@ -327,13 +341,25 @@ func (d *Daemon) Configure(settings map[string]dbus.Variant) error {
 		}
 	}
 
-	if updateListen {
-		if err := d.saveConfig(listenEnabled); err != nil {
+	if updateListen || updateHoldRamp {
+		d.mu.RLock()
+		targetListen := d.listen
+		if updateListen {
+			targetListen = listenEnabled
+		}
+		targetHoldRamp := d.holdRamp
+		if updateHoldRamp {
+			targetHoldRamp = holdRampEnabled
+		}
+		d.mu.RUnlock()
+
+		if err := d.saveConfig(targetListen, targetHoldRamp); err != nil {
 			return fmt.Errorf("save coordinator config: %w", err)
 		}
 		d.mu.Lock()
-		d.listen = listenEnabled
-		if !listenEnabled {
+		d.listen = targetListen
+		d.holdRamp = targetHoldRamp
+		if !targetListen || !targetHoldRamp {
 			d.clearHoldLocked()
 		}
 		d.mu.Unlock()
@@ -383,6 +409,10 @@ func (d *Daemon) HandleButtonAction(c *dbus.Conn, gesture string, durationMs uin
 		d.clearHoldLocked()
 		method, args = "SetBrightness", []any{uint32(100)}
 	case "hold_start":
+		if !d.holdRamp {
+			d.mu.Unlock()
+			return
+		}
 		d.holding = true
 		d.holdUntil = time.Now().Add(maxHoldDuration)
 		d.atMinSince = time.Time{}
@@ -419,6 +449,10 @@ func (d *Daemon) HandleButtonAction(c *dbus.Conn, gesture string, durationMs uin
 		d.onChange()
 		return
 	case "hold_tick":
+		if !d.holdRamp {
+			d.mu.Unlock()
+			return
+		}
 		d.holding = true
 		d.holdUntil = time.Now().Add(maxHoldDuration)
 		if direction == "down" {
@@ -483,6 +517,10 @@ func (d *Daemon) HandleButtonAction(c *dbus.Conn, gesture string, durationMs uin
 		}
 	case "hold_release":
 		d.clearHoldLocked()
+		if !d.holdRamp {
+			d.mu.Unlock()
+			return
+		}
 		if !on || brightness <= 10 {
 			direction = "up"
 		} else if brightness >= 90 {
@@ -539,8 +577,16 @@ func (d *Daemon) loadConfig() {
 		d.logger.Printf("load coordinator config %s: %v", d.confPath, err)
 		return
 	}
+	hasKeys := false
 	if value, ok := m["listen_button"]; ok {
 		d.listen = value != "false" && value != "0"
+		hasKeys = true
+	}
+	if value, ok := m["hold_ramp_enabled"]; ok {
+		d.holdRamp = value != "false" && value != "0"
+		hasKeys = true
+	}
+	if hasKeys {
 		return
 	}
 	legacyPath := filepath.Join(filepath.Dir(d.confPath), "dimmer.json")
@@ -551,34 +597,46 @@ func (d *Daemon) loadConfig() {
 	}
 	if value, ok := legacy["listen_button"]; ok {
 		d.listen = value != "false" && value != "0"
-		if err := d.saveConfig(d.listen); err != nil {
+		if err := d.saveConfig(d.listen, d.holdRamp); err != nil {
 			d.logger.Printf("migrate button policy to %s: %v", d.confPath, err)
 		}
 	}
 }
 
-func (d *Daemon) saveConfig(enabled bool) error {
+func (d *Daemon) saveConfig(listenEnabled, holdRampEnabled bool) error {
 	if d.confPath == "" {
 		return nil
 	}
-	_, err := persistconf.Save(d.confPath, "mixpad_configd", "coordinator", []string{"listen_button"}, map[string]string{
-		"listen_button": strconv.FormatBool(enabled),
+	_, err := persistconf.Save(d.confPath, "mixpad_configd", "coordinator", []string{"listen_button", "hold_ramp_enabled"}, map[string]string{
+		"listen_button":     strconv.FormatBool(listenEnabled),
+		"hold_ramp_enabled": strconv.FormatBool(holdRampEnabled),
 	})
 	return err
 }
 
 // ApplyNamespace applies configuration pushed or pulled from org.mixpad.Config.
 func (d *Daemon) ApplyNamespace(m map[string]string, fromSync bool) {
-	v, ok := m["listen_button"]
-	if !ok {
-		return
-	}
-	enabled := v != "false" && v != "0"
 	d.mu.Lock()
-	changed := d.listen != enabled
-	d.listen = enabled
-	if !enabled {
-		d.clearHoldLocked()
+	changed := false
+	if v, ok := m["listen_button"]; ok {
+		enabled := v != "false" && v != "0"
+		if d.listen != enabled {
+			d.listen = enabled
+			changed = true
+			if !enabled {
+				d.clearHoldLocked()
+			}
+		}
+	}
+	if v, ok := m["hold_ramp_enabled"]; ok {
+		enabled := v != "false" && v != "0"
+		if d.holdRamp != enabled {
+			d.holdRamp = enabled
+			changed = true
+			if !enabled {
+				d.clearHoldLocked()
+			}
+		}
 	}
 	d.mu.Unlock()
 	if changed {

@@ -27,8 +27,8 @@ This guide provides an end-to-end, streamlined playbook to take a factory-stock 
      - **5-Minute Idle Auto-Revert**: Automatically exits recovery mode and retries station Wi-Fi if no client connects within 300 seconds.
    - **30-Second Continuous Hold** $\rightarrow$ Clean hardware reboot (`reboot -f`), cleanly recovering back to home station Wi-Fi and static lease IP.
    - Key-repeat events (`value 2`) automatically filtered out to prevent false triggers.
-4. **Screen Orchestrator (`mixpad_drm_view`)**:
-   - Exclusively manages the 170×320 DRM display (`/dev/dri/card0`, 704-byte row stride) across Priority 0 (Home Assistant Standby), Priority 1 (15s Dimmer UI), and Priority 10 (Recovery Mode), sandboxed in `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU, 64 MB memory cap).
+4. **Display UI (`mixpad_gui`) & Recovery Fallback (`mixpad_drm_view`)**:
+   - In normal operation, the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) renders directly to `/dev/dri/card0` (170×320 via GBM + Mali EGL) and receives D-Bus/IPC state through `mixpad_uid`. During emergency Wi-Fi failover, `wifi_failover.sh` stops `mixpad_gui` and uses `mixpad_drm_view show` to display `/userdata/recovery_screen.raw`.
 5. **CPU, Thermal & Memory Footprint**:
    - Keeps all four CPU cores online (`0-3`) so the touch UI can hold 60 fps; thermal protection is the kernel `power_allocator` zone (passive trips at 70 °C / 85 °C). Stock firmware and earlier revisions of this stack offlined cores 2 & 3; the 4-core setup is bench-validated only (~52 °C after UI load), see the warning in [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md) §1 item 4.
    - Locks CPU governor to `interactive` (idles at 408 MHz).
@@ -46,7 +46,7 @@ This guide provides an end-to-end, streamlined playbook to take a factory-stock 
 | **Wi-Fi / BT** | Realtek RTL8723DS (`wlan0`, `p2p0`) | Wi-Fi Station & SoftAP |
 | **Dimmer MCU** | Prolific PL7211 on `/dev/ttyS5` (115200 8N1) | Triac / Leading-Edge AC Dimmer |
 | **Physical Button** | `/dev/input/event3` (`gpio_keys`) | Event `code 60` (`KEY_F2`) |
-| **Mic Privacy / RED LED** | GPIO 118 (`/sys/kernel/debug/gpio`) | Read-only hardware status line (High = Mic cut / RED LED on; Low = Mic active / LED off) |
+| **Mic Privacy / RED LED** | GPIO 118 (`/sys/kernel/debug/gpio`) | Read-only hardware status line (High = Mic cut / RED LED on; Low = Mic active / LED off); exposed via `/api/sensors` and `/api/button` as `mic_hardware_muted`. |
 | **Dimmer Reset** | GPIO 104 (`/sys/class/gpio/gpio104`) | Hardware reset line for PL7211 MCU |
 | **Debug Console** | `/dev/ttyS2` (1500000 baud 8N1) | Hardware UART test pads on PCB |
 | **OEM Storage** | `/dev/rkflash0p9` mounted at `/oem` (ext4) | Persistent userland scripts |
@@ -316,7 +316,7 @@ This section serves as the specification for automated provisioning scripts, det
 | **`/oem/dropbear/*`** & **`/oem/ssh_keys/authorized_keys`** | Generated / copied from host | Persistent RSA/ECDSA SSH host keys and admin workstation ECDSA public key. |
 | **`/oem/proc_limits.sh`** | [`services/proc_limits.sh`](file:///home/bennyboy/dev/mixpad_rea/services/proc_limits.sh) | Mounts `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU cap, used only for helpers started via `proc_limits.sh run`; the Flutter UI `mixpad_gui` is explicitly kept out of it) and enforces the 5-tier `nice` & `oom_score_adj` hierarchy. |
 | **`/oem/system_init.sh`** | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 2 `mixpad_configd`, Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |
-| **`/oem/user_services.sh`** | [`services/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh) | Launches `mixpad_dimmer_coordinator` before `mixpad_buttond`, plus user-facing UI (`/userdata/mixpad_drm_view daemon`). |
+| **`/oem/user_services.sh`** | [`services/user_services.sh`](file:///home/bennyboy/dev/mixpad_rea/services/user_services.sh) | Launches `mixpad_dimmer_coordinator` before `mixpad_buttond`, plus `mixpad_uid`, `mixpad_energyd`, `mixpad_webd`, and the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`). |
 | **`/oem/btn_listener.sh`** | [`services/btn_listener.sh`](file:///home/bennyboy/dev/mixpad_rea/services/btn_listener.sh) | Non-exclusive `evtest` reader on `/dev/input/event3` (`KEY_F2`, `code 60`) invoking `/etc/power-key.sh`. |
 | **`/oem/wifi_failover.sh`** | [`services/wifi_failover.sh`](file:///home/bennyboy/dev/mixpad_rea/services/wifi_failover.sh) | Continuous station monitor, SSID scan cache manager, and SoftAP (`MixPad-D1-Recovery` @ `10.201.126.1`) + Captive Portal + BLE Improv coordinator with 5-minute idle auto-revert. |
 | **`/oem/mixpad_configd`** | [`src/go/mixpad/cmd/mixpad_configd/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_configd) | Central configuration manager (`org.mixpad.Config` on D-Bus): owns versioned JSON namespace files in `/userdata/cfg/`, with owner/schema metadata, `.bak` fallback, self-healing on `Load()`, and live hostname / `rsyslog` (`S01logging`) management. |
@@ -325,7 +325,7 @@ This section serves as the specification for automated provisioning scripts, det
 | **`/oem/mixpad_buttond`** | [`src/go/mixpad/cmd/mixpad_buttond/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_buttond) | Stateless userland gesture classifier (`org.mixpad.Button` on D-Bus): publishes click/hold gestures only; coordinator decides what they mean. |
 | **`/oem/mixpad_dimmer`** | [`src/go/mixpad/cmd/mixpad_dimmer/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_dimmer) | Unified CLI tool controlling the dimmer via D-Bus or direct UART (`--direct`). |
 | **`/userdata/cfg/*.json`** & **`*.json.bak`** | Managed by `mixpad_configd` | Versioned persistent settings (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`); config access is serialized using stable `.lock` sidecars. |
-| **`/userdata/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](file:///home/bennyboy/dev/mixpad_rea/src/drivers/mixpad_drm_view) | Priority-based DRM dumb-buffer Screen Orchestrator daemon (`/dev/dri/card0`, 704B stride). |
+| **`/userdata/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](file:///home/bennyboy/dev/mixpad_rea/src/drivers/mixpad_drm_view) | DRM dumb-buffer raw frame renderer (`/dev/dri/card0`, 704B stride) used by `wifi_failover.sh` in `show` mode to display `recovery_screen.raw`. |
 | **`/userdata/mixpad_portal`** | [`src/daemons/mixpad_portal/`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
 | **`/userdata/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
 | **`/userdata/home_assistant_screen.raw`** & **`/userdata/recovery_screen.raw`** | [`assets/screens/`](file:///home/bennyboy/dev/mixpad_rea/assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). |

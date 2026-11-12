@@ -8,7 +8,7 @@ This document specifies the distributed Inter-Process Communication (IPC) archit
 
 ### 1.1 Architectural Goals
 The MixPad D1 software stack is designed as a **distributed, loosely coupled multi-daemon system** where each daemon has a single responsibility, owns its hardware or domain state, and reports all state changes on a shared system bus:
-- **Hardware Daemons**: `mixpad_dimmerd` (PL7211 phase-cut dimmer & power telemetry), `mixpad_buttond` (physical button gesture classifier), `mixpad_drm_view` (screen orchestrator), sensor/audio daemons.
+- **Hardware Daemons**: `mixpad_dimmerd` (PL7211 phase-cut dimmer & power telemetry), `mixpad_buttond` (physical button gesture classifier), `mixpad_uid` (UI coordinator), `mixpad_energyd` / sensor daemons.
 - **Dimmer Coordinator**: `mixpad_dimmer_coordinator` consumes button actions, applies shared control policy, forwards commands to dimmerd, and exposes a combined state/control API for consumers.
 - **Consumer & Bridge Daemons**: MQTT / Home Assistant bridge, local HTTP/WebSocket API server, on-screen GUI application, and CLI administration tools.
 
@@ -441,6 +441,7 @@ sequenceDiagram
 | Scenario | Behavior |
 | :--- | :--- |
 | `mixpad_dimmerd` crashes or restarts | Light output is preserved: the PL7211 keeps its last latched step and relay state. On restart the daemon **adopts** the running chip (no `GPIO 104` pulse) when `0x3802 == 0x80` and `0x2FFC` matches, then broadcasts `StateChanged`. Consumers see `NameOwnerChanged` and re-sync. |
+| Warm SoC reboot while light is ON | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh#L35-L40) exports `GPIO 104` with atomic `echo high > /sys/class/gpio/gpio104/direction` instead of `out` followed by `1` (which briefly drove reset LOW on export). The PL7211 keeps its RAM microcode and output level undisturbed during boot until `mixpad_dimmerd` adopts it. |
 | PL7211 brownout (MCU reset, SoC still up) | Detected by the 2 s poll (`0x3802 != 0x80`) → DSP re-upload → last state restored → `HardwareFault`/`StateChanged` emitted. |
 | UART stops responding (3 consecutive poll timeouts) | `DspRunning = false`, `AlarmStatus = "comm_lost"`, then automatic `ResetChip()` with exponential back-off (2 s → 60 s max). |
 | `dbus-daemon` restarts | All three daemons reconnect with back-off and re-claim their names; the coordinator re-subscribes, checks name owners, and fetches dimmer state. |
@@ -575,23 +576,40 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
 
 <node name="/org/mixpad/Config">
   <interface name="org.mixpad.Config">
-    <property name="ConfigDir"  type="s" access="read"/>
     <property name="Namespaces" type="s" access="read"/>
     <method name="GetNamespace">
-      <arg name="namespace" type="s" direction="in"/><arg name="settings" type="a{ss}" direction="out"/>
+      <arg name="namespace" type="s" direction="in"/>
+      <arg name="values" type="a{ss}" direction="out"/>
     </method>
-    <method name="Get">
-      <arg name="namespace" type="s" direction="in"/><arg name="key" type="s" direction="in"/>
-      <arg name="value" type="s" direction="out"/>
+    <method name="GetAllNamespaces">
+      <arg name="all" type="a{sa{ss}}" direction="out"/>
     </method>
     <method name="Set">
-      <arg name="namespace" type="s" direction="in"/><arg name="settings" type="a{ss}" direction="in"/>
+      <arg name="namespace" type="s" direction="in"/>
+      <arg name="values" type="a{ss}" direction="in"/>
       <arg name="ok" type="b" direction="out"/>
     </method>
-    <method name="GetAllNamespaces"><arg name="state" type="a{sv}" direction="out"/></method>
-    <method name="Reload"><arg name="ok" type="b" direction="out"/></method>
+    <method name="ResetNamespace">
+      <arg name="namespace" type="s" direction="in"/>
+      <arg name="ok" type="b" direction="out"/>
+    </method>
     <method name="EmitState"><arg name="ok" type="b" direction="out"/></method>
-    <signal name="NamespaceChanged"><arg name="namespace" type="s"/><arg name="settings" type="a{ss}"/></signal>
+    <method name="Flush"><arg name="ok" type="b" direction="out"/></method>
+    <method name="WakeDisplay"><arg name="ok" type="b" direction="out"/></method>
+    <method name="GetDisplayPowerState">
+      <arg name="asleep" type="b" direction="out"/>
+      <arg name="brightness_pct" type="u" direction="out"/>
+      <arg name="night_active" type="b" direction="out"/>
+    </method>
+    <signal name="NamespaceChanged">
+      <arg name="namespace" type="s"/>
+      <arg name="values" type="a{ss}"/>
+    </signal>
+    <signal name="DisplayPowerChanged">
+      <arg name="asleep" type="b"/>
+      <arg name="brightness_pct" type="u"/>
+      <arg name="night_active" type="b"/>
+    </signal>
     <signal name="StateChanged"><arg name="state" type="a{sv}"/></signal>
   </interface>
 </node>
@@ -617,9 +635,20 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 
 ---
 
-## 11. Central Configuration & Syslog Management (`mixpad_configd`)
+## 11. Central Configuration, Night Mode & Syslog Management (`mixpad_configd`)
 
-`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. Go persistence paths take an exclusive `flock()` on the stable sidecar `<file>.lock` with a 500 ms acquisition limit; the kernel releases locks when processes exit. The same sidecar protocol protects Wi-Fi credential writes and the energy store. Wi-Fi provisioning requests network updates through configd while it is available and otherwise uses the network lock for atomic fallback writes. Read-only consumers rely on atomic replacement and read a single snapshot.
+`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `system.json`, `network.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. Go persistence paths take an exclusive `flock()` on the stable sidecar `<file>.lock` with a 500 ms acquisition limit; the kernel releases locks when processes exit. The same sidecar protocol protects Wi-Fi credential writes and the energy store. Wi-Fi provisioning requests network updates through configd while it is available and otherwise uses the network lock for atomic fallback writes. Read-only consumers rely on atomic replacement and read a single snapshot.
+
+### `display` & `system` Namespaces (Night Mode & Clock)
+- **`display.json`** (scheduled Night Mode evaluated every 500 ms against `system.timezone` local time in [`system.go`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/configd/system.go)):
+  - `brightness` (`"80"`, `0..100`), `auto_brightness` (`"true"`), `night_mode_enabled` (`"false"`), `night_start` (`"22:00"`), `night_end` (`"07:00"`).
+  - `night_brightness` (`"20"`, `1..100`): LCD brightness percentage used continuously during the night window when `night_screen_off` is `"false"`, or used on wake when `night_screen_off` is `"true"`.
+  - `night_screen_off` (`"false"` default): when `"true"`, turns the LCD completely dark (`brightness=0`, `bl_power=4`, `asleep=true`) after idle timeout during night hours; when `"false"`, stays lit at `night_brightness`.
+  - `night_sleep_timeout_sec` (`"10"` default, `1..3600`): seconds of inactivity before a woken night screen goes dark again. Touch events on `/dev/input/event1` (`BTN_TOUCH` / `EV_ABS`) wake the display and extend the timer during drags/interaction (`TouchDisplayActivity`).
+  - `night_wake_on_button` (`"true"` default): controls whether `org.mixpad.Button.Action` wakes the darkened night screen. When `"false"`, pressing the physical button still toggles/dims the light without waking the screen.
+  - Emits `DisplayPowerChanged(asleep, brightness_pct, night_active)`, consumed by `mixpad_uid` (which pushes `{"cmd":"display_state",...}` to Flutter so the UI paints `#000000` and absorbs the first wake tap via `wake_display`).
+- **`system.json`**:
+  - `timezone` (IANA zone from `/usr/share/zoneinfo`, applied to `/etc/localtime` with brief `/overlay` rw/ro remount when needed), `ntp_enabled` (`"true"`), `ntp_servers` (default BusyBox/ntpd pool string).
 
 ### `syslog` and `network` System Namespaces
 - **`network.json`**:

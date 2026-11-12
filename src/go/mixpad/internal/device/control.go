@@ -89,6 +89,21 @@ func (m *Manager) SetDimmer(ctrl DimmerControl) (map[string]any, error) {
 		targetPct = &p
 	}
 
+	currentDim := m.fetchDimmerMap()
+	curMode, _ := currentDim["Mode"].(string)
+	if ctrl.Mode != "" {
+		curMode = ctrl.Mode
+	}
+	if strings.EqualFold(curMode, "switch") && targetPct != nil {
+		if *targetPct > 0 {
+			v := uint32(100)
+			targetPct = &v
+		} else {
+			v := uint32(0)
+			targetPct = &v
+		}
+	}
+
 	if targetPct != nil {
 		call := obj.Call(coordinator.Iface+".SetBrightness", 0, *targetPct)
 		if call.Err != nil {
@@ -123,6 +138,15 @@ func (m *Manager) ExecuteDimmerAction(action string, val *uint32, delta *int32, 
 		target := uint32(0)
 		if val != nil {
 			target = *val
+		}
+		currentDim := m.fetchDimmerMap()
+		curMode, _ := currentDim["Mode"].(string)
+		if strings.EqualFold(curMode, "switch") {
+			if target > 0 {
+				target = 100
+			} else {
+				target = 0
+			}
 		}
 		call = obj.Call(coordinator.Iface+".SetBrightness", 0, target)
 	case "step", "step_brightness":

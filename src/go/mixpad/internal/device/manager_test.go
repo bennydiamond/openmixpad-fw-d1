@@ -94,6 +94,27 @@ func TestTelemetryNormalization(t *testing.T) {
 	if formattedDim["brightness_255"] != 191 {
 		t.Fatalf("expected 191, got %v", formattedDim["brightness_255"])
 	}
+
+	// 4. Test formatDimmerEntity in switch mode (ON -> 100%, OFF -> 0%)
+	switchOn := map[string]any{
+		"State":      true,
+		"Brightness": uint32(50),
+		"Mode":       "switch",
+	}
+	formattedSwitchOn := formatDimmerEntity(switchOn)
+	if formattedSwitchOn["brightness"] != 100 || formattedSwitchOn["brightness_255"] != 255 {
+		t.Fatalf("expected 100/255 in switch mode when ON, got %v/%v", formattedSwitchOn["brightness"], formattedSwitchOn["brightness_255"])
+	}
+
+	switchOff := map[string]any{
+		"State":      false,
+		"Brightness": uint32(50),
+		"Mode":       "switch",
+	}
+	formattedSwitchOff := formatDimmerEntity(switchOff)
+	if formattedSwitchOff["brightness"] != 0 || formattedSwitchOff["brightness_255"] != 0 {
+		t.Fatalf("expected 0/0 in switch mode when OFF, got %v/%v", formattedSwitchOff["brightness"], formattedSwitchOff["brightness_255"])
+	}
 }
 
 func TestPubSubBroadcasting(t *testing.T) {

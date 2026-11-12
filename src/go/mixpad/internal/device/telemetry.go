@@ -659,11 +659,26 @@ func formatDimmerEntity(dim map[string]any) map[string]any {
 	if powered {
 		stateStr = "ON"
 	}
+	mode, _ := dim["Mode"].(string)
+	if mode == "" {
+		mode, _ = dim["mode"].(string)
+	}
+	if strings.EqualFold(mode, "switch") {
+		if powered {
+			brPct = 100
+			br255 = 255
+			out["Brightness"] = uint32(100)
+		} else {
+			brPct = 0
+			br255 = 0
+			out["Brightness"] = uint32(0)
+		}
+	}
 	out["state"] = stateStr
 	out["powered"] = powered
 	out["brightness"] = int(brPct)
 	out["brightness_255"] = br255
-	if mode, ok := dim["Mode"].(string); ok {
+	if mode != "" {
 		out["mode"] = mode
 	}
 	if curve, ok := dim["Curve"].(string); ok {

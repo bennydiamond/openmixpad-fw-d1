@@ -644,6 +644,13 @@ func parseConfigMap(m map[string]string) confData {
 	c.MinOn = atou32(m["min_on"], 1, 100, c.MinOn)
 	c.On = m["state"] == "on"
 	c.Brightness = atou32(m["brightness"], 1, 100, 100)
+	if c.Mode == "switch" {
+		if c.On {
+			c.Brightness = 100
+		} else {
+			c.Brightness = 0
+		}
+	}
 	return c
 }
 
@@ -655,6 +662,13 @@ func (d *Daemon) ApplyNamespace(m map[string]string, fromSync bool) {
 		outChanged := cur.Mode != c.Mode || cur.Curve != c.Curve || cur.MinStep != c.MinStep || cur.MaxStep != c.MaxStep
 		d.mutate(func(s *state) {
 			s.Settings = c.Settings
+			if s.Settings.Mode == "switch" {
+				if s.On {
+					s.Brightness = 100
+				} else {
+					s.Brightness = 0
+				}
+			}
 		})
 		if outChanged && cur.On {
 			_ = d.applyFaded(c.FadeOnMs)

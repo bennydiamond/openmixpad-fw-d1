@@ -151,9 +151,9 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 
 | Property Name | D-Bus Type | Access | Default | Description |
 | :--- | :---: | :---: | :---: | :--- |
-| **`Mode`** | `s` | R/W | `"switch"` | Operating mode: `"switch"` (binary relay + full conduction step `1024`) or `"dimmer"` (continuous phase-cut dimming). |
+| **`Mode`** | `s` | R/W | `"switch"` | Operating mode: `"switch"` (binary relay + full conduction step `1024`, brightness constrained to `0%` or `100%`) or `"dimmer"` (continuous phase-cut dimming). |
 | **`State`** | `b` | R/W | `false` | Current light output state (`true` = ON, `false` = OFF). |
-| **`Brightness`** | `u` | R/W | `100` | Target brightness percentage (`1..100`). Retained while `State == false` so turning ON restores previous brightness. |
+| **`Brightness`** | `u` | R/W | `100` | Target brightness percentage (`1..100` in dimmer mode; strictly `0` or `100` in switch mode). In dimmer mode, retained while `State == false` so turning ON restores previous brightness. |
 | **`MinBrightnessStep`** | `u` | R/W | `150` | Minimum PL7211 conduction step (`1..1024`, where `1024` = 100%) mapped to `Brightness = 1%`. Prevents LED low-end flicker/dropout. |
 | **`MaxBrightnessStep`** | `u` | R/W | `1024` | Maximum PL7211 conduction step (`1..1024`) mapped to `Brightness = 100%`. High-end trim ceiling. |
 | **`Curve`** | `s` | R/W | `"logarithmic"` | Active dimming transfer curve: `"led_cutin"` (`0`), `"logarithmic"` (`1`), `"linear"` (`2`), `"incandescent"` (`3`), `"high_thresh"` (`4`), or `"scurve"` (`5`). |
@@ -234,12 +234,12 @@ Button policy (persisted in `/userdata/cfg/dimmer_coordinator.json` via `org.mix
 | :--- | :--- |
 | `single_click` | `Toggle()` (when turning ON from OFF, restores previous brightness) |
 | `double_click` | `SetBrightness(100)` |
-| `hold_start` | If `hold_ramp_enabled=false`, ignored completely. Otherwise, claims exclusive button hold ownership; if light is OFF, overrides previous brightness by calling `SetBrightness(1)` immediately, sets direction up, and starts a `500 ms` energize pause at 1%; else if brightness ≤10%, sets direction up; else if brightness ≥90%, sets direction down; otherwise retains direction |
-| `hold_tick` | If `hold_ramp_enabled=false`, ignored completely. Otherwise, waits out the `500 ms` energize pause when starting from OFF, then calls `StepBrightness(±5)` in the current direction (never reverses direction mid-hold when crossing 90%/10% or reaching 100%/1%); if ramping down and held at 1% for 1.5 s, calls `TurnOff()` |
-| `hold_release` | If `hold_ramp_enabled=false`, clears hold state without altering direction. Otherwise, releases button hold ownership; if OFF or ≤10% set direction up, else if ≥90% set direction down, otherwise flip direction for the next hold |
+| `hold_start` | If `hold_ramp_enabled=false` or `Mode=="switch"`, ignored completely. Otherwise, claims exclusive button hold ownership; if light is OFF, overrides previous brightness by calling `SetBrightness(1)` immediately, sets direction up, and starts a `500 ms` energize pause at 1%; else if brightness ≤10%, sets direction up; else if brightness ≥90%, sets direction down; otherwise retains direction |
+| `hold_tick` | If `hold_ramp_enabled=false` or `Mode=="switch"`, ignored completely. Otherwise, waits out the `500 ms` energize pause when starting from OFF, then calls `StepBrightness(±5)` in the current direction (never reverses direction mid-hold when crossing 90%/10% or reaching 100%/1%); if ramping down and held at 1% for 1.5 s, calls `TurnOff()` |
+| `hold_release` | If `hold_ramp_enabled=false` or `Mode=="switch"`, clears hold state without altering direction. Otherwise, releases button hold ownership; if OFF or ≤10% set direction up, else if ≥90% set direction down, otherwise flip direction for the next hold |
 
 > [!TIP]
-> **Hardware Mic Mute Independence**: The physical front button (`KEY_F2`) is wired on the PCB to an autonomous RC timing circuit that toggles the hardware microphone cut latch and Red LED after ~5 seconds of continuous hold. When `hold_ramp_enabled` is set to `false`, users can hold the button for 5 seconds to toggle microphone privacy without altering light state or brightness level.
+> **Hardware Mic Mute Independence**: The physical front button (`KEY_F2`) is wired on the PCB to an autonomous RC timing circuit that toggles the hardware microphone cut latch and Red LED after ~5 seconds of continuous hold. When `hold_ramp_enabled` is set to `false` or when configured in `switch` mode, users can hold the button for 5 seconds to toggle microphone privacy without altering light state or brightness level.
 
 While a physical button hold is active (`hold_start` through `hold_release`), the physical button has strict precedence: external control calls (`TurnOn`, `TurnOff`, `Toggle`, `SetBrightness`, `StepBrightness`, `Configure`, etc.) are **immediately rejected** with `org.mixpad.Error.Busy` rather than queued, preventing stale MQTT/UI commands from executing when the user releases the button. `ListenButton=false` suppresses coordinator actions while buttond continues publishing gestures. Consumers should call this coordinator API rather than issue separate dimmerd calls so all control sources share the same interface.
 

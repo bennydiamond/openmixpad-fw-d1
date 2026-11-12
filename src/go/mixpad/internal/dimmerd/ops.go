@@ -35,7 +35,13 @@ func (d *Daemon) exec(fn func() error) error {
 func (d *Daemon) opSetOn(on bool) error {
 	s := d.snapshot()
 	b := s.Brightness
-	if on && !s.On {
+	if s.Mode == "switch" {
+		if on {
+			b = 100
+		} else {
+			b = 0
+		}
+	} else if on && !s.On {
 		if s.DefaultOnEnabled && s.DefaultOn > 0 {
 			b = s.DefaultOn
 		} else if b < s.MinOn {
@@ -70,6 +76,9 @@ func (d *Daemon) opSetBrightness(b uint32) error {
 		return invalid("brightness %d out of range 0..100", b)
 	}
 	s := d.snapshot()
+	if s.Mode == "switch" {
+		b = 100
+	}
 	fromB := uint32(0)
 	if s.On {
 		fromB = s.Brightness
@@ -87,6 +96,24 @@ func (d *Daemon) opSetBrightness(b uint32) error {
 
 func (d *Daemon) opStep(delta int32) (uint32, error) {
 	s := d.snapshot()
+	if s.Mode == "switch" {
+		if delta > 0 {
+			if err := d.opSetBrightness(100); err != nil {
+				return 0, err
+			}
+			return 100, nil
+		}
+		if delta < 0 {
+			if err := d.opSetOn(false); err != nil {
+				return 0, err
+			}
+			return 0, nil
+		}
+		if s.On {
+			return 100, nil
+		}
+		return 0, nil
+	}
 	nb := int32(s.Brightness) + delta
 	if nb < 1 {
 		nb = 1
@@ -264,7 +291,14 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 	if ns.MinStep > ns.MaxStep {
 		return invalid("MinBrightnessStep (%d) must be <= MaxBrightnessStep (%d)", ns.MinStep, ns.MaxStep)
 	}
-	if on && !cur.On && !explicitBr {
+	if ns.Mode == "switch" {
+		if on {
+			br = 100
+		} else {
+			br = 0
+		}
+		rtChanged = true
+	} else if on && !cur.On && !explicitBr {
 		if ns.DefaultOn > 0 {
 			br = ns.DefaultOn
 			rtChanged = true

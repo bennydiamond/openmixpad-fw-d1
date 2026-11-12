@@ -288,6 +288,16 @@
     color: #fbbf24;
   }
 
+  .power-btn.switch-mode .power-pct {
+    display: none !important;
+  }
+
+  .power-btn.switch-mode .power-state-label {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+
   /* Slider & Presets */
   .slider-block {
     width: 100%;
@@ -1067,7 +1077,7 @@
         </button>
       </div>
 
-      <div class="slider-block">
+      <div class="slider-block" id="mainDimmerSliderBlock">
         <div class="slider-row">
           <button class="step-btn" onclick="stepBrightness(-5)" title="Step -5%">−</button>
           <input type="range" min="1" max="100" value="50" class="bright-slider" id="sliderBrightness" />
@@ -1161,7 +1171,7 @@
             <span class="label-text">Operating Mode <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Continuous phase-cut dimming or binary full-conduction relay ON/OFF switch.</span></span></span>
             <span class="hint">dimmer | switch</span>
           </label>
-          <select id="cfg_dimmer_mode" onchange="drawCurvePreview()">
+          <select id="cfg_dimmer_mode" onchange="applyDimmerModeUI(this.value); drawCurvePreview();">
             <option value="dimmer">Dimmer (Continuous Phase-Cut)</option>
             <option value="switch">Switch (Full-Sine Relay ON/OFF)</option>
           </select>
@@ -2507,23 +2517,71 @@
     return `Uptime ${m}m`;
   }
 
+  function applyDimmerModeUI(mode) {
+    const isSwitch = (mode === 'switch');
+
+    // 1. Main control pane: hide slider row and preset chips, hide percent label, restyle power button
+    const sliderBlock = document.getElementById('mainDimmerSliderBlock');
+    if (sliderBlock) sliderBlock.style.display = isSwitch ? 'none' : '';
+    const pctLabel = document.getElementById('lblBrightnessPct');
+    if (pctLabel) pctLabel.style.display = isSwitch ? 'none' : '';
+    const powerBtn = document.getElementById('btnPowerToggle');
+    if (powerBtn) powerBtn.classList.toggle('switch-mode', isSwitch);
+
+    // 2. Dimmer settings tab & button timing tab: disable dimming-related inputs
+    const dimElements = [
+      'cfg_dimmer_curve',
+      'cfg_dimmer_min_step',
+      'cfg_dimmer_max_step',
+      'cfg_dimmer_min_on',
+      'cfg_dimmer_default_on',
+      'cfg_dimmer_default_on_enabled',
+      'cfg_dimmer_fade_on_ms',
+      'cfg_dimmer_fade_out_ms',
+      'cfg_coord_hold_ramp_enabled',
+      'cfg_btn_hold_ramp_enabled'
+    ];
+
+    dimElements.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.disabled = isSwitch;
+      const container = el.closest('.field') || el.closest('.toggle-row');
+      if (container) {
+        container.style.opacity = isSwitch ? '0.45' : '1.0';
+        container.style.pointerEvents = isSwitch ? 'none' : '';
+      }
+    });
+
+    const curveBox = document.querySelector('.curve-box');
+    if (curveBox) {
+      curveBox.style.opacity = isSwitch ? '0.35' : '1.0';
+      curveBox.style.pointerEvents = isSwitch ? 'none' : '';
+    }
+  }
+
   function updateDimmerUI(d) {
     if (!d) return;
     appState.dimmer = Object.assign(appState.dimmer, d);
     const st = appState.dimmer;
     const isOn = st.State !== undefined ? Boolean(st.State) : (st.state === 'ON' || st.powered === true);
-    const bright = Number(st.Brightness ?? (st.brightness ?? 0));
-    const mode = st.Mode || st.mode || 'dimmer';
+    const mode = st.Mode || st.mode || (appState.config?.dimmer?.mode) || 'dimmer';
+    applyDimmerModeUI(mode);
+    const bright = (mode === 'switch') ? (isOn ? 100 : 0) : Number(st.Brightness ?? (st.brightness ?? 0));
     const curve = st.Curve || st.curve || 'logarithmic';
 
     const btn = document.getElementById('btnPowerToggle');
     if (btn) btn.classList.toggle('on', isOn);
     document.getElementById('lblBrightnessPct').textContent = (isOn ? bright : 0) + '%';
     document.getElementById('lblPowerState').textContent = isOn ? 'LIGHT ON' : 'LIGHT OFF';
-    document.getElementById('subModeCurve').textContent = `Mode: ${mode} • Curve: ${curve} • Min Floor: ${st.MinOnBrightness ?? 10}%`;
+    if (mode === 'switch') {
+      document.getElementById('subModeCurve').textContent = 'Mode: switch • Binary Relay ON/OFF';
+    } else {
+      document.getElementById('subModeCurve').textContent = `Mode: ${mode} • Curve: ${curve} • Min Floor: ${st.MinOnBrightness ?? 10}%`;
+    }
 
     const arcLen = 396;
-    const pct = isOn ? Math.max(0, Math.min(100, bright)) : 0;
+    const pct = isOn ? (mode === 'switch' ? 100 : Math.max(0, Math.min(100, bright))) : 0;
     document.getElementById('orbArc').style.strokeDashoffset = (arcLen - (arcLen * pct / 100)).toFixed(1);
 
     if (!sliderDragging && bright >= 1) {
@@ -2541,7 +2599,7 @@
     document.getElementById('valConductionPct').textContent = `${(step * 100 / 1024).toFixed(1)}% conduction`;
     document.getElementById('valDspVer').textContent = `DSP ${st.DspVersion || '--'}`;
     document.getElementById('valAlarmStatus').textContent = `Alarm: ${st.AlarmStatus || 'ok'}`;
-    document.getElementById('valRampDir').textContent = `Ramp: ${st.RampDirection || 'up'}`;
+    document.getElementById('valRampDir').textContent = (mode === 'switch') ? 'Ramp: n/a (switch)' : `Ramp: ${st.RampDirection || 'up'}`;
 
     const pillDSP = document.getElementById('pillDSP');
     const dspOk = !!st.DspRunning && (st.AlarmStatus === 'ok' || !st.AlarmStatus);
@@ -2606,6 +2664,7 @@
       setVal('cfg_dimmer_power_on', dm.power_on);
       setVal('cfg_dimmer_fade_on_ms', dm.fade_on_ms || dm.fade_ms || 200);
       setVal('cfg_dimmer_fade_out_ms', dm.fade_out_ms || dm.fade_ms || 200);
+      applyDimmerModeUI(dm.mode || 'dimmer');
     }
     if (cfg.coordinator) {
       const listenVal = cfg.coordinator.listen_button !== 'false';
@@ -3052,14 +3111,16 @@
     const st = appState.dimmer || {};
     const isOn = st.State !== undefined ? Boolean(st.State) : (st.state === 'ON' || st.powered === true);
     const nextState = !isOn;
+    const mode = st.Mode || st.mode || (appState.config?.dimmer?.mode) || 'dimmer';
 
     const btn = document.getElementById('btnPowerToggle');
     if (btn) btn.classList.toggle('on', nextState);
-    const bright = Number(st.Brightness || st.brightness || 25);
-    document.getElementById('lblBrightnessPct').textContent = (nextState ? bright : 0) + '%';
+    const bright = (mode === 'switch') ? (nextState ? 100 : 0) : Number(st.Brightness || st.brightness || 25);
+    const pctEl = document.getElementById('lblBrightnessPct');
+    if (pctEl) pctEl.textContent = (nextState ? bright : 0) + '%';
     document.getElementById('lblPowerState').textContent = nextState ? 'LIGHT ON' : 'LIGHT OFF';
     const arcLen = 396;
-    const pct = nextState ? Math.max(0, Math.min(100, bright)) : 0;
+    const pct = nextState ? (mode === 'switch' ? 100 : Math.max(0, Math.min(100, bright))) : 0;
     document.getElementById('orbArc').style.strokeDashoffset = (arcLen - (arcLen * pct / 100)).toFixed(1);
 
     sendDimmerAction({ action: 'toggle' });

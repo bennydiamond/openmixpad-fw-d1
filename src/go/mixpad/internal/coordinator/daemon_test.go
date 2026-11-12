@@ -192,8 +192,9 @@ func TestHoldFromOffWithHighStoredBrightnessRampsUp(t *testing.T) {
 	d := New("", nil, nil)
 	d.setAvailability(dimmerName, true)
 	d.setAvailability(buttonName, true)
-	// Light is OFF (State=false), and remembered Brightness is 95% (>= 90%).
+	// Light is OFF (State=false), and remembered Brightness is 95% (>= 90%) in dimmer mode.
 	d.setProperties(map[string]dbus.Variant{
+		"Mode":       dbus.MakeVariant("dimmer"),
 		"State":      dbus.MakeVariant(false),
 		"Brightness": dbus.MakeVariant(uint32(95)),
 	})
@@ -237,6 +238,7 @@ func TestHoldDirectionDoesNotReverseMidHoldAtBoundary(t *testing.T) {
 	d.setAvailability(dimmerName, true)
 	d.setAvailability(buttonName, true)
 	d.setProperties(map[string]dbus.Variant{
+		"Mode":       dbus.MakeVariant("dimmer"),
 		"State":      dbus.MakeVariant(true),
 		"Brightness": dbus.MakeVariant(uint32(85)),
 	})
@@ -268,6 +270,7 @@ func TestButtonHoldRejectsExternalControlWithoutQueuing(t *testing.T) {
 	d.setAvailability(dimmerName, true)
 	d.setAvailability(buttonName, true)
 	d.setProperties(map[string]dbus.Variant{
+		"Mode":       dbus.MakeVariant("dimmer"),
 		"State":      dbus.MakeVariant(true),
 		"Brightness": dbus.MakeVariant(uint32(50)),
 	})
@@ -302,6 +305,7 @@ func TestHoldDownAtOnePercentTurnsOffAfter1500Ms(t *testing.T) {
 	d.setAvailability(dimmerName, true)
 	d.setAvailability(buttonName, true)
 	d.setProperties(map[string]dbus.Variant{
+		"Mode":       dbus.MakeVariant("dimmer"),
 		"State":      dbus.MakeVariant(true),
 		"Brightness": dbus.MakeVariant(uint32(95)),
 	})
@@ -335,5 +339,32 @@ func TestHoldDownAtOnePercentTurnsOffAfter1500Ms(t *testing.T) {
 	d.HandleButtonAction(nil, "hold_release", 2600)
 	if dir := d.Snapshot()["RampDirection"].Value().(string); dir != "up" {
 		t.Fatalf("expected ramp direction up after turning off at 1%%, got %q", dir)
+	}
+}
+
+func TestSwitchModeIgnoresHoldGestures(t *testing.T) {
+	d := New("", nil, nil)
+	d.setAvailability(dimmerName, true)
+	d.setAvailability(buttonName, true)
+	d.setProperties(map[string]dbus.Variant{
+		"Mode":       dbus.MakeVariant("switch"),
+		"State":      dbus.MakeVariant(false),
+		"Brightness": dbus.MakeVariant(uint32(0)),
+	})
+
+	d.HandleButtonAction(nil, "hold_start", 400)
+	if d.isButtonHolding() {
+		t.Fatal("isButtonHolding should be false in switch mode")
+	}
+	if d.Snapshot()["State"].Value().(bool) {
+		t.Fatal("switch mode must not turn light ON during hold")
+	}
+	d.HandleButtonAction(nil, "hold_tick", 1000)
+	if d.Snapshot()["State"].Value().(bool) {
+		t.Fatal("switch mode must not turn light ON during hold_tick")
+	}
+	d.HandleButtonAction(nil, "hold_release", 1500)
+	if d.Snapshot()["State"].Value().(bool) {
+		t.Fatal("switch mode must not turn light ON on hold_release")
 	}
 }

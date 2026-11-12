@@ -398,6 +398,8 @@ func (d *Daemon) HandleButtonAction(c *dbus.Conn, gesture string, durationMs uin
 	on := variantBool(d.props["State"])
 	brightness := variantU32(d.props["Brightness"])
 	direction := d.rampDir
+	mode, _ := d.props["Mode"].Value().(string)
+	isSwitch := mode == "switch"
 
 	var method string
 	var args []any
@@ -409,7 +411,7 @@ func (d *Daemon) HandleButtonAction(c *dbus.Conn, gesture string, durationMs uin
 		d.clearHoldLocked()
 		method, args = "SetBrightness", []any{uint32(100)}
 	case "hold_start":
-		if !d.holdRamp {
+		if !d.holdRamp || isSwitch {
 			d.mu.Unlock()
 			return
 		}
@@ -449,7 +451,7 @@ func (d *Daemon) HandleButtonAction(c *dbus.Conn, gesture string, durationMs uin
 		d.onChange()
 		return
 	case "hold_tick":
-		if !d.holdRamp {
+		if !d.holdRamp || isSwitch {
 			d.mu.Unlock()
 			return
 		}
@@ -517,7 +519,7 @@ func (d *Daemon) HandleButtonAction(c *dbus.Conn, gesture string, durationMs uin
 		}
 	case "hold_release":
 		d.clearHoldLocked()
-		if !d.holdRamp {
+		if !d.holdRamp || isSwitch {
 			d.mu.Unlock()
 			return
 		}

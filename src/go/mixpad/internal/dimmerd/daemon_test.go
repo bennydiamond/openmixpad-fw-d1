@@ -76,9 +76,40 @@ func TestSwitchModeIsFullConduction(t *testing.T) {
 	if step, relay := r.hw.State(); step != 1024 || !relay {
 		t.Fatalf("switch ON should be 1024/relay, got %d/%v", step, relay)
 	}
+	if b := r.d.snapshot().Brightness; b != 100 {
+		t.Fatalf("switch ON brightness must be 100, got %d", b)
+	}
 	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(false) }))
 	if step, relay := r.hw.State(); step != 0 || relay {
 		t.Fatalf("switch OFF should be 0/open, got %d/%v", step, relay)
+	}
+	if b := r.d.snapshot().Brightness; b != 0 {
+		t.Fatalf("switch OFF brightness must be 0, got %d", b)
+	}
+
+	// Any brightness > 0 in switch mode must set brightness to 100% and step to 1024
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(40) }))
+	if b := r.d.snapshot().Brightness; b != 100 {
+		t.Fatalf("switch SetBrightness(40) must force 100, got %d", b)
+	}
+	if step, relay := r.hw.State(); step != 1024 || !relay {
+		t.Fatalf("switch SetBrightness(40) must be 1024/relay, got %d/%v", step, relay)
+	}
+
+	// SetBrightness(0) turns OFF with brightness 0
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(0) }))
+	if b := r.d.snapshot().Brightness; b != 0 || r.d.snapshot().On {
+		t.Fatalf("switch SetBrightness(0) must turn OFF with brightness 0, got %d on=%v", b, r.d.snapshot().On)
+	}
+
+	// Step delta in switch mode: delta > 0 turns ON at 100%, delta < 0 turns OFF at 0
+	nb, err := r.d.opStep(5)
+	if err != nil || nb != 100 || !r.d.snapshot().On {
+		t.Fatalf("switch step up must turn ON at 100, got %d (err %v)", nb, err)
+	}
+	nb, err = r.d.opStep(-5)
+	if err != nil || nb != 0 || r.d.snapshot().On {
+		t.Fatalf("switch step down must turn OFF at 0, got %d (err %v)", nb, err)
 	}
 }
 

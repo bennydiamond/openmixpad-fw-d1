@@ -37,11 +37,12 @@ func main() {
 	var svc *busutil.Service
 	onChange, onNsChanged := configd.BusHooks(func() *busutil.Service { return svc })
 	d := configd.New(configd.Options{
-		ConfDir:            *confDir,
-		ApplySystem:        *bus == "system",
-		Log:                logger,
-		OnChange:           onChange,
-		OnNamespaceChanged: onNsChanged,
+		ConfDir:               *confDir,
+		ApplySystem:           *bus == "system",
+		Log:                   logger,
+		OnChange:              onChange,
+		OnNamespaceChanged:    onNsChanged,
+		OnDisplayPowerChanged: configd.DisplayBusHook(func() *busutil.Service { return svc }),
 	})
 	svc = configd.NewService(d, *bus, logger)
 

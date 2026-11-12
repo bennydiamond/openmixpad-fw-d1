@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -67,6 +68,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _showNotifications = false;
   bool _confirmReboot = false;
   bool _rebooting = false;
+
+  // Display Night Mode Sleep State
+  bool _displayAsleep = false;
+  bool _absorbingWakeTap = false;
+  Timer? _wakeAbsorbTimer;
 
   // Custom Light / Room Entity Name
   String _entityName = 'Living Room';
@@ -212,6 +218,20 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         return;
       }
 
+      if (target == 'display_state' || cmd == 'display_state') {
+        final asleep = params['asleep'] == true;
+        if (_displayAsleep != asleep) {
+          setState(() {
+            _displayAsleep = asleep;
+            if (asleep) {
+              _absorbingWakeTap = false;
+              _wakeAbsorbTimer?.cancel();
+            }
+          });
+        }
+        return;
+      }
+
       setState(() {
         if (target == 'set_entity_name' || target == 'config' || cmd == 'set_entity_name') {
           final name = params['name']?.toString();
@@ -323,6 +343,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   @override
   void dispose() {
+    _wakeAbsorbTimer?.cancel();
     _pageController.dispose();
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
@@ -333,6 +354,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _onPowerToggle() {
+    if (_displayAsleep || _absorbingWakeTap) return;
     final newState = !_powerState;
     setState(() {
       _powerState = newState;
@@ -341,6 +363,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _onBrightnessChanged(double val) {
+    if (_displayAsleep || _absorbingWakeTap) return;
     _lastUserTouchTime = DateTime.now();
     _brightness = val;
     _brightnessNotifier.value = val;
@@ -354,6 +377,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _onBrightnessChangeEnd(double val) {
+    if (_displayAsleep || _absorbingWakeTap) return;
     _lastUserTouchTime = DateTime.now();
     _brightness = val;
     _brightnessNotifier.value = val;
@@ -369,8 +393,47 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) {
+          if (_displayAsleep) {
+            UiIpcService.instance.sendWakeDisplay();
+            _wakeAbsorbTimer?.cancel();
+            _wakeAbsorbTimer = Timer(const Duration(milliseconds: 1500), () {
+              if (mounted && _absorbingWakeTap) {
+                setState(() {
+                  _absorbingWakeTap = false;
+                });
+              }
+            });
+            setState(() {
+              _absorbingWakeTap = true;
+              _displayAsleep = false;
+            });
+          }
+        },
+        onPointerUp: (_) {
+          if (_absorbingWakeTap) {
+            _wakeAbsorbTimer?.cancel();
+            setState(() {
+              _absorbingWakeTap = false;
+            });
+          }
+        },
+        onPointerCancel: (_) {
+          if (_absorbingWakeTap) {
+            _wakeAbsorbTimer?.cancel();
+            setState(() {
+              _absorbingWakeTap = false;
+            });
+          }
+        },
+        child: Stack(
+          children: [
+            AbsorbPointer(
+              absorbing: _displayAsleep || _absorbingWakeTap,
+              child: Stack(
+                children: [
           // Master Horizontal PageView
           PageView.builder(
             controller: _pageController,
@@ -504,7 +567,16 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             height: 320,
             child: _buildQuickSettingsSheet(),
           ),
-        ],
+                ],
+              ),
+            ),
+            if (_displayAsleep)
+              const Positioned.fill(
+                key: Key('display_sleep_veil'),
+                child: ColoredBox(color: Color(0xFF000000)),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -139,3 +139,129 @@ func TestFlushCommitsDebouncedDimmerStateImmediately(t *testing.T) {
 		t.Fatalf("Flush did not commit dimmer state immediately: %v (err=%v)", diskAfter, err)
 	}
 }
+
+func TestNightModeScheduleAndTouchWake(t *testing.T) {
+	dir := t.TempDir()
+	curTime := time.Date(2026, 11, 11, 9, 59, 0, 0, time.UTC)
+	var applied []int
+	var powerEvents []bool
+
+	d := New(Options{
+		ConfDir: dir,
+		NowFunc: func() time.Time { return curTime },
+		WakeDuration: 30 * time.Second,
+		WriteBacklightFunc: func(pct int) {
+			applied = append(applied, pct)
+		},
+		OnDisplayPowerChanged: func(asleep bool, _ uint32, _ bool) {
+			powerEvents = append(powerEvents, asleep)
+		},
+	})
+
+	if err := d.Set("system", map[string]string{
+		"timezone":    "UTC",
+		"ntp_enabled": "true",
+		"ntp_servers": "0.pool.ntp.org 1.pool.ntp.org",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Set("display", map[string]string{
+		"brightness":              "80",
+		"night_mode_enabled":      "true",
+		"night_start":             "10:00",
+		"night_end":               "14:00",
+		"night_brightness":        "15",
+		"night_screen_off":        "false",
+		"night_sleep_timeout_sec": "10",
+		"night_wake_on_button":    "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// At 09:59 -> daytime brightness (80%)
+	d.SyncDisplayBacklight()
+	asleep, pct, nightActive := d.GetDisplayPowerState()
+	if asleep || pct != 80 || nightActive {
+		t.Fatalf("at 09:59 got asleep=%v pct=%d night=%v, want false/80/false", asleep, pct, nightActive)
+	}
+
+	// Advance to 10:00 with night_screen_off=false -> uses night_brightness (15%) all the time, stays awake
+	curTime = time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	d.SyncDisplayBacklight()
+	asleep, pct, nightActive = d.GetDisplayPowerState()
+	if asleep || pct != 15 || !nightActive {
+		t.Fatalf("at 10:00 (screen_off=false) got asleep=%v pct=%d night=%v, want false/15/true", asleep, pct, nightActive)
+	}
+
+	// Enable turning off LCD completely during night mode (with 12s custom timeout)
+	if err := d.Set("display", map[string]string{
+		"night_screen_off":        "true",
+		"night_sleep_timeout_sec": "12",
+		"night_wake_on_button":    "false",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	asleep, pct, nightActive = d.GetDisplayPowerState()
+	if !asleep || pct != 0 || !nightActive {
+		t.Fatalf("with night_screen_off=true got asleep=%v pct=%d night=%v, want true/0/true", asleep, pct, nightActive)
+	}
+
+	// Physical button must NOT wake screen when night_wake_on_button=false
+	if woken, p := d.WakeDisplay("button"); woken || p != 0 {
+		t.Fatalf("button wake should be ignored when night_wake_on_button=false, got woken=%v pct=%d", woken, p)
+	}
+	if a, p, _ := d.GetDisplayPowerState(); !a || p != 0 {
+		t.Fatalf("expected display to remain asleep after ignored button wake, got asleep=%v pct=%d", a, p)
+	}
+
+	// Touch wakes screen to night_brightness (15%) for 12s
+	woken, wakePct := d.WakeDisplay("touch")
+	if !woken || wakePct != 15 {
+		t.Fatalf("WakeDisplay(touch) returned woken=%v pct=%d, want true/15", woken, wakePct)
+	}
+
+	// Still awake at +8s; touch activity extends timeout by another 12s
+	curTime = curTime.Add(8 * time.Second)
+	d.SyncDisplayBacklight()
+	if a, p, _ := d.GetDisplayPowerState(); a || p != 15 {
+		t.Fatalf("expected display awake at +8s, got asleep=%v pct=%d", a, p)
+	}
+	d.TouchDisplayActivity()
+
+	// Still awake +10s after activity (total +18s since initial wake)
+	curTime = curTime.Add(10 * time.Second)
+	d.SyncDisplayBacklight()
+	if a, p, _ := d.GetDisplayPowerState(); a || p != 15 {
+		t.Fatalf("expected display awake +10s after activity, got asleep=%v pct=%d", a, p)
+	}
+
+	// Returns to sleep +3s later (13s after last activity > 12s)
+	curTime = curTime.Add(3 * time.Second)
+	d.SyncDisplayBacklight()
+	if a, p, n := d.GetDisplayPowerState(); !a || p != 0 || !n {
+		t.Fatalf("expected display asleep again after timeout, got asleep=%v pct=%d night=%v", a, p, n)
+	}
+
+	// Enable wake on button and confirm button wakes screen to 15%
+	if err := d.Set("display", map[string]string{"night_wake_on_button": "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if woken, p := d.WakeDisplay("button"); !woken || p != 15 {
+		t.Fatalf("expected button wake to succeed when enabled, got woken=%v pct=%d", woken, p)
+	}
+
+	// Overnight window check: 22:00..07:00
+	if !IsNightWindowActive(time.Date(2026, 11, 11, 23, 30, 0, 0, time.UTC), "22:00", "07:00") {
+		t.Fatal("23:30 should be inside 22:00..07:00")
+	}
+	if !IsNightWindowActive(time.Date(2026, 11, 12, 6, 59, 0, 0, time.UTC), "22:00", "07:00") {
+		t.Fatal("06:59 should be inside 22:00..07:00")
+	}
+	if IsNightWindowActive(time.Date(2026, 11, 12, 7, 0, 0, 0, time.UTC), "22:00", "07:00") {
+		t.Fatal("07:00 should be outside 22:00..07:00")
+	}
+
+	if len(applied) == 0 || len(powerEvents) == 0 {
+		t.Fatalf("expected backlight writes and power events, got applied=%v events=%v", applied, powerEvents)
+	}
+}

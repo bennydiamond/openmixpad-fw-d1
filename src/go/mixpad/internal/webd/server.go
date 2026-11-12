@@ -251,10 +251,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/update/upload", s.handleUpdateUpload)
 	s.mux.HandleFunc("/api/update/install", s.handleUpdateInstall)
 
-	// Wi-Fi Configuration REST endpoints
+	// Wi-Fi Configuration & System Control REST endpoints
 	s.mux.HandleFunc("/api/wifi/status", s.handleWiFiStatus)
 	s.mux.HandleFunc("/api/wifi/scan", s.handleWiFiScan)
 	s.mux.HandleFunc("/api/wifi/connect", s.handleWiFiConnect)
+	s.mux.HandleFunc("/api/system/time", s.handleSystemTime)
+	s.mux.HandleFunc("/api/system/time/sync", s.handleSystemTimeSync)
 	s.mux.HandleFunc("/api/system/reboot", s.handleSystemReboot)
 }
 
@@ -543,6 +545,52 @@ func (s *Server) handleSystemReboot(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleSystemTime(w http.ResponseWriter, r *http.Request) {
+	if s.dev == nil {
+		writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		writeJSON(w, http.StatusOK, s.dev.GetTime())
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		var ctrl device.TimeControl
+		if err := json.NewDecoder(r.Body).Decode(&ctrl); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		res, err := s.dev.SetTime(ctrl)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.broadcast("system", s.dev.GetInfo())
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "time": res})
+	default:
+		w.Header().Set("Allow", "GET, POST, OPTIONS")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleSystemTimeSync(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.dev == nil {
+		writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+		return
+	}
+	res, err := s.dev.SyncTime()
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.broadcast("system", s.dev.GetInfo())
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "time": res})
+}
+
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -587,6 +635,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 			"button":  "/api/button",
 			"screen":  "/api/screen",
 			"config":  "/api/config",
+			"time":    "/api/system/time",
 			"updates": "/api/update/status",
 			"logs":    "/api/logs",
 			"metrics": "/metrics",
@@ -765,15 +814,18 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			State            string  `json:"state"`
-			Brightness       *uint32 `json:"brightness"`
-			BrightnessPct    *uint32 `json:"brightness_pct"`
-			AutoBrightness   *bool   `json:"auto_brightness"`
-			NightModeEnabled *bool   `json:"night_mode_enabled"`
-			NightStart       string  `json:"night_start"`
-			NightEnd         string  `json:"night_end"`
-			NightBrightness  *int    `json:"night_brightness"`
-			ScreenCommand    string  `json:"screen_command"`
+			State                string  `json:"state"`
+			Brightness           *uint32 `json:"brightness"`
+			BrightnessPct        *uint32 `json:"brightness_pct"`
+			AutoBrightness       *bool   `json:"auto_brightness"`
+			NightModeEnabled     *bool   `json:"night_mode_enabled"`
+			NightStart           string  `json:"night_start"`
+			NightEnd             string  `json:"night_end"`
+			NightBrightness      *int    `json:"night_brightness"`
+			NightScreenOff       *bool   `json:"night_screen_off"`
+			NightSleepTimeoutSec *int    `json:"night_sleep_timeout_sec"`
+			NightWakeOnButton    *bool   `json:"night_wake_on_button"`
+			ScreenCommand        string  `json:"screen_command"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON payload")
@@ -781,15 +833,18 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		}
 
 		ctrl := device.DisplayControl{
-			State:            req.State,
-			Brightness:       req.Brightness,
-			BrightnessPct:    req.BrightnessPct,
-			AutoBrightness:   req.AutoBrightness,
-			NightModeEnabled: req.NightModeEnabled,
-			NightStart:       req.NightStart,
-			NightEnd:         req.NightEnd,
-			NightBrightness:  req.NightBrightness,
-			ScreenCommand:    req.ScreenCommand,
+			State:                req.State,
+			Brightness:           req.Brightness,
+			BrightnessPct:        req.BrightnessPct,
+			AutoBrightness:       req.AutoBrightness,
+			NightModeEnabled:     req.NightModeEnabled,
+			NightStart:           req.NightStart,
+			NightEnd:             req.NightEnd,
+			NightBrightness:      req.NightBrightness,
+			NightScreenOff:       req.NightScreenOff,
+			NightSleepTimeoutSec: req.NightSleepTimeoutSec,
+			NightWakeOnButton:    req.NightWakeOnButton,
+			ScreenCommand:        req.ScreenCommand,
 		}
 		res, err := s.dev.SetDisplay(ctrl)
 		if err != nil {

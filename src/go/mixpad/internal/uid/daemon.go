@@ -373,7 +373,10 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 			"cmd":  "set_entity_name",
 			"name": currName,
 		})
-		go d.sendInitialDimmerState(client)
+		go func(c *clientConn) {
+			d.sendInitialDimmerState(c)
+			d.sendInitialDisplayState(c)
+		}(client)
 
 		go d.handleClient(conn)
 	}
@@ -456,6 +459,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 					_ = d.Reboot()
 					continue
 				}
+				if cmd == "wake_display" {
+					go func() { _ = d.WakeDisplay() }()
+					continue
+				}
 				if cmd != "" {
 					_ = d.Navigate(cmd)
 				}
@@ -499,6 +506,50 @@ func (d *Daemon) handleClient(conn net.Conn) {
 			}
 			_ = d.Navigate(cmd)
 		}
+	}
+}
+
+// HandleDisplayPowerState broadcasts display sleep/wake state to UI clients.
+func (d *Daemon) HandleDisplayPowerState(asleep bool, brightnessPct uint32, nightActive bool) {
+	d.broadcast(map[string]any{
+		"cmd":            "display_state",
+		"asleep":         asleep,
+		"brightness_pct": brightnessPct,
+		"night_active":   nightActive,
+	})
+}
+
+// WakeDisplay asks mixpad_configd to temporarily wake the LCD out of Night Mode.
+func (d *Daemon) WakeDisplay() error {
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return nil
+	}
+	var ok bool
+	return conn.Object("org.mixpad.Config", "/org/mixpad/Config").Call("org.mixpad.Config.WakeDisplay", 0).Store(&ok)
+}
+
+func (d *Daemon) sendInitialDisplayState(client *clientConn) {
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return
+	}
+	var asleep, nightActive bool
+	var pct uint32
+	call := conn.Object("org.mixpad.Config", "/org/mixpad/Config").Call("org.mixpad.Config.GetDisplayPowerState", 0)
+	if err := call.Store(&asleep, &pct, &nightActive); err == nil {
+		d.mu.Lock()
+		_ = client.enc.Encode(map[string]any{
+			"cmd":            "display_state",
+			"asleep":         asleep,
+			"brightness_pct": pct,
+			"night_active":   nightActive,
+		})
+		d.mu.Unlock()
 	}
 }
 

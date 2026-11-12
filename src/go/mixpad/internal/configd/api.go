@@ -1,9 +1,12 @@
 package configd
 
 import (
+	"encoding/binary"
 	"fmt"
 	"log"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
@@ -71,6 +74,27 @@ func (a *API) Flush() (bool, *dbus.Error) {
 	return true, nil
 }
 
+// WakeDisplay temporarily wakes the LCD backlight out of Night Mode dimming.
+func (a *API) WakeDisplay() (bool, *dbus.Error) {
+	_, pct := a.d.WakeDisplay("dbus")
+	return pct > 0, nil
+}
+
+// GetDisplayPowerState returns (asleep, brightnessPct, nightActive).
+func (a *API) GetDisplayPowerState() (bool, uint32, bool, *dbus.Error) {
+	asleep, pct, nightActive := a.d.GetDisplayPowerState()
+	return asleep, pct, nightActive, nil
+}
+
+// DisplayBusHook wires Daemon display sleep/wake transitions to DisplayPowerChanged signals.
+func DisplayBusHook(get func() *busutil.Service) func(asleep bool, brightnessPct uint32, nightActive bool) {
+	return func(asleep bool, brightnessPct uint32, nightActive bool) {
+		if s := get(); s != nil {
+			s.EmitSignal("DisplayPowerChanged", asleep, brightnessPct, nightActive)
+		}
+	}
+}
+
 // Snapshot returns D-Bus properties for org.mixpad.Config.
 func (d *Daemon) Snapshot() map[string]dbus.Variant {
 	return map[string]dbus.Variant{
@@ -112,10 +136,11 @@ func NewService(d *Daemon, bus string, logger *log.Logger) *busutil.Service {
 func (d *Daemon) OnReady(conn *dbus.Conn) error {
 	rules := [][]dbus.MatchOption{
 		{dbus.WithMatchPathNamespace(dbus.ObjectPath("/org/mixpad")), dbus.WithMatchInterface("org.freedesktop.DBus.Properties"), dbus.WithMatchMember("PropertiesChanged")},
+		{dbus.WithMatchSender("org.mixpad.Button"), dbus.WithMatchInterface("org.mixpad.Button"), dbus.WithMatchMember("Action")},
 	}
 	for _, r := range rules {
 		if err := conn.AddMatchSignal(r...); err != nil {
-			return fmt.Errorf("subscribe to PropertiesChanged: %w", err)
+			return fmt.Errorf("subscribe to signals: %w", err)
 		}
 	}
 
@@ -131,11 +156,95 @@ func (d *Daemon) OnReady(conn *dbus.Conn) error {
 				if sig == nil {
 					continue
 				}
+				if sig.Name == "org.mixpad.Button.Action" {
+					d.WakeDisplay("button")
+					continue
+				}
 				d.handleBusSignal(sig)
 			}
 		}
 	}()
+
+	if d.o.ApplySystem {
+		go d.runDisplayScheduler(conn.Context().Done())
+		go d.runTouchWakeMonitor(conn.Context().Done(), "/dev/input/event1")
+	}
 	return nil
+}
+
+func (d *Daemon) runDisplayScheduler(done <-chan struct{}) {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			d.SyncDisplayBacklight()
+		}
+	}
+}
+
+func (d *Daemon) runTouchWakeMonitor(done <-chan struct{}, devPath string) {
+	f, err := os.Open(devPath)
+	if err != nil {
+		return
+	}
+	go func() {
+		<-done
+		_ = f.Close()
+	}()
+
+	const (
+		evKey            = 0x01
+		evAbs            = 0x03
+		btnTouch         = 0x14a
+		absMtTrackingID  = 0x39
+		inputEventSize64 = 24
+	)
+	var buf [inputEventSize64]byte
+	lastWake := time.Time{}
+	lastActivity := time.Time{}
+
+	for {
+		n, err := f.Read(buf[:])
+		if err != nil || n < inputEventSize64 {
+			return
+		}
+		evType := binary.LittleEndian.Uint16(buf[16:18])
+		evCode := binary.LittleEndian.Uint16(buf[18:20])
+		evVal := int32(binary.LittleEndian.Uint32(buf[20:24]))
+
+		isTouchDown := (evType == evKey && evCode == btnTouch && evVal == 1) ||
+			(evType == evAbs && evCode == absMtTrackingID && evVal >= 0)
+		isTouchUp := (evType == evKey && evCode == btnTouch && evVal == 0) ||
+			(evType == evAbs && evCode == absMtTrackingID && evVal == -1)
+		isTouchMove := evType == evAbs
+
+		if isTouchDown {
+			now := time.Now()
+			if now.Sub(lastWake) < 100*time.Millisecond {
+				continue
+			}
+			lastWake = now
+			lastActivity = now
+			d.WakeDisplay("touch")
+			continue
+		}
+		if isTouchUp {
+			lastActivity = time.Now()
+			d.TouchDisplayActivity()
+			continue
+		}
+		if isTouchMove {
+			now := time.Now()
+			if now.Sub(lastActivity) < 250*time.Millisecond {
+				continue
+			}
+			lastActivity = now
+			d.TouchDisplayActivity()
+		}
+	}
 }
 
 func (d *Daemon) handleBusSignal(sig *dbus.Signal) {
@@ -250,9 +359,22 @@ const introspectXML = `<interface name="org.mixpad.Config">
 <method name="Flush">
   <arg name="ok" type="b" direction="out"/>
 </method>
+<method name="WakeDisplay">
+  <arg name="ok" type="b" direction="out"/>
+</method>
+<method name="GetDisplayPowerState">
+  <arg name="asleep" type="b" direction="out"/>
+  <arg name="brightness_pct" type="u" direction="out"/>
+  <arg name="night_active" type="b" direction="out"/>
+</method>
 <signal name="NamespaceChanged">
   <arg name="namespace" type="s"/>
   <arg name="values" type="a{ss}"/>
+</signal>
+<signal name="DisplayPowerChanged">
+  <arg name="asleep" type="b"/>
+  <arg name="brightness_pct" type="u"/>
+  <arg name="night_active" type="b"/>
 </signal>
 <signal name="StateChanged">
   <arg name="state" type="a{sv}"/>

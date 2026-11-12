@@ -128,6 +128,14 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 				dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
 				dbus.WithMatchMember("PropertiesChanged"),
 			)
+
+			// Subscribe to org.mixpad.Config.DisplayPowerChanged
+			_ = conn.AddMatchSignal(
+				dbus.WithMatchSender(configd.BusName),
+				dbus.WithMatchObjectPath(configd.Path),
+				dbus.WithMatchInterface(configd.Iface),
+				dbus.WithMatchMember("DisplayPowerChanged"),
+			)
 			signals := make(chan *dbus.Signal, 20)
 			conn.Signal(signals)
 
@@ -137,6 +145,11 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 						gesture, _ := sig.Body[0].(string)
 						dur, _ := sig.Body[1].(uint32)
 						d.HandleButtonAction(gesture, dur)
+					} else if sig.Name == configd.Iface+".DisplayPowerChanged" && len(sig.Body) >= 3 {
+						asleep, _ := sig.Body[0].(bool)
+						pct, _ := sig.Body[1].(uint32)
+						nightActive, _ := sig.Body[2].(bool)
+						d.HandleDisplayPowerState(asleep, pct, nightActive)
 					} else if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
 						if props, ok := sig.Body[1].(map[string]dbus.Variant); ok {
 							d.HandleDimmerProperties(props)

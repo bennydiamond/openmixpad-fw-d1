@@ -59,7 +59,7 @@ For a full smart display deployment, three controls are essential:
 1. **Direct Brightness Setting (`0..255` or `0%..100%`)**:
    * For explicit user control via UI sliders or Home Assistant integrations.
 2. **Blanking / Sleep Power Control (`bl_power = 4` vs `0`)**:
-   * Critical for screen timeout / screensaver to prevent panel burn-in and minimize idle power consumption and thermal dissipation inside the wall box.
+   * Critical for Night Mode LCD sleep and screen timeout to prevent panel burn-in / static UI ghosting and minimize idle power consumption and thermal dissipation inside the wall box. Runtime Night Mode scheduling, touch/button wake timeouts, and sysfs writes (`brightness` + `bl_power`) are handled by `mixpad_configd` (`SyncDisplayBacklight`).
 3. **Smooth Fade / Ramping Transitions**:
    * Ramping brightness over 300–500ms using cosine/linear easing rather than abrupt stepped changes gives a polished, premium aesthetic.
 4. **Autonomous Ambient Light Tracking (Auto-Brightness)**:

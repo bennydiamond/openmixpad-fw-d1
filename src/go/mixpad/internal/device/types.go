@@ -24,16 +24,29 @@ type DimmerControl struct {
 
 // DisplayControl represents parameters for controlling the LCD display & backlight.
 type DisplayControl struct {
-	State            string  `json:"state,omitempty"`              // "ON" | "OFF" | "TOGGLE"
-	Powered          *bool   `json:"powered,omitempty"`            // Legacy helper
-	Brightness       *uint32 `json:"brightness,omitempty"`         // 0..255
-	BrightnessPct    *uint32 `json:"brightness_pct,omitempty"`     // 0..100
-	AutoBrightness   *bool   `json:"auto_brightness,omitempty"`
-	NightModeEnabled *bool   `json:"night_mode_enabled,omitempty"`
-	NightBrightness  *int    `json:"night_brightness,omitempty"`
-	NightStart       string  `json:"night_start,omitempty"`
-	NightEnd         string  `json:"night_end,omitempty"`
-	ScreenCommand    string  `json:"screen_command,omitempty"`
+	State               string  `json:"state,omitempty"`              // "ON" | "OFF" | "TOGGLE"
+	Powered             *bool   `json:"powered,omitempty"`            // Legacy helper
+	Brightness          *uint32 `json:"brightness,omitempty"`         // 0..255
+	BrightnessPct       *uint32 `json:"brightness_pct,omitempty"`     // 0..100
+	AutoBrightness      *bool   `json:"auto_brightness,omitempty"`
+	NightModeEnabled    *bool   `json:"night_mode_enabled,omitempty"`
+	NightBrightness     *int    `json:"night_brightness,omitempty"`
+	NightScreenOff      *bool   `json:"night_screen_off,omitempty"`
+	NightSleepTimeoutSec *int   `json:"night_sleep_timeout_sec,omitempty"`
+	NightWakeOnButton   *bool   `json:"night_wake_on_button,omitempty"`
+	NightStart          string  `json:"night_start,omitempty"`
+	NightEnd            string  `json:"night_end,omitempty"`
+	ScreenCommand       string  `json:"screen_command,omitempty"`
+}
+
+// TimeControl represents parameters for configuring timezone, NTP, and system clock.
+type TimeControl struct {
+	Timezone   string `json:"timezone,omitempty"`
+	NTPEnabled *bool  `json:"ntp_enabled,omitempty"`
+	NTPServers string `json:"ntp_servers,omitempty"`
+	DateTime   string `json:"datetime,omitempty"`
+	Date       string `json:"date,omitempty"`
+	Time       string `json:"time,omitempty"`
 }
 
 // WSCommand represents an incoming command from WebSocket clients.
@@ -81,12 +94,15 @@ type Device interface {
 	GetWiFiStatus() map[string]any
 	ScanWiFi(refresh bool) ([]map[string]any, error)
 	GetThermal() map[string]any
+	GetTime() map[string]any
 
 	// Controls
 	SetDimmer(ctrl DimmerControl) (map[string]any, error)
 	ExecuteDimmerAction(action string, val *uint32, delta *int32, mode, curve string) (map[string]any, error)
 	SetDisplay(ctrl DisplayControl) (map[string]any, error)
 	SetThermal(target *float64, override *int32, gov string) (map[string]any, error)
+	SetTime(ctrl TimeControl) (map[string]any, error)
+	SyncTime() (map[string]any, error)
 	SetConfigKey(namespace, key, value string) error
 	SetConfigNamespace(namespace string, settings map[string]string) error
 	ResetConfigNamespace(namespace string) error

@@ -17,6 +17,7 @@ import (
 	"mixpad/internal/logx"
 	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
+	"mixpad/internal/systime"
 )
 
 // OpError carries an org.mixpad.Error.<Kind> D-Bus error.
@@ -89,18 +90,33 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"display": {
 		File: "display.json",
-		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness"},
+		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness", "night_screen_off", "night_sleep_timeout_sec", "night_wake_on_button"},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"brightness":         "80",
-				"auto_brightness":    "true",
-				"night_mode_enabled": "false",
-				"night_start":        "22:00",
-				"night_end":          "07:00",
-				"night_brightness":   "0",
+				"brightness":              "80",
+				"auto_brightness":         "true",
+				"night_mode_enabled":      "false",
+				"night_start":             "22:00",
+				"night_end":               "07:00",
+				"night_brightness":        "20",
+				"night_screen_off":        "false",
+				"night_sleep_timeout_sec": "10",
+				"night_wake_on_button":    "true",
 			}
 		},
 		Validate: validateDisplay,
+	},
+	"system": {
+		File: "system.json",
+		Keys: []string{"timezone", "ntp_enabled", "ntp_servers"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"timezone":    systime.DetectTimezone("", ""),
+				"ntp_enabled": "true",
+				"ntp_servers": systime.DefaultNTPServers,
+			}
+		},
+		Validate: validateSystem,
 	},
 	"network": {
 		File: "network.json",
@@ -148,8 +164,8 @@ var namespaces = map[string]NamespaceSpec{
 	},
 }
 
-// NamespaceNames returns the sorted list of supported namespaces.
-var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "network", "mqtt", "syslog"}
+// NamespaceOrder returns the ordered list of supported namespaces.
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "mqtt", "syslog"}
 
 func validateDimmer(m map[string]string) error {
 	if v, ok := m["name"]; ok && v != "" {
@@ -249,8 +265,39 @@ func validateDisplay(m map[string]string) error {
 	if err := checkHHMM(m["night_end"], "display.night_end"); err != nil {
 		return err
 	}
-	if _, err := checkRange(m["night_brightness"], 0, 100, "display.night_brightness"); err != nil {
+	if _, err := checkRange(m["night_brightness"], 1, 100, "display.night_brightness"); err != nil {
 		return err
+	}
+	if m["night_screen_off"] != "true" && m["night_screen_off"] != "false" {
+		return invalid("display.night_screen_off must be true|false")
+	}
+	if _, err := checkRange(m["night_sleep_timeout_sec"], 1, 3600, "display.night_sleep_timeout_sec"); err != nil {
+		return err
+	}
+	if m["night_wake_on_button"] != "true" && m["night_wake_on_button"] != "false" {
+		return invalid("display.night_wake_on_button must be true|false")
+	}
+	return nil
+}
+
+func validateSystem(m map[string]string) error {
+	tz := strings.TrimSpace(m["timezone"])
+	if err := systime.ValidateTimezoneName(tz); err != nil {
+		return invalid("system.timezone: %v", err)
+	}
+	if st, err := os.Stat(systime.DefaultZoneinfoDir); err == nil && st.IsDir() {
+		if !systime.TimezoneExists(systime.DefaultZoneinfoDir, tz) {
+			return invalid("system.timezone %q not found in %s", tz, systime.DefaultZoneinfoDir)
+		}
+	}
+	if m["ntp_enabled"] != "true" && m["ntp_enabled"] != "false" {
+		return invalid("system.ntp_enabled must be true|false")
+	}
+	if err := systime.ValidateNTPServers(m["ntp_servers"]); err != nil {
+		return invalid("system.ntp_servers: %v", err)
+	}
+	if m["ntp_enabled"] == "true" && len(systime.ParseNTPServers(m["ntp_servers"])) == 0 {
+		return invalid("system.ntp_servers must contain at least one server when ntp_enabled is true")
 	}
 	return nil
 }
@@ -348,12 +395,16 @@ func checkHHMM(val string, field string) error {
 
 // Options configures the Config daemon.
 type Options struct {
-	ConfDir            string
-	SaveDelay          time.Duration
-	ApplySystem        bool // when true, applies hostname & syslogd config to the OS
-	Log                *log.Logger
-	OnChange           func()
-	OnNamespaceChanged func(ns string, values map[string]string)
+	ConfDir               string
+	SaveDelay             time.Duration
+	ApplySystem           bool // when true, applies hostname, syslogd, display & system time config to the OS
+	Log                   *log.Logger
+	OnChange              func()
+	OnNamespaceChanged    func(ns string, values map[string]string)
+	OnDisplayPowerChanged func(asleep bool, brightnessPct uint32, nightActive bool)
+	NowFunc               func() time.Time
+	WakeDuration          time.Duration
+	WriteBacklightFunc    func(pct int)
 }
 
 // Daemon owns all persistent configuration namespaces in memory and on disk.
@@ -362,6 +413,13 @@ type Daemon struct {
 	mu         sync.RWMutex
 	data       map[string]map[string]string
 	saveTimers map[string]*time.Timer
+
+	dispMu            sync.Mutex
+	wakeUntil         time.Time
+	lastAppliedPct    int
+	lastDisplayAsleep bool
+	lastNightActive   bool
+	displayStateInit  bool
 }
 
 // New creates a new Config daemon and loads all namespaces from ConfDir.
@@ -378,10 +436,20 @@ func New(o Options) *Daemon {
 	if o.OnNamespaceChanged == nil {
 		o.OnNamespaceChanged = func(string, map[string]string) {}
 	}
+	if o.NowFunc == nil {
+		o.NowFunc = time.Now
+	}
+	if o.WakeDuration <= 0 {
+		o.WakeDuration = 10 * time.Second
+	}
 	d := &Daemon{
-		o:          o,
-		data:       make(map[string]map[string]string, len(namespaces)),
-		saveTimers: make(map[string]*time.Timer),
+		o:              o,
+		data:           make(map[string]map[string]string, len(namespaces)),
+		saveTimers:     make(map[string]*time.Timer),
+		lastAppliedPct: -1,
+	}
+	if d.o.WriteBacklightFunc == nil && d.o.ApplySystem {
+		d.o.WriteBacklightFunc = writeHardwareBacklightPct
 	}
 	d.loadAll()
 	if sev, ok := logx.ParseSeverity(d.data["syslog"]["max_severity"]); ok {
@@ -530,8 +598,22 @@ func (d *Daemon) setInternal(ns string, values map[string]string, emitSignal boo
 			logx.SetMaxSeverity(logx.SeverityName(sev))
 		}
 	}
-	if d.o.ApplySystem && (ns == "syslog" || ns == "network" || ns == "display") {
-		d.applySystemSettings()
+	if d.o.ApplySystem {
+		switch ns {
+		case "display":
+			d.ClearDisplayWake()
+			d.SyncDisplayBacklight()
+		case "system":
+			d.applySystemTimeSettings()
+			d.SyncDisplayBacklight()
+		case "syslog", "network":
+			d.applySystemSettings()
+		}
+	} else if ns == "display" || ns == "system" {
+		if ns == "display" {
+			d.ClearDisplayWake()
+		}
+		d.SyncDisplayBacklight()
 	}
 	if emitSignal {
 		d.o.OnNamespaceChanged(ns, snap)

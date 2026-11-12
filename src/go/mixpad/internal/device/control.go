@@ -15,6 +15,7 @@ import (
 	"mixpad/internal/configd"
 	"mixpad/internal/coordinator"
 	"mixpad/internal/sysreboot"
+	"mixpad/internal/systime"
 	"mixpad/internal/uid"
 )
 
@@ -181,8 +182,14 @@ func (m *Manager) SetDisplay(ctrl DisplayControl) (map[string]any, error) {
 	}
 
 	if targetBrightness255 != nil {
-		valStr := strconv.Itoa(int(*targetBrightness255))
-		_ = os.WriteFile(backlightDir+"/brightness", []byte(valStr+"\n"), 0644)
+		if *targetBrightness255 == 0 {
+			_ = os.WriteFile(backlightDir+"/brightness", []byte("0\n"), 0644)
+			_ = os.WriteFile(backlightDir+"/bl_power", []byte("4\n"), 0644)
+		} else {
+			_ = os.WriteFile(backlightDir+"/bl_power", []byte("0\n"), 0644)
+			valStr := strconv.Itoa(int(*targetBrightness255))
+			_ = os.WriteFile(backlightDir+"/brightness", []byte(valStr+"\n"), 0644)
+		}
 	}
 
 	// Update display.json settings via configd
@@ -204,6 +211,23 @@ func (m *Manager) SetDisplay(ctrl DisplayControl) (map[string]any, error) {
 		}
 		if ctrl.NightBrightness != nil {
 			updates["night_brightness"] = strconv.Itoa(*ctrl.NightBrightness)
+		}
+		if ctrl.NightScreenOff != nil {
+			v := "false"
+			if *ctrl.NightScreenOff {
+				v = "true"
+			}
+			updates["night_screen_off"] = v
+		}
+		if ctrl.NightSleepTimeoutSec != nil {
+			updates["night_sleep_timeout_sec"] = strconv.Itoa(*ctrl.NightSleepTimeoutSec)
+		}
+		if ctrl.NightWakeOnButton != nil {
+			v := "false"
+			if *ctrl.NightWakeOnButton {
+				v = "true"
+			}
+			updates["night_wake_on_button"] = v
 		}
 		if ctrl.NightStart != "" {
 			updates["night_start"] = ctrl.NightStart
@@ -339,6 +363,144 @@ func (m *Manager) Reboot() error {
 	m.o.Log.Printf("notice: system reboot requested via API")
 	sysreboot.Trigger(m.conn, m.o.Log.Printf, nil)
 	return nil
+}
+
+// GetTime returns current system clock, timezone, NTP status, and installed timezones.
+func (m *Manager) GetTime() map[string]any {
+	tz := systime.DetectTimezone("", "")
+	ntpEnabled := true
+	ntpServers := systime.DefaultNTPServers
+
+	if vals, ok := m.GetConfigNamespace("system"); ok {
+		if v := strings.TrimSpace(vals["timezone"]); v != "" {
+			tz = v
+		}
+		if v, ok := vals["ntp_enabled"]; ok {
+			ntpEnabled = strings.EqualFold(v, "true") || v == "1"
+		}
+		if v := strings.TrimSpace(vals["ntp_servers"]); v != "" {
+			ntpServers = v
+		}
+	}
+
+	now := systime.CurrentTime("", tz)
+	_, rtcErr := os.Stat("/dev/rtc0")
+	if rtcErr != nil {
+		_, rtcErr = os.Stat("/sys/class/rtc/rtc0")
+	}
+
+	return map[string]any{
+		"iso":           now.Format(time.RFC3339),
+		"date":          now.Format("2006-01-02"),
+		"time":          now.Format("15:04:05"),
+		"time_hhmm":     now.Format("15:04"),
+		"timezone":      tz,
+		"offset":        now.Format("-07:00"),
+		"zone_abbr":     now.Format("MST"),
+		"unix":          now.Unix(),
+		"ntp_enabled":   ntpEnabled,
+		"ntp_servers":   ntpServers,
+		"ntpd_running":  systime.IsNTPRunning(),
+		"rtc_available": rtcErr == nil,
+		"timezones":     systime.ListTimezones(""),
+	}
+}
+
+func parseManualTimeInLocation(ctrl TimeControl, loc *time.Location) (time.Time, bool, error) {
+	if loc == nil {
+		loc = time.Local
+	}
+	raw := strings.TrimSpace(ctrl.DateTime)
+	if raw == "" && (strings.TrimSpace(ctrl.Date) != "" || strings.TrimSpace(ctrl.Time) != "") {
+		cur := time.Now().In(loc)
+		d := strings.TrimSpace(ctrl.Date)
+		if d == "" {
+			d = cur.Format("2006-01-02")
+		}
+		tm := strings.TrimSpace(ctrl.Time)
+		if tm == "" {
+			tm = cur.Format("15:04:05")
+		} else if len(tm) == 5 {
+			tm += ":00"
+		}
+		raw = d + " " + tm
+	}
+	if raw == "" {
+		return time.Time{}, false, nil
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t, true, nil
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02T15:04", "2006-01-02 15:04"} {
+		if t, err := time.ParseInLocation(layout, raw, loc); err == nil {
+			return t, true, nil
+		}
+	}
+	return time.Time{}, true, fmt.Errorf("invalid date/time format %q (expected YYYY-MM-DD HH:MM:SS or RFC3339)", raw)
+}
+
+// SetTime updates timezone, NTP settings, and/or manual date & time.
+func (m *Manager) SetTime(ctrl TimeControl) (map[string]any, error) {
+	updates := make(map[string]string)
+	if tz := strings.TrimSpace(ctrl.Timezone); tz != "" {
+		updates["timezone"] = tz
+	}
+	if ctrl.NTPEnabled != nil {
+		if *ctrl.NTPEnabled {
+			updates["ntp_enabled"] = "true"
+		} else {
+			updates["ntp_enabled"] = "false"
+		}
+	}
+	if srv := strings.TrimSpace(ctrl.NTPServers); srv != "" {
+		updates["ntp_servers"] = srv
+	}
+
+	targetTZ := strings.TrimSpace(ctrl.Timezone)
+	if targetTZ == "" {
+		if vals, ok := m.GetConfigNamespace("system"); ok && strings.TrimSpace(vals["timezone"]) != "" {
+			targetTZ = strings.TrimSpace(vals["timezone"])
+		} else {
+			targetTZ = systime.DetectTimezone("", "")
+		}
+	}
+	loc, err := systime.LoadLocation("", targetTZ)
+	if err != nil || loc == nil {
+		loc = time.Local
+	}
+
+	manualTime, hasManual, err := parseManualTimeInLocation(ctrl, loc)
+	if err != nil {
+		return nil, err
+	}
+	if hasManual && ctrl.NTPEnabled == nil {
+		// Disable NTP when user explicitly sets a manual date/time so ntpd does not overwrite it.
+		updates["ntp_enabled"] = "false"
+	}
+
+	if len(updates) > 0 {
+		if err := m.SetConfigNamespace("system", updates); err != nil {
+			return nil, err
+		}
+	}
+	if hasManual {
+		if err := systime.SetManualTime(manualTime); err != nil {
+			return nil, err
+		}
+	}
+	return m.GetTime(), nil
+}
+
+// SyncTime triggers an immediate NTP sync using the configured servers.
+func (m *Manager) SyncTime() (map[string]any, error) {
+	servers := systime.DefaultNTPServers
+	if vals, ok := m.GetConfigNamespace("system"); ok && strings.TrimSpace(vals["ntp_servers"]) != "" {
+		servers = vals["ntp_servers"]
+	}
+	if err := systime.SyncNTPNow(servers); err != nil {
+		return nil, fmt.Errorf("ntp sync failed: %w", err)
+	}
+	return m.GetTime(), nil
 }
 
 // SetThermal configures target ceiling temperature, manual override, or governor.

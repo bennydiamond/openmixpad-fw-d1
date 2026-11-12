@@ -74,6 +74,17 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendWakeDisplay() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'wake_display',
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
     if (!_running) return;
 

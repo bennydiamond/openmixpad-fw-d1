@@ -89,9 +89,8 @@ SSH_IDENTITY_FILE=mixpad_d1_ecdsa \
   ./deploy/update-device.sh root@DEVICE
 ```
 
-`deploy/push.sh` copies `/orb_data/recovery/mixpad_updater` to `/tmp` before
-executing `apply --package ...` so updating `/orb_data/recovery/` or `/oem`
-never blocks remounts.
+`deploy/push.sh` runs `/orb_data/recovery/mixpad_updater apply --package ...`
+in place. If the package carries a newer updater, it hands off to it itself.
 
 ## Web Console & Recovery UI Flow
 
@@ -120,9 +119,8 @@ never blocks remounts.
 # Verify an archive without touching services or filesystems
 /orb_data/recovery/mixpad_updater verify-package --package /tmp/update.tar.gz
 
-# Apply a local package (copying updater to /tmp if self-updating recovery)
-cp /orb_data/recovery/mixpad_updater /tmp/mixpad_updater_run
-/tmp/mixpad_updater_run apply --package /tmp/update.tar.gz
+# Apply a local package
+/orb_data/recovery/mixpad_updater apply --package /tmp/update.tar.gz
 
 # Download from HTTP/HTTPS and apply
 /orb_data/recovery/mixpad_updater install --url https://UPDATE_HOST/mixpad-update.tar.gz --sha256 <HEX>

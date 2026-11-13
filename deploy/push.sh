@@ -9,7 +9,10 @@ fi
 device=$1
 package=$2
 remote_package="/tmp/mixpad-update-$$.tar.gz"
-remote_updater="/tmp/mixpad-update-runner-$$"
+# Run the installed updater in place. Its process name must stay "mixpad_updater":
+# user_services.sh/system_init.sh use `pidof mixpad_updater` to tell a live update
+# from an interrupted one.
+remote_updater="/orb_data/recovery/mixpad_updater"
 ssh_target() {
     if [ -n "${SSH_IDENTITY_FILE:-}" ]; then
         ssh -o ForwardX11=no -i "$SSH_IDENTITY_FILE" "$@"
@@ -25,4 +28,4 @@ fi
 
 ssh_target "$device" "cat > '$remote_package'" < "$package"
 ssh_target "$device" \
-    "set +e; src_updater=/orb_data/recovery/mixpad_updater; if [ ! -x \"\$src_updater\" ]; then src_updater=/oem/mixpad_update; fi; cp \"\$src_updater\" '$remote_updater'; status=\$?; if [ \$status -eq 0 ]; then chmod 700 '$remote_updater'; status=\$?; fi; if [ \$status -eq 0 ]; then '$remote_updater' apply --package '$remote_package'; status=\$?; fi; rm -f '$remote_package' '$remote_updater'; exit \$status"
+    "set +e; if [ ! -x '$remote_updater' ]; then echo 'Missing $remote_updater on device' >&2; rm -f '$remote_package'; exit 1; fi; '$remote_updater' apply --package '$remote_package'; status=\$?; rm -f '$remote_package'; exit \$status"

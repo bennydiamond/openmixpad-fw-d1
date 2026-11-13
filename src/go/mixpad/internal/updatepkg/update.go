@@ -2,6 +2,7 @@ package updatepkg
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -569,13 +570,15 @@ func scanPackage(packagePath string, onEntry func(entry FileEntry, tarName strin
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read manifest: %w", err)
 	}
+	// Unknown keys are ignored so a newer package stays readable by an older parser. Duplicate keys
+	// are rejected instead: parsers resolve them differently, which would let one parser see a
+	// different manifest than another.
+	if err := rejectDuplicateJSONKeys(manifestData); err != nil {
+		return Manifest{}, fmt.Errorf("parse manifest: %w", err)
+	}
 	var manifest Manifest
 	if err := json.Unmarshal(manifestData, &manifest); err != nil {
 		return Manifest{}, fmt.Errorf("parse manifest: %w", err)
-	}
-	canonical, err := json.Marshal(manifest)
-	if err != nil || string(canonical) != string(manifestData) {
-		return Manifest{}, errors.New("manifest is not in canonical form")
 	}
 	if err := validateManifest(manifest, true); err != nil {
 		return Manifest{}, err
@@ -1522,4 +1525,47 @@ func hashFile(filePath string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// rejectDuplicateJSONKeys fails if any object in the document repeats a key.
+func rejectDuplicateJSONKeys(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var walk func() error
+	walk = func() error {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		delim, ok := tok.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for dec.More() {
+				keyTok, err := dec.Token()
+				if err != nil {
+					return err
+				}
+				key, _ := keyTok.(string)
+				if seen[key] {
+					return fmt.Errorf("duplicate key %q", key)
+				}
+				seen[key] = true
+				if err := walk(); err != nil {
+					return err
+				}
+			}
+		case '[':
+			for dec.More() {
+				if err := walk(); err != nil {
+					return err
+				}
+			}
+		}
+		_, err = dec.Token() // closing delimiter
+		return err
+	}
+	return walk()
 }

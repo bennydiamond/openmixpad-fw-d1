@@ -2,6 +2,7 @@ package updatepkg
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"io"
@@ -193,5 +194,107 @@ func TestCompletePackageManifestIsCanonicalForLegacyParsers(t *testing.T) {
 	again, _ := json.Marshal(legacy)
 	if string(again) != string(raw) {
 		t.Fatal("manifest.json is not canonical for the pre-existing manifest schema; older webd would reject uploads")
+	}
+}
+
+// rewriteManifest returns a copy of the package whose manifest.json bytes are transformed.
+func rewriteManifest(t *testing.T, archive, out string, edit func([]byte) []byte) {
+	t.Helper()
+	in, err := os.Open(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	gz, err := gzip.NewReader(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(gz)
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	for first := true; ; first = false {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first {
+			data = edit(data)
+		}
+		hdr.Size = int64(len(data))
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManifestToleratesUnknownKeysButRejectsDuplicates(t *testing.T) {
+	dir := t.TempDir()
+	spec := writeCompleteSpec(t, dir, true)
+	archive := filepath.Join(dir, "p.tar.gz")
+	if err := CreateProfilePackageWithBuildMetadata(spec, archive, "", ProfileFull, nil, BuildMetadata{}); err != nil {
+		t.Fatal(err)
+	}
+
+	withExtra := filepath.Join(dir, "extra.tar.gz")
+	rewriteManifest(t, archive, withExtra, func(raw []byte) []byte {
+		s := string(raw)
+		s = strings.Replace(s, `"version":"rel-2"`, `"version":"rel-2","future_flag":true,"future_obj":{"a":[1,2,{"b":null}]}`, 1)
+		s = strings.Replace(s, `"path":`, `"x_new_attr":"v","path":`, 1)
+		return []byte(s)
+	})
+	if _, err := InspectPackage(withExtra); err != nil {
+		t.Fatalf("unknown keys must not fail validation: %v", err)
+	}
+
+	for name, edit := range map[string]func(string) string{
+		"top-level duplicate": func(s string) string { return strings.Replace(s, `"type":"full"`, `"type":"full","type":"ui"`, 1) },
+		"entry duplicate":     func(s string) string { return strings.Replace(s, `"path":`, `"path":"/oem/x","path":`, 1) },
+	} {
+		bad := filepath.Join(dir, "dup.tar.gz")
+		rewriteManifest(t, archive, bad, func(raw []byte) []byte { return []byte(edit(string(raw))) })
+		if _, err := InspectPackage(bad); err == nil || !strings.Contains(err.Error(), "duplicate key") {
+			t.Fatalf("%s: err = %v, want duplicate key rejection", name, err)
+		}
+	}
+}
+
+// Installed state tracks the release stamp like any file but never lists recovery tools; reading
+// it back (webd's status and component pages do) must not apply the package-only rules.
+func TestInstalledStateWithReleaseStampIsValid(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "userdata"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("b", 64)
+	state := Manifest{FormatVersion: FormatVersionV2, Type: ProfileFull, Version: "rel-2", Files: []FileEntry{
+		{Path: releaseStampPath, Mode: 0644, SHA256: hash, Component: "release_stamp"},
+		{Path: "/oem/mixpad_webd", Mode: 0755, SHA256: hash, Component: "mixpad_webd"},
+	}}
+	data, _ := json.Marshal(state)
+	if err := os.WriteFile(filepath.Join(root, "userdata", "update-manifest.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstalledManifest(root); err != nil {
+		t.Fatalf("installed state with release stamp must be valid: %v", err)
 	}
 }

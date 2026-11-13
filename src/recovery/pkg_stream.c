@@ -229,10 +229,21 @@ static int j_parse_file_entry(json_cursor_t *c, pkg_file_entry_t *e) {
         return 0;
     }
 
+    unsigned seen = 0;
     for (;;) {
         char key[32];
         if (j_parse_string(c, key, sizeof(key)) != 0) return -1;
         if (j_consume(c, ':') != 0) return -1;
+
+        /* Unknown keys are skipped (forward compatibility); duplicate known keys are ambiguous
+         * between parsers and are rejected. */
+        static const char *const known[] = { "path", "mode", "size", "sha256", "component", "version" };
+        for (unsigned k = 0; k < sizeof(known) / sizeof(known[0]); k++) {
+            if (strcmp(key, known[k]) == 0) {
+                if (seen & (1u << k)) return -1;
+                seen |= 1u << k;
+            }
+        }
 
         if (strcmp(key, "path") == 0) {
             if (j_parse_string(c, e->path, sizeof(e->path)) != 0) return -1;
@@ -473,6 +484,7 @@ static int parse_manifest_json_internal(const char *json, size_t len, int requir
         return -1;
     }
 
+    unsigned seen_keys = 0;
     for (;;) {
         char key[32];
         if (j_parse_string(&c, key, sizeof(key)) != 0) {
@@ -484,6 +496,19 @@ static int parse_manifest_json_internal(const char *json, size_t len, int requir
             set_err(err, err_sz, "expected ':' in manifest JSON");
             pkg_manifest_free(out);
             return -1;
+        }
+
+        /* Unknown keys are ignored so newer packages stay readable; duplicate known keys are not. */
+        static const char *const known_keys[] = { "format_version", "type", "version", "recovery", "files" };
+        for (unsigned k = 0; k < sizeof(known_keys) / sizeof(known_keys[0]); k++) {
+            if (strcmp(key, known_keys[k]) == 0) {
+                if (seen_keys & (1u << k)) {
+                    set_err(err, err_sz, "duplicate key '%s' in manifest", key);
+                    pkg_manifest_free(out);
+                    return -1;
+                }
+                seen_keys |= 1u << k;
+            }
         }
 
         if (strcmp(key, "format_version") == 0) {

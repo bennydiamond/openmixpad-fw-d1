@@ -2227,13 +2227,18 @@
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
         <div class="card-title">Upload an update package</div>
         <div class="card-subtitle" style="margin-bottom:12px;">Choose a <code>.tar.gz</code> package. File SHA-256 checksums are verified before staging; it will not be installed until you confirm.</div>
-        <div class="field">
-          <label for="updatePackageFile">Update package</label>
-          <input type="file" id="updatePackageFile" accept=".tar.gz,application/gzip" />
+        <div id="uploadChooser">
+          <div class="field">
+            <label for="updatePackageFile">Update package</label>
+            <input type="file" id="updatePackageFile" accept=".tar.gz,application/gzip" />
+          </div>
+          <div class="actions-bar">
+            <button class="btn btn-secondary" id="btnUploadPackage" onclick="uploadUpdatePackage()">Upload &amp; Verify</button>
+          </div>
         </div>
-        <div class="actions-bar">
-          <button class="btn btn-secondary" id="btnUploadPackage" onclick="uploadUpdatePackage()">Upload &amp; Verify</button>
+        <div class="actions-bar" id="uploadStagedActions" style="display:none;">
           <button class="btn btn-primary" id="btnInstallUpload" onclick="installUpdate('upload')" disabled>Install Uploaded Update</button>
+          <button class="btn btn-danger" id="btnDiscardUpload" onclick="discardStagedUpload()">Delete &amp; Cancel Update</button>
         </div>
         <div class="update-result" id="updateUploadResult" aria-live="polite"></div>
       </div>
@@ -3162,6 +3167,15 @@
 
   let updateCandidateSource = '';
 
+  // The upload card is a two-step flow: choose + "Upload & Verify", then, only once a package has
+  // been verified and staged on the device, "Install" or "Delete & Cancel".
+  function setUploadStaged(staged, canInstall = true) {
+    document.getElementById('uploadChooser').style.display = staged ? 'none' : '';
+    document.getElementById('uploadStagedActions').style.display = staged ? '' : 'none';
+    document.getElementById('btnInstallUpload').disabled = !(staged && canInstall);
+    document.getElementById('btnDiscardUpload').disabled = !staged;
+  }
+
   function setUpdatePill(label, state = '') {
     const pill = document.getElementById('pillUpdate');
     pill.className = state ? `pill ${state}` : 'pill';
@@ -3175,7 +3189,9 @@
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       document.getElementById('updateCurrentVersion').textContent =
         data.current_version_known ? data.current_version : 'Unknown (not tracked yet)';
-      document.getElementById('btnInstallUpload').disabled = !data.pending_upload_available || data.update_running;
+      const staged = Boolean(data.pending_upload_available);
+      setUploadStaged(staged, !data.update_running);
+      document.getElementById('btnDiscardUpload').disabled = !staged || Boolean(data.update_running);
       if (data.pending_upload_version) {
         document.getElementById('updateUploadResult').textContent = data.pending_upload_available
           ? `Uploaded package ${data.pending_upload_version} is staged for review.`
@@ -3241,7 +3257,6 @@
     const url = document.getElementById('updateURL').value.trim();
     const result = document.getElementById('updateCheckResult');
     document.getElementById('btnInstallURL').disabled = true;
-    document.getElementById('btnInstallUpload').disabled = true;
     updateCandidateSource = '';
     if (!url) {
       result.textContent = 'Enter a release metadata URL first.';
@@ -3279,7 +3294,7 @@
     const input = document.getElementById('updatePackageFile');
     const file = input.files && input.files[0];
     const result = document.getElementById('updateUploadResult');
-    document.getElementById('btnInstallUpload').disabled = true;
+    setUploadStaged(false);
     document.getElementById('btnInstallURL').disabled = true;
     updateCandidateSource = '';
     if (!file) {
@@ -3301,7 +3316,7 @@
         return;
       }
       updateCandidateSource = 'upload';
-      document.getElementById('btnInstallUpload').disabled = false;
+      setUploadStaged(true);
       result.textContent = data.current_known
         ? `Package ${data.version} is verified and staged (installed: ${data.current_version}).`
         : `Package ${data.version} is verified and staged. Current version is not tracked yet.`;
@@ -3403,13 +3418,36 @@
     pollOnce();
   }
 
+  async function discardStagedUpload() {
+    if (!window.confirm('Delete the uploaded package and cancel this update?')) return;
+    const result = document.getElementById('updateUploadResult');
+    document.getElementById('btnDiscardUpload').disabled = true;
+    document.getElementById('btnInstallUpload').disabled = true;
+    try {
+      const res = await fetch('/api/update/upload', { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+      if (updateCandidateSource === 'upload') updateCandidateSource = '';
+      setUploadStaged(false);
+      document.getElementById('updatePackageFile').value = '';
+      result.textContent = 'Uploaded package deleted. Update cancelled.';
+      setUpdatePill('Software Update');
+    } catch (e) {
+      result.textContent = e.message || 'Could not delete the uploaded package.';
+      loadUpdateStatus();
+    }
+  }
+
   async function installUpdate(source) {
-    if (updateCandidateSource !== source) {
+    // A staged upload is tracked by the device (the server rejects the install if none is staged),
+    // so only a URL release needs a client-side "checked" flag.
+    if (source === 'url' && updateCandidateSource !== 'url') {
       showToast('Check or upload a package before installing.', true);
       return;
     }
     if (!window.confirm('Install this update now? MixPad UI and web services will temporarily switch to the Recovery UI until installation finishes.')) return;
     document.getElementById('btnInstallUpload').disabled = true;
+    document.getElementById('btnDiscardUpload').disabled = true;
     document.getElementById('btnInstallURL').disabled = true;
     const result = document.getElementById(source === 'upload' ? 'updateUploadResult' : 'updateCheckResult');
     result.textContent = 'Starting recovery updater...';

@@ -904,3 +904,80 @@ func TestSystemRebootEndpoint(t *testing.T) {
 		t.Fatalf("POST /api/system/time/sync = %d body=%s", rrSync.Code, rrSync.Body.String())
 	}
 }
+
+func TestDiscardStagedUpload(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "webd")
+	if err := os.WriteFile(source, []byte("new webd"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "spec.json")
+	specData, _ := json.Marshal(updatepkg.PackageSpec{
+		Version: "discard-v1",
+		Files:   []updatepkg.SpecFile{{Source: source, Path: "/oem/mixpad_webd", Mode: 0755}},
+	})
+	if err := os.WriteFile(specPath, specData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "update.tar.gz")
+	if err := updatepkg.CreatePackage(specPath, archive, ""); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "device")
+	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{UpdateRoot: root})
+	defer s.Close()
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, _ := writer.CreateFormFile("package", "update.tar.gz")
+	data, _ := os.ReadFile(archive)
+	_, _ = part.Write(data)
+	_ = writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/update/upload", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("upload failed: %d %s", rr.Code, rr.Body.String())
+	}
+	staged := filepath.Join(root, "tmp", "update.tar.gz")
+	if _, err := os.Stat(staged); err != nil {
+		t.Fatalf("staged package missing after upload: %v", err)
+	}
+
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodDelete, "/api/update/upload", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("discard failed: %d %s", rr.Code, rr.Body.String())
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatalf("staged package should be removed, stat err = %v", err)
+	}
+
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/update/status", nil))
+	var status map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status["pending_upload_available"] == true || status["pending_upload_version"] != "" {
+		t.Fatalf("status still reports a staged upload: %v", status)
+	}
+
+	// Installing after discard must be refused.
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/api/update/install", strings.NewReader(`{"source":"upload"}`)))
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("install after discard = %d, want 409", rr.Code)
+	}
+
+	// Discarding with nothing staged is a harmless no-op.
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodDelete, "/api/update/upload", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("second discard = %d, want 200", rr.Code)
+	}
+}

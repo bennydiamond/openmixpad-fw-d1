@@ -328,7 +328,32 @@ func checkStageFreeSpace(dir string, requiredBytes int64) error {
 	return nil
 }
 
+// discardStagedUpload removes the uploaded-but-not-installed package, if any.
+func (s *Server) discardStagedUpload(w http.ResponseWriter) {
+	s.updateMu.Lock()
+	if s.updateRunning {
+		s.updateMu.Unlock()
+		writeError(w, http.StatusConflict, "an update is already running")
+		return
+	}
+	pending := s.pendingUpdate
+	s.pendingUpdate = ""
+	s.pendingVersion = ""
+	s.pendingSHA256 = ""
+	s.updateMu.Unlock()
+	if pending != "" {
+		if err := os.Remove(pending); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.o.Log.Printf("warning: remove discarded staged update %q: %v", pending, err)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "discarded": pending != ""})
+}
+
 func (s *Server) handleUpdateUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete {
+		s.discardStagedUpload(w)
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return

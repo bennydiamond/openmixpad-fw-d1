@@ -3,13 +3,13 @@ CXX ?= g++
 ROOTFS ?= $(abspath ../mixpad_d1_backup/rootfs_tree)
 
 CFLAGS ?= -Wall -Wextra -O2 -std=gnu11 \
-	-Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
-	-Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
-	-Ilib/liborbdimmer/include
+    -Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
+    -Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
+    -Ilib/liborbdimmer/include
 CXXFLAGS ?= -Wall -Wextra -O2 -std=c++11 \
-	-Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
-	-Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
-	-Ilib/liborbdimmer/include
+    -Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
+    -Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
+    -Ilib/liborbdimmer/include
 
 # Libraries
 SRCS_EMBER_C = lib/ember-host/node-handlers/dimmer_forD.c
@@ -206,14 +206,35 @@ $(RECOVERY_WEB_TARGET): recovery/mixpad_recovery_web.o recovery/pkg_stream.o rec
 
 recovery: $(RECOVERY)
 
+# Flutter UI (AOT libapp.so only via flutter_assemble)
+FLUTTER_ELINUX = $(abspath ../tools/flutter-elinux/bin/flutter-elinux)
+FLUTTER_DIR = ui/mixpad_flutter_gui
+FLUTTER_BUILD_DIR = $(abspath ../build/flutter_gui)
+FLUTTER_EPHEMERAL_DIR = $(FLUTTER_DIR)/elinux/flutter/ephemeral
+FLUTTER_DEFAULT_APP_SO = $(FLUTTER_EPHEMERAL_DIR)/libapp.so
+FLUTTER_APP_SO ?= $(wildcard $(FLUTTER_DEFAULT_APP_SO))
+
+flutter:
+	@if [ ! -f "$(FLUTTER_EPHEMERAL_DIR)/generated_config.cmake" ]; then \
+		(cd $(FLUTTER_DIR) && $(FLUTTER_ELINUX) build elinux --target-arch=arm64 --release >/dev/null 2>&1 || true); \
+		rm -rf $(FLUTTER_DIR)/build; \
+	fi
+	@if [ ! -f "$(FLUTTER_BUILD_DIR)/Makefile" ]; then \
+		cmake -S $(FLUTTER_DIR)/elinux -B $(FLUTTER_BUILD_DIR) \
+			-DCMAKE_BUILD_TYPE=Release \
+			-DFLUTTER_TARGET_BACKEND_TYPE=wayland \
+			-DFLUTTER_TARGET_PLATFORM_SYSROOT=/; \
+	fi
+	cmake --build $(FLUTTER_BUILD_DIR) --target flutter_assemble
+
 # Go D-Bus Daemons & Controller
 GO_BUILD_DIR = $(abspath ../build/arm64)
 GO_SRCS_DIR = $(abspath go/mixpad)
 UPDATE_TOOL = $(abspath ../build/mixpad-update)
+UPDATE_BUILD_DIR = $(abspath ../build/update)
 UPDATE_PROFILE ?= full
 UPDATE_VERSION ?= dev
 UPDATE_COMPONENTS ?=
-FLUTTER_APP_SO ?=
 UPDATE_GIT_HASH := $(shell git rev-parse --short=12 HEAD)
 UPDATE_DIRTY_FLAG := $(shell if [ -n "$$(git status --porcelain --untracked-files=normal)" ]; then printf '%s' '--dirty'; fi)
 UPDATE_BUILD_FLAGS = --git-hash "$(UPDATE_GIT_HASH)" $(UPDATE_DIRTY_FLAG)
@@ -222,13 +243,13 @@ GO_VERSION_LDFLAGS = -s -w -X mixpad/internal/buildinfo.Version=$(call COMPONENT
 comma := ,
 UPDATE_COMPONENT_LIST = $(subst $(comma), ,$(UPDATE_COMPONENTS))
 UPDATE_NATIVE_TARGETS = $(if $(strip $(UPDATE_COMPONENTS)),\
-	$(if $(filter mixpad_ble_improv,$(UPDATE_COMPONENT_LIST)),$(BLE_IMPROV_TARGET)) \
-	$(if $(filter mixpad_btn_daemon,$(UPDATE_COMPONENT_LIST)),$(BTN_TARGET)) \
-	$(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET)) \
-	$(if $(filter mixpad_recovery_lcd,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_LCD_TARGET)) \
-	$(if $(filter mixpad_updater,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_UPDATER_TARGET)) \
-	$(if $(filter mixpad_recovery_web,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_WEB_TARGET)),\
-	$(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET) $(RECOVERY)))
+    $(if $(filter mixpad_ble_improv,$(UPDATE_COMPONENT_LIST)),$(BLE_IMPROV_TARGET)) \
+    $(if $(filter mixpad_btn_daemon,$(UPDATE_COMPONENT_LIST)),$(BTN_TARGET)) \
+    $(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET)) \
+    $(if $(filter mixpad_recovery_lcd,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_LCD_TARGET)) \
+    $(if $(filter mixpad_updater,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_UPDATER_TARGET)) \
+    $(if $(filter mixpad_recovery_web,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_WEB_TARGET)),\
+    $(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET) $(RECOVERY)))
 
 go: update-tool
 	mkdir -p $(GO_BUILD_DIR)
@@ -248,16 +269,20 @@ update-tool:
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 go build -o $(UPDATE_TOOL) ./cmd/mixpad_update
 
 update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
-	@mkdir -p ../build/update
-	@if [ -n "$(FLUTTER_APP_SO)" ]; then \
-		test -f "$(FLUTTER_APP_SO)" || { echo "Flutter app artifact not found: $(FLUTTER_APP_SO)" >&2; exit 1; }; \
-		cp "$(FLUTTER_APP_SO)" ../build/update/mixpad_flutter_gui_libapp.so; \
+	@mkdir -p $(UPDATE_BUILD_DIR)
+	@app_so="$(FLUTTER_APP_SO)"; \
+	if [ -z "$$app_so" ] && [ -f "$(FLUTTER_DEFAULT_APP_SO)" ]; then \
+		app_so="$(FLUTTER_DEFAULT_APP_SO)"; \
+	fi; \
+	if [ -n "$$app_so" ]; then \
+		test -f "$$app_so" || { echo "Flutter app artifact not found: $$app_so" >&2; exit 1; }; \
+		cp "$$app_so" $(UPDATE_BUILD_DIR)/mixpad_flutter_gui_libapp.so; \
 	fi
 	@components="$(UPDATE_COMPONENTS)"; \
 	case ",$$components," in *,mixpad_flutter_gui,*) \
-		test -f ../build/update/mixpad_flutter_gui_libapp.so || { echo "Set FLUTTER_APP_SO to the built Flutter app.so artifact" >&2; exit 1; } ;; \
+		test -f $(UPDATE_BUILD_DIR)/mixpad_flutter_gui_libapp.so || { echo "Run 'make flutter' or set FLUTTER_APP_SO to the built Flutter app.so artifact" >&2; exit 1; } ;; \
 	esac; \
-	if [ -z "$$components" ] && [ ! -f ../build/update/mixpad_flutter_gui_libapp.so ]; then \
+	if [ -z "$$components" ] && [ ! -f $(UPDATE_BUILD_DIR)/mixpad_flutter_gui_libapp.so ]; then \
 		if [ "$(UPDATE_PROFILE)" = "ui" ]; then \
 			components="mixpad_webd"; \
 		else \
@@ -277,7 +302,9 @@ clean:
 	rm -f $(DRIVERS) $(DAEMONS) $(RECOVERY)
 	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_update
 	rm -f $(UPDATE_TOOL)
+	rm -rf $(FLUTTER_BUILD_DIR) $(UPDATE_BUILD_DIR)
+	rm -rf $(FLUTTER_DIR)/build $(FLUTTER_DIR)/.dart_tool $(FLUTTER_DIR)/elinux/flutter/ephemeral
 
 FORCE_COMPONENT_VERSION:
 
-.PHONY: all clean go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION
+.PHONY: all clean flutter go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION

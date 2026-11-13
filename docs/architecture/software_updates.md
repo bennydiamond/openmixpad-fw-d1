@@ -117,6 +117,16 @@ signing or key provisioning so any community contributor can build packages.
    `user_services.sh`, `wifi_failover.sh` or any of those three recovery tools. UI packages and
    `--components`-filtered builds omit the stamp and never delete anything.
 
+## Interrupted Updates
+
+`mixpad_updater apply` refuses to start while another `mixpad_updater` is running. Otherwise,
+before touching anything it looks for leftovers of an earlier attempt: the
+`.update_in_progress` marker, a staged `/orb_data/recovery.next`, a dead updater's
+`/tmp/update_active.pid`, and half-written `*.mixpad-new` / `update-manifest.json.new` files.
+It logs each one, removes the safe ones, and re-applies the package. The marker is never cleared
+except by a verified update. `mixpad_updater check-leftovers [--clean]` runs the same check
+manually (exit 1 while anything, including the marker, remains).
+
 ## Component Versions
 
 Every component in `deploy/package.json` carries an independent SemVer `version`

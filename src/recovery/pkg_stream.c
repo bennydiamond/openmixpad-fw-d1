@@ -1485,7 +1485,7 @@ int pkg_path_kind(const char *path) {
     return errno == ENOTDIR ? PKG_PATH_FILE : PKG_PATH_OTHER;
 }
 
-/* ---- Stale-file cleanup for `complete` packages ---- */
+/* ---- Stale-file cleanup for `complete` packages & interrupted-install leftovers ---- */
 
 int pkg_is_protected_path(const char *path) {
     static const char *const protected_paths[] = {
@@ -1580,4 +1580,30 @@ int pkg_gc_stale_files(const char *root_dir, const pkg_manifest_t *manifest,
     free(keep);
     pkg_manifest_free(&installed);
     return rc;
+}
+
+int pkg_scan_stage_temps(const char *root_dir, const pkg_manifest_t *m, int do_clean,
+                         void (*report)(const char *path, void *ctx), void *ctx) {
+    int found = 0;
+    char path[640];
+
+    for (size_t i = 0; m && i < m->file_count; i++) {
+        char target[512];
+        join_root_path(root_dir, m->files[i].path, target, sizeof(target));
+        snprintf(path, sizeof(path), "%s.mixpad-new", target);
+        if (pkg_path_kind(path) != PKG_PATH_MISSING) {
+            found++;
+            if (report) report(path, ctx);
+            if (do_clean) unlink(path);
+        }
+    }
+
+    char state_tmp[640];
+    join_root_path(root_dir, "/userdata/update-manifest.json.new", state_tmp, sizeof(state_tmp));
+    if (pkg_path_kind(state_tmp) != PKG_PATH_MISSING) {
+        found++;
+        if (report) report(state_tmp, ctx);
+        if (do_clean) unlink(state_tmp);
+    }
+    return found;
 }

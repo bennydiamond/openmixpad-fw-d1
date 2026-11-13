@@ -576,7 +576,80 @@ static void enter_recovery_fallback(updater_ctx_t *ctx, const char *err_msg) {
     unlink(UPDATE_ACTIVE_PID_FILE);
 }
 
-/* ---- Stale-file cleanup after complete releases ---- */
+/* ---- Interrupted-update leftovers & stale-file cleanup ---- */
+
+typedef struct {
+    FILE *out;
+    int count;
+} leftover_ctx_t;
+
+static void note_leftover(leftover_ctx_t *lc, const char *fmt, ...) {
+    char line[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    lc->count++;
+    if (lc->out) fprintf(lc->out, "leftover: %s\n", line);
+    syslog(LOG_WARNING, "leftover from interrupted update: %s", line);
+}
+
+static void report_stage_temp(const char *path, void *raw) {
+    note_leftover((leftover_ctx_t *)raw, "staged temp file %s", path);
+}
+
+/* Detect artefacts of a previous update that did not finish. When `clean` is set, safe artefacts
+ * (staged temp files, recovery.next, a dead updater's pid file) are removed. The marker is never
+ * removed here: it means system state is uncertain and is cleared only by a verified update.
+ * `m` supplies the file list for temp-file scanning (new package, or installed state for the CLI).
+ * Returns the number of leftovers found; *marker_present is set if the marker exists. */
+static int detect_leftovers(const char *root_dir, int in_handoff, const pkg_manifest_t *m,
+                            int clean, FILE *out, int *marker_present) {
+    leftover_ctx_t lc = { out, 0 };
+    char path[512];
+
+    join_path(root_dir, MARKER_REL_PATH, path, sizeof(path));
+    FILE *mf = fopen(path, "r");
+    if (marker_present) *marker_present = mf != NULL;
+    if (mf) {
+        char body[160] = "";
+        size_t n = fread(body, 1, sizeof(body) - 1, mf);
+        body[n] = '\0';
+        for (char *p = body; *p; p++) if (*p == '\n') *p = ' ';
+        fclose(mf);
+        note_leftover(&lc, "update marker %s present (%s)", path, body);
+    }
+
+    if (!in_handoff) { /* during a recovery handoff recovery.next is intentionally present */
+        join_path(root_dir, "/orb_data/recovery.next", path, sizeof(path));
+        if (pkg_path_kind(path) != PKG_PATH_MISSING) {
+            note_leftover(&lc, "staged recovery slot %s", path);
+            if (clean) rm_rf(path);
+        }
+    }
+
+    if (strcmp(root_dir, "/") == 0) {
+        FILE *pf = fopen(UPDATE_ACTIVE_PID_FILE, "r");
+        if (pf) {
+            char pid_buf[32] = "";
+            pid_t pid = 0;
+            int ok = fgets(pid_buf, sizeof(pid_buf), pf) != NULL;
+            fclose(pf);
+            if (ok) {
+                size_t l = strlen(pid_buf);
+                while (l > 0 && (pid_buf[l - 1] == '\n' || pid_buf[l - 1] == '\r')) pid_buf[--l] = '\0';
+                ok = parse_positive_pid(pid_buf, &pid) == 0;
+            }
+            if (!ok || (kill(pid, 0) != 0 && errno == ESRCH)) {
+                note_leftover(&lc, "stale %s (updater pid %d is gone)", UPDATE_ACTIVE_PID_FILE, (int)pid);
+                if (clean) unlink(UPDATE_ACTIVE_PID_FILE);
+            }
+        }
+    }
+
+    pkg_scan_stage_temps(root_dir, m, clean, report_stage_temp, &lc);
+    return lc.count;
+}
 
 /* After a `complete` package passed the health gate, delete files from older releases that are no
  * longer shipped. Best-effort: never fails the update, and is retried by the next full update. */
@@ -854,6 +927,12 @@ static int cmd_apply(updater_ctx_t *ctx) {
     openlog("mixpad_updater", LOG_PID | LOG_NDELAY, LOG_DAEMON);
     resolve_recovery_dir(ctx);
 
+    if (!ctx->recovery_handoff && find_pid_by_name("mixpad_updater") > 0) {
+        fprintf(stderr, "Another mixpad_updater is already running; refusing to start a second update\n");
+        syslog(LOG_ERR, "refusing to start: another mixpad_updater is running");
+        return 1;
+    }
+
     char err[256];
     pkg_manifest_t manifest;
     pkg_manifest_init(&manifest);
@@ -869,6 +948,17 @@ static int cmd_apply(updater_ctx_t *ctx) {
     snprintf(ctx->version, sizeof(ctx->version), "%s", manifest.version);
     syslog(LOG_INFO, "Validated %s update '%s' (recovery=%zu, files=%zu)",
            manifest.type, manifest.version, manifest.recovery_count, manifest.file_count);
+
+    {
+        int marker = 0;
+        int found = detect_leftovers(ctx->root_dir, ctx->recovery_handoff, &manifest, 1, stderr, &marker);
+        if (marker) {
+            syslog(LOG_WARNING, "previous update was interrupted; re-applying package '%s' to restore a consistent state",
+                   manifest.version);
+        } else if (found > 0) {
+            syslog(LOG_INFO, "cleaned %d leftover artefact(s) from an earlier attempt", found);
+        }
+    }
 
     /* Recovery two-slot self-update before tearing down main userland */
     if (manifest.recovery_count > 0 && !ctx->recovery_handoff) {
@@ -1092,9 +1182,10 @@ static void print_usage(const char *prog) {
             "  %s verify-package --package PATH\n"
             "  %s verify-installed [--components a,b] [--root DIR]\n"
             "  %s version --component NAME [--root DIR]\n"
+            "  %s check-leftovers [--root DIR] [--clean]\n"
             "  %s apply --package PATH [--root DIR] [--status-file PATH] [--no-services] [--recovery-handoff]\n"
             "  %s install --url URL [--sha256 HEX] [--root DIR] [--status-file PATH] [--no-services]\n",
-            prog, prog, prog, prog, prog, prog);
+            prog, prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv) {
@@ -1127,6 +1218,31 @@ int main(int argc, char **argv) {
             return 2;
         }
         return cmd_verify_package(pkg_path);
+    }
+
+    if (strcmp(argv[1], "check-leftovers") == 0) {
+        const char *root_dir = "/";
+        int clean = 0;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) root_dir = argv[++i];
+            else if (strcmp(argv[i], "--clean") == 0) clean = 1;
+            else {
+                fprintf(stderr, "Unknown option: %s\n", argv[i]);
+                return 2;
+            }
+        }
+        openlog("mixpad_updater", LOG_PID | LOG_NDELAY, LOG_DAEMON);
+        pkg_manifest_t installed;
+        pkg_manifest_init(&installed);
+        char err[128];
+        int have_state = pkg_load_installed_state(root_dir, &installed, err, sizeof(err)) == 0;
+        int marker = 0;
+        int found = detect_leftovers(root_dir, 0, have_state ? &installed : NULL, clean, stdout, &marker);
+        pkg_manifest_free(&installed);
+        if (found == 0) printf("No leftovers from interrupted updates.\n");
+        else if (clean) printf("Cleaned safe leftovers; the update marker (if any) is kept until an update completes.\n");
+        /* Exit status reflects what still needs attention. */
+        return (clean ? marker : found) ? 1 : 0;
     }
 
     if (strcmp(argv[1], "verify-installed") == 0) {

@@ -84,6 +84,12 @@ int pkg_is_protected_path(const char *path);
 int pkg_gc_stale_files(const char *root_dir, const pkg_manifest_t *manifest,
                        size_t *removed_count, char *err, size_t err_sz);
 
+/* Find (and optionally delete) interrupted-install temp files: "<path>.mixpad-new" for every
+ * entry in `m` (may be NULL) and <root>/userdata/update-manifest.json.new.
+ * report() is called for each one found. Returns the number found. */
+int pkg_scan_stage_temps(const char *root_dir, const pkg_manifest_t *m, int do_clean,
+                         void (*report)(const char *path, void *ctx), void *ctx);
+
 /* stat()-free path classification (the device's glibc 2.29 does not export stat/lstat for linking):
  * returns PKG_PATH_MISSING, PKG_PATH_FILE (plain non-directory, not a symlink) or PKG_PATH_OTHER
  * (symlink, directory, or unreadable). Never follows symlinks. */

@@ -102,6 +102,21 @@ signing or key provisioning so any community contributor can build packages.
    `/orb_data/last_update_error.log` and falls back to `/orb_data/recovery/` in
    Recovery Mode (`mixpad_recovery_lcd` + `mixpad_recovery_web`).
 
+6. **Stale-File Cleanup (complete releases only)**: An unfiltered full build ships
+   `/oem/release_stamp` (component `release_stamp`), which marks the package as the complete
+   snapshot of a release. It is an ordinary payload entry on purpose: `manifest.json` gains no
+   field, because already-installed `webd` rejects any manifest that does not re-encode
+   byte-for-byte under its own schema. After the health gate passes and the marker is
+   removed, the updater deletes files that `/userdata/update-manifest.json` tracks but the
+   package no longer ships, and drops them from the state. This needs no list of removed
+   components, so jumping from release A to D works. It is best-effort and idempotent: a
+   failure leaves extra files, never missing ones. It only touches tracked plain files under
+   `/oem` and `/userdata`, never the boot scripts or `/orb_data`, and is skipped unless
+   `/orb_data/recovery/{mixpad_updater,mixpad_recovery_web,mixpad_recovery_lcd}` are
+   executable. Pass 1 rejects a package carrying the stamp that lacks `system_init.sh`,
+   `user_services.sh`, `wifi_failover.sh` or any of those three recovery tools. UI packages and
+   `--components`-filtered builds omit the stamp and never delete anything.
+
 ## Component Versions
 
 Every component in `deploy/package.json` carries an independent SemVer `version`

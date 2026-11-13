@@ -269,6 +269,7 @@ update-tool:
 
 update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
 	@mkdir -p $(UPDATE_BUILD_DIR)
+	@printf 'release=%s\ncommit=%s%s\n' '$(UPDATE_VERSION)' '$(UPDATE_GIT_HASH)' '$(if $(strip $(UPDATE_DIRTY_FLAG)),-dirty,)' > $(UPDATE_BUILD_DIR)/release_stamp
 	@app_so="$(FLUTTER_APP_SO)"; \
 	if [ -z "$$app_so" ] && [ -f "$(FLUTTER_DEFAULT_APP_SO)" ]; then \
 		app_so="$(FLUTTER_DEFAULT_APP_SO)"; \

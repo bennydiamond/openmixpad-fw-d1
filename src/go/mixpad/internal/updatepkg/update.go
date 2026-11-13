@@ -207,6 +207,9 @@ func CreateProfilePackageWithBuildMetadata(specPath, outputPath, version, profil
 	if len(manifest.Files) == 0 || len(manifest.Files)+len(manifest.Recovery) > maxFiles {
 		return fmt.Errorf("package must contain between 1 and %d target files", maxFiles)
 	}
+	if err := validateCompleteManifest(manifest); err != nil {
+		return err
+	}
 
 	manifestData, err := json.Marshal(manifest)
 	if err != nil {
@@ -378,6 +381,10 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 	}
 
 	stateManifest := manifest
+	var previousTracked []FileEntry
+	if prev, prevErr := InstalledManifest(root); prevErr == nil {
+		previousTracked = prev.Files
+	}
 	stateManifest.PackageSHA256, err = PackageSHA256(packagePath)
 	if err != nil {
 		return fmt.Errorf("hash update package for installed state: %w", err)
@@ -454,7 +461,40 @@ func ApplyPackage(packagePath string, opts ApplyOptions) (returnErr error) {
 			return fmt.Errorf("restart services after update: %w", err)
 		}
 	}
+	if manifest.IsCompleteRelease() {
+		removeStaleFiles(root, manifest, previousTracked, opts.Log)
+	}
 	return nil
+}
+
+// removeStaleFiles deletes files tracked by the previous release that this complete package no
+// longer ships. It runs only after the update installed and services restarted, is best-effort,
+// and only removes plain files that updater state tracks.
+func removeStaleFiles(root string, manifest Manifest, previous []FileEntry, logger *log.Logger) {
+	keep := make(map[string]bool, len(manifest.Files))
+	for _, f := range manifest.Files {
+		keep[f.Path] = true
+	}
+	for _, old := range previous {
+		if keep[old.Path] || slices.Contains(protectedPaths, old.Path) {
+			continue
+		}
+		target, err := safeTarget(root, old.Path)
+		if err != nil {
+			continue
+		}
+		info, err := os.Lstat(target)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Remove(target); err != nil {
+			if logger != nil {
+				logger.Printf("warning: remove stale file %q: %v", old.Path, err)
+			}
+		} else if logger != nil {
+			logger.Printf("info: removed stale file %q no longer part of the release", old.Path)
+		}
+	}
 }
 
 func restartTargetsForType(pkgType string) []string {
@@ -1106,6 +1146,78 @@ func validateManifest(manifest Manifest, strictV2 bool) error {
 		}
 		if err := validateFileEntry(file, seen); err != nil {
 			return err
+		}
+	}
+	// The release-stamp rules describe a package. Installed state tracks the stamp as a normal
+	// file but never lists recovery tools, so it must not be held to them.
+	if strictV2 {
+		return validateCompleteManifest(manifest)
+	}
+	return nil
+}
+
+// Files a complete package must carry. A complete package authorises deleting every other
+// tracked file, so it must contain the whole boot and emergency-recovery chain; this keeps a bad
+// build from ever stranding a device without recovery UI or its boot scripts.
+var (
+	completeRequiredFiles    = []string{"/oem/system_init.sh", "/oem/user_services.sh", "/oem/wifi_failover.sh"}
+	completeRequiredRecovery = []string{
+		recoveryPrefix + "mixpad_updater",
+		recoveryPrefix + "mixpad_recovery_web",
+		recoveryPrefix + "mixpad_recovery_lcd",
+	}
+	protectedPaths = []string{"/oem/system_init.sh", "/oem/user_services.sh", "/oem/wifi_failover.sh", installedState}
+)
+
+// releaseStampPath marks a package as the complete snapshot of a release. It is an ordinary
+// payload entry (component "release_stamp", only in unfiltered full builds), so manifest.json
+// keeps its schema and older parsers, including already-installed webd, still accept packages.
+const releaseStampPath = "/oem/release_stamp"
+
+// IsCompleteRelease reports whether the manifest is a complete release snapshot: devices may
+// delete previously installed files it no longer ships.
+func (m Manifest) IsCompleteRelease() bool {
+	if m.Type != ProfileFull {
+		return false
+	}
+	for _, f := range m.Files {
+		if f.Path == releaseStampPath {
+			return true
+		}
+	}
+	return false
+}
+
+func validateCompleteManifest(manifest Manifest) error {
+	hasStamp := false
+	for _, f := range manifest.Files {
+		hasStamp = hasStamp || f.Path == releaseStampPath
+	}
+	if !hasStamp {
+		return nil
+	}
+	if manifest.Type != ProfileFull {
+		return fmt.Errorf("%s is only valid in full packages", releaseStampPath)
+	}
+	if manifest.Type != ProfileFull {
+		return errors.New("'complete' is only valid for full packages")
+	}
+	has := func(entries []FileEntry, p string) bool {
+		for _, e := range entries {
+			if e.Path == p {
+				return true
+			}
+		}
+		return false
+	}
+	for _, p := range completeRequiredFiles {
+		if !has(manifest.Files, p) {
+			return fmt.Errorf("complete package is missing required %s", p)
+		}
+	}
+	for _, p := range completeRequiredRecovery {
+		if !has(manifest.Recovery, p) {
+			return fmt.Errorf("complete package is missing required recovery tool %s", p)
 		}
 	}
 	return nil

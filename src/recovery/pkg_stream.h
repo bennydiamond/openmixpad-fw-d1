@@ -11,6 +11,7 @@
 #define PKG_MAX_MANIFEST_BYTES  (1024 * 1024)
 #define PKG_RECOVERY_PREFIX     "/orb_data/recovery/"
 #define PKG_RECOVERY_NEXT_DIR   "/orb_data/recovery.next/"
+#define PKG_RELEASE_STAMP_PATH  "/oem/release_stamp" /* present => complete release snapshot */
 
 typedef struct {
     char path[256];
@@ -25,6 +26,7 @@ typedef struct {
     int format_version;
     char type[16];     /* "full" or "ui" */
     char version[96];
+    int complete;      /* derived: ships PKG_RELEASE_STAMP_PATH; absent files are stale (pkg_gc_stale_files) */
     size_t recovery_count;
     pkg_file_entry_t *recovery;
     size_t file_count;
@@ -71,6 +73,16 @@ int pkg_verify_installed(const char *root_dir, const char *components_csv,
 /* Recorded version of an installed component (error if untracked or versions conflict). */
 int pkg_installed_component_version(const char *root_dir, const char *component,
                                     char *out, size_t out_sz, char *err, size_t err_sz);
+
+/* True for paths the updater must never delete (boot/recovery chain, updater state). */
+int pkg_is_protected_path(const char *path);
+
+/* Post-health-gate cleanup for `complete` packages: delete installed files that are tracked in
+ * the installed state but absent from `manifest->files`, then drop them from the state.
+ * Refuses (returns -1, deletes nothing) unless the recovery tools are present and executable
+ * under <root>/orb_data/recovery. Missing files count as already removed. */
+int pkg_gc_stale_files(const char *root_dir, const pkg_manifest_t *manifest,
+                       size_t *removed_count, char *err, size_t err_sz);
 
 /* stat()-free path classification (the device's glibc 2.29 does not export stat/lstat for linking):
  * returns PKG_PATH_MISSING, PKG_PATH_FILE (plain non-directory, not a symlink) or PKG_PATH_OTHER

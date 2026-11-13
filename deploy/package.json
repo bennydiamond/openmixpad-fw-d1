@@ -13,6 +13,7 @@
     { "source": "src/daemons/mixpad_ble_improv/mixpad_ble_improv", "path": "/oem/mixpad_ble_improv", "mode": 493, "component": "mixpad_ble_improv", "version": "0.1.1", "profiles": ["full"] },
     { "source": "src/daemons/mixpad_btn_daemon/mixpad_btn_daemon", "path": "/oem/mixpad_btn_daemon", "mode": 493, "component": "mixpad_btn_daemon", "version": "0.1.1", "profiles": ["full"] },
     { "source": "src/daemons/mixpad_portal/mixpad_portal", "path": "/oem/mixpad_portal", "mode": 493, "component": "mixpad_portal", "version": "0.1.1", "profiles": ["full"] },
+    { "source": "build/update/release_stamp", "path": "/oem/release_stamp", "mode": 420, "component": "release_stamp", "version": "0.1.0", "profiles": ["full"] },
     { "source": "services/system_init.sh", "path": "/oem/system_init.sh", "mode": 493, "component": "system_init", "version": "0.1.1", "profiles": ["full"] },
     { "source": "services/user_services.sh", "path": "/oem/user_services.sh", "mode": 493, "component": "user_services", "version": "0.1.1", "profiles": ["full"] },
     { "source": "services/wifi_failover.sh", "path": "/oem/wifi_failover.sh", "mode": 493, "component": "wifi_failover", "version": "0.1.1", "profiles": ["full"] },

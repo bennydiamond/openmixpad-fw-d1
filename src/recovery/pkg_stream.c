@@ -392,6 +392,46 @@ static int validate_manifest(const pkg_manifest_t *m, int require_v2, char *err,
         set_err(err, err_sz, "manifest missing version");
         return -1;
     }
+    if (require_v2) {
+        for (size_t i = 0; i < m->file_count; i++) {
+            if (strcmp(m->files[i].path, PKG_RELEASE_STAMP_PATH) == 0 && strcmp(m->type, "full") != 0) {
+                set_err(err, err_sz, "%s is only valid in full packages", PKG_RELEASE_STAMP_PATH);
+                return -1;
+            }
+        }
+    }
+    if (m->complete && require_v2) {
+        /* A `complete` package declares itself the full snapshot, which authorises deleting
+         * everything else the updater tracked. Only accept it if it carries the whole
+         * boot + emergency-recovery chain, so a bad build can never strand the device. */
+        static const char *const need_files[] = {
+            "/oem/system_init.sh", "/oem/user_services.sh", "/oem/wifi_failover.sh", NULL
+        };
+        static const char *const need_recovery[] = {
+            PKG_RECOVERY_PREFIX "mixpad_updater", PKG_RECOVERY_PREFIX "mixpad_recovery_web",
+            PKG_RECOVERY_PREFIX "mixpad_recovery_lcd", NULL
+        };
+        if (strcmp(m->type, "full") != 0) {
+            set_err(err, err_sz, "'complete' is only valid for full packages");
+            return -1;
+        }
+        for (int k = 0; need_files[k]; k++) {
+            int found = 0;
+            for (size_t i = 0; i < m->file_count && !found; i++) found = strcmp(m->files[i].path, need_files[k]) == 0;
+            if (!found) {
+                set_err(err, err_sz, "complete package is missing required %s", need_files[k]);
+                return -1;
+            }
+        }
+        for (int k = 0; need_recovery[k]; k++) {
+            int found = 0;
+            for (size_t i = 0; i < m->recovery_count && !found; i++) found = strcmp(m->recovery[i].path, need_recovery[k]) == 0;
+            if (!found) {
+                set_err(err, err_sz, "complete package is missing required recovery tool %s", need_recovery[k]);
+                return -1;
+            }
+        }
+    }
     if (m->file_count == 0) {
         set_err(err, err_sz, "manifest contains no files");
         return -1;
@@ -509,6 +549,15 @@ static int parse_manifest_json_internal(const char *json, size_t len, int requir
         set_err(err, err_sz, "trailing data after manifest JSON");
         pkg_manifest_free(out);
         return -1;
+    }
+
+    /* A package is a complete release snapshot iff it ships the release stamp (a normal payload
+     * entry, so manifest.json needs no extra field and older parsers still accept it). */
+    out->complete = 0;
+    if (strcmp(out->type, "full") == 0) {
+        for (size_t i = 0; i < out->file_count; i++) {
+            if (strcmp(out->files[i].path, PKG_RELEASE_STAMP_PATH) == 0) out->complete = 1;
+        }
     }
 
     if (validate_manifest(out, require_v2, err, err_sz) != 0) {
@@ -1150,6 +1199,65 @@ static void write_json_escaped(FILE *f, const char *s) {
     fputc('"', f);
 }
 
+static int write_state_file(const char *state_path, const char *type, const char *version,
+                            const pkg_file_entry_t *files, size_t count, char *err, size_t err_sz) {
+    char tmp_path[528];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.new", state_path);
+    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        set_err(err, err_sz, "write %s: %s", tmp_path, strerror(errno));
+        return -1;
+    }
+    FILE *wf = fdopen(fd, "wb");
+    if (!wf) {
+        close(fd);
+        unlink(tmp_path);
+        set_err(err, err_sz, "fdopen %s: %s", tmp_path, strerror(errno));
+        return -1;
+    }
+
+    fputs("{\n", wf);
+    fprintf(wf, "  \"format_version\": %d,\n", PKG_FORMAT_VERSION);
+    fputs("  \"type\": ", wf); write_json_escaped(wf, type); fputs(",\n", wf);
+    fputs("  \"version\": ", wf); write_json_escaped(wf, version); fputs(",\n", wf);
+    fputs("  \"files\": [\n", wf);
+    for (size_t i = 0; i < count; i++) {
+        const pkg_file_entry_t *e = &files[i];
+        fputs("    {\n", wf);
+        fputs("      \"path\": ", wf); write_json_escaped(wf, e->path); fputs(",\n", wf);
+        fprintf(wf, "      \"mode\": %u,\n", e->mode);
+        fprintf(wf, "      \"size\": %lld,\n", (long long)e->size);
+        fputs("      \"sha256\": ", wf); write_json_escaped(wf, e->sha256);
+        if (e->component[0]) {
+            fputs(",\n      \"component\": ", wf); write_json_escaped(wf, e->component);
+        }
+        if (e->version[0]) {
+            fputs(",\n      \"version\": ", wf); write_json_escaped(wf, e->version);
+        }
+        fputs("\n    }", wf);
+        if (i + 1 < count) fputc(',', wf);
+        fputc('\n', wf);
+    }
+    fputs("  ]\n}\n", wf);
+
+    fflush(wf);
+    int ferr = ferror(wf);
+    int sync_rc = fsync(fileno(wf));
+    if (fclose(wf) != 0 || ferr != 0 || sync_rc != 0) {
+        unlink(tmp_path);
+        set_err(err, err_sz, "flush %s failed", tmp_path);
+        return -1;
+    }
+
+    if (rename(tmp_path, state_path) != 0) {
+        unlink(tmp_path);
+        set_err(err, err_sz, "rename %s -> %s: %s", tmp_path, state_path, strerror(errno));
+        return -1;
+    }
+    fsync_parent_dir(state_path);
+    return 0;
+}
+
 int pkg_update_installed_state(const char *root_dir, const pkg_manifest_t *manifest,
                                char *err, size_t err_sz) {
     char state_path[512];
@@ -1213,66 +1321,9 @@ int pkg_update_installed_state(const char *root_dir, const pkg_manifest_t *manif
         out_files[out_count++] = manifest->files[i];
     }
 
-    char tmp_path[528];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.new", state_path);
-    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (fd < 0) {
-        free(out_files);
-        set_err(err, err_sz, "write %s: %s", tmp_path, strerror(errno));
-        return -1;
-    }
-    FILE *wf = fdopen(fd, "wb");
-    if (!wf) {
-        close(fd);
-        unlink(tmp_path);
-        free(out_files);
-        set_err(err, err_sz, "fdopen %s: %s", tmp_path, strerror(errno));
-        return -1;
-    }
-
-    fputs("{\n", wf);
-    fprintf(wf, "  \"format_version\": %d,\n", PKG_FORMAT_VERSION);
-    fputs("  \"type\": ", wf); write_json_escaped(wf, merged.type); fputs(",\n", wf);
-    fputs("  \"version\": ", wf); write_json_escaped(wf, merged.version); fputs(",\n", wf);
-    fputs("  \"files\": [\n", wf);
-    for (size_t i = 0; i < out_count; i++) {
-        const pkg_file_entry_t *e = &out_files[i];
-        fputs("    {\n", wf);
-        fputs("      \"path\": ", wf); write_json_escaped(wf, e->path); fputs(",\n", wf);
-        fprintf(wf, "      \"mode\": %u,\n", e->mode);
-        fprintf(wf, "      \"size\": %lld,\n", (long long)e->size);
-        fputs("      \"sha256\": ", wf); write_json_escaped(wf, e->sha256);
-        if (e->component[0]) {
-            fputs(",\n      \"component\": ", wf); write_json_escaped(wf, e->component);
-        }
-        if (e->version[0]) {
-            fputs(",\n      \"version\": ", wf); write_json_escaped(wf, e->version);
-        }
-        fputs("\n    }", wf);
-        if (i + 1 < out_count) fputc(',', wf);
-        fputc('\n', wf);
-    }
-    fputs("  ]\n}\n", wf);
-
-    fflush(wf);
-    int ferr = ferror(wf);
-    int sync_rc = fsync(fileno(wf));
-    if (fclose(wf) != 0 || ferr != 0 || sync_rc != 0) {
-        unlink(tmp_path);
-        free(out_files);
-        set_err(err, err_sz, "flush %s failed", tmp_path);
-        return -1;
-    }
-
-    if (rename(tmp_path, state_path) != 0) {
-        unlink(tmp_path);
-        free(out_files);
-        set_err(err, err_sz, "rename %s -> %s: %s", tmp_path, state_path, strerror(errno));
-        return -1;
-    }
-    fsync_parent_dir(state_path);
+    int rc = write_state_file(state_path, merged.type, merged.version, out_files, out_count, err, err_sz);
     free(out_files);
-    return 0;
+    return rc;
 }
 
 /* ---- Installed-state queries (verify-installed / version) ---- */
@@ -1432,4 +1483,101 @@ int pkg_path_kind(const char *path) {
         return PKG_PATH_OTHER;
     }
     return errno == ENOTDIR ? PKG_PATH_FILE : PKG_PATH_OTHER;
+}
+
+/* ---- Stale-file cleanup for `complete` packages ---- */
+
+int pkg_is_protected_path(const char *path) {
+    static const char *const protected_paths[] = {
+        "/oem/system_init.sh", "/oem/user_services.sh", "/oem/wifi_failover.sh",
+        "/userdata/update-manifest.json", NULL
+    };
+    if (!path) return 1;
+    if (strncmp(path, "/orb_data/", 10) == 0) return 1;
+    for (int i = 0; protected_paths[i]; i++) {
+        if (strcmp(path, protected_paths[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+static int recovery_tools_present(const char *root_dir) {
+    static const char *const tools[] = {
+        "/orb_data/recovery/mixpad_updater", "/orb_data/recovery/mixpad_recovery_web",
+        "/orb_data/recovery/mixpad_recovery_lcd", NULL
+    };
+    for (int i = 0; tools[i]; i++) {
+        char path[512];
+        join_root_path(root_dir, tools[i], path, sizeof(path));
+        if (pkg_path_kind(path) != PKG_PATH_FILE || access(path, X_OK) != 0) return 0;
+    }
+    return 1;
+}
+
+int pkg_gc_stale_files(const char *root_dir, const pkg_manifest_t *manifest,
+                       size_t *removed_count, char *err, size_t err_sz) {
+    *removed_count = 0;
+    if (!manifest->complete) return 0;
+
+    /* Never shrink the system unless the emergency recovery chain is demonstrably in place. */
+    if (!recovery_tools_present(root_dir)) {
+        set_err(err, err_sz, "recovery tools missing or not executable; refusing stale-file cleanup");
+        return -1;
+    }
+
+    pkg_manifest_t installed;
+    pkg_manifest_init(&installed);
+    if (pkg_load_installed_state(root_dir, &installed, err, err_sz) != 0) return -1;
+
+    pkg_file_entry_t *keep = calloc(installed.file_count ? installed.file_count : 1, sizeof(*keep));
+    if (!keep) {
+        pkg_manifest_free(&installed);
+        set_err(err, err_sz, "out of memory");
+        return -1;
+    }
+    size_t keep_count = 0, removed = 0;
+    int first_errno = 0;
+    char first_path[256] = "";
+
+    for (size_t i = 0; i < installed.file_count; i++) {
+        const pkg_file_entry_t *e = &installed.files[i];
+        int in_package = 0;
+        for (size_t j = 0; j < manifest->file_count && !in_package; j++) {
+            in_package = strcmp(e->path, manifest->files[j].path) == 0;
+        }
+        if (in_package || pkg_is_protected_path(e->path)) {
+            keep[keep_count++] = *e;
+            continue;
+        }
+
+        char path[512];
+        join_root_path(root_dir, e->path, path, sizeof(path));
+        int kind = pkg_path_kind(path);
+        if (kind == PKG_PATH_MISSING) { removed++; continue; } /* already gone: drop the entry */
+        if (kind != PKG_PATH_FILE) { /* never follow or remove anything but a plain file */
+            keep[keep_count++] = *e;
+            continue;
+        }
+        if (unlink(path) != 0 && errno != ENOENT) {
+            keep[keep_count++] = *e;
+            if (!first_errno) { first_errno = errno; snprintf(first_path, sizeof(first_path), "%s", e->path); }
+            continue;
+        }
+        removed++;
+    }
+
+    int rc = 0;
+    if (removed > 0) {
+        char state_path[512];
+        join_root_path(root_dir, "/userdata/update-manifest.json", state_path, sizeof(state_path));
+        rc = write_state_file(state_path, installed.type, installed.version, keep, keep_count, err, err_sz);
+    }
+    *removed_count = removed;
+    if (rc == 0 && first_errno) {
+        set_err(err, err_sz, "could not remove %s: %s (will retry on next full update)",
+                first_path, strerror(first_errno));
+        rc = -1;
+    }
+    free(keep);
+    pkg_manifest_free(&installed);
+    return rc;
 }

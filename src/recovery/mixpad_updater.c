@@ -576,6 +576,44 @@ static void enter_recovery_fallback(updater_ctx_t *ctx, const char *err_msg) {
     unlink(UPDATE_ACTIVE_PID_FILE);
 }
 
+/* ---- Stale-file cleanup after complete releases ---- */
+
+/* After a `complete` package passed the health gate, delete files from older releases that are no
+ * longer shipped. Best-effort: never fails the update, and is retried by the next full update. */
+static void run_stale_gc(updater_ctx_t *ctx, const pkg_manifest_t *manifest) {
+    if (!manifest->complete) return;
+
+    int remounted = 0;
+    if (ctx->manage_services && oem_is_ro()) {
+        for (int attempt = 0; attempt < 5 && !remounted; attempt++) {
+            if (remount_oem(1) == 0) remounted = 1;
+            else usleep(200000);
+        }
+        if (!remounted) {
+            syslog(LOG_WARNING, "stale-file cleanup skipped: could not remount /oem read-write");
+            return;
+        }
+    }
+
+    char err[256] = "";
+    size_t removed = 0;
+    int rc = pkg_gc_stale_files(ctx->root_dir, manifest, &removed, err, sizeof(err));
+    sync();
+    if (removed > 0) {
+        syslog(LOG_INFO, "removed %zu stale file(s) no longer part of the release", removed);
+    }
+    if (rc != 0) {
+        syslog(LOG_WARNING, "stale-file cleanup: %s", err);
+    }
+
+    if (remounted) {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            if (remount_oem(0) == 0) break;
+            usleep(200000);
+        }
+    }
+}
+
 /* ---- Pass 2 hooks: progress reporting + minimal dimmerd replacement window ---- */
 
 static int on_pass1_progress(size_t index, size_t total, const pkg_file_entry_t *entry, void *raw_ctx) {
@@ -977,6 +1015,7 @@ static int cmd_apply(updater_ctx_t *ctx) {
     }
 
     if (!ctx->manage_services) {
+        run_stale_gc(ctx, &manifest);
         write_status_json(ctx->status_path, "complete", 100, "Update applied", NULL, ctx->version);
         pkg_manifest_free(&manifest);
         return 0;
@@ -1035,6 +1074,10 @@ static int cmd_apply(updater_ctx_t *ctx) {
     if (strcmp(ctx->package_path, "/tmp/update.tar.gz") == 0) {
         unlink(ctx->package_path);
     }
+
+    /* System is proven healthy and the marker is gone: only now drop files this release no longer
+     * ships. Anything failing here leaves extra files behind, never a missing one. */
+    run_stale_gc(ctx, &manifest);
 
     write_status_json(ctx->status_path, "complete", 100, "Update complete", NULL, ctx->version);
     syslog(LOG_INFO, "Update %s (%s) completed and passed health gate", manifest.version, manifest.type);

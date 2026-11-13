@@ -18,7 +18,6 @@ import (
 )
 
 var updateComponents = []string{
-	"/oem/mixpad_update",
 	"/oem/mixpad_configd",
 	"/oem/mixpad_dimmerd",
 	"/oem/mixpad_buttond",

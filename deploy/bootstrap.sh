@@ -7,7 +7,6 @@ if [ "$#" -ne 1 ]; then
 fi
 
 device=$1
-updater=build/arm64/mixpad_update
 recovery_updater=src/recovery/mixpad_updater
 recovery_web=src/recovery/mixpad_recovery_web
 recovery_lcd=src/recovery/mixpad_recovery_lcd
@@ -64,10 +63,6 @@ case ",$mount_options," in
 esac
 
 ssh_target "$device" 'rm -f /oem/update-ed25519.pub'
-
-if [ -x "$updater" ] && ! ssh_target "$device" 'test -x /oem/mixpad_update'; then
-    ssh_target "$device" 'cat > /oem/mixpad_update.new && chmod 0755 /oem/mixpad_update.new && mv /oem/mixpad_update.new /oem/mixpad_update' < "$updater"
-fi
 
 ssh_target "$device" '
 if awk '\''$2 == "/orb_data" { found = 1 } END { exit !found }'\'' /proc/mounts; then

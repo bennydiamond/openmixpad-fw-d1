@@ -262,7 +262,6 @@ go: update-tool
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_dimmer)" -o $(GO_BUILD_DIR)/mixpad_dimmer ./cmd/mixpad_dimmer
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_thermald)" -o $(GO_BUILD_DIR)/mixpad_thermald ./cmd/mixpad_thermald
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_uid)" -o $(GO_BUILD_DIR)/mixpad_uid ./cmd/mixpad_uid
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_update)" -o $(GO_BUILD_DIR)/mixpad_update ./cmd/mixpad_update
 
 update-tool:
 	mkdir -p $(dir $(UPDATE_TOOL))
@@ -286,7 +285,7 @@ update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
 		if [ "$(UPDATE_PROFILE)" = "ui" ]; then \
 			components="mixpad_webd"; \
 		else \
-			components="mixpad_update,mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,mixpad_dimmer,mixpad_thermald,mixpad_uid,mixpad_ble_improv,mixpad_btn_daemon,mixpad_portal,system_init,user_services,wifi_failover,mixpad_updater,mixpad_recovery_web,mixpad_recovery_lcd"; \
+			components="mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,mixpad_dimmer,mixpad_thermald,mixpad_uid,mixpad_ble_improv,mixpad_btn_daemon,mixpad_portal,system_init,user_services,wifi_failover,mixpad_updater,mixpad_recovery_web,mixpad_recovery_lcd"; \
 		fi; \
 		echo "Note: FLUTTER_APP_SO not set; building $(UPDATE_PROFILE) package without mixpad_flutter_gui"; \
 	fi; \

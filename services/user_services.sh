@@ -4,7 +4,7 @@
 # All userland UI processes run inside Tier 4 cgroup bounds (<=50% CPU, memory-capped, OOM +400).
 
 if [ "$1" = "--version" ]; then
-    exec /oem/mixpad_update version --component user_services
+    exec /orb_data/recovery/mixpad_updater version --component user_services
 fi
 
 WATCHDOG_PID_FILE="/tmp/mixpad_ui_watchdog.pid"

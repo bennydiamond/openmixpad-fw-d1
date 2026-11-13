@@ -15,7 +15,7 @@ over scp and restarts only the affected service(s) on the MixPad D1.
 Components:
   Go daemons:   mixpad_webd mixpad_dimmerd mixpad_buttond
                 mixpad_dimmer_coordinator mixpad_configd mixpad_energyd
-                mixpad_uid mixpad_thermald mixpad_dimmer mixpad_update
+                mixpad_uid mixpad_thermald mixpad_dimmer
   Native bins:  mixpad_portal mixpad_ble_improv mixpad_btn_daemon
   Scripts:      system_init user_services wifi_failover
   Recovery:     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd
@@ -89,13 +89,13 @@ for arg in "$@"; do
             ;;
         go)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
-                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid mixpad_update; do
+                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid; do
                 add_comp "$c"
             done
             ;;
         all)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
-                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid mixpad_update \
+                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
                      mixpad_portal mixpad_ble_improv mixpad_btn_daemon \
                      system_init user_services wifi_failover \
                      mixpad_updater mixpad_recovery_web mixpad_recovery_lcd; do
@@ -121,7 +121,7 @@ if [ "$DO_BUILD" -eq 1 ]; then
     for c in $EXPANDED; do
         case "$c" in
             mixpad_configd|mixpad_dimmerd|mixpad_buttond|mixpad_dimmer_coordinator|\
-            mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid|mixpad_update)
+            mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid)
                 NEED_GO=1 ;;
             mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
                 NEED_DAEMONS=1 ;;
@@ -143,7 +143,7 @@ for c in $EXPANDED; do
     mode="755"
     case "$c" in
         mixpad_configd|mixpad_dimmerd|mixpad_buttond|mixpad_dimmer_coordinator|\
-        mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid|mixpad_update)
+        mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid)
             src_path="$REPO_ROOT/build/arm64/$c"
             dst_path="/oem/$c"
             ;;

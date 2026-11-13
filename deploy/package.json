@@ -1,7 +1,6 @@
 {
   "version": "dev",
   "files": [
-    { "source": "build/arm64/mixpad_update", "path": "/oem/mixpad_update", "mode": 493, "component": "mixpad_update", "version": "0.1.1", "profiles": ["full"] },
     { "source": "build/arm64/mixpad_configd", "path": "/oem/mixpad_configd", "mode": 493, "component": "mixpad_configd", "version": "0.1.1", "profiles": ["full"] },
     { "source": "build/arm64/mixpad_dimmerd", "path": "/oem/mixpad_dimmerd", "mode": 493, "component": "mixpad_dimmerd", "version": "0.1.1", "profiles": ["full"] },
     { "source": "build/arm64/mixpad_buttond", "path": "/oem/mixpad_buttond", "mode": 493, "component": "mixpad_buttond", "version": "0.1.1", "profiles": ["full"] },

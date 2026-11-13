@@ -38,10 +38,10 @@ make -C "$repo_root/src" update-package \
 
 if [ -n "$components" ]; then
     ssh -o ForwardX11=no -i "$ssh_identity" "$device" \
-        "/oem/mixpad_update verify --components '$components'"
+        "/orb_data/recovery/mixpad_updater verify-installed --components '$components'"
     echo "Update ($profile) of [$components] on $device completed and verified."
 else
     ssh -o ForwardX11=no -i "$ssh_identity" "$device" \
-        "/oem/mixpad_update verify"
+        "/orb_data/recovery/mixpad_updater verify-installed"
     echo "Update ($profile) on $device completed and verified."
 fi

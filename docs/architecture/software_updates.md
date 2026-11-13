@@ -9,8 +9,10 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
 - **Permanent C Recovery Suite (`/orb_data/recovery/`)**:
   - `src/recovery/mixpad_updater.c` (`/orb_data/recovery/mixpad_updater`, ~67 KB):
     Two-pass streaming gzip/tar updater + JSON v2 manifest parser (`pkg_stream.c`,
-    `sha256.c`). Supports `verify-package`, `apply`, and `install --url`,
-    two-slot self-update (`/orb_data/recovery.next` -> `--recovery-handoff` ->
+    `sha256.c`). Supports `verify-package`, `apply`, `install --url`,
+    `verify-installed` and `version` (check the files on the device against
+    `/userdata/update-manifest.json`, replacing the retired Go `/oem/mixpad_update`),
+    and `check-leftovers` (see Interrupted Updates), two-slot self-update (`/orb_data/recovery.next` -> `--recovery-handoff` ->
     `/orb_data/recovery.prev`), `/oem` rw/ro remount handling, startup health
     gating, and automatic Recovery Mode fallback.
   - `src/recovery/mixpad_recovery_web.c` (`/orb_data/recovery/mixpad_recovery_web`, ~67 KB):
@@ -27,7 +29,8 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     for `UPDATING`, `VERIFYING`, `RESTARTING`, `RECOVERY`, and `FAILED` states.
 - **Package Tool & Normal Web Console (Go)**:
   - `src/go/mixpad/cmd/mixpad_update`: host/CLI package builder
-    (`--profile full|ui`) and local verifier.
+    (`--profile full|ui`) and local verifier. It is no longer installed on the
+    device; `mixpad_updater` does the on-device work.
   - `src/go/mixpad/internal/updatepkg`: v2 package spec/archive builder,
     SHA-256 + byte-size verification, two-pass streaming installer, and
     `/userdata/update-manifest.json` state tracking.
@@ -36,7 +39,15 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     `/tmp/update.tar.gz`, hands off confirmed updates detached (`setsid`) to
     `/orb_data/recovery/mixpad_updater`, immediately returns `202 Accepted`, and
     polls `/api/update/status` cleanly across the HTTP server handoff until
-    `/api/health` (`200 OK`) recovers.
+    `/api/health` (`200 OK`) recovers. The Software Update tab uses a two-step
+    flow for both sources: **Upload & Verify** (or **Check for Update**) first,
+    then **Install** or **Delete & Cancel Update** (**Cancel Update** for a URL)
+    only once a package is staged or a newer release is found. The pending state
+    lives on the device: `GET /api/update/status` reports
+    `pending_upload_available`/`pending_upload_version` and
+    `pending_check_available`/`pending_check_version`, so a page reload restores
+    it, and `DELETE /api/update/upload` and `DELETE /api/update/check` discard it
+    (409 while an update is running).
 - **Boot, Watchdog & Failover Integration**:
   - `services/system_init.sh`: keeps Priority 0–2 failsafes (`dropbear` SSH,
     `mixpad_configd`, `mixpad_dimmerd`, `btn_listener.sh` 30s reset,
@@ -58,7 +69,9 @@ No payload backups or `.tar.gz` archives are retained on `/orb_data`.
 
 Packages are gzip-compressed POSIX ustar archives with strictly ordered entries:
 
-1. `manifest.json`: canonical JSON containing:
+1. `manifest.json`: JSON containing (unknown keys are ignored so a newer package
+   stays readable; a duplicated key is rejected, because parsers resolve it
+   differently; `format_version` is the explicit gate for incompatible changes):
    - `format_version`: `2`
    - `type`: `"full"` or `"ui"`
    - `version`: release/package label

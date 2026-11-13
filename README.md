@@ -134,14 +134,15 @@ make clean
 
 ## Software Updates
 
-The Go updater builds a SHA-256-validated archive that can be pushed over SSH or
-downloaded by the device after an explicit user action. Package and release
-signatures are optional; file hashes are checked in either case. The device
+The Go packager builds a SHA-256-validated archive that can be pushed over SSH or
+downloaded by the device after an explicit user action; the C `mixpad_updater` on
+the device installs it. Packages are not signed: every entry is checked by SHA-256
+and size. The device
 needs no Python, rsync, or tar. See [`deploy/README.md`](deploy/README.md) for
 package creation, HTTP installation, and rollout commands. The web console's
 Software Update page can upload and verify a package, check a release URL, and
-report installed component checksums. The daemons currently share a package
-version rather than carrying independent versions. See
+report installed component checksums. Each component carries its own SemVer
+version. See
 [`docs/architecture/software_updates.md`](docs/architecture/software_updates.md)
 for package structure, validation behavior, and version semantics.
 

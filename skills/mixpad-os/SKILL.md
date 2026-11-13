@@ -22,7 +22,7 @@ The **Orvibo MixPad D1** (Model `2400000005`, PCB `V70X`) is a smart in-wall dim
 * **Audio**: Everest Semi ES8388 stereo codec (I2S) + dual PDM digital microphones (`vispeech`). Speaker amplifier unmuted via `amixer sset 'Playback Path' 'SPK_HP'`.
 * **Hardware Physical Button**: Single momentary button on `/dev/input/event3` (`KEY_F2`, Linux event code 60).
 * **Dimmer Subsystem**: Microchip/Puya PL7211 dedicated DSP dimmer controller. Hardware reset on GPIO 104 (`/sys/class/gpio/gpio104`), UART serialbus control on `/dev/ttyS5` at 115200 baud (8N1). `mixpad_dimmerd` owns the chip and telemetry; `mixpad_dimmer_coordinator` applies shared control policy and exposes `org.mixpad.DimmerCoordinator`; `mixpad_buttond` classifies and publishes button gestures. See `docs/architecture/dbus_daemons_and_ipc.md`.
-* **Software Updates**: Optional-signature, SHA-256-validated packages, version/manifest semantics, release descriptors, and deployment flow are documented in [`docs/architecture/software_updates.md`](../../docs/architecture/software_updates.md); operator commands are in [`deploy/README.md`](../../deploy/README.md).
+* **Software Updates**: SHA-256-validated packages (no signing), version/manifest semantics, release descriptors, and deployment flow are documented in [`docs/architecture/software_updates.md`](../../docs/architecture/software_updates.md); operator commands are in [`deploy/README.md`](../../deploy/README.md).
 
 ---
 

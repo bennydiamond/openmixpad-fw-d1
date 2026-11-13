@@ -97,6 +97,10 @@ in place. If the package carries a newer updater, it hands off to it itself.
 1. In `mixpad_webd`'s **Software Update** tab, upload a `.tar.gz` package
    (streamed directly in 64 KB chunks to `/tmp/update.tar.gz` with a `statvfs`
    free-space check and Pass-1 validation) or check a `mixpad-update.json` URL.
+   Only **Upload & Verify** / **Check for Update** are shown at first; once a
+   package is staged (or a newer release found), **Install** appears together
+   with **Delete & Cancel Update** (`DELETE /api/update/upload`, or
+   `DELETE /api/update/check` for a URL).
 2. Confirm installation: `POST /api/update/install` launches
    `/orb_data/recovery/mixpad_updater` detached (`setsid`) and immediately
    returns `202 Accepted`.
@@ -121,6 +125,14 @@ in place. If the package carries a newer updater, it hands off to it itself.
 
 # Apply a local package
 /orb_data/recovery/mixpad_updater apply --package /tmp/update.tar.gz
+
+# After an update: check the files on the device against the installed state,
+# and read a component's recorded version
+/orb_data/recovery/mixpad_updater verify-installed [--components a,b]
+/orb_data/recovery/mixpad_updater version --component mixpad_webd
+
+# Look for (and with --clean, remove) leftovers of an interrupted update
+/orb_data/recovery/mixpad_updater check-leftovers [--clean]
 
 # Download from HTTP/HTTPS and apply
 /orb_data/recovery/mixpad_updater install --url https://UPDATE_HOST/mixpad-update.tar.gz --sha256 <HEX>

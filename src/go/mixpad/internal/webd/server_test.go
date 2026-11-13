@@ -981,3 +981,55 @@ func TestDiscardStagedUpload(t *testing.T) {
 		t.Fatalf("second discard = %d, want 200", rr.Code)
 	}
 }
+
+func TestDiscardCheckedRelease(t *testing.T) {
+	releaseServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rel.json" {
+			_, _ = w.Write([]byte(`{"version":"release-9","package_url":"http://` + r.Host + `/p.tar.gz"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer releaseServer.Close()
+	root := filepath.Join(t.TempDir(), "device")
+	if err := os.MkdirAll(filepath.Join(root, "oem"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, Options{UpdateRoot: root})
+	defer s.Close()
+
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, req)
+		return rr
+	}
+	status := func() map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal(do(http.MethodGet, "/api/update/status", "").Body.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	if rr := do(http.MethodPost, "/api/update/check", `{"url":"`+releaseServer.URL+`/rel.json"}`); rr.Code != http.StatusOK {
+		t.Fatalf("check failed: %d %s", rr.Code, rr.Body.String())
+	}
+	if st := status(); st["pending_check_available"] != true || st["pending_check_version"] != "release-9" {
+		t.Fatalf("status should report the checked release: %v", st)
+	}
+
+	if rr := do(http.MethodDelete, "/api/update/check", ""); rr.Code != http.StatusOK {
+		t.Fatalf("discard failed: %d %s", rr.Code, rr.Body.String())
+	}
+	if st := status(); st["pending_check_available"] == true || st["pending_check_version"] != "" {
+		t.Fatalf("status still reports a checked release: %v", st)
+	}
+	if rr := do(http.MethodPost, "/api/update/install", `{"source":"url"}`); rr.Code != http.StatusConflict {
+		t.Fatalf("install after discard = %d, want 409", rr.Code)
+	}
+	if rr := do(http.MethodDelete, "/api/update/check", ""); rr.Code != http.StatusOK {
+		t.Fatalf("second discard = %d, want 200", rr.Code)
+	}
+}

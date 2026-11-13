@@ -93,9 +93,15 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	pendingVersion := s.pendingVersion
 	pendingSHA256 := s.pendingSHA256
 	running := s.updateRunning
+	var checked updatepkg.ReleaseMetadata
+	if s.checkedRelease != nil {
+		checked = *s.checkedRelease
+	}
 	s.updateMu.Unlock()
 	pendingAvailable := pendingVersion != "" &&
 		(pendingVersion != currentVersion || (pendingSHA256 != "" && pendingSHA256 != currentSHA256))
+	checkAvailable := checked.Version != "" &&
+		(checked.Version != currentVersion || (checked.PackageSHA256 != "" && checked.PackageSHA256 != currentSHA256))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode":                     "normal",
 		"phase":                    live.Phase,
@@ -107,6 +113,8 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 		"current_version_known":    currentVersion != "",
 		"pending_upload_version":   pendingVersion,
 		"pending_upload_available": pendingAvailable,
+		"pending_check_version":    checked.Version,
+		"pending_check_available":  checkAvailable,
 		"update_running":           running || (live.Phase != "" && live.Phase != "idle" && live.Phase != "complete" && live.Phase != "failed"),
 	})
 }
@@ -225,7 +233,25 @@ func reportComponentVersion(root, filePath, component string) (string, error) {
 	return version, nil
 }
 
+// discardCheckedRelease forgets a release that was checked but not installed.
+func (s *Server) discardCheckedRelease(w http.ResponseWriter) {
+	s.updateMu.Lock()
+	if s.updateRunning {
+		s.updateMu.Unlock()
+		writeError(w, http.StatusConflict, "an update is already running")
+		return
+	}
+	had := s.checkedRelease != nil
+	s.checkedRelease = nil
+	s.updateMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "discarded": had})
+}
+
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete {
+		s.discardCheckedRelease(w)
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return

@@ -1274,3 +1274,162 @@ int pkg_update_installed_state(const char *root_dir, const pkg_manifest_t *manif
     free(out_files);
     return 0;
 }
+
+/* ---- Installed-state queries (verify-installed / version) ---- */
+
+int pkg_load_installed_state(const char *root_dir, pkg_manifest_t *out, char *err, size_t err_sz) {
+    char state_path[512];
+    join_root_path(root_dir, "/userdata/update-manifest.json", state_path, sizeof(state_path));
+
+    FILE *f = fopen(state_path, "rb");
+    if (!f) {
+        set_err(err, err_sz, "open %s: %s", state_path, strerror(errno));
+        return -1;
+    }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > PKG_MAX_MANIFEST_BYTES) {
+        fclose(f);
+        set_err(err, err_sz, "installed state %s has invalid size", state_path);
+        return -1;
+    }
+    char *buf = malloc((size_t)sz + 1);
+    if (!buf) {
+        fclose(f);
+        set_err(err, err_sz, "out of memory");
+        return -1;
+    }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        fclose(f);
+        free(buf);
+        set_err(err, err_sz, "read %s failed", state_path);
+        return -1;
+    }
+    fclose(f);
+    buf[sz] = '\0';
+    int rc = parse_manifest_json_internal(buf, (size_t)sz, 0, out, err, err_sz);
+    free(buf);
+    return rc;
+}
+
+static int component_selected(const char *csv, const char *component, char *tmp, size_t tmp_sz) {
+    if (!csv || !*csv) return 1;
+    snprintf(tmp, tmp_sz, "%s", csv);
+    for (char *save = NULL, *tok = strtok_r(tmp, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+        while (*tok == ' ') tok++;
+        if (strcmp(tok, component) == 0) return 1;
+    }
+    return 0;
+}
+
+int pkg_verify_installed(const char *root_dir, const char *components_csv,
+                         size_t *verified_count, char *err, size_t err_sz) {
+    pkg_manifest_t m;
+    pkg_manifest_init(&m);
+    if (pkg_load_installed_state(root_dir, &m, err, err_sz) != 0) return -1;
+
+    /* Every requested component must be tracked. */
+    if (components_csv && *components_csv) {
+        char list[512];
+        snprintf(list, sizeof(list), "%s", components_csv);
+        for (char *save = NULL, *tok = strtok_r(list, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+            while (*tok == ' ') tok++;
+            if (!*tok) {
+                set_err(err, err_sz, "component selection contains an empty name");
+                pkg_manifest_free(&m);
+                return -1;
+            }
+            int tracked = 0;
+            for (size_t i = 0; i < m.file_count; i++) {
+                if (strcmp(m.files[i].component, tok) == 0) { tracked = 1; break; }
+            }
+            if (!tracked) {
+                set_err(err, err_sz, "component \"%s\" is not tracked in installed update state", tok);
+                pkg_manifest_free(&m);
+                return -1;
+            }
+        }
+    }
+
+    size_t count = 0;
+    char tmp[512];
+    for (size_t i = 0; i < m.file_count; i++) {
+        const pkg_file_entry_t *e = &m.files[i];
+        if (!component_selected(components_csv, e->component, tmp, sizeof(tmp))) continue;
+
+        char path[512];
+        join_root_path(root_dir, e->path, path, sizeof(path));
+        int kind = pkg_path_kind(path);
+        if (kind == PKG_PATH_MISSING) {
+            set_err(err, err_sz, "verify \"%s\": No such file or directory", e->path);
+            pkg_manifest_free(&m);
+            return -1;
+        }
+        if (kind != PKG_PATH_FILE) {
+            set_err(err, err_sz, "verify \"%s\": not a regular file", e->path);
+            pkg_manifest_free(&m);
+            return -1;
+        }
+        char hex[SHA256_HEX_SIZE];
+        uint64_t size = 0;
+        if (sha256_file(path, hex, &size) != 0) {
+            set_err(err, err_sz, "verify \"%s\": read failed", e->path);
+            pkg_manifest_free(&m);
+            return -1;
+        }
+        if (strcmp(hex, e->sha256) != 0) {
+            set_err(err, err_sz, "verify \"%s\": SHA-256 mismatch (got %s, expected %s)",
+                    e->path, hex, e->sha256);
+            pkg_manifest_free(&m);
+            return -1;
+        }
+        count++;
+    }
+    pkg_manifest_free(&m);
+    if (count == 0) {
+        set_err(err, err_sz, "no installed component files to verify");
+        return -1;
+    }
+    *verified_count = count;
+    return 0;
+}
+
+int pkg_installed_component_version(const char *root_dir, const char *component,
+                                    char *out, size_t out_sz, char *err, size_t err_sz) {
+    pkg_manifest_t m;
+    pkg_manifest_init(&m);
+    if (pkg_load_installed_state(root_dir, &m, err, err_sz) != 0) return -1;
+
+    const char *version = NULL;
+    for (size_t i = 0; i < m.file_count; i++) {
+        if (strcmp(m.files[i].component, component) != 0) continue;
+        if (version && strcmp(version, m.files[i].version) != 0) {
+            set_err(err, err_sz, "installed component \"%s\" has conflicting versions", component);
+            pkg_manifest_free(&m);
+            return -1;
+        }
+        version = m.files[i].version;
+    }
+    if (!version || !*version) {
+        set_err(err, err_sz, "installed component \"%s\" has no recorded version", component);
+        pkg_manifest_free(&m);
+        return -1;
+    }
+    snprintf(out, out_sz, "%s", version);
+    pkg_manifest_free(&m);
+    return 0;
+}
+
+int pkg_path_kind(const char *path) {
+    char buf[8];
+    if (readlink(path, buf, sizeof(buf)) >= 0) return PKG_PATH_OTHER; /* symlink */
+    if (errno == ENOENT) return PKG_PATH_MISSING;
+    if (errno != EINVAL) return PKG_PATH_OTHER;
+    DIR *d = opendir(path);
+    if (d) {
+        closedir(d);
+        return PKG_PATH_OTHER;
+    }
+    return errno == ENOTDIR ? PKG_PATH_FILE : PKG_PATH_OTHER;
+}

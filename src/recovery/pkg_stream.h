@@ -59,4 +59,25 @@ int pkg_extract_archive(const char *archive_path, const char *root_dir,
 int pkg_update_installed_state(const char *root_dir, const pkg_manifest_t *manifest,
                                char *err, size_t err_sz);
 
+/* Load <root_dir>/userdata/update-manifest.json (installed state written by pkg_update_installed_state). */
+int pkg_load_installed_state(const char *root_dir, pkg_manifest_t *out, char *err, size_t err_sz);
+
+/* Re-hash installed files tracked in the installed state and compare with recorded SHA-256.
+ * components_csv: comma-separated component filter, or NULL/"" for all tracked files.
+ * On success returns 0 and sets *verified_count. */
+int pkg_verify_installed(const char *root_dir, const char *components_csv,
+                         size_t *verified_count, char *err, size_t err_sz);
+
+/* Recorded version of an installed component (error if untracked or versions conflict). */
+int pkg_installed_component_version(const char *root_dir, const char *component,
+                                    char *out, size_t out_sz, char *err, size_t err_sz);
+
+/* stat()-free path classification (the device's glibc 2.29 does not export stat/lstat for linking):
+ * returns PKG_PATH_MISSING, PKG_PATH_FILE (plain non-directory, not a symlink) or PKG_PATH_OTHER
+ * (symlink, directory, or unreadable). Never follows symlinks. */
+#define PKG_PATH_MISSING 0
+#define PKG_PATH_FILE    1
+#define PKG_PATH_OTHER   2
+int pkg_path_kind(const char *path);
+
 #endif

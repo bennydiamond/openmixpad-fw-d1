@@ -1047,9 +1047,11 @@ static void print_usage(const char *prog) {
             "Usage:\n"
             "  %s --version\n"
             "  %s verify-package --package PATH\n"
+            "  %s verify-installed [--components a,b] [--root DIR]\n"
+            "  %s version --component NAME [--root DIR]\n"
             "  %s apply --package PATH [--root DIR] [--status-file PATH] [--no-services] [--recovery-handoff]\n"
             "  %s install --url URL [--sha256 HEX] [--root DIR] [--status-file PATH] [--no-services]\n",
-            prog, prog, prog, prog);
+            prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv) {
@@ -1082,6 +1084,51 @@ int main(int argc, char **argv) {
             return 2;
         }
         return cmd_verify_package(pkg_path);
+    }
+
+    if (strcmp(argv[1], "verify-installed") == 0) {
+        const char *components = NULL;
+        const char *root_dir = "/";
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--components") == 0 && i + 1 < argc) components = argv[++i];
+            else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) root_dir = argv[++i];
+            else {
+                fprintf(stderr, "Unknown option: %s\n", argv[i]);
+                return 2;
+            }
+        }
+        char err[256];
+        size_t count = 0;
+        if (pkg_verify_installed(root_dir, components, &count, err, sizeof(err)) != 0) {
+            fprintf(stderr, "Installed verification failed: %s\n", err);
+            return 1;
+        }
+        printf("Verified %zu installed file(s).\n", count);
+        return 0;
+    }
+
+    if (strcmp(argv[1], "version") == 0) {
+        const char *component = NULL;
+        const char *root_dir = "/";
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--component") == 0 && i + 1 < argc) component = argv[++i];
+            else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) root_dir = argv[++i];
+            else {
+                fprintf(stderr, "Unknown option: %s\n", argv[i]);
+                return 2;
+            }
+        }
+        if (!component) {
+            fprintf(stderr, "Missing --component\n");
+            return 2;
+        }
+        char err[256], version[96];
+        if (pkg_installed_component_version(root_dir, component, version, sizeof(version), err, sizeof(err)) != 0) {
+            fprintf(stderr, "%s\n", err);
+            return 1;
+        }
+        printf("%s\n", version);
+        return 0;
     }
 
     if (strcmp(argv[1], "apply") == 0) {

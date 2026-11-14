@@ -23,7 +23,7 @@ start_system() {
         sysctl -w vm.swappiness=100 >/dev/null 2>&1
     fi
 
-    # 4. Initialize ES8388 audio codec mixer gains (for chime & mic)
+    # 4. Initialize RK809 audio codec mixer gains (for chime & mic)
     if [ -x /oem/acodec-gain.sh ]; then
         /oem/acodec-gain.sh >/dev/null 2>&1
     fi

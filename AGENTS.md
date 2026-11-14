@@ -47,6 +47,7 @@ Run `scripts/test.sh` and `scripts/lint.sh` before saying a change is done. Both
 - **The device must stay recoverable.** Keep SSH access, the emergency web interface and the
   permanent recovery suite in `/orb_data/recovery` working. Read `software_updates.md` and the
   runbook before touching the update path, `services/`, or anything under `/orb_data`.
+- **Only free software goes in `sysroot/`.** Do not add the device's proprietary libraries (Mali, Rockchip vendor libs) or anything else you have not checked the license of; `sysroot/refresh.py` regenerates it.
 - **The toolchain is old on purpose.** The container matches the device's libc 2.29 and libstdc++
   6.0.28. Do not "modernise" the image, and do not link against the host's libc.
 - **No network at build time.** Go builds with `GOPROXY=off` from the host's module cache;
@@ -77,4 +78,5 @@ Run `scripts/test.sh` and `scripts/lint.sh` before saying a change is done. Both
 | `services/` | Boot and runtime shell scripts installed on the device |
 | `deploy/` | Update package spec and the ssh push tooling (driven by `scripts/deploy.sh`) |
 | `docs/` | Architecture, hardware and reverse-engineering notes |
-| `mixpad_d1_backup/`, `tools/flutter-elinux/` | Local only, git-ignored: the device's libraries and the Flutter SDK, both set up by `scripts/init.sh` |
+| `sysroot/` | The open-source device libraries the C programs link against (committed; see its README) |
+| `mixpad_d1_backup/`, `tools/flutter-elinux/` | Local only, git-ignored: an optional full copy of the device's libraries (`scripts/init.sh --sysroot-from`; adds the native Flutter runner and two bench drivers) and the Flutter SDK (`scripts/init.sh`) |

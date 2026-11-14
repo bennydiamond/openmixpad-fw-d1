@@ -19,7 +19,7 @@ need a MixPad D1 on your network that you can `ssh` into as root with a key.
 git clone <this repository> && cd mixpad_rea
 cp scripts/local.env.example scripts/local.env
 $EDITOR scripts/local.env        # your device's address and ssh key (see "Your device" below)
-scripts/init.sh                  # builds the images, fetches the SDKs and the device's libraries (a few minutes, ~1 GB)
+scripts/init.sh                  # builds the images and fetches the SDKs (a few minutes, ~1 GB)
 
 scripts/build.sh                 # build everything, including both update packages
 scripts/test.sh                  # unit tests
@@ -32,7 +32,7 @@ explains itself with `--help`.
 
 | Script | What it is for |
 | :--- | :--- |
-| [`init.sh`](scripts/init.sh) | Sets up a machine: builds the Docker images, fetches the Flutter SDK, packages and Go modules, and the device's system libraries (see below). Safe to run again. |
+| [`init.sh`](scripts/init.sh) | Sets up a machine: builds the Docker images, fetches the Flutter SDK, packages and Go modules. With `--sysroot-from` it also copies the device's full set of libraries (optional, see below). Safe to run again. |
 | [`build.sh`](scripts/build.sh) | Builds. With no argument: everything, including the `full` and `ui` update packages (in `build/update/`). With arguments: only what you name: a set (`go`, `native`, `flutter`, `full`, `ui`, ...) or a single component (`mixpad_webd`, `mixpad_portal`, ...). |
 | [`test.sh`](scripts/test.sh) | Runs the unit tests: Go, Flutter, and a syntax check of the shell scripts. |
 | [`lint.sh`](scripts/lint.sh) | Static checks: `gofmt` and `go vet`, Dart analysis, `shellcheck`. `--fix` formats the Go code. |
@@ -80,16 +80,27 @@ scripts/deploy.sh --device 192.168.1.60 --identity ~/.ssh/other_key full
 (*Persistent Root Access & SSH Keys*). Check that it works with `ssh -i <key> root@<address>`.
 The scripts never ask for a password and give up after a few seconds when a device does not answer.
 
-### Why `init.sh` wants a device
+### The device's libraries
 
-The C programs (the dimmer drivers, the updater, the recovery tools) and the Flutter runner are
-linked against the **system libraries of the device itself**: its C library, ALSA, libdrm, GLib,
-ffmpeg and so on (`/lib` and `/rom/usr/lib`, about 80 MB), because those exact files are what they
-run against. They are Orvibo's firmware, so they are not in this repository. `init.sh` copies them
-from your device the first time (read-only: it only reads the two directories), into
-`mixpad_d1_backup/rootfs_tree`. Until it has them, `build.sh` cannot link those programs; `init.sh`
-says so ("NOT READY") and what to do. If you have no device yet, any copy of the device's root
-filesystem in that folder works as well.
+The C programs run on the device against *its* libraries (its C library, GLib, ...), so they are
+linked against copies of those exact files. The ones every update package needs are in this
+repository, in [`sysroot/`](sysroot/) (14 free-software libraries, about 6 MB; its README lists them and
+their licenses). That is why a clean checkout builds everything that gets installed, with no device
+at hand.
+
+Two things need more of the device's libraries: the **native Flutter runner** (it links the GPU stack,
+which sits on ARM's proprietary Mali driver) and the bench drivers `mixpad_mic_stream` and
+`mixpad_drm_view` (ALSA, ffmpeg). The runner is not deployed (only `libapp.so` is), so by default
+`build.sh` skips these, and says so. To build them too, copy the device's full set, once, from your
+device (read-only; about 80 MB of Orvibo firmware, which is why it is not committed):
+
+```bash
+scripts/init.sh --sysroot-from              # from the device in scripts/local.env
+scripts/init.sh --sysroot-from root@192.168.1.50
+```
+
+It lands in `mixpad_d1_backup/rootfs_tree` (git-ignored) and the build picks it up automatically.
+If you already have a copy of the device's root filesystem, put it in that folder instead.
 
 How the build container is made, and why its toolchain is deliberately old (to match the device's
 libc), is in [`docker/README.md`](docker/README.md).

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC1007  # `CDPATH= cd` is the intended idiom
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

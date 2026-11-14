@@ -9,6 +9,8 @@
 #   run.sh test [go|dart|shell]  Unit tests (default: all)
 #   run.sh simulator [opts]    Build the UI for x64 and open it through Wayland
 #                                --no-run, --size WxH, --mode dimmer|switch, --no-mock
+#   run.sh lint [--fix]        Static checks: gofmt and go vet, Dart analyze, shellcheck
+#   run.sh clean [--dry-run]   Delete generated build outputs (never tracked files)
 #   run.sh setup               One-time host preparation: SDK, caches (see scripts/init.sh)
 #
 # The repository is mounted at its own absolute path: the Makefile and elinux/CMakeLists.txt refer
@@ -47,7 +49,7 @@ toolchain_env() {
 # C++ target headers (bits/c++config.h) or the libc headers (features.h) by itself.
 arm64_args() {
 	local cxx=/usr/aarch64-linux-gnu/include/c++/9
-	arm64_args=(build elinux --target-arch=arm64 --release
+	arm64_args=(build elinux "--target-arch=arm64" --release
 		"--system-include-directories=$cxx;$cxx/aarch64-linux-gnu;$cxx/backward;/usr/aarch64-linux-gnu/include")
 }
 
@@ -128,6 +130,59 @@ in_test() {
 	return $rc
 }
 
+in_lint() {
+	local fix=0 rc=0
+	case "${1:-}" in --fix) fix=1 ;; "") ;; *) die "unknown lint option: $1" ;; esac
+
+	echo "== Go: gofmt, go vet =="
+	(
+		cd "$ROOT/src/go/mixpad"
+		if [ "$fix" = 1 ]; then gofmt -w .; fi
+		unformatted="$(gofmt -l .)"
+		if [ -n "$unformatted" ]; then
+			echo "not gofmt-formatted (scripts/lint.sh --fix formats them):"
+			echo "$unformatted"
+			exit 1
+		fi
+		GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off go vet ./...
+	) || rc=1
+
+	echo "== Dart: analyze =="
+	( enter_app_copy && "$FLUTTER" analyze ) || rc=1
+
+	echo "== Shell: shellcheck =="
+	# Our own scripts: warnings and up. The device boot scripts (services/) target BusyBox ash, where
+	# several POSIX-sh warnings (ulimit -c, ...) are wrong: only real errors there.
+	cd "$ROOT"
+	shellcheck -x -S warning scripts/*.sh docker/run.sh deploy/*.sh || rc=1
+	shellcheck -S error services/*.sh || rc=1
+	return $rc
+}
+
+# Deletes what the build generates. Tracked files are always kept (the repository carries some
+# built binaries), and nothing outside the build outputs is touched.
+in_clean() {
+	local dry=0 f
+	case "${1:-}" in --dry-run) dry=1 ;; "") ;; *) die "unknown clean option: $1" ;; esac
+	cd "$ROOT"
+	{
+		make -s -C src print-generated
+		find "$ROOT/src" -path "$ROOT/src/ui" -prune -o -path "$ROOT/src/go" -prune -o \
+			\( -name '*.o' -o -name '*.a' \) -print
+		printf '%s\n' "$ROOT/build/update" "$ROOT/build/full" "$ROOT/build/flutter_gui" \
+			"$ROOT/build/mixpad-update" "$APP_DIR/build" "$APP_DIR/.dart_tool" \
+			"$APP_DIR/elinux/flutter/ephemeral"
+	} | sort -u | while IFS= read -r f; do
+		[ -e "$f" ] || continue
+		if [ -n "$(git ls-files -- "$f")" ]; then
+			echo "keep (tracked): ${f#"$ROOT"/}"
+			continue
+		fi
+		echo "remove: ${f#"$ROOT"/}"
+		[ "$dry" = 1 ] || rm -rf -- "$f"
+	done
+}
+
 # One-time preparation of what the build needs from the network: the flutter-elinux SDK and its
 # engine artifacts, the Flutter package cache and the Go modules. Idempotent.
 in_setup() {
@@ -155,9 +210,11 @@ inside() {
 		full) in_full ;;
 		test) in_test "$@" ;;
 		simulator) in_simulator "$@" ;;
+		lint) in_lint "$@" ;;
+		clean) in_clean "$@" ;;
 		setup) in_setup ;;
 		shell) if [ $# -gt 0 ]; then exec "$@"; else exec bash; fi ;;
-		*) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+		*) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 	esac
 }
 

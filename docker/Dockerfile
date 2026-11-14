@@ -12,7 +12,7 @@ FROM ubuntu:20.04
 
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git unzip xz-utils zip make pkg-config python3 openssh-client \
+        ca-certificates curl git unzip xz-utils zip make pkg-config python3 openssh-client shellcheck \
         clang lld cmake ninja-build \
         gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
         zlib1g-dev libdrm-dev libglib2.0-dev libasound2-dev \

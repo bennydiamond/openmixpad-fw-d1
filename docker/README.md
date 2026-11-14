@@ -5,8 +5,9 @@ Flutter UI and the update package. Nothing depends on the host's compiler, libc,
 installation; the host needs Docker (and the flutter-elinux SDK in `tools/flutter-elinux` and the
 device sysroot in `mixpad_d1_backup/rootfs_tree`, which are mounted, not copied).
 
-Use it through the scripts in [`scripts/`](../scripts/): `build.sh`, `test.sh`, `shell.sh`,
-`deploy.sh` run in the build image, `simulator.sh` in the simulator image. They start the
+Use it through the scripts in [`scripts/`](../scripts/): everything except `simulator.sh` (`init`,
+`build`, `test`, `lint`, `shell`, `deploy`, `status`, `logs`, `clean`) runs in the build image;
+`simulator.sh` runs in the simulator image. They start the
 containers from [`compose.yaml`](compose.yaml) and call [`run.sh`](run.sh), which does the work
 inside. Do not run `run.sh` on the host.
 

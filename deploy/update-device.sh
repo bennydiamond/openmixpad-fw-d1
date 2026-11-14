@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC1007  # `CDPATH= cd` is the intended idiom
 set -eu
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then

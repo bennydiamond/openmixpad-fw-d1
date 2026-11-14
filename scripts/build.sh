@@ -20,6 +20,7 @@
 #
 # Packages are written to build/update/<full|ui>/mixpad-update.tar.gz.
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 version="" targets=()

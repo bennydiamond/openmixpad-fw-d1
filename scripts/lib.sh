@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by the scripts in this directory (sourced, not run). Host side only: everything that needs
 # the toolchain runs inside the build container, started through docker/compose.yaml.
 
@@ -24,6 +25,36 @@ load_config() {
 		done
 	fi
 	export MIXPAD_DEVICE="${MIXPAD_DEVICE-}" SSH_IDENTITY_FILE="${SSH_IDENTITY_FILE-}"
+}
+
+# --device / --identity, shared by the scripts that talk to a device. In an option loop:
+#     if device_option "$@"; then shift "$DEVICE_OPT_SHIFT"; continue; fi
+device_option() {
+	case "${1:-}" in
+		--device) [ $# -ge 2 ] || die "--device needs a value"; MIXPAD_DEVICE="$2" ;;
+		--identity) [ $# -ge 2 ] || die "--identity needs a value"; SSH_IDENTITY_FILE="$2" ;;
+		*) return 1 ;;
+	esac
+	# shellcheck disable=SC2034  # read by the callers
+	DEVICE_OPT_SHIFT=2
+}
+
+# Settles which device to talk to (after prepare): --device, else MIXPAD_DEVICE from the environment
+# or scripts/local.env. A bare address means root@address.
+require_device() {
+	[ -n "${MIXPAD_DEVICE:-}" ] || die "no device: pass --device root@IP or set MIXPAD_DEVICE in scripts/local.env"
+	case "$MIXPAD_DEVICE" in *@*) ;; *) MIXPAD_DEVICE="root@$MIXPAD_DEVICE" ;; esac
+	[ -n "${SSH_IDENTITY_FILE:-}" ] || die "no ssh identity: pass --identity FILE or set SSH_IDENTITY_FILE in scripts/local.env"
+	case "$SSH_IDENTITY_FILE" in /*) ;; *) SSH_IDENTITY_FILE="$MIXPAD_ROOT/$SSH_IDENTITY_FILE" ;; esac
+	[ -r "$SSH_IDENTITY_FILE" ] || die "ssh identity is not readable: $SSH_IDENTITY_FILE"
+	export MIXPAD_DEVICE SSH_IDENTITY_FILE
+}
+
+# device_ssh <command>: run a shell command on the device over ssh, from the build container. Never
+# asks for a password (key only), and gives up quickly when the device is unreachable.
+device_ssh() {
+	run_in build ssh -o ForwardX11=no -o BatchMode=yes -o ConnectTimeout=8 \
+		-i "$SSH_IDENTITY_FILE" "$MIXPAD_DEVICE" "$@"
 }
 
 sha256_of() {

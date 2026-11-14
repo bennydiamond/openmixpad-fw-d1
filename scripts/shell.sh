@@ -5,6 +5,7 @@
 #   scripts/shell.sh              interactive shell
 #   scripts/shell.sh COMMAND...   run one command and exit
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 case "${1:-}" in -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac

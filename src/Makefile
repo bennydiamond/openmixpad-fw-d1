@@ -340,6 +340,11 @@ clean:
 	rm -rf $(FLUTTER_BUILD_DIR) $(UPDATE_BUILD_DIR)
 	rm -rf $(FLUTTER_DIR)/build $(FLUTTER_DIR)/.dart_tool $(FLUTTER_DIR)/elinux/flutter/ephemeral
 
+# One path per line: what this Makefile generates (scripts/clean.sh deletes the untracked ones).
+print-generated:
+	@printf '%s\n' $(abspath $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)) \
+	    $(UPDATE_TOOL) $(addprefix $(GO_BUILD_DIR)/,$(GO_COMPONENTS)) $(GO_BUILD_DIR)/mixpad_update
+
 FORCE_COMPONENT_VERSION:
 
-.PHONY: all daemons clean flutter go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION
+.PHONY: all daemons clean print-generated flutter go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION

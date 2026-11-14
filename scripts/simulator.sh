@@ -13,6 +13,7 @@
 # touched. While it runs, type into this terminal to drive the UI like the device's mixpad_uid would:
 #   switch | dimmer     change the mode        name Kitchen     change the entity name
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 run=1

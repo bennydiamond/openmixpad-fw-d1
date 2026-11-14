@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Deploys what scripts/build.sh already built to the device. Runs ssh from the build container.
 #
-#   scripts/deploy.sh                 dev deploy: copy every built binary, script and the Flutter
-#                                     libapp.so straight onto the device and restart what changed
-#                                     (the permanent recovery suite is left alone)
+#   scripts/deploy.sh                 dev deploy: copy every built binary, script, the recovery
+#                                     suite and the Flutter libapp.so straight onto the device and
+#                                     restart what changed
 #   scripts/deploy.sh COMPONENT...    dev deploy of just these (mixpad_webd, go, ui, recovery, ...)
 #   scripts/deploy.sh full            install build/update/full as an update package
 #   scripts/deploy.sh ui              install build/update/ui as an update package
@@ -11,37 +11,40 @@
 #                                     suite in /orb_data/recovery)
 #
 #   --device USER@HOST    the device (default: MIXPAD_DEVICE in scripts/local.env)
+#   --identity FILE       the ssh key (default: SSH_IDENTITY_FILE in scripts/local.env)
+#   --dry-run             say what would be done, touch nothing
 #
 # A dev deploy leaves the device's installed-state record untouched, so the web UI shows the files as
 # modified until a package is installed. Packages go through the real update path (verify, health
 # gate, recovery fallback) and are checked afterwards.
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
-device="" args=()
+args=() dry=0
 while [ $# -gt 0 ]; do
+	if device_option "$@"; then shift "$DEVICE_OPT_SHIFT"; continue; fi
 	case "$1" in
-		--device) device="${2:?--device needs a value}"; shift ;;
-		-h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		--dry-run) dry=1 ;;
+		-h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		-*) die "unknown option: $1 (see --help)" ;;
 		*) args+=("$1") ;;
 	esac
 	shift
 done
 prepare
-[ -n "$device" ] || device="${MIXPAD_DEVICE:-}"
-[ -n "$device" ] || die "no device: pass --device root@IP or set MIXPAD_DEVICE in scripts/local.env"
-[ -n "${SSH_IDENTITY_FILE:-}" ] || die "no ssh identity: put mixpad_d1_ecdsa in the repo root or set SSH_IDENTITY_FILE in scripts/local.env"
-[ -r "$SSH_IDENTITY_FILE" ] || die "ssh identity is not readable: $SSH_IDENTITY_FILE"
+require_device
+device="$MIXPAD_DEVICE"
 
-on_device() { run_in build "$@"; }
+# With --dry-run the commands are shown instead of run.
+in_build() { if [ "$dry" = 1 ]; then echo "would run in the build container: $*"; else run_in build "$@"; fi; }
 app_so="$MIXPAD_ROOT/src/ui/mixpad_flutter_gui/elinux/flutter/ephemeral/libapp.so"
 
 case "${args[0]:-}" in
 	bootstrap)
 		[ ${#args[@]} -eq 1 ] || die "bootstrap takes no other argument"
 		info "Provisioning $device"
-		on_device "$MIXPAD_ROOT/deploy/bootstrap.sh" "$device"
+		in_build "$MIXPAD_ROOT/deploy/bootstrap.sh" "$device"
 		;;
 	full|ui)
 		[ ${#args[@]} -eq 1 ] || die "${args[0]} takes no other argument"
@@ -49,17 +52,17 @@ case "${args[0]:-}" in
 		package="$MIXPAD_ROOT/build/update/$profile/mixpad-update.tar.gz"
 		[ -f "$package" ] || die "$package does not exist: run scripts/build.sh $profile first"
 		info "Installing the $profile package on $device"
-		on_device "$MIXPAD_ROOT/deploy/push.sh" "$device" "$package"
+		in_build "$MIXPAD_ROOT/deploy/push.sh" "$device" "$package"
 		info "Verifying the installed files"
-		on_device ssh -o ForwardX11=no -i "$SSH_IDENTITY_FILE" "$device" \
+		in_build ssh -o ForwardX11=no -i "$SSH_IDENTITY_FILE" "$device" \
 			"/orb_data/recovery/mixpad_updater verify-installed"
 		;;
 	*)
 		components=(${args[@]+"${args[@]}"})
 		if [ ${#components[@]} -eq 0 ]; then
-			# Everything that was built, except the permanent recovery suite.
+			# Everything that was built, recovery suite included.
 			[ -f "$MIXPAD_ROOT/build/arm64/mixpad_webd" ] || die "nothing built yet: run scripts/build.sh first"
-			components=(go mixpad_portal mixpad_ble_improv mixpad_btn_daemon system_init user_services wifi_failover)
+			components=(go mixpad_portal mixpad_ble_improv mixpad_btn_daemon system_init user_services wifi_failover recovery)
 			[ -f "$app_so" ] && components+=(mixpad_flutter_gui)
 		fi
 		# "recovery" is shorthand for the permanent recovery suite.
@@ -69,7 +72,7 @@ case "${args[0]:-}" in
 			else expanded+=("$c"); fi
 		done
 		info "Dev deploy to $device: ${expanded[*]}"
-		on_device env FLUTTER_APP_SO="$([ -f "$app_so" ] && echo "$app_so")" \
+		in_build env FLUTTER_APP_SO="$([ -f "$app_so" ] && echo "$app_so")" \
 			"$MIXPAD_ROOT/deploy/dev-push.sh" "$device" "${expanded[@]}"
 		;;
 esac

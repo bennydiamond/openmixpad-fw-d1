@@ -1,47 +1,54 @@
 # Device libraries for linking
 
-The C programs (the updater, the recovery web server and LCD, the captive portal, the button daemon,
-the BLE provisioning daemon) run on the device against the device's own libraries (glibc 2.29, ...),
-so they are linked against copies of exactly those files. This directory holds the ones those
-programs need, and nothing else: 14 libraries, all free software. `src/Makefile` uses it as `ROOTFS`.
-It lets a clean checkout build everything that goes into an update package, with no device at hand.
+The programs in this repository run on the device against the device's own libraries (glibc 2.29,
+...), so they are linked against copies of exactly those files. This directory holds all of them that
+the build needs, so a fresh clone builds the whole project (Go daemons, C programs, the Flutter UI
+including its native runner, and both update packages) with nothing else to fetch: no device, no
+firmware backup. `src/Makefile` uses it as `ROOTFS`, and the Flutter runner's CMake files as the
+sysroot.
 
-Linking against this subset gives byte-identical binaries to linking against the device's full set.
+They are unmodified files from the device's firmware (a Buildroot system), and only the ones the
+build links against, plus the libraries those depend on: 33 libraries, about 26 MB.
 
 | Library | Version | License |
 | :--- | :--- | :--- |
-| `ld`, `libc`, `libm`, `libpthread`, `libdl`, `libresolv` (GNU C Library) | 2.29 | LGPL-2.1-or-later |
+| `ld`, `libc`, `libm`, `libpthread`, `libdl`, `libresolv`, `librt` (GNU C Library) | 2.29 | LGPL-2.1-or-later |
+| `libgcc_s`, `libstdc++` (GCC runtime) | GCC 9 (libstdc++ 6.0.28) | GPL-3.0-or-later with the GCC Runtime Library Exception |
 | `libglib-2.0`, `libgobject-2.0`, `libgio-2.0`, `libgmodule-2.0` (GLib) | 2.64.4 | LGPL-2.1-or-later |
+| `libasound` (ALSA) | 1.2 | LGPL-2.1-or-later |
+| `libavcodec`, `libavformat`, `libavutil`, `libswscale`, `libswresample` (FFmpeg) | 4.1 | LGPL-3.0-or-later (each library reports "LGPL version 3 or later") |
+| `libssl`, `libcrypto` (OpenSSL, a dependency of FFmpeg) | 1.0.x | OpenSSL license / SSLeay license |
 | `libz` (zlib) | 1.2.11 | zlib license |
 | `libdrm` | 2.4 | MIT |
 | `libffi` | 3.2 (soname 6) | MIT |
 | `libpcre` (PCRE) | 8.x | BSD-3-Clause |
+| `libwayland-client`, `libwayland-cursor`, `libwayland-server`, `libxkbcommon` | 1.x / 0.x | MIT |
+| `librga` (Rockchip RGA), `librockchip_mpp` (Rockchip MPP) | 2.1 / 1.x | Apache-2.0 (upstream: rockchip-linux/linux-rga, rockchip-linux/mpp); not verified in the binaries |
+| `libEGL.so.1`, `libgbm.so.1`, `libwayland-egl.so.1` | | 5 KB wrapper libraries from the Rockchip Mali packaging. They contain no driver code, only symbol stubs that name `libmali`; their license is **not confirmed** |
 
-They are the unmodified files from the device's firmware (a Buildroot system). The corresponding
-sources are the upstream releases of those versions (for example <https://ftp.gnu.org/gnu/glibc/>,
-<https://download.gnome.org/sources/glib/2.64/>, <https://zlib.net/>,
-<https://dri.freedesktop.org/libdrm/>, <https://github.com/libffi/libffi>,
-<https://www.pcre.org/>); the programs only link to them dynamically, and the device keeps its own
-copies. This is a description of where the files come from, not legal advice.
+Sources are the upstream releases of those versions (for example <https://ftp.gnu.org/gnu/glibc/>,
+<https://download.gnome.org/sources/glib/2.64/>, <https://ffmpeg.org/releases/>,
+<https://zlib.net/>, <https://dri.freedesktop.org/libdrm/>, <https://github.com/libffi/libffi>,
+<https://www.pcre.org/>). The programs only link to these libraries dynamically; the device keeps
+its own copies. This is a description of where the files come from, not legal advice, and the two
+"not verified / not confirmed" rows are exactly that: check them if you redistribute this repository.
 
 ## What is deliberately not here
 
-Everything else on the device's `/lib` and `/rom/usr/lib`, in particular the Mali GPU driver
-(`libmali`, ARM's proprietary userspace driver), Rockchip's vendor libraries, and the multimedia
-stack (ALSA, ffmpeg). They are only needed by the native Flutter runner (which is not deployed) and
-two bench drivers (`mixpad_mic_stream`, `mixpad_drm_view`). To build those too, copy the device's full
-set with `scripts/init.sh --sysroot-from root@DEVICE_IP`; it lands in the git-ignored
-`mixpad_d1_backup/rootfs_tree`, and the build uses it automatically when it is there.
+`libmali.so.1` (the Mali GPU driver, ARM's proprietary userspace driver, 18.7 MB). The three EGL/GBM
+wrappers above name it as a dependency, but linking against them does not require it: the Flutter
+runner is linked with `--allow-shlib-undefined` (see `src/ui/mixpad_flutter_gui/elinux/CMakeLists.txt`),
+and the device provides `libmali` at run time. Nothing else from the device is needed to build.
 
 ## Updating this directory
 
-When a program starts linking another library, or after a firmware change, regenerate it from a full
-copy of the device's libraries:
+After a firmware change, or when a program starts linking another library, regenerate it from a copy
+of the device's libraries:
 
 ```sh
-scripts/init.sh --sysroot-from root@DEVICE_IP
-scripts/shell.sh python3 sysroot/refresh.py
+scripts/init.sh --sysroot-from root@DEVICE_IP     # reads the device (read-only) into mixpad_d1_backup/
+scripts/shell.sh python3 sysroot/refresh.py       # picks what the build needs, keeps the symlinks
 ```
 
-`refresh.py` follows the shared-library dependencies of the libraries listed at its top. Check the
+`refresh.py` lists the libraries the build links at its top and follows their dependencies. Check the
 license of anything it adds before committing it.

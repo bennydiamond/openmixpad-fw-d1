@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Rebuilds this directory from a full copy of the device's libraries.
+"""Rebuilds this directory from a full copy of the device's libraries (a maintainer tool: a clone
+already contains the result).
 
     scripts/shell.sh python3 sysroot/refresh.py [SOURCE]
 
@@ -16,13 +17,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "mixpad_d1_backup", "rootfs_tree")
 DIRS = ["lib", "rom/usr/lib"]
 
-# What src/Makefile links for the programs that go into an update package.
+# What the whole build links: src/Makefile (the programs in the update packages, and the bench
+# drivers) and the native Flutter runner (the NEEDED entries of libflutter_elinux_wayland.so, plus
+# what elinux/runner/CMakeLists.txt links).
 ROOTS = [
-    "libc.so.6", "ld-linux-aarch64.so.1",   # every program
+    "libc.so.6", "ld-linux-aarch64.so.1", "libm.so.6", "libpthread.so.0", "libdl.so.2",
+    "libgcc_s.so.1", "libstdc++.so.6",
     "libz.so.1",                              # mixpad_updater, mixpad_recovery_web
-    "libdrm.so.2",                            # mixpad_recovery_lcd
+    "libdrm.so.2",                            # mixpad_recovery_lcd, mixpad_drm_view
     "libgio-2.0.so", "libgobject-2.0.so", "libglib-2.0.so",  # mixpad_ble_improv
+    "libasound.so.2",                         # mixpad_mic_stream, mixpad_drm_view
+    "libavformat.so", "libavcodec.so", "libavutil.so", "libswscale.so", "libswresample.so",  # mixpad_drm_view
+    "libEGL.so.1", "libwayland-client.so.0", "libwayland-cursor.so.0", "libwayland-egl.so.1",
+    "libxkbcommon.so.0",                      # the Flutter runner
 ]
+
+
+# Needed at run time only: the device has it. The wrappers above (libEGL, libwayland-egl) name it as a
+# dependency, but linking against them does not need the library itself (the link uses
+# --allow-shlib-undefined, see elinux/CMakeLists.txt), and it is ARM's proprietary Mali driver, which
+# does not belong in this repository.
+RUNTIME_ONLY = {"libmali.so.1"}
 
 
 def find(name):
@@ -42,7 +57,7 @@ def needed(path):
 seen, todo = {}, list(ROOTS)
 while todo:
     name = todo.pop()
-    if name in seen:
+    if name in seen or name in RUNTIME_ONLY:
         continue
     path = find(name)
     if path is None:

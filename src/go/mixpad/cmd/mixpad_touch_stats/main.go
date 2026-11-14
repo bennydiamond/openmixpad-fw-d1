@@ -32,14 +32,14 @@ type inputEvent64 struct {
 }
 
 const (
-	evSyn       = 0x00
-	evKey       = 0x01
-	evAbs       = 0x03
-	synReport   = 0x00
-	btnTouch    = 0x14a // 330
-	absMtSlot   = 0x2f
-	absMtPosTouchX = 0x35
-	absMtPosTouchY = 0x36
+	evSyn           = 0x00
+	evKey           = 0x01
+	evAbs           = 0x03
+	synReport       = 0x00
+	btnTouch        = 0x14a // 330
+	absMtSlot       = 0x2f
+	absMtPosTouchX  = 0x35
+	absMtPosTouchY  = 0x36
 	absMtTrackingID = 0x39
 )
 

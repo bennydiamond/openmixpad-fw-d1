@@ -32,4 +32,3 @@ func TestClassifyAndSeverityThreshold(t *testing.T) {
 	}
 	SetMaxSeverity("info")
 }
-

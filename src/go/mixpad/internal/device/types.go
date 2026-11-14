@@ -24,19 +24,19 @@ type DimmerControl struct {
 
 // DisplayControl represents parameters for controlling the LCD display & backlight.
 type DisplayControl struct {
-	State               string  `json:"state,omitempty"`              // "ON" | "OFF" | "TOGGLE"
-	Powered             *bool   `json:"powered,omitempty"`            // Legacy helper
-	Brightness          *uint32 `json:"brightness,omitempty"`         // 0..255
-	BrightnessPct       *uint32 `json:"brightness_pct,omitempty"`     // 0..100
-	AutoBrightness      *bool   `json:"auto_brightness,omitempty"`
-	NightModeEnabled    *bool   `json:"night_mode_enabled,omitempty"`
-	NightBrightness     *int    `json:"night_brightness,omitempty"`
-	NightScreenOff      *bool   `json:"night_screen_off,omitempty"`
-	NightSleepTimeoutSec *int   `json:"night_sleep_timeout_sec,omitempty"`
-	NightWakeOnButton   *bool   `json:"night_wake_on_button,omitempty"`
-	NightStart          string  `json:"night_start,omitempty"`
-	NightEnd            string  `json:"night_end,omitempty"`
-	ScreenCommand       string  `json:"screen_command,omitempty"`
+	State                string  `json:"state,omitempty"`          // "ON" | "OFF" | "TOGGLE"
+	Powered              *bool   `json:"powered,omitempty"`        // Legacy helper
+	Brightness           *uint32 `json:"brightness,omitempty"`     // 0..255
+	BrightnessPct        *uint32 `json:"brightness_pct,omitempty"` // 0..100
+	AutoBrightness       *bool   `json:"auto_brightness,omitempty"`
+	NightModeEnabled     *bool   `json:"night_mode_enabled,omitempty"`
+	NightBrightness      *int    `json:"night_brightness,omitempty"`
+	NightScreenOff       *bool   `json:"night_screen_off,omitempty"`
+	NightSleepTimeoutSec *int    `json:"night_sleep_timeout_sec,omitempty"`
+	NightWakeOnButton    *bool   `json:"night_wake_on_button,omitempty"`
+	NightStart           string  `json:"night_start,omitempty"`
+	NightEnd             string  `json:"night_end,omitempty"`
+	ScreenCommand        string  `json:"screen_command,omitempty"`
 }
 
 // TimeControl represents parameters for configuring timezone, NTP, and system clock.
@@ -124,4 +124,3 @@ type ButtonStats struct {
 	LastTime     time.Time
 	PressCount   uint32
 }
-

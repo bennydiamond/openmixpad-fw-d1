@@ -357,4 +357,3 @@ func SetManualTime(t time.Time) error {
 	_ = exec.Command("/sbin/hwclock", "-w").Run()
 	return nil
 }
-

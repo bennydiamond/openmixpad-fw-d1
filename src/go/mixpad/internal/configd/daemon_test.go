@@ -157,8 +157,8 @@ func TestNightModeScheduleAndTouchWake(t *testing.T) {
 	var powerEvents []bool
 
 	d := New(Options{
-		ConfDir: dir,
-		NowFunc: func() time.Time { return curTime },
+		ConfDir:      dir,
+		NowFunc:      func() time.Time { return curTime },
 		WakeDuration: 30 * time.Second,
 		WriteBacklightFunc: func(pct int) {
 			applied = append(applied, pct)

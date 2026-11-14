@@ -226,7 +226,7 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 			})
 		}
 
-		case configd.Path:
+	case configd.Path:
 		if sig.Name == configd.Iface+".DisplayPowerChanged" {
 			disp := m.fetchDisplayMap()
 			m.broadcast(Event{
@@ -297,16 +297,16 @@ func (m *Manager) GetState() map[string]any {
 	hostname, _ := sys["hostname"].(string)
 
 	return map[string]any{
-		"device_id":          deviceID,
-		"hostname":           hostname,
-		"model":              "MixPad D1",
-		"manufacturer":       "Orvibo",
-		"sw_version":         "1.1.0",
-		"dimmer":             formattedDim,
-		"energy":             energy,
-		"button":             btn,
-		"display":            formattedDisp,
-		"thermal":            therm,
+		"device_id":    deviceID,
+		"hostname":     hostname,
+		"model":        "MixPad D1",
+		"manufacturer": "Orvibo",
+		"sw_version":   "1.1.0",
+		"dimmer":       formattedDim,
+		"energy":       energy,
+		"button":       btn,
+		"display":      formattedDisp,
+		"thermal":      therm,
 		"sensors": map[string]any{
 			"power_meter":        normalizePowerMeter(dim, energy),
 			"ambient_light":      readALS(),
@@ -761,4 +761,3 @@ func (m *Manager) fetchConfigNamespaces() map[string]map[string]string {
 	}
 	return out
 }
-

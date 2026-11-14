@@ -35,9 +35,9 @@ func getTerminalSize() (int, int, bool) {
 }
 
 type msgKey struct {
-	mType  string
-	path   string
-	opKey  string
+	mType string
+	path  string
+	opKey string
 }
 
 type statCount struct {

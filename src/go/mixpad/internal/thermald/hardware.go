@@ -9,15 +9,15 @@ import (
 )
 
 const (
-	PathCpuOnline      = "/sys/devices/system/cpu/online"
-	PathCpu2Online     = "/sys/devices/system/cpu/cpu2/online"
-	PathCpu3Online     = "/sys/devices/system/cpu/cpu3/online"
-	PathCpuMaxFreq     = "/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq"
-	PathCpuCurFreq     = "/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq"
-	PathCpuGovernor    = "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor"
-	PathGpuMaxFreq     = "/sys/class/devfreq/ff400000.gpu/max_freq"
-	PathGpuCurFreq     = "/sys/class/devfreq/ff400000.gpu/cur_freq"
-	PathBacklightDir   = "/sys/class/backlight"
+	PathCpuOnline    = "/sys/devices/system/cpu/online"
+	PathCpu2Online   = "/sys/devices/system/cpu/cpu2/online"
+	PathCpu3Online   = "/sys/devices/system/cpu/cpu3/online"
+	PathCpuMaxFreq   = "/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq"
+	PathCpuCurFreq   = "/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq"
+	PathCpuGovernor  = "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor"
+	PathGpuMaxFreq   = "/sys/class/devfreq/ff400000.gpu/max_freq"
+	PathGpuCurFreq   = "/sys/class/devfreq/ff400000.gpu/cur_freq"
+	PathBacklightDir = "/sys/class/backlight"
 )
 
 // HardwareController manages the low-level sysfs interfaces for CPU, GPU, and display.
@@ -30,7 +30,7 @@ type HardwareController struct {
 	initialGovernor string
 	initialGpuMax   uint64
 
-	currentTier     ThrottleTier
+	currentTier      ThrottleTier
 	clampedBacklight bool
 }
 
@@ -265,4 +265,3 @@ func (h *HardwareController) GetGpuCurFreq() uint64 {
 func (h *HardwareController) IsBacklightClamped() bool {
 	return h.clampedBacklight
 }
-

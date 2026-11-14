@@ -66,4 +66,3 @@ func Trigger(conn *dbus.Conn, logf func(string, ...any), rebootFn func() error) 
 		}
 	}()
 }
-

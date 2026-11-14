@@ -88,4 +88,3 @@ func TestParseValidateAndBuildNTP(t *testing.T) {
 		t.Fatalf("missing google server in conf:\n%s", conf)
 	}
 }
-

@@ -14,10 +14,10 @@ import (
 
 // Daemon coordinates sensing, PID regulation, hardware control, heartbeat, and status persistence.
 type Daemon struct {
-	cfg      Config
-	hw       *HardwareController
-	pid      *PidGovernor
-	logger   *log.Logger
+	cfg    Config
+	hw     *HardwareController
+	pid    *PidGovernor
+	logger *log.Logger
 
 	mu             sync.RWMutex
 	startTime      time.Time

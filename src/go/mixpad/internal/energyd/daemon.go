@@ -226,4 +226,3 @@ func variantToFloat(v dbus.Variant) float64 {
 		return 0
 	}
 }
-

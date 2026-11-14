@@ -7,26 +7,26 @@ import (
 
 // PidGovernor calculates thermal control effort and maps it to throttling tiers.
 type PidGovernor struct {
-	targetTemp   float64
-	kp           float64
-	ki           float64
-	kd           float64
+	targetTemp float64
+	kp         float64
+	ki         float64
+	kd         float64
 
-	integral     float64
-	prevTemp     float64
-	prevTime     time.Time
-	hasPrev      bool
+	integral float64
+	prevTemp float64
+	prevTime time.Time
+	hasPrev  bool
 
-	currentTier  ThrottleTier
+	currentTier   ThrottleTier
 	tierEnterTime time.Time
-	stableWindow time.Duration
+	stableWindow  time.Duration
 
 	// Metrics from last computation
-	lastError    float64
-	lastP        float64
-	lastI        float64
-	lastD        float64
-	lastOutput   float64
+	lastError  float64
+	lastP      float64
+	lastI      float64
+	lastD      float64
+	lastOutput float64
 }
 
 // NewPidGovernor creates an initialized PID thermal governor.
@@ -40,9 +40,9 @@ func NewPidGovernor(targetTemp float64, stableWindow time.Duration) *PidGovernor
 
 	return &PidGovernor{
 		targetTemp:   targetTemp,
-		kp:           4.0,  // Proportional gain
-		ki:           0.2,  // Integral gain
-		kd:           8.0,  // Derivative gain (rapid rate of rise detection)
+		kp:           4.0, // Proportional gain
+		ki:           0.2, // Integral gain
+		kd:           8.0, // Derivative gain (rapid rate of rise detection)
 		stableWindow: stableWindow,
 		currentTier:  Tier0Normal,
 	}
@@ -144,13 +144,13 @@ func (p *PidGovernor) determineCandidateTier(temp float64, output float64) Throt
 	if temp >= 66.0 || output >= 85.0 {
 		return Tier4Critical
 	}
-	if temp >= (p.targetTemp - 0.5) || output >= 65.0 { // >= 64.5°C
+	if temp >= (p.targetTemp-0.5) || output >= 65.0 { // >= 64.5°C
 		return Tier3Heavy
 	}
-	if temp >= (p.targetTemp - 3.0) || output >= 40.0 { // >= 62.0°C
+	if temp >= (p.targetTemp-3.0) || output >= 40.0 { // >= 62.0°C
 		return Tier2Moderate
 	}
-	if temp >= (p.targetTemp - 7.0) || output >= 15.0 { // >= 58.0°C
+	if temp >= (p.targetTemp-7.0) || output >= 15.0 { // >= 58.0°C
 		return Tier1Mild
 	}
 	return Tier0Normal

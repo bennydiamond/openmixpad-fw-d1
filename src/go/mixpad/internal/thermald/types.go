@@ -81,4 +81,3 @@ func DefaultConfig() Config {
 		StatusPath:    "/var/run/thermal_watchdog.status",
 	}
 }
-

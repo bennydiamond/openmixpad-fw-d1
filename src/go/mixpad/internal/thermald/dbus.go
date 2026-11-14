@@ -94,4 +94,3 @@ func (s *DbusServer) SetThrottleOverride(level int32) *dbus.Error {
 	}
 	return nil
 }
-

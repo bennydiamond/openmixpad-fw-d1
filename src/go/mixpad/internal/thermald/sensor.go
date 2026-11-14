@@ -41,4 +41,3 @@ func readZoneTemp(path string) (float64, error) {
 	// Sysfs thermal values are in millidegrees Celsius (e.g. 47000 = 47.0°C)
 	return math.Round(float64(val)/100.0) / 10.0, nil
 }
-

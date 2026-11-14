@@ -67,4 +67,3 @@ func TestParseGatewayHex(t *testing.T) {
 		t.Errorf("expected empty string for invalid hex, got %q", parseGatewayHex("invalid"))
 	}
 }
-

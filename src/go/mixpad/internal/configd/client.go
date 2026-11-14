@@ -131,4 +131,3 @@ func WatchNamespace(conn *dbus.Conn, namespace string, logger *log.Logger, apply
 	}()
 	return nil
 }
-

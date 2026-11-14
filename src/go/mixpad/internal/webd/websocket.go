@@ -220,10 +220,10 @@ func (c *wsConn) readMessage() (byte, []byte, error) {
 // wsCommand represents an incoming JSON RPC command over /api/ws.
 type wsCommand struct {
 	ID               any               `json:"id,omitempty"`
-	Cmd              string            `json:"cmd"`                  // e.g. "dimmer", "display", "config.set", "config.reset", "screen", "get_state", "get_sensors", "ping"
-	Action           string            `json:"action,omitempty"`     // Dimmer action ("on", "off", "toggle", "brightness", "step", "mode", "curve", "reset_chip")
-	State            string            `json:"state,omitempty"`      // "ON" | "OFF" | "TOGGLE"
-	Powered          *bool             `json:"powered,omitempty"`    // true | false
+	Cmd              string            `json:"cmd"`                      // e.g. "dimmer", "display", "config.set", "config.reset", "screen", "get_state", "get_sensors", "ping"
+	Action           string            `json:"action,omitempty"`         // Dimmer action ("on", "off", "toggle", "brightness", "step", "mode", "curve", "reset_chip")
+	State            string            `json:"state,omitempty"`          // "ON" | "OFF" | "TOGGLE"
+	Powered          *bool             `json:"powered,omitempty"`        // true | false
 	Value            *uint32           `json:"value,omitempty"`          // 0..100
 	Brightness       *uint32           `json:"brightness,omitempty"`     // 0..255 (HA) or 0..100
 	BrightnessPct    *uint32           `json:"brightness_pct,omitempty"` // 0..100
@@ -240,11 +240,16 @@ type wsCommand struct {
 
 // handleWebSocket upgrades GET /api/ws to a full-duplex WebSocket connection.
 // Server pushes:
-//   {"type": "state"|"dimmer"|"button"|"display"|"sensors"|"config"|"fault", "data": ...}
+//
+//	{"type": "state"|"dimmer"|"button"|"display"|"sensors"|"config"|"fault", "data": ...}
+//
 // Client sends commands:
-//   {"id": 1, "cmd": "dimmer", "state": "ON", "brightness": 75}
+//
+//	{"id": 1, "cmd": "dimmer", "state": "ON", "brightness": 75}
+//
 // Server replies:
-//   {"id": 1, "type": "result", "ok": true, "result": ...}
+//
+//	{"id": 1, "type": "result", "ok": true, "result": ...}
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")

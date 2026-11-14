@@ -137,7 +137,6 @@ func TestUIDaemonRebootCommand(t *testing.T) {
 	t.Fatal("expected reboot callback to run after {\"cmd\":\"reboot\"}")
 }
 
-
 func TestUIDaemonForwardsDimmerMode(t *testing.T) {
 	sockPath := filepath.Join(t.TempDir(), "mode_ui.sock")
 	d := New(Options{UnixPath: sockPath, TCPAddr: "127.0.0.1:0"})

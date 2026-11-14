@@ -320,4 +320,3 @@ func (m *mockDevice) SetThermal(targetTemp *float64, manualOverride *int32, gove
 func (m *mockDevice) Close() error {
 	return nil
 }
-

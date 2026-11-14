@@ -1,6 +1,12 @@
 CC ?= gcc
 CXX ?= g++
-ROOTFS ?= $(abspath ../mixpad_d1_backup/rootfs_tree)
+# Device libraries the C programs link against. ROOTFS is the open-source subset the repository
+# carries (sysroot/): enough for everything that goes into an update package. FULL_ROOTFS is a copy of
+# all the device's libraries (scripts/init.sh --sysroot-from), needed only for the bench drivers that
+# use ALSA and ffmpeg; they are skipped when it is absent.
+ROOTFS ?= $(abspath ../sysroot)
+FULL_ROOTFS ?= $(abspath ../mixpad_d1_backup/rootfs_tree)
+HAVE_FULL_ROOTFS := $(wildcard $(FULL_ROOTFS)/rom/usr/lib/libavcodec.so)
 
 CFLAGS ?= -Wall -Wextra -O2 -std=gnu11 \
     -Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
@@ -57,13 +63,16 @@ RECOVERY_LCD_TARGET = recovery/mixpad_recovery_lcd
 RECOVERY_UPDATER_TARGET = recovery/mixpad_updater
 RECOVERY_WEB_TARGET = recovery/mixpad_recovery_web
 
-DRIVERS = $(CLI_TARGET) $(DEMO_TARGET) $(AUDIO_TARGET) $(SENSOR_TARGET) $(TOUCH_TARGET) $(BACKLIGHT_TARGET) $(DRM_TARGET) $(FB_TARGET)
+DRIVERS_CORE = $(CLI_TARGET) $(DEMO_TARGET) $(SENSOR_TARGET) $(TOUCH_TARGET) $(BACKLIGHT_TARGET) $(FB_TARGET)
+DRIVERS_FULL = $(AUDIO_TARGET) $(DRM_TARGET)
+DRIVERS = $(DRIVERS_CORE) $(if $(HAVE_FULL_ROOTFS),$(DRIVERS_FULL))
 DAEMONS = $(BTN_TARGET) $(BLE_IMPROV_TARGET) $(PORTAL_TARGET)
 RECOVERY = $(RECOVERY_LCD_TARGET) $(RECOVERY_UPDATER_TARGET) $(RECOVERY_WEB_TARGET)
 
 daemons: $(DAEMONS)
 
 all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)
+	@$(if $(HAVE_FULL_ROOTFS),,echo "note: skipped $(notdir $(DRIVERS_FULL)): they link the device's ALSA and ffmpeg (scripts/init.sh --sysroot-from)")
 
 $(LIB_EMBER): $(OBJS_EMBER)
 	ar rcs $@ $^
@@ -89,10 +98,10 @@ $(BTN_TARGET): daemons/mixpad_btn_daemon/mixpad_btn_daemon.o
 
 $(AUDIO_TARGET): drivers/mixpad_audio/mixpad_mic_stream.o
 	$(CC) $(CFLAGS) -o $@ $^ \
-	  $(ROOTFS)/rom/usr/lib/libasound.so.2 \
-	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
-	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
-	  -Wl,-rpath-link=$(ROOTFS)/lib \
+	  $(FULL_ROOTFS)/rom/usr/lib/libasound.so.2 \
+	  $(FULL_ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
+	  $(FULL_ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(FULL_ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 drivers/mixpad_audio/mixpad_mic_stream.o: drivers/mixpad_audio/mixpad_mic_stream.c
@@ -128,20 +137,20 @@ $(FB_TARGET): drivers/mixpad_drm_view/mixpad_fb.o
 
 $(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o
 	$(CC) $(CFLAGS) -o $@ $^ \
-	  $(ROOTFS)/rom/usr/lib/libavformat.so \
-	  $(ROOTFS)/rom/usr/lib/libavcodec.so \
-	  $(ROOTFS)/rom/usr/lib/libavutil.so \
-	  $(ROOTFS)/rom/usr/lib/libswscale.so \
-	  $(ROOTFS)/rom/usr/lib/libswresample.so \
-	  $(ROOTFS)/rom/usr/lib/libasound.so.2 \
-	  $(ROOTFS)/rom/usr/lib/libdrm.so.2 \
-	  $(ROOTFS)/lib/libgcc_s.so.1 \
-	  $(ROOTFS)/lib/libm.so.6 \
-	  $(ROOTFS)/lib/libpthread.so.0 \
-	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
-	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
-	  -Wl,-rpath-link=$(ROOTFS)/lib \
-	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
+	  $(FULL_ROOTFS)/rom/usr/lib/libavformat.so \
+	  $(FULL_ROOTFS)/rom/usr/lib/libavcodec.so \
+	  $(FULL_ROOTFS)/rom/usr/lib/libavutil.so \
+	  $(FULL_ROOTFS)/rom/usr/lib/libswscale.so \
+	  $(FULL_ROOTFS)/rom/usr/lib/libswresample.so \
+	  $(FULL_ROOTFS)/rom/usr/lib/libasound.so.2 \
+	  $(FULL_ROOTFS)/rom/usr/lib/libdrm.so.2 \
+	  $(FULL_ROOTFS)/lib/libgcc_s.so.1 \
+	  $(FULL_ROOTFS)/lib/libm.so.6 \
+	  $(FULL_ROOTFS)/lib/libpthread.so.0 \
+	  $(FULL_ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
+	  $(FULL_ROOTFS)/lib/ld-linux-aarch64.so.1 \
+	  -Wl,-rpath-link=$(FULL_ROOTFS)/lib \
+	  -Wl,-rpath-link=$(FULL_ROOTFS)/rom/usr/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_view.c
@@ -334,7 +343,7 @@ deploy: update-package
 clean:
 	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
 	rm -f drivers/*/*.o daemons/*/*.o recovery/*.o
-	rm -f $(DRIVERS) $(DAEMONS) $(RECOVERY)
+	rm -f $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)
 	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_update
 	rm -f $(UPDATE_TOOL)
 	rm -rf $(FLUTTER_BUILD_DIR) $(UPDATE_BUILD_DIR)
@@ -342,7 +351,7 @@ clean:
 
 # One path per line: what this Makefile generates (scripts/clean.sh deletes the untracked ones).
 print-generated:
-	@printf '%s\n' $(abspath $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)) \
+	@printf '%s\n' $(abspath $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)) \
 	    $(UPDATE_TOOL) $(addprefix $(GO_BUILD_DIR)/,$(GO_COMPONENTS)) $(GO_BUILD_DIR)/mixpad_update
 
 FORCE_COMPONENT_VERSION:

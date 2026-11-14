@@ -40,9 +40,22 @@ toolchain_env() {
 	export HOST_INC_FLAG=-idirafter
 	export GLIB_ARCH_INC=/usr/lib/x86_64-linux-gnu/glib-2.0/include
 	export HOST_INC_ARCH=/usr/include/x86_64-linux-gnu
-	# The device sysroot is used by the flutter-elinux CMake files (see elinux/CMakeLists.txt).
-	export MIXPAD_DEVICE_SYSROOT="$ROOT/mixpad_d1_backup/rootfs_tree"
 	export MIXPAD_LIBC_NONSHARED="$LIBC_NONSHARED"
+	flutter_sysroot
+}
+
+# The device sysroot of the flutter-elinux CMake files (see elinux/CMakeLists.txt). The native runner
+# links the device's EGL/GLES stack, which sits on the proprietary Mali driver: those libraries are
+# not in the repository. Without a full copy of the device's libraries only libapp.so is built,
+# which is the only part that is deployed.
+flutter_sysroot() {
+	local full="$ROOT/mixpad_d1_backup/rootfs_tree"
+	if [ -e "$full/rom/usr/lib/libmali.so.1" ]; then
+		export MIXPAD_DEVICE_SYSROOT="$full"
+	else
+		export MIXPAD_DEVICE_SYSROOT="$ROOT/sysroot" MIXPAD_FLUTTER_APP_SO_ONLY=1
+		echo "note: no full copy of the device's libraries: building libapp.so only, not the native runner" >&2
+	fi
 }
 
 # Arguments of the arm64 release build. With the device sysroot, clang no longer finds the aarch64

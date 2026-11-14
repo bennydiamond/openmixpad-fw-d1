@@ -6,15 +6,14 @@
 #
 #   scripts/init.sh                      set up (or check) everything
 #   scripts/init.sh --rebuild            rebuild the images from scratch first (no cache)
-#   scripts/init.sh --sysroot-from [HOST]  (re)copy the device's system libraries into
-#                                        mixpad_d1_backup/rootfs_tree, from HOST (root@IP) or from
-#                                        the device in scripts/local.env
+#   scripts/init.sh --sysroot-from [HOST]  copy the device's full set of libraries (optional, see
+#                                        below) from HOST (root@IP) or from scripts/local.env
 #
-# The C programs and the Flutter runner are linked against the system libraries of the device
-# itself (/lib and /rom/usr/lib, about 80 MB: its libc, ALSA, libdrm, GLib, ffmpeg, ...), because
-# that is what they run against. They come from the device's own firmware, so they are not in this
-# repository: init.sh reads them from your device (read-only) the first time. Once
-# scripts/local.env names the device it does this by itself; otherwise it tells you what to do.
+# The open-source device libraries the C programs link against are in the repository (sysroot/),
+# so a clean checkout builds everything that goes into an update package. Two extras need a full
+# copy of the device's libraries (ALSA, ffmpeg, the Mali GPU stack: about 80 MB of Orvibo firmware,
+# not redistributable here): the native Flutter runner and two bench drivers. --sysroot-from reads
+# them from a device (read-only) into mixpad_d1_backup/rootfs_tree.
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -27,7 +26,7 @@ while [ $# -gt 0 ]; do
 		--sysroot-from)
 			fetch_sysroot=1
 			if [ $# -ge 2 ] && [[ "$2" != -* ]]; then MIXPAD_DEVICE="$2"; shift; fi ;;
-		-h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $1 (see --help)" ;;
 	esac
 	shift
@@ -47,10 +46,9 @@ SYSROOT="$MIXPAD_ROOT/mixpad_d1_backup/rootfs_tree"
 info "Build images (build, and the UI simulator)"
 if [ "$rebuild" = 1 ]; then dc build --no-cache build simulator >&2; else ensure_image build; ensure_image simulator; fi
 
-sysroot_ok() { [ -e "$SYSROOT/lib/libc.so.6" ] && [ -d "$SYSROOT/rom/usr/lib" ]; }
-if [ "$fetch_sysroot" = 1 ] || { ! sysroot_ok && [ -n "${MIXPAD_DEVICE:-}" ]; }; then
+if [ "$fetch_sysroot" = 1 ]; then
 	require_device
-	info "Copying the device's system libraries from $MIXPAD_DEVICE (read-only) into mixpad_d1_backup/rootfs_tree"
+	info "Copying the device's libraries from $MIXPAD_DEVICE (read-only) into mixpad_d1_backup/rootfs_tree"
 	mkdir -p "$SYSROOT"
 	device_ssh "cd / && tar -cf - lib rom/usr/lib" | tar -C "$SYSROOT" -xf -
 fi
@@ -64,17 +62,13 @@ in_container setup
 }
 
 echo >&2
-missing=0
-if ! sysroot_ok; then
-	missing=1
+if [ ! -e "$SYSROOT/rom/usr/lib/libmali.so.1" ]; then
 	cat >&2 <<MSG
-NOT READY: the device's system libraries are not in $SYSROOT.
-The C programs and the Flutter runner are linked against them. Set MIXPAD_DEVICE (and the ssh key)
-in scripts/local.env, then run scripts/init.sh again: it copies them from the device. Or give the
-device now:
+Note: there is no full copy of the device's libraries, so the native Flutter runner (not deployed)
+and the bench drivers mixpad_mic_stream and mixpad_drm_view are not built. Everything that goes into
+an update package builds without it. To build them too:
     scripts/init.sh --sysroot-from root@DEVICE_IP
 MSG
 fi
 [ -n "${SSH_IDENTITY_FILE:-}" ] || warn "no ssh identity found; scripts/deploy.sh needs one (mixpad_d1_ecdsa in the repo root, or SSH_IDENTITY_FILE in scripts/local.env)"
-[ "$missing" = 0 ] && info "Ready. Next: scripts/build.sh"
-exit "$missing"
+info "Ready. Next: scripts/build.sh"

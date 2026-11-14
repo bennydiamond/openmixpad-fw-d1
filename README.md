@@ -6,6 +6,43 @@ The goal of this project is to replace the proprietary Orvibo cloud software sta
 
 ---
 
+## Build, test and deploy: use the scripts
+
+Everything you do with this project goes through the scripts in [`scripts/`](scripts/). They run the
+toolchain in a Docker container, so the only thing your machine needs is **Docker with the Compose
+plugin** (any Unix-like system). No Go, cross compiler, Flutter or CMake on the host.
+
+| Script | What it does |
+| :--- | :--- |
+| [`scripts/init.sh`](scripts/init.sh) | One-time (and repeatable) setup: builds the Docker images, fetches the Flutter SDK, engine artifacts, packages and Go modules. |
+| [`scripts/build.sh`](scripts/build.sh) | No argument: builds everything, including both update packages. With arguments: just those components or sets (`go`, `native`, `flutter`, `mixpad_webd`, `full`, `ui`, ...). |
+| [`scripts/test.sh`](scripts/test.sh) | Runs the unit tests (Go, Flutter, shell script syntax). |
+| [`scripts/shell.sh`](scripts/shell.sh) | A shell inside the build container, for anything else. |
+| [`scripts/deploy.sh`](scripts/deploy.sh) | Puts what was built onto the device: no argument copies the built files straight in (fast dev loop); `full` or `ui` installs that update package through the real update path; `bootstrap` provisions a new device. |
+| [`scripts/simulator.sh`](scripts/simulator.sh) | Compiles the Flutter UI for your PC and opens it in a window, to try layouts and widgets before flashing. |
+
+```bash
+scripts/init.sh                       # once
+scripts/build.sh                      # everything; packages in build/update/full and build/update/ui
+scripts/test.sh
+scripts/simulator.sh --mode switch    # look at the UI on the PC
+
+echo 'MIXPAD_DEVICE=root@192.168.1.50' >> scripts/local.env
+scripts/build.sh mixpad_webd          # rebuild one daemon...
+scripts/deploy.sh mixpad_webd         # ...and push just that file to the device
+scripts/deploy.sh full                # or install the whole package like a user would
+```
+
+`init.sh` cannot invent the device's own libraries (`/lib`, `/rom/usr/lib`), which the C programs and
+the Flutter runner link against. If `mixpad_d1_backup/rootfs_tree` is missing it tells you, and
+`scripts/init.sh --sysroot-from root@DEVICE_IP` copies them from a device. Per-machine settings
+(device address, ssh key) live in `scripts/local.env`, which is git-ignored.
+
+How the container is built and why (the toolchain is deliberately old, to match the device's libc),
+and the known limits, are in [`docker/README.md`](docker/README.md).
+
+---
+
 ## Hardware Specifications
 
 | Component | Hardware Details | Linux Interface | Driver / Tool |
@@ -104,7 +141,11 @@ mixpad_rea/
 │   ├── apply_network.sh               # Live IPv4 addressing manager (DHCP vs Static IP) (/oem)
 │   └── btn_listener.sh                # Non-invasive /dev/input/event3 button reader (/oem)
 │
-├── deploy/                            # Signed update packages and SSH push tooling
+├── scripts/                           # The way to build, test and deploy: init, build, test, shell, deploy, simulator
+│
+├── docker/                            # Build container (Dockerfile, compose.yaml) and what runs inside it
+│
+├── deploy/                            # Update package spec and SSH push tooling (driven by scripts/deploy.sh)
 │
 ├── skills/                            # Agent skill specifications & operational runbooks
 │   └── mixpad-os/SKILL.md             # Complete MixPad OS architecture & recovery guide
@@ -112,24 +153,22 @@ mixpad_rea/
 ├── tools/
 │   └── perf/                          # UI performance tooling: touch injector, ftrace capture & analyzer, recipes
 │
-└── build/                             # Build environments
-    └── docker/                        # Cross-compilation container & build scripts
+└── build/                             # Build output (git-ignored apart from committed arm64 binaries)
 ```
 
 ---
 
-## Building the Drivers
+## Building
 
-All binaries are cross-compiled for **aarch64 Linux (glibc 2.29)** using the toolchain inside `build/docker` or an `aarch64-linux-gnu-gcc` cross-compiler.
+`scripts/build.sh` (see above) cross-compiles for **aarch64 Linux (glibc 2.29)** inside the build
+container. The Makefile in `src/` is what it drives, and `make -C src <target>` still works on a
+host that has an `aarch64-linux-gnu` toolchain:
 
 ```bash
 cd src
-
-# Build all drivers, libraries, and daemons
-make CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++
-
-# Clean build artifacts
-make clean
+make CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++   # drivers, libraries, C daemons
+make go                                                   # Go daemons (or go-mixpad_webd, ...)
+make build-mixpad_portal                                  # one component of deploy/package.json
 ```
 
 ## Software Updates

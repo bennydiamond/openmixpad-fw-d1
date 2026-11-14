@@ -3,7 +3,7 @@
 One container builds everything that ends up on the device: the Go daemons, the C programs, the
 Flutter UI and the update package. Nothing depends on the host's compiler, libc, Go or Flutter
 installation; the host needs Docker (and the flutter-elinux SDK in `tools/flutter-elinux` and the
-device libraries in `sysroot/` (and, optionally, a full copy in `mixpad_d1_backup/rootfs_tree`), which are mounted, not copied).
+device libraries in `sysroot/`, which are mounted, not copied).
 
 Use it through the scripts in [`scripts/`](../scripts/): everything except `simulator.sh` (`init`,
 `build`, `test`, `lint`, `shell`, `deploy`, `status`, `logs`, `clean`) runs in the build image;

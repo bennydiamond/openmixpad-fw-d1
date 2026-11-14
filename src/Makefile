@@ -1,11 +1,10 @@
 CC ?= gcc
 CXX ?= g++
-# Device libraries the C programs link against. ROOTFS is the open-source subset the repository
-# carries (sysroot/): enough for everything that goes into an update package. FULL_ROOTFS is a copy of
-# all the device's libraries (scripts/init.sh --sysroot-from), needed only for the bench drivers that
-# use ALSA and ffmpeg; they are skipped when it is absent.
+# Device libraries the C programs link against: the repository carries everything the build needs in
+# sysroot/ (see its README). The two bench drivers that use ALSA and ffmpeg are skipped if those
+# libraries have been removed from it (for instance to slim a fork).
 ROOTFS ?= $(abspath ../sysroot)
-FULL_ROOTFS ?= $(abspath ../mixpad_d1_backup/rootfs_tree)
+FULL_ROOTFS ?= $(ROOTFS)
 HAVE_FULL_ROOTFS := $(wildcard $(FULL_ROOTFS)/rom/usr/lib/libavcodec.so)
 
 CFLAGS ?= -Wall -Wextra -O2 -std=gnu11 \
@@ -72,7 +71,7 @@ RECOVERY = $(RECOVERY_LCD_TARGET) $(RECOVERY_UPDATER_TARGET) $(RECOVERY_WEB_TARG
 daemons: $(DAEMONS)
 
 all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)
-	@$(if $(HAVE_FULL_ROOTFS),,echo "note: skipped $(notdir $(DRIVERS_FULL)): they link the device's ALSA and ffmpeg (scripts/init.sh --sysroot-from)")
+	@$(if $(HAVE_FULL_ROOTFS),,echo "note: skipped $(notdir $(DRIVERS_FULL)): their ALSA and ffmpeg libraries are not in $(FULL_ROOTFS)")
 
 $(LIB_EMBER): $(OBJS_EMBER)
 	ar rcs $@ $^

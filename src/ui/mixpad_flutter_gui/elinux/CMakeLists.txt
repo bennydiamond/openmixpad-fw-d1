@@ -39,7 +39,11 @@ if(FLUTTER_TARGET_PLATFORM_SYSROOT)
     ${SYSROOT_DIR}/lib
     ${SYSROOT_DIR}/rom/usr/lib
   )
+  # --allow-shlib-undefined: libEGL.so.1 and friends are thin wrappers that depend on the Mali driver
+  # (libmali.so.1), which is proprietary and is not in sysroot/. Linking does not need it; the device
+  # has it at run time. Undefined symbols in our own objects are still errors.
   add_link_options(
+    "-Wl,--allow-shlib-undefined"
     "-Wl,-rpath-link=${SYSROOT_DIR}/lib"
     "-Wl,-rpath-link=${SYSROOT_DIR}/rom/usr/lib"
     "--sysroot=${SYSROOT_DIR}"

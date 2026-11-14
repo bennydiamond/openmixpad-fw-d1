@@ -6,14 +6,13 @@
 #
 #   scripts/init.sh                      set up (or check) everything
 #   scripts/init.sh --rebuild            rebuild the images from scratch first (no cache)
-#   scripts/init.sh --sysroot-from [HOST]  copy the device's full set of libraries (optional, see
-#                                        below) from HOST (root@IP) or from scripts/local.env
+#   scripts/init.sh --sysroot-from [HOST]  maintainers: copy a device's libraries (see below) from
+#                                        HOST (root@IP) or from scripts/local.env
 #
-# The open-source device libraries the C programs link against are in the repository (sysroot/),
-# so a clean checkout builds everything that goes into an update package. Two extras need a full
-# copy of the device's libraries (ALSA, ffmpeg, the Mali GPU stack: about 80 MB of Orvibo firmware,
-# not redistributable here): the native Flutter runner and two bench drivers. --sysroot-from reads
-# them from a device (read-only) into mixpad_d1_backup/rootfs_tree.
+# The libraries the programs link against (the device's own) are in the repository, in sysroot/, so
+# a clean checkout needs no device to build. --sysroot-from is for maintainers: it reads a device's
+# full set of libraries (read-only) into mixpad_d1_backup/rootfs_tree, from which
+# sysroot/refresh.py regenerates sysroot/ after a firmware change.
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -26,7 +25,7 @@ while [ $# -gt 0 ]; do
 		--sysroot-from)
 			fetch_sysroot=1
 			if [ $# -ge 2 ] && [[ "$2" != -* ]]; then MIXPAD_DEVICE="$2"; shift; fi ;;
-		-h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $1 (see --help)" ;;
 	esac
 	shift
@@ -62,13 +61,5 @@ in_container setup
 }
 
 echo >&2
-if [ ! -e "$SYSROOT/rom/usr/lib/libmali.so.1" ]; then
-	cat >&2 <<MSG
-Note: there is no full copy of the device's libraries, so the native Flutter runner (not deployed)
-and the bench drivers mixpad_mic_stream and mixpad_drm_view are not built. Everything that goes into
-an update package builds without it. To build them too:
-    scripts/init.sh --sysroot-from root@DEVICE_IP
-MSG
-fi
 [ -n "${SSH_IDENTITY_FILE:-}" ] || warn "no ssh identity found; scripts/deploy.sh needs one (mixpad_d1_ecdsa in the repo root, or SSH_IDENTITY_FILE in scripts/local.env)"
 info "Ready. Next: scripts/build.sh"

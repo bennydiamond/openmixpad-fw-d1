@@ -62,6 +62,7 @@ type Daemon struct {
 	st      State
 	clients map[net.Conn]*clientConn
 	busConn *dbus.Conn
+	mode    string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
 }
 
 // New constructs a Daemon.
@@ -183,13 +184,40 @@ func (d *Daemon) SetEntityName(name string) {
 		return
 	}
 	d.st.EntityName = name
+	mode := d.mode
 	d.mu.Unlock()
 
 	d.notifyChange()
-	d.broadcast(map[string]any{
-		"cmd":  "set_entity_name",
-		"name": name,
-	})
+	d.broadcast(uiConfig(name, mode))
+}
+
+// uiConfig is the message that tells a UI client the light name and, once known, the dimmer
+// operating mode ("dimmer" | "switch"). The UI follows the mode and never sets it: it is changed
+// from the web UI or the API, which write it to configd.
+func uiConfig(name, mode string) map[string]any {
+	msg := map[string]any{"cmd": "set_entity_name", "name": name}
+	if mode != "" {
+		msg["mode"] = mode
+	}
+	return msg
+}
+
+// SetMode records the dimmer operating mode and tells every UI client, so the main page can swap
+// between the slider layout and the single big switch button. Unknown values are ignored.
+func (d *Daemon) SetMode(mode string) {
+	if mode != "dimmer" && mode != "switch" {
+		return
+	}
+	d.mu.Lock()
+	if d.mode == mode {
+		d.mu.Unlock()
+		return
+	}
+	d.mode = mode
+	name := d.st.EntityName
+	d.mu.Unlock()
+
+	d.broadcast(uiConfig(name, mode))
 }
 
 func (d *Daemon) notifyChange() {
@@ -365,14 +393,12 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		d.clients[conn] = client
 		d.st.ConnectedClients = int32(len(d.clients))
 		currName := d.st.EntityName
+		currMode := d.mode
 		d.mu.Unlock()
 		d.notifyChange()
 
-		// Send initial config to newly connected client
-		_ = client.enc.Encode(map[string]any{
-			"cmd":  "set_entity_name",
-			"name": currName,
-		})
+		// Send initial config (name and, when known, mode) to the newly connected client
+		_ = client.enc.Encode(uiConfig(currName, currMode))
 		go func(c *clientConn) {
 			d.sendInitialDimmerState(c)
 			d.sendInitialDisplayState(c)

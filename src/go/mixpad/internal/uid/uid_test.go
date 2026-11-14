@@ -137,3 +137,62 @@ func TestUIDaemonRebootCommand(t *testing.T) {
 	t.Fatal("expected reboot callback to run after {\"cmd\":\"reboot\"}")
 }
 
+
+func TestUIDaemonForwardsDimmerMode(t *testing.T) {
+	sockPath := filepath.Join(t.TempDir(), "mode_ui.sock")
+	d := New(Options{UnixPath: sockPath, TCPAddr: "127.0.0.1:0"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond)
+
+	read := func(sc *bufio.Scanner, conn net.Conn) map[string]any {
+		t.Helper()
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if !sc.Scan() {
+			t.Fatalf("expected a message on the client socket: %v", sc.Err())
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(sc.Text()), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	conn, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	sc := bufio.NewScanner(conn)
+
+	// Mode is unknown until configd reports it, so the greeting does not claim one.
+	if greeting := read(sc, conn); greeting["cmd"] != "set_entity_name" || greeting["mode"] != nil {
+		t.Fatalf("greeting before the mode is known = %v", greeting)
+	}
+
+	// A mode change made from the web UI / API reaches the running UI.
+	d.SetMode("switch")
+	if m := read(sc, conn); m["cmd"] != "set_entity_name" || m["mode"] != "switch" || m["name"] != "Living Room" {
+		t.Fatalf("mode broadcast = %v", m)
+	}
+
+	// Repeated and invalid modes produce nothing.
+	d.SetMode("switch")
+	d.SetMode("bogus")
+	d.SetMode("")
+	d.SetMode("dimmer")
+	if m := read(sc, conn); m["mode"] != "dimmer" {
+		t.Fatalf("expected the next message to be the dimmer change, got %v", m)
+	}
+
+	// A UI that connects later is told the current mode straight away.
+	late, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer late.Close()
+	if m := read(bufio.NewScanner(late), late); m["mode"] != "dimmer" {
+		t.Fatalf("late client greeting = %v, want mode dimmer", m)
+	}
+}

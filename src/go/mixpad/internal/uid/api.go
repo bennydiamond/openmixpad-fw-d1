@@ -111,6 +111,9 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 					if n, ok := values["name"]; ok && n != "" {
 						d.SetEntityName(n)
 					}
+					if m, ok := values["mode"]; ok {
+						d.SetMode(m)
+					}
 				})
 			}()
 

@@ -1,0 +1,75 @@
+# Build environment. Use the scripts in scripts/, which export the MIXPAD_* variables below; running
+# `docker compose` by hand needs them set too.
+name: mixpad
+
+x-common: &common
+  # The container runs as the host user, so files it writes in the repo belong to them.
+  user: "${MIXPAD_UID}:${MIXPAD_GID}"
+  # The repo is mounted at its own absolute path (git, Go and Flutter record absolute paths, and
+  # the Makefile finds the device sysroot through it). The Go module and pub caches are the
+  # host's, at their own paths, because the Go build runs with GOPROXY=off and Flutter's
+  # package_config.json points into the pub cache.
+  working_dir: ${MIXPAD_ROOT}
+  volumes: &common-volumes
+    - ${MIXPAD_ROOT}:${MIXPAD_ROOT}
+    - ${MIXPAD_PUB_CACHE}:${MIXPAD_PUB_CACHE}
+    - ${MIXPAD_GOMODCACHE}:${MIXPAD_GOMODCACHE}
+    - home:/home/dev
+  environment: &common-env
+    PUB_CACHE: ${MIXPAD_PUB_CACHE}
+    GOMODCACHE: ${MIXPAD_GOMODCACHE}
+    # SSH identity and Flutter library for the deploy scripts, which run in here too.
+    SSH_IDENTITY_FILE: ${SSH_IDENTITY_FILE:-}
+    FLUTTER_APP_SO: ${FLUTTER_APP_SO:-}
+  tmpfs:
+    # Scratch copy of the Flutter app for the simulator, tests and `build full`, so the device
+    # build in elinux/flutter/ephemeral is never touched.
+    - /preview:exec,mode=755,uid=${MIXPAD_UID},gid=${MIXPAD_GID}
+  # Host network: reaching the device by name, and the simulator's mock mixpad_uid on :9090.
+  network_mode: host
+  init: true
+
+services:
+  # Everything that ends up on the device: Go, C, Flutter (arm64), packages, tests, deploys.
+  build:
+    <<: *common
+    image: mixpad-build:local
+    build:
+      context: .
+      args:
+        USER_UID: ${MIXPAD_UID}
+        USER_GID: ${MIXPAD_GID}
+        DOCKERFILE_HASH: ${MIXPAD_IMAGE_HASH:-unknown}
+
+  # The UI simulator shows its window through the host's Wayland compositor.
+  simulator:
+    <<: *common
+    image: mixpad-simulator:local
+    # No init process: the window dies with SIGPIPE when the app is not PID 1's direct exec.
+    init: false
+    build:
+      context: .
+      dockerfile: Dockerfile.simulator
+      args:
+        DOCKERFILE_HASH: ${MIXPAD_SIMULATOR_HASH:-unknown}
+    environment:
+      <<: *common-env
+      XDG_RUNTIME_DIR: /tmp/xdg
+      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-wayland-0}
+    volumes:
+      - ${MIXPAD_ROOT}:${MIXPAD_ROOT}
+      - ${MIXPAD_PUB_CACHE}:${MIXPAD_PUB_CACHE}
+      - ${MIXPAD_GOMODCACHE}:${MIXPAD_GOMODCACHE}
+      - home-simulator:/home/dev
+      - ${MIXPAD_WAYLAND_SOCKET:-/dev/null}:/tmp/xdg/${WAYLAND_DISPLAY:-wayland-0}
+    devices:
+      - /dev/dri
+    group_add:
+      - "${MIXPAD_GID_VIDEO:-44}"
+      - "${MIXPAD_GID_RENDER:-105}"
+
+volumes:
+  home:
+    name: mixpad-build-home
+  home-simulator:
+    name: mixpad-simulator-home

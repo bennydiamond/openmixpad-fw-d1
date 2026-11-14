@@ -129,10 +129,12 @@ if [ "$DO_BUILD" -eq 1 ]; then
                 NEED_RECOVERY=1 ;;
         esac
     done
-    # Built in the container (docker/build.sh) unless BUILD_IN_DOCKER=0.
+    # Built in the build container (scripts/build.sh) unless BUILD_IN_DOCKER=0.
     build_make() {
-        if [ "${BUILD_IN_DOCKER:-1}" = 1 ]; then
-            "$REPO_ROOT/docker/build.sh" make "$1"
+        if [ -n "${MIXPAD_IN_CONTAINER:-}" ]; then
+            "$REPO_ROOT/docker/run.sh" make "$1"
+        elif [ "${BUILD_IN_DOCKER:-1}" = 1 ]; then
+            "$REPO_ROOT/scripts/build.sh" "$1"
         else
             make -C "$REPO_ROOT/src" "$1" CC="$CC_BIN"
         fi

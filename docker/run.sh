@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# The work that happens inside the build container. Do not run this on the host: use the scripts
+# in scripts/ (build.sh, test.sh, simulator.sh, shell.sh, deploy.sh), which start the container
+# (docker/compose.yaml) and call this.
+#
+#   run.sh make [make args]    `make -C src ...` with the cross toolchain
+#   run.sh app-so              Full Flutter arm64 release build in place (refreshes libapp.so)
+#   run.sh full                The same build from a copy; keeps the bundle in build/full
+#   run.sh test [go|dart|shell]  Unit tests (default: all)
+#   run.sh simulator [opts]    Build the UI for x64 and open it through Wayland
+#                                --no-run, --size WxH, --mode dimmer|switch, --no-mock
+#   run.sh setup               One-time host preparation: SDK, caches (see scripts/init.sh)
+#
+# The repository is mounted at its own absolute path: the Makefile and elinux/CMakeLists.txt refer
+# to the device sysroot (mixpad_d1_backup/rootfs_tree) through the repo location, and git, Go and
+# Flutter record absolute paths.
+set -euo pipefail
+
+[ -n "${MIXPAD_IN_CONTAINER:-}" ] || { echo "run.sh runs inside the build container; use scripts/*.sh" >&2; exit 1; }
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_DIR="$ROOT/src/ui/mixpad_flutter_gui"
+FLUTTER="$ROOT/tools/flutter-elinux/bin/flutter-elinux"
+
+die() { echo "run.sh: $*" >&2; exit 1; }
+
+# Pinned: the flutter-elinux revision this project was developed against (it pins Flutter 3.0.4).
+FLUTTER_ELINUX_COMMIT=6482348b083adcab59f9c97f159f7267b8d8232c
+
+# Cross toolchain and host-side headers for the Makefile (read through `?=`).
+toolchain_env() {
+	export CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++
+	# The device rootfs ships no development files: the static startup helpers (__libc_csu_init,
+	# atexit, ...) come from the toolchain's libc_nonshared.a.
+	export LIBC_NONSHARED=/usr/aarch64-linux-gnu/lib/libc_nonshared.a
+	# Architecture-independent headers of the dev packages (libdrm, glib, alsa, ffmpeg) are taken
+	# from the container's /usr/include, after the cross libc headers.
+	export HOST_INC_FLAG=-idirafter
+	export GLIB_ARCH_INC=/usr/lib/x86_64-linux-gnu/glib-2.0/include
+	export HOST_INC_ARCH=/usr/include/x86_64-linux-gnu
+	# The device sysroot is used by the flutter-elinux CMake files (see elinux/CMakeLists.txt).
+	export MIXPAD_DEVICE_SYSROOT="$ROOT/mixpad_d1_backup/rootfs_tree"
+	export MIXPAD_LIBC_NONSHARED="$LIBC_NONSHARED"
+}
+
+# Arguments of the arm64 release build. With the device sysroot, clang no longer finds the aarch64
+# C++ target headers (bits/c++config.h) or the libc headers (features.h) by itself.
+arm64_args() {
+	local cxx=/usr/aarch64-linux-gnu/include/c++/9
+	arm64_args=(build elinux --target-arch=arm64 --release
+		"--system-include-directories=$cxx;$cxx/aarch64-linux-gnu;$cxx/backward;/usr/aarch64-linux-gnu/include")
+}
+
+# In place: refreshes elinux/flutter/ephemeral/libapp.so and leaves the bundle in the app's build/.
+in_app_so() {
+	toolchain_env; arm64_args
+	cd "$APP_DIR"
+	"$FLUTTER" "${arm64_args[@]}"
+}
+
+# Copies the app (without build outputs) to an in-memory directory, so the device libapp.so in
+# elinux/flutter/ephemeral is not touched, and cds there.
+enter_app_copy() {
+	tar -C "$APP_DIR" --exclude=./build --exclude=./.dart_tool \
+		--exclude=./elinux/flutter/ephemeral -cf - . | tar -C /preview -xf -
+	cd /preview
+}
+
+in_full() {
+	toolchain_env; arm64_args
+	local out="$ROOT/build/full"
+	rm -rf "$out"; mkdir -p "$out"
+	enter_app_copy
+	"$FLUTTER" "${arm64_args[@]}"
+	cp -a build/elinux/arm64/release/bundle "$out/"
+	echo "Bundle: build/full/bundle"
+}
+
+in_simulator() {
+	local run=1 size=170x320 mode=dimmer mock=1
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--no-run) run=0 ;;
+			--no-mock) mock=0 ;;
+			--size) size="$2"; shift ;;
+			--mode) mode="$2"; shift ;;
+			*) die "unknown simulator option: $1" ;;
+		esac
+		shift
+	done
+	enter_app_copy
+	"$FLUTTER" build elinux --target-arch=x64 --debug --target-backend-type=wayland
+	[ "$run" = 1 ] || return 0
+	local bundle="$PWD/build/elinux/x64/debug/bundle"
+	if [ "$mock" = 1 ]; then
+		# Stands in for mixpad_uid; commands typed in this terminal reach the UI. It needs no cleanup:
+		# the container ends when the app, which takes over this process, exits.
+		python3 "$ROOT/docker/mock_uid.py" --mode "$mode" <&0 &
+	fi
+	# exec: the window dies with SIGPIPE when the app runs as a child of this script.
+	exec "$bundle/mixpad_flutter_gui" --bundle="$bundle" --width="${size%x*}" --height="${size#*x}"
+}
+
+in_make() {
+	toolchain_env
+	exec make -C "$ROOT/src" "$@"
+}
+
+in_test() {
+	local what="${1:-all}" rc=0
+	case "$what" in all|go|dart|shell) ;; *) die "unknown test suite: $what (go|dart|shell|all)" ;; esac
+	if [ "$what" = all ] || [ "$what" = go ]; then
+		echo "== Go tests =="
+		( cd "$ROOT/src/go/mixpad" && GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off go test ./... ) || rc=1
+	fi
+	if [ "$what" = all ] || [ "$what" = dart ]; then
+		echo "== Dart tests =="
+		# One file at a time: several tests bind the UI IPC port (127.0.0.1:9090).
+		( enter_app_copy && "$FLUTTER" test --concurrency=1 ) || rc=1
+	fi
+	if [ "$what" = all ] || [ "$what" = shell ]; then
+		echo "== Shell script syntax =="
+		local f
+		for f in "$ROOT"/scripts/*.sh "$ROOT"/deploy/*.sh "$ROOT"/docker/run.sh "$ROOT"/services/*.sh; do
+			bash -n "$f" || rc=1
+		done
+	fi
+	return $rc
+}
+
+# One-time preparation of what the build needs from the network: the flutter-elinux SDK and its
+# engine artifacts, the Flutter package cache and the Go modules. Idempotent.
+in_setup() {
+	local sdk="$ROOT/tools/flutter-elinux"
+	if [ ! -d "$sdk/.git" ]; then
+		echo "== flutter-elinux SDK =="
+		mkdir -p "$ROOT/tools"
+		git clone https://github.com/sony/flutter-elinux.git "$sdk"
+		git -C "$sdk" checkout --quiet "$FLUTTER_ELINUX_COMMIT"
+	fi
+	echo "== Flutter engine artifacts =="
+	# The wrapper clones the Flutter SDK it pins on first use.
+	"$FLUTTER" precache --elinux
+	echo "== Flutter packages =="
+	( cd "$APP_DIR" && "$FLUTTER" pub get )
+	echo "== Go modules =="
+	( cd "$ROOT/src/go/mixpad" && GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org,direct go mod download )
+}
+
+inside() {
+	local cmd="${1:-}"; [ $# -gt 0 ] && shift
+	case "$cmd" in
+		make) in_make "$@" ;;
+		app-so) in_app_so ;;
+		full) in_full ;;
+		test) in_test "$@" ;;
+		simulator) in_simulator "$@" ;;
+		setup) in_setup ;;
+		shell) if [ $# -gt 0 ]; then exec "$@"; else exec bash; fi ;;
+		*) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+	esac
+}
+
+inside "$@"

@@ -1,5 +1,10 @@
 # MixPad Software Updates
 
+> **Day to day, use [`scripts/deploy.sh`](../scripts/deploy.sh)**: it runs the scripts below from
+> the build container with the right paths (`scripts/deploy.sh` for a dev deploy,
+> `scripts/deploy.sh full|ui` for a package, `scripts/deploy.sh bootstrap` to provision). This page
+> documents what they do.
+
 > **Fast dev iteration vs. release updates:** For rapid compile-and-test cycles during
 > development, use [`dev-push.sh`](./dev-push.sh) to `scp` single freshly compiled
 > binaries directly onto `/oem` and restart only the affected daemon. Use the
@@ -44,15 +49,14 @@ power-interrupted updates drop safely into Recovery Mode.
 ## One-Time Setup / Provisioning
 
 Cross-compile the ARM64 Go binaries and C recovery suite (in the build container, see
-[`docker/README.md`](../docker/README.md); `BUILD_IN_DOCKER=0` or plain `make -C src ... CC=...` uses the
-host toolchain), then run
+[`docker/README.md`](../docker/README.md)), then run
 `deploy/bootstrap.sh` as `root` over SSH (this cleans any leftover stock Orvibo
 files under `/orb_data` while preserving `lost+found`, and installs
 `mixpad_updater`, `mixpad_recovery_web`, and `mixpad_recovery_lcd` into
 `/orb_data/recovery/`):
 
 ```sh
-docker/build.sh make go recovery
+scripts/build.sh go recovery
 SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/bootstrap.sh root@DEVICE
 ```
 
@@ -70,8 +74,8 @@ The package spec is [`package.json`](./package.json). To build a package in the 
 container and push it to the device:
 
 ```sh
-docker/build.sh make flutter update-package UPDATE_PROFILE=full UPDATE_VERSION=2026.11.10
-SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/push.sh root@DEVICE build/update/mixpad-update.tar.gz
+scripts/build.sh full --version 2026.11.10
+SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/push.sh root@DEVICE build/update/full/mixpad-update.tar.gz
 ```
 
 Or run build + bootstrap + push + verify in one command:

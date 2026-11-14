@@ -50,3 +50,6 @@ update-ed25519.pub
 # Audio and temporary test files
 *.wav
 tmp/
+
+# Per-machine settings for scripts/
+scripts/local.env

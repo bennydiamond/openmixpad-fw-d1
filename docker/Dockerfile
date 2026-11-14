@@ -7,12 +7,12 @@
 #
 # Only tools live in the image. The repository, the flutter-elinux SDK (tools/flutter-elinux), the
 # device sysroot (mixpad_d1_backup/rootfs_tree) and the host's Go module and pub caches are
-# bind-mounted by build.sh, at the same absolute paths as on the host.
+# bind-mounted by docker/compose.yaml, at the same absolute paths as on the host.
 FROM ubuntu:20.04
 
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git unzip xz-utils zip make pkg-config \
+        ca-certificates curl git unzip xz-utils zip make pkg-config python3 openssh-client \
         clang lld cmake ninja-build \
         gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
         zlib1g-dev libdrm-dev libglib2.0-dev libasound2-dev \
@@ -28,9 +28,18 @@ ARG GO_VERSION=1.27.3
 RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | tar -C /usr/local -xz
 ENV PATH=/usr/local/go/bin:$PATH
 
-# The tools need a writable HOME for their state and caches. The container runs as the host user,
-# so the directory is world-writable; a named volume mounted here keeps the Go build cache.
-RUN mkdir -p /home/dev && chmod 777 /home/dev
+# The container runs as the host user (same uid/gid, so files written in the repo belong to them).
+# OpenSSH and git need that uid to exist in /etc/passwd. HOME is /home/dev; a named volume mounted
+# there keeps the Go build cache and ssh known_hosts between runs.
+ARG USER_UID=1000
+ARG USER_GID=1000
+RUN (getent group "${USER_GID}" >/dev/null || groupadd -g "${USER_GID}" dev) \
+    && (getent passwd "${USER_UID}" >/dev/null || useradd -u "${USER_UID}" -g "${USER_GID}" -d /home/dev -s /bin/bash dev) \
+    && mkdir -p /home/dev/.ssh && chown -R "${USER_UID}:${USER_GID}" /home/dev && chmod 700 /home/dev/.ssh
+# The device is on the local network and its host key is not known beforehand: trust it on first
+# use (a changed key is still refused).
+RUN printf 'Host *\n    StrictHostKeyChecking accept-new\n    UserKnownHostsFile /home/dev/.ssh/known_hosts\n' \
+        > /etc/ssh/ssh_config.d/mixpad.conf
 ENV HOME=/home/dev \
     MIXPAD_IN_CONTAINER=1 \
     FLUTTER_SUPPRESS_ANALYTICS=true \
@@ -38,3 +47,7 @@ ENV HOME=/home/dev \
     GIT_CONFIG_COUNT=1 \
     GIT_CONFIG_KEY_0=safe.directory \
     GIT_CONFIG_VALUE_0=*
+
+# Recorded so scripts/lib.sh can tell when the image no longer matches this file.
+ARG DOCKERFILE_HASH=unknown
+LABEL mixpad.dockerfile="${DOCKERFILE_HASH}"

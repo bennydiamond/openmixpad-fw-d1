@@ -1,0 +1,26 @@
+# Image for scripts/simulator.sh: builds the Flutter UI for this PC (x64) and shows it through the
+# host's Wayland compositor. It is separate from the build image on purpose: the build image needs
+# an old toolchain to match the device's libc, and its old libwayland/Mesa (Ubuntu 20.04) cannot talk
+# to a current compositor. Nothing built here goes to the device.
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl git unzip xz-utils zip python3 \
+        clang g++ make cmake ninja-build pkg-config \
+        libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgles2-mesa-dev \
+        libegl1 libgles2 libgl1-mesa-dri libwayland-egl1 libxkbcommon0 \
+        fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /home/dev && chmod 777 /home/dev
+ENV HOME=/home/dev \
+    MIXPAD_IN_CONTAINER=1 \
+    FLUTTER_SUPPRESS_ANALYTICS=true \
+    CI=true \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=safe.directory \
+    GIT_CONFIG_VALUE_0=*
+
+ARG DOCKERFILE_HASH=unknown
+LABEL mixpad.dockerfile="${DOCKERFILE_HASH}"

@@ -12,13 +12,13 @@ CXXFLAGS ?= -Wall -Wextra -O2 -std=c++11 \
     -Ilib/liborbdimmer/include
 
 # Headers of the host's dev packages (libdrm, glib, alsa, ffmpeg). Natively they are searched with -I;
-# the build container (docker/build.sh) searches them after the cross toolchain's own libc headers
+# the build container (docker/run.sh) searches them after the cross toolchain's own libc headers
 # (-idirafter) so the host's libc headers cannot shadow them, and adds the arch-specific directories.
 HOST_INC_FLAG ?= -I
 HOST_INC_ARCH ?=
 GLIB_ARCH_INC ?= /usr/lib/glib-2.0/include
 HOSTINC = $(HOST_INC_FLAG) /usr/include $(if $(HOST_INC_ARCH),$(HOST_INC_FLAG) $(HOST_INC_ARCH))
-# Static libc startup helpers, for a toolchain whose crt1.o needs them (see docker/build.sh).
+# Static libc startup helpers, for a toolchain whose crt1.o needs them (see docker/run.sh).
 LIBC_NONSHARED ?=
 
 # Libraries
@@ -233,13 +233,14 @@ FLUTTER_APP_SO ?= $(wildcard $(FLUTTER_DEFAULT_APP_SO))
 # succeeds, and a real failure (a Dart compile error) fails make. It is skipped when libapp.so is
 # newer than every Dart source and pubspec.yaml.
 #
-# By default the whole flutter-elinux build, native runner included, runs in the container defined in
-# docker/flutter, so it does not depend on the host's compiler or libraries. FLUTTER_DOCKER=0 uses
-# the host toolchain instead, which can only build libapp.so (see MIXPAD_FLUTTER_APP_SO_ONLY).
+# By default the whole flutter-elinux build, native runner included, runs in the build container
+# (docker/), so it does not depend on the host's compiler or libraries. FLUTTER_DOCKER=0 uses the
+# host toolchain instead, which can only build libapp.so (see MIXPAD_FLUTTER_APP_SO_ONLY).
 FLUTTER_DOCKER ?= 1
-FLUTTER_DOCKER_SH = $(abspath ../docker/build.sh)
-ifeq ($(FLUTTER_DOCKER),1)
-FLUTTER_BUILD_CMD = $(FLUTTER_DOCKER_SH) app-so
+ifneq ($(MIXPAD_IN_CONTAINER),)
+FLUTTER_BUILD_CMD = $(abspath ../docker/run.sh) app-so
+else ifeq ($(FLUTTER_DOCKER),1)
+FLUTTER_BUILD_CMD = $(abspath ../scripts/build.sh) flutter
 else
 FLUTTER_BUILD_CMD = cd $(FLUTTER_DIR) && MIXPAD_FLUTTER_APP_SO_ONLY=1 $(FLUTTER_ELINUX) build elinux --target-arch=arm64 --release
 endif
@@ -256,6 +257,8 @@ GO_BUILD_DIR = $(abspath ../build/arm64)
 GO_SRCS_DIR = $(abspath go/mixpad)
 UPDATE_TOOL = $(abspath ../build/mixpad-update)
 UPDATE_BUILD_DIR = $(abspath ../build/update)
+# Where the archive and its release descriptor are written, relative to the repo root.
+UPDATE_OUT_DIR ?= build/update
 UPDATE_PROFILE ?= full
 UPDATE_VERSION ?= dev
 UPDATE_COMPONENTS ?=
@@ -275,24 +278,32 @@ UPDATE_NATIVE_TARGETS = $(if $(strip $(UPDATE_COMPONENTS)),\
     $(if $(filter mixpad_recovery_web,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_WEB_TARGET)),\
     $(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET) $(RECOVERY)))
 
-go: update-tool
+GO_COMPONENTS = mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator mixpad_energyd \
+    mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid
+GO_TARGETS = $(addprefix go-,$(GO_COMPONENTS))
+
+go: $(GO_TARGETS)
+
+go-%: update-tool
 	mkdir -p $(GO_BUILD_DIR)
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_configd)" -o $(GO_BUILD_DIR)/mixpad_configd ./cmd/mixpad_configd
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_dimmerd)" -o $(GO_BUILD_DIR)/mixpad_dimmerd ./cmd/mixpad_dimmerd
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_buttond)" -o $(GO_BUILD_DIR)/mixpad_buttond ./cmd/mixpad_buttond
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_dimmer_coordinator)" -o $(GO_BUILD_DIR)/mixpad_dimmer_coordinator ./cmd/mixpad_dimmer_coordinator
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_energyd)" -o $(GO_BUILD_DIR)/mixpad_energyd ./cmd/mixpad_energyd
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_webd)" -o $(GO_BUILD_DIR)/mixpad_webd ./cmd/mixpad_webd
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_dimmer)" -o $(GO_BUILD_DIR)/mixpad_dimmer ./cmd/mixpad_dimmer
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_thermald)" -o $(GO_BUILD_DIR)/mixpad_thermald ./cmd/mixpad_thermald
-	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,mixpad_uid)" -o $(GO_BUILD_DIR)/mixpad_uid ./cmd/mixpad_uid
+	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(call GO_VERSION_LDFLAGS,$*)" -o $(GO_BUILD_DIR)/$* ./cmd/$*
+
+# build-<component> builds one component of deploy/package.json (the shell scripts need no build).
+$(addprefix build-,$(GO_COMPONENTS)): build-%: go-%
+build-mixpad_ble_improv: $(BLE_IMPROV_TARGET)
+build-mixpad_btn_daemon: $(BTN_TARGET)
+build-mixpad_portal: $(PORTAL_TARGET)
+build-mixpad_updater: $(RECOVERY_UPDATER_TARGET)
+build-mixpad_recovery_web: $(RECOVERY_WEB_TARGET)
+build-mixpad_recovery_lcd: $(RECOVERY_LCD_TARGET)
+build-mixpad_flutter_gui: flutter
 
 update-tool:
 	mkdir -p $(dir $(UPDATE_TOOL))
 	cd $(GO_SRCS_DIR) && export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off && CGO_ENABLED=0 go build -o $(UPDATE_TOOL) ./cmd/mixpad_update
 
 update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
-	@mkdir -p $(UPDATE_BUILD_DIR)
+	@mkdir -p $(UPDATE_BUILD_DIR) ../$(UPDATE_OUT_DIR)
 	@printf 'release=%s\ncommit=%s%s\n' '$(UPDATE_VERSION)' '$(UPDATE_GIT_HASH)' '$(if $(strip $(UPDATE_DIRTY_FLAG)),-dirty,)' > $(UPDATE_BUILD_DIR)/release_stamp
 	@app_so="$(FLUTTER_APP_SO)"; \
 	if [ -z "$$app_so" ] && [ -f "$(FLUTTER_DEFAULT_APP_SO)" ]; then \
@@ -314,11 +325,11 @@ update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
 		fi; \
 		echo "Note: FLUTTER_APP_SO not set; building $(UPDATE_PROFILE) package without mixpad_flutter_gui"; \
 	fi; \
-	cd .. && ./build/mixpad-update package --spec deploy/package.json --profile "$(UPDATE_PROFILE)" --out build/update/mixpad-update.tar.gz --version "$(UPDATE_VERSION)" $${components:+--components "$$components"} $(UPDATE_BUILD_FLAGS)
+	cd .. && ./build/mixpad-update package --spec deploy/package.json --profile "$(UPDATE_PROFILE)" --out "$(UPDATE_OUT_DIR)/mixpad-update.tar.gz" --version "$(UPDATE_VERSION)" $${components:+--components "$$components"} $(UPDATE_BUILD_FLAGS)
 
 deploy: update-package
 	@test -n "$(DEVICE)" || { echo "Set DEVICE, e.g. DEVICE=root@192.0.2.10" >&2; exit 1; }
-	../deploy/push.sh "$(DEVICE)" ../build/update/mixpad-update.tar.gz
+	../deploy/push.sh "$(DEVICE)" ../$(UPDATE_OUT_DIR)/mixpad-update.tar.gz
 
 clean:
 	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)

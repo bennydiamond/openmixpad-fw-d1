@@ -26,23 +26,26 @@ if [ ! -r "$ssh_identity" ]; then
 fi
 
 version=${UPDATE_VERSION:-$(date -u +%Y.%m.%d-%H%M%S)}
-# The build runs in the container (docker/build.sh) unless BUILD_IN_DOCKER=0.
-if [ "${BUILD_IN_DOCKER:-1}" = 1 ]; then
-    "$repo_root/docker/build.sh" make update-package \
-        UPDATE_PROFILE="$profile" \
-        UPDATE_VERSION="$version" \
-        UPDATE_COMPONENTS="$components"
+# The build runs in the build container (scripts/shell.sh) unless BUILD_IN_DOCKER=0.
+package_dir=build/update/$profile
+if [ -n "${MIXPAD_IN_CONTAINER:-}" ]; then
+    "$repo_root/docker/run.sh" make update-package UPDATE_PROFILE="$profile" \
+        UPDATE_OUT_DIR="$package_dir" UPDATE_VERSION="$version" UPDATE_COMPONENTS="$components"
+elif [ "${BUILD_IN_DOCKER:-1}" = 1 ]; then
+    "$repo_root/scripts/shell.sh" "$repo_root/docker/run.sh" make update-package UPDATE_PROFILE="$profile" \
+        UPDATE_OUT_DIR="$package_dir" UPDATE_VERSION="$version" UPDATE_COMPONENTS="$components"
 else
     cc_bin=${CC:-aarch64-linux-gnu-gcc}
     make -C "$repo_root/src" update-package \
         CC="$cc_bin" \
         UPDATE_PROFILE="$profile" \
+        UPDATE_OUT_DIR="$package_dir" \
         UPDATE_VERSION="$version" \
         UPDATE_COMPONENTS="$components"
 fi
 
 "$script_dir/bootstrap.sh" "$device"
-"$script_dir/push.sh" "$device" "$repo_root/build/update/mixpad-update.tar.gz"
+"$script_dir/push.sh" "$device" "$repo_root/$package_dir/mixpad-update.tar.gz"
 
 if [ -n "$components" ]; then
     ssh -o ForwardX11=no -i "$ssh_identity" "$device" \

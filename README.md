@@ -32,7 +32,7 @@ explains itself with `--help`.
 
 | Script | What it is for |
 | :--- | :--- |
-| [`init.sh`](scripts/init.sh) | Sets up a machine: builds the Docker images, fetches the Flutter SDK, packages and Go modules. With `--sysroot-from` it also copies the device's full set of libraries (optional, see below). Safe to run again. |
+| [`init.sh`](scripts/init.sh) | Sets up a machine: builds the Docker images, fetches the Flutter SDK, packages and Go modules. Safe to run again. |
 | [`build.sh`](scripts/build.sh) | Builds. With no argument: everything, including the `full` and `ui` update packages (in `build/update/`). With arguments: only what you name: a set (`go`, `native`, `flutter`, `full`, `ui`, ...) or a single component (`mixpad_webd`, `mixpad_portal`, ...). |
 | [`test.sh`](scripts/test.sh) | Runs the unit tests: Go, Flutter, and a syntax check of the shell scripts. |
 | [`lint.sh`](scripts/lint.sh) | Static checks: `gofmt` and `go vet`, Dart analysis, `shellcheck`. `--fix` formats the Go code. |
@@ -80,27 +80,17 @@ scripts/deploy.sh --device 192.168.1.60 --identity ~/.ssh/other_key full
 (*Persistent Root Access & SSH Keys*). Check that it works with `ssh -i <key> root@<address>`.
 The scripts never ask for a password and give up after a few seconds when a device does not answer.
 
-### The device's libraries
+### Building needs no device
 
-The C programs run on the device against *its* libraries (its C library, GLib, ...), so they are
-linked against copies of those exact files. The ones every update package needs are in this
-repository, in [`sysroot/`](sysroot/) (14 free-software libraries, about 6 MB; its README lists them and
-their licenses). That is why a clean checkout builds everything that gets installed, with no device
-at hand.
+The programs run on the device against *its* libraries (its C library, GLib, ALSA, ffmpeg, ...), so
+they are linked against copies of those exact files. They are all in this repository, in
+[`sysroot/`](sysroot/) (33 libraries, about 26 MB; its README lists each with its license), so a fresh
+clone builds the whole project, native Flutter runner included, with nothing else to fetch. You need
+a device only to run what you built.
 
-Two things need more of the device's libraries: the **native Flutter runner** (it links the GPU stack,
-which sits on ARM's proprietary Mali driver) and the bench drivers `mixpad_mic_stream` and
-`mixpad_drm_view` (ALSA, ffmpeg). The runner is not deployed (only `libapp.so` is), so by default
-`build.sh` skips these, and says so. To build them too, copy the device's full set, once, from your
-device (read-only; about 80 MB of Orvibo firmware, which is why it is not committed):
-
-```bash
-scripts/init.sh --sysroot-from              # from the device in scripts/local.env
-scripts/init.sh --sysroot-from root@192.168.1.50
-```
-
-It lands in `mixpad_d1_backup/rootfs_tree` (git-ignored) and the build picks it up automatically.
-If you already have a copy of the device's root filesystem, put it in that folder instead.
+The one thing left out is ARM's proprietary Mali GPU driver (`libmali`): the runner links without it
+and the device provides it at run time. If the device's firmware changes and the libraries need
+refreshing, the maintainers' steps are in `sysroot/README.md` (`scripts/init.sh --sysroot-from`).
 
 How the build container is made, and why its toolchain is deliberately old (to match the device's
 libc), is in [`docker/README.md`](docker/README.md).

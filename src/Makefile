@@ -214,18 +214,30 @@ FLUTTER_EPHEMERAL_DIR = $(FLUTTER_DIR)/elinux/flutter/ephemeral
 FLUTTER_DEFAULT_APP_SO = $(FLUTTER_EPHEMERAL_DIR)/libapp.so
 FLUTTER_APP_SO ?= $(wildcard $(FLUTTER_DEFAULT_APP_SO))
 
+# Compiles the Dart code into libapp.so and nothing else. flutter-elinux compiles the Dart code
+# first and writes ephemeral/libapp.so, then builds the native runner. The runner cannot link
+# against the device sysroot with the host toolchain, and it is not used from here, so
+# MIXPAD_FLUTTER_APP_SO_ONLY=1 leaves it out (see elinux/CMakeLists.txt). The build therefore
+# succeeds, and a real failure (a Dart compile error) fails make. It is skipped when libapp.so is
+# newer than every Dart source and pubspec.yaml.
+#
+# By default the build runs in the container defined in docker/flutter, so it does not depend on the
+# host's compiler or libraries (and gives the same libapp.so everywhere). FLUTTER_DOCKER=0 uses the
+# host toolchain instead.
+FLUTTER_DOCKER ?= 1
+FLUTTER_DOCKER_SH = $(abspath ../docker/flutter/flutter-docker.sh)
+ifeq ($(FLUTTER_DOCKER),1)
+FLUTTER_BUILD_CMD = $(FLUTTER_DOCKER_SH) app-so
+else
+FLUTTER_BUILD_CMD = cd $(FLUTTER_DIR) && MIXPAD_FLUTTER_APP_SO_ONLY=1 $(FLUTTER_ELINUX) build elinux --target-arch=arm64 --release
+endif
+
 flutter:
-	@if [ ! -f "$(FLUTTER_EPHEMERAL_DIR)/generated_config.cmake" ]; then \
-		(cd $(FLUTTER_DIR) && $(FLUTTER_ELINUX) build elinux --target-arch=arm64 --release >/dev/null 2>&1 || true); \
+	@if [ ! -f "$(FLUTTER_DEFAULT_APP_SO)" ] || \
+		[ -n "$$(find $(FLUTTER_DIR)/lib $(FLUTTER_DIR)/pubspec.yaml -newer "$(FLUTTER_DEFAULT_APP_SO)" 2>/dev/null | head -n 1)" ]; then \
+		($(FLUTTER_BUILD_CMD)) || exit 1; \
 		rm -rf $(FLUTTER_DIR)/build; \
 	fi
-	@if [ ! -f "$(FLUTTER_BUILD_DIR)/Makefile" ]; then \
-		cmake -S $(FLUTTER_DIR)/elinux -B $(FLUTTER_BUILD_DIR) \
-			-DCMAKE_BUILD_TYPE=Release \
-			-DFLUTTER_TARGET_BACKEND_TYPE=wayland \
-			-DFLUTTER_TARGET_PLATFORM_SYSROOT=/; \
-	fi
-	cmake --build $(FLUTTER_BUILD_DIR) --target flutter_assemble
 
 # Go D-Bus Daemons & Controller
 GO_BUILD_DIR = $(abspath ../build/arm64)

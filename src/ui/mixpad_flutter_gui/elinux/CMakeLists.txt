@@ -23,17 +23,23 @@ if(FLUTTER_TARGET_PLATFORM_SYSROOT)
   endif()
 endif()
 
-set(SYSROOT_DIR "/home/bennyboy/dev/mixpad_rea/mixpad_d1_backup/rootfs_tree")
-set(CMAKE_SYSROOT ${SYSROOT_DIR})
-link_directories(
-  ${SYSROOT_DIR}/lib
-  ${SYSROOT_DIR}/rom/usr/lib
-)
-add_link_options(
-  "-Wl,-rpath-link=${SYSROOT_DIR}/lib"
-  "-Wl,-rpath-link=${SYSROOT_DIR}/rom/usr/lib"
-  "--sysroot=${SYSROOT_DIR}"
-)
+# The device sysroot only applies when cross-building for the device; a native build (the
+# desktop preview in docker/flutter) uses the host toolchain as is. flutter-elinux passes
+# FLUTTER_TARGET_PLATFORM_SYSROOT for cross builds.
+if(FLUTTER_TARGET_PLATFORM_SYSROOT)
+  get_filename_component(SYSROOT_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../mixpad_d1_backup/rootfs_tree" ABSOLUTE)
+  set(CMAKE_SYSROOT ${SYSROOT_DIR})
+  link_directories(
+    ${SYSROOT_DIR}/lib
+    ${SYSROOT_DIR}/rom/usr/lib
+  )
+  add_link_options(
+    "-Wl,-rpath-link=${SYSROOT_DIR}/lib"
+    "-Wl,-rpath-link=${SYSROOT_DIR}/rom/usr/lib"
+    "--sysroot=${SYSROOT_DIR}"
+  )
+endif()
 
 # Configure build options.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -64,8 +70,23 @@ set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 # Flutter library and tool build rules.
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
-# Application build
-add_subdirectory("runner")
+# Application build.
+#
+# `make flutter` sets MIXPAD_FLUTTER_APP_SO_ONLY=1 because it only wants the Dart AOT library
+# (libapp.so), which flutter-elinux writes before it starts this native build. The native runner is
+# not used from that build, and it cannot be linked here: the host toolchain's headers are newer
+# than the device's libc (undefined __isoc23_strtol, std::__throw_bad_array_new_length). In that
+# mode the runner stays defined (plugins link against it) but is left out of the default build and
+# of the install step, so the whole flutter-elinux build succeeds.
+set(APP_SO_ONLY OFF)
+if("$ENV{MIXPAD_FLUTTER_APP_SO_ONLY}" STREQUAL "1")
+  set(APP_SO_ONLY ON)
+endif()
+if(APP_SO_ONLY)
+  add_subdirectory("runner" EXCLUDE_FROM_ALL)
+else()
+  add_subdirectory("runner")
+endif()
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
@@ -87,8 +108,10 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
-install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
+if(NOT APP_SO_ONLY)
+  install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+    COMPONENT Runtime)
+endif()
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)

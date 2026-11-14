@@ -17,6 +17,9 @@ add_executable(${BINARY_NAME}
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 apply_standard_settings(${BINARY_NAME})
-target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app pthread dl c "${CMAKE_SYSROOT}/lib/ld-linux-aarch64.so.1")
+target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app pthread dl c)
+if(FLUTTER_TARGET_PLATFORM_SYSROOT)
+  target_link_libraries(${BINARY_NAME} PRIVATE "${CMAKE_SYSROOT}/lib/ld-linux-aarch64.so.1")
+endif()
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 add_dependencies(${BINARY_NAME} flutter_assemble)

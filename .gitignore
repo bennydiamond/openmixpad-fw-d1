@@ -53,3 +53,7 @@ tmp/
 
 # Per-machine settings for scripts/
 scripts/local.env
+
+# The open-source device libraries the C programs link against (see sysroot/README.md)
+!sysroot/**/*.so
+!sysroot/**/*.so.*

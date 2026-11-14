@@ -27,8 +27,13 @@ endif()
 # desktop preview in docker/flutter) uses the host toolchain as is. flutter-elinux passes
 # FLUTTER_TARGET_PLATFORM_SYSROOT for cross builds.
 if(FLUTTER_TARGET_PLATFORM_SYSROOT)
-  get_filename_component(SYSROOT_DIR
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../mixpad_d1_backup/rootfs_tree" ABSOLUTE)
+  # MIXPAD_DEVICE_SYSROOT overrides the location when the app is built from a copy.
+  if(DEFINED ENV{MIXPAD_DEVICE_SYSROOT})
+    set(SYSROOT_DIR "$ENV{MIXPAD_DEVICE_SYSROOT}")
+  else()
+    get_filename_component(SYSROOT_DIR
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../../../mixpad_d1_backup/rootfs_tree" ABSOLUTE)
+  endif()
   set(CMAKE_SYSROOT ${SYSROOT_DIR})
   link_directories(
     ${SYSROOT_DIR}/lib

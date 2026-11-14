@@ -4,9 +4,12 @@
 # (tools/flutter-elinux), the device sysroot (mixpad_d1_backup/rootfs_tree) and the sources are
 # bind-mounted by flutter-docker.sh, at the same absolute path as on the host, so nothing in the
 # repo has to change when the build moves into or out of the container.
-FROM debian:bookworm-slim
+# Ubuntu 20.04 on purpose: its GCC 9 headers match the device's libstdc++ (6.0.28), so the native
+# runner links against the device sysroot (glibc 2.29). A newer toolchain emits references to
+# symbols the device does not have (std::__throw_bad_array_new_length, __isoc23_*).
+FROM ubuntu:20.04
 
-ENV DEBIAN_FRONTEND=noninteractive
+ENV DEBIAN_FRONTEND=noninteractive TZ=UTC
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl git unzip xz-utils zip \
         clang lld cmake ninja-build pkg-config make gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \

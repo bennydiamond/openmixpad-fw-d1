@@ -221,9 +221,9 @@ FLUTTER_APP_SO ?= $(wildcard $(FLUTTER_DEFAULT_APP_SO))
 # succeeds, and a real failure (a Dart compile error) fails make. It is skipped when libapp.so is
 # newer than every Dart source and pubspec.yaml.
 #
-# By default the build runs in the container defined in docker/flutter, so it does not depend on the
-# host's compiler or libraries (and gives the same libapp.so everywhere). FLUTTER_DOCKER=0 uses the
-# host toolchain instead.
+# By default the whole flutter-elinux build, native runner included, runs in the container defined in
+# docker/flutter, so it does not depend on the host's compiler or libraries. FLUTTER_DOCKER=0 uses
+# the host toolchain instead, which can only build libapp.so (see MIXPAD_FLUTTER_APP_SO_ONLY).
 FLUTTER_DOCKER ?= 1
 FLUTTER_DOCKER_SH = $(abspath ../docker/flutter/flutter-docker.sh)
 ifeq ($(FLUTTER_DOCKER),1)

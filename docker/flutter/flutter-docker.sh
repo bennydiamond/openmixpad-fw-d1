@@ -2,8 +2,9 @@
 # Builds and previews the MixPad Flutter UI inside a container, so the result does not depend on
 # the host's compiler, libc or installed libraries.
 #
-#   flutter-docker.sh app-so            Compile the Dart code into the device's arm64 libapp.so
+#   flutter-docker.sh app-so            Full arm64 release build in place: refreshes libapp.so
 #                                       (what `make flutter` runs).
+#   flutter-docker.sh full [outdir]     Full arm64 release build with the native runner (build/full).
 #   flutter-docker.sh preview [opts]    Build the UI for this machine (x64, debug) and open it in a
 #                                       170x320 window through the host's Wayland compositor.
 #                                         --no-run   build only
@@ -54,10 +55,39 @@ run_container() {
 		"$IMAGE" "$@"
 }
 
+# Environment and arguments of the arm64 release build. The container's toolchain links the native
+# runner against the device sysroot, so the whole flutter-elinux build runs, runner included.
+arm64_env=(
+	-e MIXPAD_DEVICE_SYSROOT="$ROOT/mixpad_d1_backup/rootfs_tree"
+	-e MIXPAD_LIBC_NONSHARED=/usr/aarch64-linux-gnu/lib/libc_nonshared.a
+)
+# With the device sysroot, clang no longer finds the aarch64 C++ target headers (bits/c++config.h)
+# or the libc headers (features.h) from the cross packages.
+cxx=/usr/aarch64-linux-gnu/include/c++/9
+arm64_args=(build elinux --target-arch=arm64 --release
+	"--system-include-directories=$cxx;$cxx/aarch64-linux-gnu;$cxx/backward;/usr/aarch64-linux-gnu/include")
+
+# In place: refreshes elinux/flutter/ephemeral/libapp.so and leaves the bundle in the app's build/.
 cmd_app_so() {
 	ensure_image
-	run_container -e MIXPAD_FLUTTER_APP_SO_ONLY=1 -- \
-		"$FLUTTER" build elinux --target-arch=arm64 --release
+	run_container "${arm64_env[@]}" -- "$FLUTTER" "${arm64_args[@]}"
+}
+
+# Full arm64 release build, native runner included, from an in-memory copy of the app (the device
+# libapp.so in elinux/flutter/ephemeral is not touched). Output: <out>/bundle (default: build/full).
+cmd_full() {
+	ensure_image
+	local out="${1:-$ROOT/build/full}"
+	rm -rf "$out"; mkdir -p "$out"
+	run_container "${arm64_env[@]}" -v "$out:/out" \
+		--tmpfs "/preview:rw,exec,uid=$(id -u),gid=$(id -g),mode=755" \
+		-e FLUTTER="$FLUTTER" -e APP_DIR="$APP_DIR" -- bash -c '
+		set -e
+		tar -C "$APP_DIR" --exclude=./build --exclude=./.dart_tool \
+			--exclude=./elinux/flutter/ephemeral -cf - . | tar -C /preview -xf -
+		cd /preview
+		"$FLUTTER" "$@"
+		cp -a build/elinux/arm64/release/bundle /out/' bash "${arm64_args[@]}"
 }
 
 cmd_preview() {
@@ -115,6 +145,7 @@ cmd_shell() {
 
 case "${1:-}" in
 	app-so) cmd_app_so ;;
+	full) shift; cmd_full "$@" ;;
 	preview) shift; cmd_preview "$@" ;;
 	shell) shift; cmd_shell "$@" ;;
 	image) docker build -t "$IMAGE" "$HERE" ;;

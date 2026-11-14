@@ -38,7 +38,7 @@ on_exit() {
 trap on_exit EXIT
 
 if [ ! -x "$recovery_updater" ] || [ ! -x "$recovery_web" ] || [ ! -x "$recovery_lcd" ]; then
-    echo "Build the C recovery binaries first: make -C src recovery CC=aarch64-linux-gnu-gcc" >&2
+    echo "Build the C recovery binaries first: docker/build.sh make recovery" >&2
     exit 1
 fi
 

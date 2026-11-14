@@ -43,15 +43,16 @@ power-interrupted updates drop safely into Recovery Mode.
 
 ## One-Time Setup / Provisioning
 
-Cross-compile the ARM64 Go binaries and C recovery suite, then run
+Cross-compile the ARM64 Go binaries and C recovery suite (in the build container, see
+[`docker/README.md`](../docker/README.md); `BUILD_IN_DOCKER=0` or plain `make -C src ... CC=...` uses the
+host toolchain), then run
 `deploy/bootstrap.sh` as `root` over SSH (this cleans any leftover stock Orvibo
 files under `/orb_data` while preserving `lost+found`, and installs
 `mixpad_updater`, `mixpad_recovery_web`, and `mixpad_recovery_lcd` into
 `/orb_data/recovery/`):
 
 ```sh
-make -C src go CC=aarch64-linux-gnu-gcc
-make -C src recovery CC=aarch64-linux-gnu-gcc
+docker/build.sh make go recovery
 SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/bootstrap.sh root@DEVICE
 ```
 
@@ -65,11 +66,11 @@ Packages support two profiles (`UPDATE_PROFILE`):
 - `ui`: UI-only components (`mixpad_webd`, and `mixpad_flutter_gui` when
   `FLUTTER_APP_SO` is supplied).
 
-The package spec is [`package.json`](./package.json). To build a package on an
-x86_64 host and push it to the device:
+The package spec is [`package.json`](./package.json). To build a package in the build
+container and push it to the device:
 
 ```sh
-make -C src update-package CC=aarch64-linux-gnu-gcc UPDATE_PROFILE=full UPDATE_VERSION=2026.11.10
+docker/build.sh make flutter update-package UPDATE_PROFILE=full UPDATE_VERSION=2026.11.10
 SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/push.sh root@DEVICE build/update/mixpad-update.tar.gz
 ```
 

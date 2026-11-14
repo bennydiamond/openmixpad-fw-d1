@@ -26,12 +26,20 @@ if [ ! -r "$ssh_identity" ]; then
 fi
 
 version=${UPDATE_VERSION:-$(date -u +%Y.%m.%d-%H%M%S)}
-cc_bin=${CC:-aarch64-linux-gnu-gcc}
-make -C "$repo_root/src" update-package \
-    CC="$cc_bin" \
-    UPDATE_PROFILE="$profile" \
-    UPDATE_VERSION="$version" \
-    UPDATE_COMPONENTS="$components"
+# The build runs in the container (docker/build.sh) unless BUILD_IN_DOCKER=0.
+if [ "${BUILD_IN_DOCKER:-1}" = 1 ]; then
+    "$repo_root/docker/build.sh" make update-package \
+        UPDATE_PROFILE="$profile" \
+        UPDATE_VERSION="$version" \
+        UPDATE_COMPONENTS="$components"
+else
+    cc_bin=${CC:-aarch64-linux-gnu-gcc}
+    make -C "$repo_root/src" update-package \
+        CC="$cc_bin" \
+        UPDATE_PROFILE="$profile" \
+        UPDATE_VERSION="$version" \
+        UPDATE_COMPONENTS="$components"
+fi
 
 "$script_dir/bootstrap.sh" "$device"
 "$script_dir/push.sh" "$device" "$repo_root/build/update/mixpad-update.tar.gz"

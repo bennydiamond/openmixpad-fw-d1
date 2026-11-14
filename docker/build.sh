@@ -1,96 +1,88 @@
 #!/usr/bin/env bash
-# Builds and previews the MixPad Flutter UI inside a container, so the result does not depend on
-# the host's compiler, libc or installed libraries.
+# Runs the MixPad build inside one container, so nothing depends on the host's compiler, libc,
+# Go or Flutter installation. The image (docker/Dockerfile) holds the Go toolchain, the aarch64 C
+# toolchain and the Flutter build dependencies.
 #
-#   flutter-docker.sh app-so            Full arm64 release build in place: refreshes libapp.so
-#                                       (what `make flutter` runs).
-#   flutter-docker.sh full [outdir]     Full arm64 release build with the native runner (build/full).
-#   flutter-docker.sh preview [opts]    Build the UI for this machine (x64, debug) and open it in a
-#                                       170x320 window through the host's Wayland compositor.
-#                                         --no-run   build only
-#                                         --size WxH window size (default 170x320, the LCD)
-#   flutter-docker.sh shell [cmd...]    Shell (or one command) in the build environment.
-#   flutter-docker.sh image             (Re)build the image; the other commands do it on demand.
+#   build.sh make [make args]    `make -C src ...` with the cross toolchain, e.g.
+#                                  build.sh make update-package UPDATE_VERSION=2026.11.14
+#                                  build.sh make go recovery
+#   build.sh app-so              Full Flutter arm64 release build in place: refreshes libapp.so
+#                                (what `make flutter` runs).
+#   build.sh full                The same build from a copy; keeps the bundle in build/full.
+#   build.sh preview [opts]      Build the UI for this machine (x64, debug) and open it in a
+#                                170x320 window through the host's Wayland compositor.
+#                                  --no-run   build only
+#                                  --size WxH window size (default 170x320, the LCD)
+#   build.sh shell [cmd...]      Shell (or one command) in the build environment.
+#   build.sh image               (Re)build the image; the other commands do it on demand.
 #
-# The repository is mounted at its own absolute path, because elinux/CMakeLists.txt refers to the
-# device sysroot (mixpad_d1_backup/rootfs_tree) through the repo location.
+# The repository is mounted at its own absolute path: the Makefile and elinux/CMakeLists.txt refer
+# to the device sysroot (mixpad_d1_backup/rootfs_tree) through the repo location, and git, Go and
+# Flutter record absolute paths. The same script runs on both sides: on the host it starts the
+# container, inside it (MIXPAD_IN_CONTAINER=1) it does the work.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-HERE="$ROOT/docker/flutter"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$ROOT/docker"
 APP_DIR="$ROOT/src/ui/mixpad_flutter_gui"
-SDK="$ROOT/tools/flutter-elinux"
-FLUTTER="$SDK/bin/flutter-elinux"
-IMAGE="mixpad-flutter-build:$(sha256sum "$HERE/Dockerfile" | cut -c1-12)"
-HOME_VOLUME="mixpad-flutter-home"
-# The pub cache is shared with the host at the same path: .dart_tool/package_config.json records
-# absolute paths into it, so a host build and a container build then read the same configuration.
-PUB_CACHE_DIR="${PUB_CACHE:-$HOME/.pub-cache}"
+FLUTTER="$ROOT/tools/flutter-elinux/bin/flutter-elinux"
 
-die() { echo "flutter-docker: $*" >&2; exit 1; }
+die() { echo "build.sh: $*" >&2; exit 1; }
 
-[ -x "$FLUTTER" ] || die "flutter-elinux SDK not found at $SDK"
-command -v docker >/dev/null || die "docker is not installed"
+# ---------------------------------------------------------------------------------------------
+# Inside the container
+# ---------------------------------------------------------------------------------------------
 
-ensure_image() {
-	docker image inspect "$IMAGE" >/dev/null 2>&1 && return 0
-	echo "Building $IMAGE ..." >&2
-	docker build -t "$IMAGE" "$HERE" >&2
+# Cross toolchain and host-side headers for the Makefile (read through `?=`).
+toolchain_env() {
+	export CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++
+	# The device rootfs ships no development files: the static startup helpers (__libc_csu_init,
+	# atexit, ...) come from the toolchain's libc_nonshared.a.
+	export LIBC_NONSHARED=/usr/aarch64-linux-gnu/lib/libc_nonshared.a
+	# Architecture-independent headers of the dev packages (libdrm, glib, alsa, ffmpeg) are taken
+	# from the container's /usr/include, after the cross libc headers.
+	export HOST_INC_FLAG=-idirafter
+	export GLIB_ARCH_INC=/usr/lib/x86_64-linux-gnu/glib-2.0/include
+	export HOST_INC_ARCH=/usr/include/x86_64-linux-gnu
+	# The device sysroot is used by the flutter-elinux CMake files (see elinux/CMakeLists.txt).
+	export MIXPAD_DEVICE_SYSROOT="$ROOT/mixpad_d1_backup/rootfs_tree"
+	export MIXPAD_LIBC_NONSHARED="$LIBC_NONSHARED"
 }
 
-# run_container <extra docker args...> -- <command...>
-run_container() {
-	local extra=()
-	while [ "$1" != "--" ]; do extra+=("$1"); shift; done
-	shift
-	local tty=()
-	mkdir -p "$PUB_CACHE_DIR"
-	[ -t 0 ] && [ -t 1 ] && tty=(-it)
-	docker run --rm "${tty[@]}" \
-		--user "$(id -u):$(id -g)" \
-		-v "$ROOT:$ROOT" -w "$APP_DIR" \
-		-v "$HOME_VOLUME:/home/dev" \
-		-v "$PUB_CACHE_DIR:$PUB_CACHE_DIR" -e PUB_CACHE="$PUB_CACHE_DIR" \
-		"${extra[@]}" \
-		"$IMAGE" "$@"
+# Arguments of the arm64 release build. With the device sysroot, clang no longer finds the aarch64
+# C++ target headers (bits/c++config.h) or the libc headers (features.h) by itself.
+arm64_args() {
+	local cxx=/usr/aarch64-linux-gnu/include/c++/9
+	arm64_args=(build elinux --target-arch=arm64 --release
+		"--system-include-directories=$cxx;$cxx/aarch64-linux-gnu;$cxx/backward;/usr/aarch64-linux-gnu/include")
 }
-
-# Environment and arguments of the arm64 release build. The container's toolchain links the native
-# runner against the device sysroot, so the whole flutter-elinux build runs, runner included.
-arm64_env=(
-	-e MIXPAD_DEVICE_SYSROOT="$ROOT/mixpad_d1_backup/rootfs_tree"
-	-e MIXPAD_LIBC_NONSHARED=/usr/aarch64-linux-gnu/lib/libc_nonshared.a
-)
-# With the device sysroot, clang no longer finds the aarch64 C++ target headers (bits/c++config.h)
-# or the libc headers (features.h) from the cross packages.
-cxx=/usr/aarch64-linux-gnu/include/c++/9
-arm64_args=(build elinux --target-arch=arm64 --release
-	"--system-include-directories=$cxx;$cxx/aarch64-linux-gnu;$cxx/backward;/usr/aarch64-linux-gnu/include")
 
 # In place: refreshes elinux/flutter/ephemeral/libapp.so and leaves the bundle in the app's build/.
-cmd_app_so() {
-	ensure_image
-	run_container "${arm64_env[@]}" -- "$FLUTTER" "${arm64_args[@]}"
+in_app_so() {
+	toolchain_env; arm64_args
+	cd "$APP_DIR"
+	"$FLUTTER" "${arm64_args[@]}"
 }
 
-# Full arm64 release build, native runner included, from an in-memory copy of the app (the device
-# libapp.so in elinux/flutter/ephemeral is not touched). Output: <out>/bundle (default: build/full).
-cmd_full() {
-	ensure_image
-	local out="${1:-$ROOT/build/full}"
+# Copies the app (without build outputs) to an in-memory directory, so the device libapp.so in
+# elinux/flutter/ephemeral is not touched, and cds there.
+enter_app_copy() {
+	tar -C "$APP_DIR" --exclude=./build --exclude=./.dart_tool \
+		--exclude=./elinux/flutter/ephemeral -cf - . | tar -C /preview -xf -
+	cd /preview
+}
+
+in_full() {
+	toolchain_env; arm64_args
+	local out="$ROOT/build/full"
 	rm -rf "$out"; mkdir -p "$out"
-	run_container "${arm64_env[@]}" -v "$out:/out" \
-		--tmpfs "/preview:rw,exec,uid=$(id -u),gid=$(id -g),mode=755" \
-		-e FLUTTER="$FLUTTER" -e APP_DIR="$APP_DIR" -- bash -c '
-		set -e
-		tar -C "$APP_DIR" --exclude=./build --exclude=./.dart_tool \
-			--exclude=./elinux/flutter/ephemeral -cf - . | tar -C /preview -xf -
-		cd /preview
-		"$FLUTTER" "$@"
-		cp -a build/elinux/arm64/release/bundle /out/' bash "${arm64_args[@]}"
+	enter_app_copy
+	"$FLUTTER" "${arm64_args[@]}"
+	cp -a build/elinux/arm64/release/bundle "$out/"
+	echo "Bundle: build/full/bundle"
 }
 
-cmd_preview() {
+in_preview() {
 	local run=1 size=170x320
 	while [ $# -gt 0 ]; do
 		case "$1" in
@@ -100,54 +92,95 @@ cmd_preview() {
 		esac
 		shift
 	done
-	local width="${size%x*}" height="${size#*x}"
-	[ "$run" = 0 ] || [ -n "${WAYLAND_DISPLAY:-}" ] || die "WAYLAND_DISPLAY is not set; use --no-run"
-	ensure_image
-
-	# The preview must not touch the device build: ephemeral/ holds the arm64 libapp.so that
-	# `make flutter` and the deploy scripts pick up. It therefore builds from a copy of the app in
-	# an in-memory directory that vanishes with the container; each run copies the current sources.
-	local shadow=(--tmpfs "/preview:rw,exec,uid=$(id -u),gid=$(id -g),mode=755")
-
-	# Values reach the in-container script as environment variables, not through quoting.
-	local script='
-		set -e
-		tar -C "$APP_DIR" --exclude=./build --exclude=./.dart_tool \
-			--exclude=./elinux/flutter/ephemeral -cf - . | tar -C /preview -xf -
-		cd /preview
-		"$FLUTTER" build elinux --target-arch=x64 --debug --target-backend-type=wayland
-		[ "$RUN" = 1 ] || exit 0
-		bundle="$PWD/build/elinux/x64/debug/bundle"
-		exec "$bundle/mixpad_flutter_gui" --bundle="$bundle" --width="$WIDTH" --height="$HEIGHT"
-	'
-	local gui=()
-	if [ "$run" = 1 ]; then
-		local sock="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-		[ -S "$sock" ] || die "Wayland socket $sock not found"
-		gui=(--network host
-			-v "$sock:/tmp/xdg/$WAYLAND_DISPLAY"
-			-e XDG_RUNTIME_DIR=/tmp/xdg -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY"
-			--device /dev/dri)
-		local g
-		for g in video render; do
-			getent group "$g" >/dev/null && gui+=(--group-add "$(getent group "$g" | cut -d: -f3)")
-		done
-	fi
-	run_container "${shadow[@]}" "${gui[@]}" \
-		-e FLUTTER="$FLUTTER" -e APP_DIR="$APP_DIR" -e RUN="$run" -e WIDTH="$width" -e HEIGHT="$height" -- \
-		bash -c "$script"
+	enter_app_copy
+	"$FLUTTER" build elinux --target-arch=x64 --debug --target-backend-type=wayland
+	[ "$run" = 1 ] || return 0
+	local bundle="$PWD/build/elinux/x64/debug/bundle"
+	exec "$bundle/mixpad_flutter_gui" --bundle="$bundle" --width="${size%x*}" --height="${size#*x}"
 }
 
-cmd_shell() {
-	ensure_image
-	if [ $# -gt 0 ]; then run_container -- "$@"; else run_container -- bash; fi
+in_make() {
+	toolchain_env
+	exec make -C "$ROOT/src" "$@"
+}
+
+inside() {
+	local cmd="${1:-}"; [ $# -gt 0 ] && shift
+	case "$cmd" in
+		make) in_make "$@" ;;
+		app-so) in_app_so ;;
+		full) in_full ;;
+		preview) in_preview "$@" ;;
+		shell) if [ $# -gt 0 ]; then exec "$@"; else exec bash; fi ;;
+		*) usage ;;
+	esac
+}
+
+usage() { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
+
+if [ -n "${MIXPAD_IN_CONTAINER:-}" ]; then
+	inside "$@"
+	exit
+fi
+
+# ---------------------------------------------------------------------------------------------
+# On the host
+# ---------------------------------------------------------------------------------------------
+
+command -v docker >/dev/null || die "docker is not installed"
+IMAGE="mixpad-build:$(sha256sum "$HERE/Dockerfile" | cut -c1-12)"
+HOME_VOLUME="mixpad-build-home"
+# The pub and Go module caches are shared with the host at the same path: .dart_tool/package_config.json
+# records absolute paths into the pub cache, and the Makefile builds Go with GOPROXY=off.
+PUB_CACHE_DIR="${PUB_CACHE:-$HOME/.pub-cache}"
+GOMOD_DIR="${GOMODCACHE:-$HOME/go/pkg/mod}"
+
+ensure_image() {
+	docker image inspect "$IMAGE" >/dev/null 2>&1 && return 0
+	echo "Building $IMAGE ..." >&2
+	docker build -t "$IMAGE" "$HERE" >&2
 }
 
 case "${1:-}" in
-	app-so) cmd_app_so ;;
-	full) shift; cmd_full "$@" ;;
-	preview) shift; cmd_preview "$@" ;;
-	shell) shift; cmd_shell "$@" ;;
-	image) docker build -t "$IMAGE" "$HERE" ;;
-	*) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+	image) docker build -t "$IMAGE" "$HERE"; exit ;;
+	make|app-so|full|preview|shell) ;;
+	*) usage ;;
 esac
+cmd="$1"
+
+extra=()
+case "$cmd" in
+	full|preview)
+		[ -x "$FLUTTER" ] || die "flutter-elinux SDK not found at $FLUTTER"
+		# An in-memory copy of the app is built; it vanishes with the container.
+		extra+=(--tmpfs "/preview:rw,exec,uid=$(id -u),gid=$(id -g),mode=755") ;;
+	app-so)
+		[ -x "$FLUTTER" ] || die "flutter-elinux SDK not found at $FLUTTER" ;;
+esac
+
+if [ "$cmd" = preview ] && [[ " $* " != *" --no-run "* ]]; then
+	[ -n "${WAYLAND_DISPLAY:-}" ] || die "WAYLAND_DISPLAY is not set; use --no-run"
+	sock="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+	[ -S "$sock" ] || die "Wayland socket $sock not found"
+	extra+=(--network host
+		-v "$sock:/tmp/xdg/$WAYLAND_DISPLAY"
+		-e XDG_RUNTIME_DIR=/tmp/xdg -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY"
+		--device /dev/dri)
+	for g in video render; do
+		getent group "$g" >/dev/null && extra+=(--group-add "$(getent group "$g" | cut -d: -f3)")
+	done
+fi
+
+tty=()
+[ -t 0 ] && [ -t 1 ] && tty=(-it)
+
+mkdir -p "$PUB_CACHE_DIR" "$GOMOD_DIR"
+ensure_image
+exec docker run --rm "${tty[@]}" \
+	--user "$(id -u):$(id -g)" \
+	-v "$ROOT:$ROOT" -w "$ROOT" \
+	-v "$HOME_VOLUME:/home/dev" \
+	-v "$PUB_CACHE_DIR:$PUB_CACHE_DIR" -e PUB_CACHE="$PUB_CACHE_DIR" \
+	-v "$GOMOD_DIR:$GOMOD_DIR" -e GOMODCACHE="$GOMOD_DIR" \
+	"${extra[@]}" \
+	"$IMAGE" "$ROOT/docker/build.sh" "$@"

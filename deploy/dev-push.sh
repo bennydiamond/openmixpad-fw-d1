@@ -129,9 +129,17 @@ if [ "$DO_BUILD" -eq 1 ]; then
                 NEED_RECOVERY=1 ;;
         esac
     done
-    [ "$NEED_GO" -eq 1 ] && make -C "$REPO_ROOT/src" go CC="$CC_BIN"
-    [ "$NEED_DAEMONS" -eq 1 ] && make -C "$REPO_ROOT/src" daemons CC="$CC_BIN"
-    [ "$NEED_RECOVERY" -eq 1 ] && make -C "$REPO_ROOT/src" recovery CC="$CC_BIN"
+    # Built in the container (docker/build.sh) unless BUILD_IN_DOCKER=0.
+    build_make() {
+        if [ "${BUILD_IN_DOCKER:-1}" = 1 ]; then
+            "$REPO_ROOT/docker/build.sh" make "$1"
+        else
+            make -C "$REPO_ROOT/src" "$1" CC="$CC_BIN"
+        fi
+    }
+    [ "$NEED_GO" -eq 1 ] && build_make go
+    [ "$NEED_DAEMONS" -eq 1 ] && build_make daemons
+    [ "$NEED_RECOVERY" -eq 1 ] && build_make recovery
 fi
 
 STAGE_LIST=""

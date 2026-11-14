@@ -11,6 +11,16 @@ CXXFLAGS ?= -Wall -Wextra -O2 -std=c++11 \
     -Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
     -Ilib/liborbdimmer/include
 
+# Headers of the host's dev packages (libdrm, glib, alsa, ffmpeg). Natively they are searched with -I;
+# the build container (docker/build.sh) searches them after the cross toolchain's own libc headers
+# (-idirafter) so the host's libc headers cannot shadow them, and adds the arch-specific directories.
+HOST_INC_FLAG ?= -I
+HOST_INC_ARCH ?=
+GLIB_ARCH_INC ?= /usr/lib/glib-2.0/include
+HOSTINC = $(HOST_INC_FLAG) /usr/include $(if $(HOST_INC_ARCH),$(HOST_INC_FLAG) $(HOST_INC_ARCH))
+# Static libc startup helpers, for a toolchain whose crt1.o needs them (see docker/build.sh).
+LIBC_NONSHARED ?=
+
 # Libraries
 SRCS_EMBER_C = lib/ember-host/node-handlers/dimmer_forD.c
 SRCS_EMBER_CXX = \
@@ -51,6 +61,8 @@ DRIVERS = $(CLI_TARGET) $(DEMO_TARGET) $(AUDIO_TARGET) $(SENSOR_TARGET) $(TOUCH_
 DAEMONS = $(BTN_TARGET) $(BLE_IMPROV_TARGET) $(PORTAL_TARGET)
 RECOVERY = $(RECOVERY_LCD_TARGET) $(RECOVERY_UPDATER_TARGET) $(RECOVERY_WEB_TARGET)
 
+daemons: $(DAEMONS)
+
 all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)
 
 $(LIB_EMBER): $(OBJS_EMBER)
@@ -70,7 +82,7 @@ daemons/mixpad_btn_daemon/mixpad_btn_daemon.o: daemons/mixpad_btn_daemon/mixpad_
 
 $(BTN_TARGET): daemons/mixpad_btn_daemon/mixpad_btn_daemon.o
 	$(CC) $(CFLAGS) -o $@ $^ \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
@@ -78,38 +90,38 @@ $(BTN_TARGET): daemons/mixpad_btn_daemon/mixpad_btn_daemon.o
 $(AUDIO_TARGET): drivers/mixpad_audio/mixpad_mic_stream.o
 	$(CC) $(CFLAGS) -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libasound.so.2 \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 drivers/mixpad_audio/mixpad_mic_stream.o: drivers/mixpad_audio/mixpad_mic_stream.c
-	$(CC) $(CFLAGS) -I/usr/include -c $< -o $@
+	$(CC) $(CFLAGS) $(HOSTINC) -c $< -o $@
 
 $(SENSOR_TARGET): drivers/mixpad_light_sensor/mixpad_light_sensor.o
 	$(CC) $(CFLAGS) -o $@ $^ \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 $(TOUCH_TARGET): drivers/mixpad_touch/mixpad_touch_monitor.o
 	$(CC) $(CFLAGS) -o $@ $^ -lm \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 $(BACKLIGHT_TARGET): drivers/mixpad_backlight/mixpad_backlight.o
 	$(CC) $(CFLAGS) -o $@ $^ -lm \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 $(FB_TARGET): drivers/mixpad_drm_view/mixpad_fb.o
 	$(CC) $(CFLAGS) -o $@ $^ \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
@@ -126,38 +138,38 @@ $(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view
 	  $(ROOTFS)/lib/libgcc_s.so.1 \
 	  $(ROOTFS)/lib/libm.so.6 \
 	  $(ROOTFS)/lib/libpthread.so.0 \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_view.c
-	$(CC) $(CFLAGS) -I/usr/include -I/usr/include/libdrm -c $< -o $@
+	$(CC) $(CFLAGS) $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
 
 drivers/mixpad_drm_view/player.o: drivers/mixpad_drm_view/player.c
-	$(CC) $(CFLAGS) -I/usr/include/ffmpeg4.4 -I/usr/include -c $< -o $@
+	$(CC) $(CFLAGS) $(HOST_INC_FLAG) /usr/include/ffmpeg4.4 $(HOSTINC) -c $< -o $@
 
 $(BLE_IMPROV_TARGET): daemons/mixpad_ble_improv/mixpad_ble_improv.o
 	$(CC) $(CFLAGS) -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libgio-2.0.so \
 	  $(ROOTFS)/rom/usr/lib/libgobject-2.0.so \
 	  $(ROOTFS)/rom/usr/lib/libglib-2.0.so \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
 daemons/mixpad_ble_improv/mixpad_ble_improv.o: daemons/mixpad_ble_improv/mixpad_ble_improv.c daemons/mixpad_network_config.h FORCE_COMPONENT_VERSION | update-tool
-	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_ble_improv)"' -I/usr/include/glib-2.0 -I/usr/lib/glib-2.0/include -c $< -o $@
+	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_ble_improv)"' $(HOSTINC) $(HOST_INC_FLAG) /usr/include/glib-2.0 $(HOST_INC_FLAG) $(GLIB_ARCH_INC) -c $< -o $@
 
 daemons/mixpad_portal/mixpad_portal.o: daemons/mixpad_portal/mixpad_portal.c daemons/mixpad_network_config.h FORCE_COMPONENT_VERSION | update-tool
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_portal)"' -c $< -o $@
 
 $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 	$(CC) $(CFLAGS) -o $@ $^ \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
@@ -168,7 +180,7 @@ recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c
 $(RECOVERY_LCD_TARGET): recovery/mixpad_recovery_lcd.o
 	$(CC) $(CFLAGS) -s -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libdrm.so.2 \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
@@ -186,7 +198,7 @@ recovery/mixpad_updater.o: recovery/mixpad_updater.c recovery/pkg_stream.h recov
 $(RECOVERY_UPDATER_TARGET): recovery/mixpad_updater.o recovery/pkg_stream.o recovery/sha256.o
 	$(CC) $(CFLAGS) -s -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libz.so.1 \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
@@ -198,7 +210,7 @@ recovery/mixpad_recovery_web.o: recovery/mixpad_recovery_web.c recovery/pkg_stre
 $(RECOVERY_WEB_TARGET): recovery/mixpad_recovery_web.o recovery/pkg_stream.o recovery/sha256.o
 	$(CC) $(CFLAGS) -s -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libz.so.1 \
-	  $(ROOTFS)/lib/libc.so.6 \
+	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \
 	  $(ROOTFS)/lib/ld-linux-aarch64.so.1 \
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
@@ -225,7 +237,7 @@ FLUTTER_APP_SO ?= $(wildcard $(FLUTTER_DEFAULT_APP_SO))
 # docker/flutter, so it does not depend on the host's compiler or libraries. FLUTTER_DOCKER=0 uses
 # the host toolchain instead, which can only build libapp.so (see MIXPAD_FLUTTER_APP_SO_ONLY).
 FLUTTER_DOCKER ?= 1
-FLUTTER_DOCKER_SH = $(abspath ../docker/flutter/flutter-docker.sh)
+FLUTTER_DOCKER_SH = $(abspath ../docker/build.sh)
 ifeq ($(FLUTTER_DOCKER),1)
 FLUTTER_BUILD_CMD = $(FLUTTER_DOCKER_SH) app-so
 else
@@ -319,4 +331,4 @@ clean:
 
 FORCE_COMPONENT_VERSION:
 
-.PHONY: all clean flutter go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION
+.PHONY: all daemons clean flutter go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION

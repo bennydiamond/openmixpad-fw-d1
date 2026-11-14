@@ -14,6 +14,7 @@ build/arm64/mixpad_update
 build/mixpad-update
 build/update/
 build/flutter_gui
+build/full/
 src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli
 src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli_static
 src/drivers/mixpad_dimmer_cli/dimmer_demo

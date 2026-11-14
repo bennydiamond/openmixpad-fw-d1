@@ -13,6 +13,10 @@
  *  4. If auth fails, sets Error to UNABLE_TO_CONNECT (0x03) and resets to ready (0x01).
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* strcasestr */
+#endif
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

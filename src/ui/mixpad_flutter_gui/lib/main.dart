@@ -9,6 +9,7 @@ import 'services/hardware_service.dart';
 import 'services/ui_ipc_service.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/tile_slot_view.dart';
+import 'widgets/switch_mode_button.dart';
 
 void main() {
   runApp(const MixPadApp());
@@ -241,6 +242,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           final mode = params['mode']?.toString();
           if (mode != null && mode.isNotEmpty) {
             _isDimmerMode = mode != 'switch';
+            // The slider leaves the tree in switch mode; don't leave its drag flag stuck.
+            if (!_isDimmerMode) _isUserDraggingSlider = false;
           }
           return;
         }
@@ -728,122 +731,140 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       height: 320,
       color: Colors.black,
       padding: const EdgeInsets.only(bottom: 12.0),
-      child: Column(
-        children: [
-          // 1. Top On/Off Button (~1/6 screen height: 52px) with embedded light name & state.
-          //
-          // Raster cost: the blurred glow under this button used to be re-blurred on the
-          // GPU every frame of a slider drag (~6 render passes and ~8 ms of raster CPU per
-          // frame, against 1 pass / ~3 ms without it), because the live "NN%" text shared
-          // its picture. The engine's raster cache does not pick the layer up on this
-          // device (even with RepaintBoundary + isComplex), so the glow is blurred ONCE
-          // into a ui.Image at startup (_buildGlowImages) and blitted from then on.
-          // The "NN%" text has its own RepaintBoundary so a drag only re-records it.
-          RepaintBoundary(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10.0, 12.0, 10.0, 14.0),
-              child: CustomPaint(
-                painter: _PowerButtonGlowPainter(
-                  image: _powerState ? _glowOnImage : _glowOffImage,
-                ),
-                child: Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (_) => _onPowerToggle(),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    width: double.infinity,
-                    height: 52.0,
-                    decoration: BoxDecoration(
-                      color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222226),
-                      borderRadius: BorderRadius.circular(10.0),
-                      border: Border.all(
-                        color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF38383F),
-                        width: 1.5,
-                      ),
+      child: _isDimmerMode
+          ? _buildDimmerModePage()
+          : _buildSwitchModePage(),
+    );
+  }
+
+  /// Builds the dimmer mode page with slider and power button.
+  Widget _buildDimmerModePage() {
+    return Column(
+      children: [
+        // 1. Top On/Off Button (~1/6 screen height: 52px) with embedded light name & state.
+        //
+        // Raster cost: the blurred glow under this button used to be re-blurred on the
+        // GPU every frame of a slider drag (~6 render passes and ~8 ms of raster CPU per
+        // frame, against 1 pass / ~3 ms without it), because the live "NN%" text shared
+        // its picture. The engine's raster cache does not pick the layer up on this
+        // device (even with RepaintBoundary + isComplex), so the glow is blurred ONCE
+        // into a ui.Image at startup (_buildGlowImages) and blitted from then on.
+        // The "NN%" text has its own RepaintBoundary so a drag only re-records it.
+        RepaintBoundary(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10.0, 12.0, 10.0, 14.0),
+            child: CustomPaint(
+              painter: _PowerButtonGlowPainter(
+                image: _powerState ? _glowOnImage : _glowOffImage,
+              ),
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (_) => _onPowerToggle(),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: double.infinity,
+                  height: 52.0,
+                  decoration: BoxDecoration(
+                    color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222226),
+                    borderRadius: BorderRadius.circular(10.0),
+                    border: Border.all(
+                      color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF38383F),
+                      width: 1.5,
                     ),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // Light Name
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                            child: Text(
-                              _entityName,
-                              style: TextStyle(
-                                color: _powerState ? Colors.black : Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.2,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
+                  ),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        // Light Name
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                          child: Text(
+                            _entityName,
+                            style: TextStyle(
+                              color: _powerState ? Colors.black : Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 2),
-                          // Brightness % or ON/OFF State
-                          RepaintBoundary(
-                            child: ValueListenableBuilder<double>(
-                              valueListenable: _brightnessNotifier,
-                              builder: (context, bright, _) {
-                                final int pct = (bright * 100).round();
-                                final String label = _powerState
-                                    ? (_isDimmerMode ? '$pct%' : 'ON')
-                                    : (_isUserDraggingSlider && _isDimmerMode ? 'OFF · $pct%' : 'OFF');
-                                return Text(
-                                  label,
-                                  style: TextStyle(
-                                    color: _powerState
-                                        ? Colors.black
-                                        : (_isUserDraggingSlider && _isDimmerMode
-                                            ? Colors.white70
-                                            : Colors.white38),
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.5,
-                                  ),
-                                );
-                              },
-                            ),
+                        ),
+                        const SizedBox(height: 2),
+                        // Brightness % or ON/OFF State
+                        RepaintBoundary(
+                          child: ValueListenableBuilder<double>(
+                            valueListenable: _brightnessNotifier,
+                            builder: (context, bright, _) {
+                              final int pct = (bright * 100).round();
+                              final String label = _powerState
+                                  ? '$pct%'
+                                  : (_isUserDraggingSlider ? 'OFF · $pct%' : 'OFF');
+                              return Text(
+                                label,
+                                style: TextStyle(
+                                  color: _powerState
+                                      ? Colors.black
+                                      : (_isUserDraggingSlider
+                                          ? Colors.white70
+                                          : Colors.white38),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                ),
+                              );
+                            },
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
           ),
+        ),
 
-          // 3. Sound mixing console style slider taking the rest of the screen
-          Expanded(
-            child: Center(
-              child: ValueListenableBuilder<double>(
-                valueListenable: _brightnessNotifier,
-                builder: (context, bright, _) {
-                  return VerticalDimmerSlider(
-                    value: bright,
-                    isPowered: _powerState,
-                    onChanged: _onBrightnessChanged,
-                    onChangeEnd: _onBrightnessChangeEnd,
-                    onDragStateChanged: (isDragging) {
-                      if (_isUserDraggingSlider != isDragging) {
-                        setState(() {
-                          _isUserDraggingSlider = isDragging;
-                        });
-                      }
-                      if (isDragging) {
-                        _lastUserTouchTime = DateTime.now();
-                      }
-                    },
-                  );
-                },
-              ),
+        // 3. Sound mixing console style slider taking the rest of the screen
+        Expanded(
+          child: Center(
+            child: ValueListenableBuilder<double>(
+              valueListenable: _brightnessNotifier,
+              builder: (context, bright, _) {
+                return VerticalDimmerSlider(
+                  value: bright,
+                  isPowered: _powerState,
+                  onChanged: _onBrightnessChanged,
+                  onChangeEnd: _onBrightnessChangeEnd,
+                  onDragStateChanged: (isDragging) {
+                    if (_isUserDraggingSlider != isDragging) {
+                      setState(() {
+                        _isUserDraggingSlider = isDragging;
+                      });
+                    }
+                    if (isDragging) {
+                      _lastUserTouchTime = DateTime.now();
+                    }
+                  },
+                );
+              },
             ),
           ),
-        ],
+        ),
+      ],
+    );
+  }
+
+  /// Switch mode: the whole page is one big on/off button (no slider). The mode is set from the
+  /// web UI or the API only; this page just follows it.
+  Widget _buildSwitchModePage() {
+    return Center(
+      child: SwitchModeButton(
+        isPowered: _powerState,
+        onToggle: _onPowerToggle,
       ),
     );
   }

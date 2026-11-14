@@ -11,13 +11,13 @@ This allows zero-app onboarding directly from any smartphone or laptop:
 Both services are tied to the same dual-trigger failover architecture:
 1. **7 Rapid Physical Button Presses** (via `mixpad_btn_daemon` / `/oem/power-key.sh`).
 2. **180-Second Continuous Wi-Fi Outage** (via `/oem/wifi_failover.sh`).
-3. **5-Minute Idle Auto-Revert**: If no client connects to `MixPad-D1-Recovery` within 300 seconds, the device automatically exits recovery mode and retries the configured Wi-Fi network.
+3. **3-Minute Idle Auto-Revert**: If no client connects to `MixPad-D1-Recovery` within 180 seconds (`AP_IDLE_TIMEOUT` in `services/wifi_failover.sh`), the device automatically exits recovery mode and retries the configured Wi-Fi network.
 
 ---
 
 ## 2. Improv Wi-Fi BLE GATT Specification
 
-The daemon [`mixpad_ble_improv`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/mixpad_ble_improv/mixpad_ble_improv.c) implements the official Improv Wi-Fi specification:
+The daemon [`mixpad_ble_improv`](../../src/daemons/mixpad_ble_improv/mixpad_ble_improv.c) implements the official Improv Wi-Fi specification:
 
 * **Primary Service UUID**: `00467768-6228-2272-4663-277478268000`
 * **Advertised Local Name**: `MixPad-D1-Improv` (discoverable **only** while in Recovery Mode; `hci0` is brought `DOWN` and undiscoverable in normal Station Mode)
@@ -82,7 +82,7 @@ The daemon [`mixpad_ble_improv`](file:///home/bennyboy/dev/mixpad_rea/src/daemon
 ## 4. Software Implementation Details
 
 ### 4.1 HTTP Captive Portal (`mixpad_portal.c`)
-The daemon [`mixpad_portal.c`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/mixpad_portal/mixpad_portal.c) is a zero-dependency C HTTP server listening on port 80:
+The daemon [`mixpad_portal.c`](../../src/daemons/mixpad_portal/mixpad_portal.c) is a zero-dependency C HTTP server listening on port 80:
 1. **Captive Portal Detection Interception**:
    Redirects `/generate_204`, `/gen_204`, `/hotspot-detect.html`, `/canonical.html`, `/connecttest.txt`, `/ncsi.txt`, `/success.txt`, and any unknown path via `HTTP 302 Found` to `http://10.201.126.1/`, paired with `dnsmasq` wildcard DNS (`address=/#/10.201.126.1`) and DHCP Option 114 (`dhcp-option=114,http://10.201.126.1/`).
 2. **Wi-Fi SSID Scanner (`GET /api/scan` & `GET /api/scan?refresh=1`)**:
@@ -101,7 +101,7 @@ The daemon [`mixpad_portal.c`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/
    - Plays confirmation audio chime and invokes `/oem/wifi_failover.sh sta`, which executes `/oem/apply_network.sh` to configure the network.
 
 ### 4.2 BLE Improv Daemon (`mixpad_ble_improv.c`)
-The daemon [`mixpad_ble_improv.c`](file:///home/bennyboy/dev/mixpad_rea/src/daemons/mixpad_ble_improv/mixpad_ble_improv.c) uses GLib's **GDBus** (`libgio-2.0.so` and `libglib-2.0.so`) to communicate asynchronously with the system **BlueZ 5.64** daemon over `/var/run/dbus/system_bus_socket`, paired with direct HCI LE advertising configuration (`hcitool -i hci0 cmd`):
+The daemon [`mixpad_ble_improv.c`](../../src/daemons/mixpad_ble_improv/mixpad_ble_improv.c) uses GLib's **GDBus** (`libgio-2.0.so` and `libglib-2.0.so`) to communicate asynchronously with the system **BlueZ 5.64** daemon over `/var/run/dbus/system_bus_socket`, paired with direct HCI LE advertising configuration (`hcitool -i hci0 cmd`):
 
 1. **Pre-Emptive Bluetooth Hardware Eviction & Exclusivity (`evict_competing_bt_processes`)**:
    - Creates `/tmp/ble_recovery_lock` containing `mixpad_ble_improv`'s PID while Recovery Mode is active (removed on exit) so any normal-mode Bluetooth service (such as a future BLE proxy) knows not to start.
@@ -130,14 +130,14 @@ The daemon [`mixpad_ble_improv.c`](file:///home/bennyboy/dev/mixpad_rea/src/daem
    - On failure (wrong password or timeout), emits `ERROR_UNABLE_CONNECT (0x03)` and `STATE_AUTHORIZED (0x02)` and restores `hostapd` + `dnsmasq` so the user can immediately retry.
 
 ### 4.3 Network Addressing Manager (`apply_network.sh`)
-The helper script [`services/apply_network.sh`](file:///home/bennyboy/dev/mixpad_rea/services/apply_network.sh) reads `/userdata/cfg/network.json` and applies IPv4 addressing live:
+The helper script [`services/apply_network.sh`](../../services/apply_network.sh) reads `/userdata/cfg/network.json` and applies IPv4 addressing live:
 * **DHCP Mode (`dhcp=true`)**: Kills static routing overrides and spawns `/sbin/dhcpcd wlan0 -AL -t 30 &` (or triggers rebind via `dhcpcd -n wlan0`).
 * **Static IP Mode (`dhcp=false`)**:
   - Kills running `dhcpcd` instances (`killall dhcpcd`).
   - Sets interface IP and subnet mask: `ifconfig wlan0 <ip_address> netmask <netmask> up`.
   - Sets default gateway route: `route add default gw <gateway> dev wlan0`.
   - Configures DNS resolvers in `/tmp/resolv.conf`.
-* **Failover Watchdog Idle Timeout Preservation**: When the 5-minute AP recovery timeout expires without user action, `wifi_failover.sh` re-enters station mode via `/oem/apply_network.sh` **without** touching `network.json`. Existing static IP assignments remain active if the router was simply power-cycling.
+* **Failover Watchdog Idle Timeout Preservation**: When the 3-minute AP recovery timeout expires without user action, `wifi_failover.sh` re-enters station mode via `/oem/apply_network.sh` **without** touching `network.json`. Existing static IP assignments remain active if the router was simply power-cycling.
    - On success, emits `STATE_PROVISIONED (0x04)` and the length-prefixed redirect URL (`http://<ip>`) over BLE GATT notifications, waits 1.5 seconds for the BLE client to receive the packet, and invokes `/oem/wifi_failover.sh sta` (which shuts `hci0` `DOWN` and reverts the screen to Home Assistant standby).
    - On failure (wrong password or timeout), emits `ERROR_UNABLE_CONNECT (0x03)` and `STATE_AUTHORIZED (0x02)` and restores `hostapd` + `dnsmasq` so the user can immediately retry.
 

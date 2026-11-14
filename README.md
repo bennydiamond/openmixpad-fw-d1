@@ -84,7 +84,7 @@ The planned items are sketched in
   with the adb shell still open) has not been tried, and its libraries may differ from the ones in
   `sysroot/`. Other Orvibo hardware will probably not work unchanged.
 - **You need root over SSH.** Installing this means getting a key onto the device; there is no
-  one-click installer. See [Your device](#your-device).
+  one-click installer (see the [FAQ](#faq)). See [Your device](#your-device).
 - **Telnet is an unsecured backdoor.** The emergency console on port 23 is always on and takes no
   password: anyone on your network can get a root shell. It is there to keep the device recoverable
   while this is still being developed, and it may be removed later. Keep the device on a trusted
@@ -98,6 +98,30 @@ The planned items are sketched in
   path.
 - **Closed parts remain.** The kernel, the Wi-Fi/Bluetooth firmware and the Mali GPU driver are the
   vendor's and are not rebuilt here.
+
+## FAQ
+
+**Why not just build a new Buildroot image for this device?**
+Because the end goal is to install this without taking the dimmer off the wall. Flashing a new Buildroot
+image through Rockchip's tools means opening the device and soldering onto it. So this project reuses the
+Buildroot system the device already ships with (the same kernel, root filesystem and system libraries)
+and adds its own software on top, over SSH. The root filesystem image is never rewritten.
+
+**Is there a fully software-only way to take over a stock device?**
+Not yet; finding one is the goal. Today a stock device is converted by hand over SSH (or the UART
+console), following the procedure below, and there is no one-step installer. Orvibo's official OTA update
+process is being looked into as a way to make the first step software-only too.
+
+**How do I convert a stock device?**
+Read [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md) for what the stock
+system is and what gets removed or kept, then follow
+[`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md) for the procedure.
+Once a device is converted, `scripts/deploy.sh` keeps it up to date.
+
+**Can I go back to the stock software?**
+Only before the cleanup step of the procedure, which deletes the stock applications from the device. The
+rollback is described in `lean_system_and_boot.md`; after the cleanup, restoring Orvibo's software would
+need a copy of it from elsewhere.
 
 ## Getting started
 
@@ -197,13 +221,18 @@ scripts/logs.sh -f mixpad_webd
 Things worth knowing before you start:
 
 - The target is aarch64 Linux with **glibc 2.29** and BusyBox. The build container's toolchain is
-  deliberately old to match; see [`docker/README.md`](docker/README.md).
-- Flutter is pinned (flutter-elinux, Flutter 3.0.4, Dart 2.17). UI performance on this GPU is tight; read
+  deliberately old to match: do not "modernise" it or link against the host's libc. See
+  [`docker/README.md`](docker/README.md).
+- Builds use no network: Go runs with `GOPROXY=off` from your module cache, and `scripts/init.sh` is
+  what downloads things.
+- Flutter is pinned (flutter-elinux, Flutter 3.0.4, Dart 2.17): no newer language features or packages.
+  UI performance on this GPU is tight; read
   [`flutter_ui_performance_guidelines.md`](docs/architecture/flutter_ui_performance_guidelines.md)
   before adding widgets.
 - Scripts under `services/` run on BusyBox `ash`: no bashisms.
-- Commits follow `type(scope): summary`, with a body explaining why. Update the docs in the same change
-  as the behaviour they describe.
+- Commits follow `type(scope): summary` (`feat`, `fix`, `build`, `docs`, ...), with a body explaining
+  why. Update the docs in the same change as the behaviour they describe, in the document that owns the
+  topic (the table below).
 
 ### Repository layout
 
@@ -230,11 +259,13 @@ Detail lives in [`docs/`](docs/), not here.
 | Wi-Fi failover, captive portal, BLE provisioning | [`wifi_recovery_and_provisioning.md`](docs/architecture/wifi_recovery_and_provisioning.md) |
 | Updates and recovery | [`software_updates.md`](docs/architecture/software_updates.md), [`deploy/README.md`](deploy/README.md) |
 | Thermal control | [`thermal_watchdog_and_governor.md`](docs/architecture/thermal_watchdog_and_governor.md) |
-| SSH hardening, minimal rootfs | [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md) |
+| The stock Orvibo system: what ran on it, what we removed and kept, and why | [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md) |
+| Converting a stock device: remote access, hardening, the install procedure | [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md) |
 | Boot splash replacement | [`rockchip_boot_splash_replacement.md`](docs/architecture/rockchip_boot_splash_replacement.md) |
 | Chips, pinout, display, touch, audio | [`docs/hardware/`](docs/hardware/) |
 | How the vendor firmware works | [`docs/reverse_engineering/`](docs/reverse_engineering/) |
-| Process tiers, runbook, recovery rules | [`skills/mixpad-os/SKILL.md`](skills/mixpad-os/SKILL.md) |
+| Process tiers, CPU and memory limits, the remote-access watchdog | [`process_priorities_and_resource_limits.md`](docs/architecture/process_priorities_and_resource_limits.md) |
+| Working on a real device (rules for people and agents) | [`skills/mixpad-os/SKILL.md`](skills/mixpad-os/SKILL.md) |
 | The build container | [`docker/README.md`](docker/README.md) |
 | What is in `sysroot/` and its licenses | [`sysroot/README.md`](sysroot/README.md) |
 

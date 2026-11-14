@@ -29,15 +29,15 @@ The daemon is internally decoupled into two distinct architectural layers:
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Binary**: `/oem/mixpad_webd` (compiled from [`src/go/mixpad/cmd/mixpad_webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/cmd/mixpad_webd/main.go))
-- **Core Engine**: [`src/go/mixpad/internal/device`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/device) defines the protocol-agnostic `Device` interface, handles D-Bus method calls, subscribes to signals, monitors sysfs hardware, and manages event pub/sub.
-- **HTTP Transport**: [`src/go/mixpad/internal/webd`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/webd) handles pure transport concerns (HTTP request decoding, status codes, WebSocket framing, and SSE streaming).
+- **Binary**: `/oem/mixpad_webd` (compiled from [`src/go/mixpad/cmd/mixpad_webd`](../../src/go/mixpad/cmd/mixpad_webd/main.go))
+- **Core Engine**: [`src/go/mixpad/internal/device`](../../src/go/mixpad/internal/device) defines the protocol-agnostic `Device` interface, handles D-Bus method calls, subscribes to signals, monitors sysfs hardware, and manages event pub/sub.
+- **HTTP Transport**: [`src/go/mixpad/internal/webd`](../../src/go/mixpad/internal/webd) handles pure transport concerns (HTTP request decoding, status codes, WebSocket framing, and SSE streaming).
 - **Listeners**:
   - `:8080` (always active)
-  - `:80` (active in Wi-Fi Station mode; gracefully yielded to `mixpad_portal` during Wi-Fi Recovery SoftAP mode via [`services/wifi_failover.sh`](file:///home/bennyboy/dev/mixpad_rea/services/wifi_failover.sh))
+  - `:80` (active in Wi-Fi Station mode; gracefully yielded to `mixpad_portal` during Wi-Fi Recovery SoftAP mode via [`services/wifi_failover.sh`](../../services/wifi_failover.sh))
   - `:8443` (optional HTTPS/TLS listener when `-tls-cert` and `-tls-key` are supplied)
 - **Webroot & Asset Serving**:
-  - Hybrid static filesystem: serves files from `/oem/www` (`-webroot /oem/www`) first if present on disk, and falls back transparently to the compiled-in `embed.FS` ([`internal/webd/static/index.html`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/webd/static/index.html)).
+  - Hybrid static filesystem: serves files from `/oem/www` (`-webroot /oem/www`) first if present on disk, and falls back transparently to the compiled-in `embed.FS` ([`internal/webd/static/index.html`](../../src/go/mixpad/internal/webd/static/index.html)).
   - Supports SHA-256 `ETag` conditional caching (`304 Not Modified`) and transparent `gzip` compression for HTML, JSON, JS, CSS, and text responses.
 - **System Bus & Hardware Integration**:
   - Subscribes to System D-Bus signals on `org.mixpad.DimmerCoordinator`, `org.mixpad.Dimmer`, `org.mixpad.Button`, `org.mixpad.Energy`, and `org.mixpad.Config`.

@@ -77,7 +77,7 @@ Verification with the orientation calibration pattern confirmed that the display
 ## 4. Standalone Display Tooling
 
 ### `mixpad_drm_view`
-Located in [`reconstructed_programs/mixpad_fb/mixpad_drm_view.c`](file:///home/bennyboy/dev/mixpad_rea/reconstructed_programs/mixpad_fb/mixpad_drm_view.c), deployed to `/userdata/mixpad_drm_view`:
+Located in [`reconstructed_programs/mixpad_fb/mixpad_drm_view.c`](../../src/drivers/mixpad_drm_view/mixpad_drm_view.c), deployed to `/userdata/mixpad_drm_view`:
 
 ```bash
 # Display orientation calibration image
@@ -92,3 +92,18 @@ Located in [`reconstructed_programs/mixpad_fb/mixpad_drm_view.c`](file:///home/b
 /userdata/mixpad_drm_view clear 0xFF0000   # Pure Red
 ```
 
+
+## Framebuffer pitch
+
+The DRM dumb buffer's row stride is 64-byte aligned: **704 bytes per row** (`pitch = 704`), while the
+pixel data is 170 × 4 = **680 bytes** per row, so each row ends with 24 bytes of padding. Reading a raw
+frame without applying the pitch shears the image by 24 px per line. The raw frames in `assets/screens/`
+(`*.raw`, 217,600 bytes, 32-bit BGRA) are stored in the 680-byte-row form that `mixpad_drm_view` copies
+into the padded buffer.
+
+## Screen orchestrator
+
+Which screen shows when (standby, dimmer, video, recovery), their priorities and timeouts, and the
+`mixpad_drm_view` socket commands are described at the top of
+[`mixpad_drm_view.c`](../../src/drivers/mixpad_drm_view/mixpad_drm_view.c), which is the source of
+truth for them.

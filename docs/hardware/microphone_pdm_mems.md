@@ -164,7 +164,7 @@ During testing, raw captures directly from `hw:0,1` exhibit low amplitude (peak 
 
 ## 5. Clean-Room Audio Streaming Daemon (`mixpad_mic_stream`)
 
-Located in [`reconstructed_programs/mixpad_audio/mixpad_mic_stream.c`](file:///home/bennyboy/dev/mixpad_rea/reconstructed_programs/mixpad_audio/mixpad_mic_stream.c).
+Located in [`reconstructed_programs/mixpad_audio/mixpad_mic_stream.c`](../../src/drivers/mixpad_audio/mixpad_mic_stream.c).
 
 ### 5.1 Architecture & DSP Pipeline
 1. **ALSA Ingestion**: Opens `hw:0,1` at 16,000 Hz, 16-bit signed, 4 channels.

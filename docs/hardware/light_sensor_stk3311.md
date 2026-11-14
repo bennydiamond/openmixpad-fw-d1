@@ -111,7 +111,7 @@ $$\text{Illuminance (Lux)} = \text{Raw ADC Count} \times 0.100 \quad \left(\text
 ## 4. Reconstructed Monitor Utility (`mixpad_light_sensor`)
 
 The reconstructed program is located at:
-* Source: [`reconstructed_programs/mixpad_light_sensor/mixpad_light_sensor.c`](file:///home/bennyboy/dev/mixpad_rea/reconstructed_programs/mixpad_light_sensor/mixpad_light_sensor.c)
+* Source: [`reconstructed_programs/mixpad_light_sensor/mixpad_light_sensor.c`](../../src/drivers/mixpad_light_sensor/mixpad_light_sensor.c)
 * Target Deployment: `/userdata/mixpad_light_sensor`
 
 ### Features

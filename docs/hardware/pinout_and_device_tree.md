@@ -1,7 +1,7 @@
 # Orvibo MixPad D1: Device Tree & Hardware Architecture Reference
 
 > **Document Version**: 1.0  
-> **Source Artifact**: Live decompiled Device Tree Blob (`/sys/firmware/fdt` $\rightarrow$ [`mixpad_d1.dts`](file:///home/bennyboy/dev/mixpad_rea/mixpad_d1.dts))  
+> **Source Artifact**: Live decompiled Device Tree Blob (`/sys/firmware/fdt` $\rightarrow$ [`mixpad_d1.dts`](mixpad_d1.dts))  
 > **Target SoC**: Rockchip RK3326 (Quad-Core ARM Cortex-A35, ARMv8-A 64-bit)  
 > **Board Identifier**: `MixpadHostD` (`orbmodel=MixpadHostD`)
 
@@ -149,7 +149,7 @@ The Linux kernel registers five input event nodes:
 
 ## 5. Decompiled DTS: Hardware Button & Privacy Latch (`gpio_keys`)
 
-Extracted verbatim from [`mixpad_d1.dts`](file:///home/bennyboy/dev/mixpad_rea/mixpad_d1.dts):
+Extracted verbatim from [`mixpad_d1.dts`](mixpad_d1.dts):
 
 ```dts
 gpio_keys {

@@ -174,7 +174,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 ---
 
 ### 2.4 Dimming Curve Mapping (`Curve` → `RawConductionStep`)
-Curves are **not** analytic formulas: they are the six 257-entry `uint16_t` lookup tables recovered from the stock firmware ([`dimmer_curves.c`](file:///home/bennyboy/dev/mixpad_rea/src/lib/liborbdimmer/dimmer_curves.c), mirrored in [`curves.go`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad_dimmer/curves.go)). The daemon reuses the existing `Dimmer_MapCurve()` algorithm, extended with a `MaxBrightnessStep` ceiling (the stock routine hard-codes the ceiling at `1024`):
+Curves are **not** analytic formulas: they are the six 257-entry `uint16_t` lookup tables recovered from the stock firmware ([`dimmer_curves.c`](../../src/lib/liborbdimmer/dimmer_curves.c), mirrored in [`curves.go`](../../src/go/mixpad_dimmer/curves.go)). The daemon reuses the existing `Dimmer_MapCurve()` algorithm, extended with a `MaxBrightnessStep` ceiling (the stock routine hard-codes the ceiling at `1024`):
 
 1. Convert percent to the table index: $b_{255} = \text{round}(B \times 255 / 100)$, with $B \in [1..100]$ (so $b_{255} \ge 3$).
 2. Look up $c = \text{curve}[b_{255}]$, $c_{min} = \text{curve}[1]$, $c_{max} = \text{curve}[255]$.
@@ -353,7 +353,7 @@ gdbus call --system --dest org.mixpad.DimmerCoordinator \
 
 | Concern | Decision | Rationale |
 | :--- | :--- | :--- |
-| **Language** | **Go**, static `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` binaries | Reuses the existing, hardware-validated PL7211 code in [`src/go/mixpad_dimmer/`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad_dimmer) (`main.go` framing/registers, `curves.go`, `dsp_blob.go`). No dependency on the device's glibc 2.29 or `/rom` libraries. |
+| **Language** | **Go**, static `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` binaries | Reuses the existing, hardware-validated PL7211 code in [`src/go/mixpad_dimmer/`](../../src/go/mixpad_dimmer) (`main.go` framing/registers, `curves.go`, `dsp_blob.go`). No dependency on the device's glibc 2.29 or `/rom` libraries. |
 | **D-Bus library** | [`github.com/godbus/dbus/v5`](https://github.com/godbus/dbus) (pure Go, includes `prop` and `introspect` helpers) | Implements the wire protocol directly against `/var/run/dbus/system_bus_socket` with no `libdbus-1` / `libgio-2.0` linkage. `prop.Properties` emits `PropertiesChanged` automatically. |
 | **Code layout** | The PL7211 driver is in `src/go/mixpad/internal/pl7211/`, shared by `mixpad_dimmerd` and the existing `mixpad_dimmer` CLI | Prevents two copies of the register protocol from drifting apart. |
 | **CLI control path** | `mixpad_dimmer` routes normal commands through `org.mixpad.DimmerCoordinator`; direct UART access requires explicit `--direct` | The coordinator is the shared control API; only dimmerd should own the UART (see §7). |
@@ -444,7 +444,7 @@ sequenceDiagram
 | Scenario | Behavior |
 | :--- | :--- |
 | `mixpad_dimmerd` crashes or restarts | Light output is preserved: the PL7211 keeps its last latched step and relay state. On restart the daemon **adopts** the running chip (no `GPIO 104` pulse) when `0x3802 == 0x80` and `0x2FFC` matches, then broadcasts `StateChanged`. Consumers see `NameOwnerChanged` and re-sync. |
-| Warm SoC reboot while light is ON | [`services/system_init.sh`](file:///home/bennyboy/dev/mixpad_rea/services/system_init.sh#L35-L40) exports `GPIO 104` with atomic `echo high > /sys/class/gpio/gpio104/direction` instead of `out` followed by `1` (which briefly drove reset LOW on export). The PL7211 keeps its RAM microcode and output level undisturbed during boot until `mixpad_dimmerd` adopts it. |
+| Warm SoC reboot while light is ON | [`services/system_init.sh`](../../services/system_init.sh#L35-L40) exports `GPIO 104` with atomic `echo high > /sys/class/gpio/gpio104/direction` instead of `out` followed by `1` (which briefly drove reset LOW on export). The PL7211 keeps its RAM microcode and output level undisturbed during boot until `mixpad_dimmerd` adopts it. |
 | PL7211 brownout (MCU reset, SoC still up) | Detected by the 2 s poll (`0x3802 != 0x80`) → DSP re-upload → last state restored → `HardwareFault`/`StateChanged` emitted. |
 | UART stops responding (3 consecutive poll timeouts) | `DspRunning = false`, `AlarmStatus = "comm_lost"`, then automatic `ResetChip()` with exponential back-off (2 s → 60 s max). |
 | `dbus-daemon` restarts | All three daemons reconnect with back-off and re-claim their names; the coordinator re-subscribes, checks name owners, and fetches dimmer state. |
@@ -475,7 +475,7 @@ dbus-send --system --type=method_call --dest=org.freedesktop.DBus \
 > [!WARNING]
 > `own_prefix` requires dbus ≥ 1.10. Check with `dbus-daemon --version` on the device before deploying. If the version is older, add an explicit `<allow own="org.mixpad.DimmerCoordinator"/>` (along with the existing service names).
 
-Copy `services/dbus/org.mixpad.conf` through the merged `/etc/dbus-1/system.d/org.mixpad.conf` path while `/overlay` is writable, then call `org.freedesktop.DBus.ReloadConfig`. The policy must allow root daemons to own the coordinator name, coordinator calls to dimmerd and button-signal reception, and default-context consumers to call/listen to the coordinator. Verify with a coordinator `GetAll` and `Toggle`/`SetBrightness` call before testing the physical button. Copy the three Go binaries to `/oem` and follow the existing `/oem` read-only remount discipline. See §5.3 of [`provisioning_and_hardening.md`](file:///home/bennyboy/dev/mixpad_rea/docs/architecture/provisioning_and_hardening.md).
+Copy `services/dbus/org.mixpad.conf` through the merged `/etc/dbus-1/system.d/org.mixpad.conf` path while `/overlay` is writable, then call `org.freedesktop.DBus.ReloadConfig`. The policy must allow root daemons to own the coordinator name, coordinator calls to dimmerd and button-signal reception, and default-context consumers to call/listen to the coordinator. Verify with a coordinator `GetAll` and `Toggle`/`SetBrightness` call before testing the physical button. Copy the three Go binaries to `/oem` and follow the existing `/oem` read-only remount discipline. See §6 of [`provisioning_and_hardening.md`](provisioning_and_hardening.md).
 
 ---
 
@@ -643,7 +643,7 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 `mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `system.json`, `network.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. Go persistence paths take an exclusive `flock()` on the stable sidecar `<file>.lock` with a 500 ms acquisition limit; the kernel releases locks when processes exit. The same sidecar protocol protects Wi-Fi credential writes and the energy store. Wi-Fi provisioning requests network updates through configd while it is available and otherwise uses the network lock for atomic fallback writes. Read-only consumers rely on atomic replacement and read a single snapshot.
 
 ### `display` & `system` Namespaces (Night Mode & Clock)
-- **`display.json`** (scheduled Night Mode evaluated every 500 ms against `system.timezone` local time in [`system.go`](file:///home/bennyboy/dev/mixpad_rea/src/go/mixpad/internal/configd/system.go)):
+- **`display.json`** (scheduled Night Mode evaluated every 500 ms against `system.timezone` local time in [`system.go`](../../src/go/mixpad/internal/configd/system.go)):
   - `brightness` (`"80"`, `0..100`), `auto_brightness` (`"true"`), `night_mode_enabled` (`"false"`), `night_start` (`"22:00"`), `night_end` (`"07:00"`).
   - `night_brightness` (`"20"`, `1..100`): LCD brightness percentage used continuously during the night window when `night_screen_off` is `"false"`, or used on wake when `night_screen_off` is `"true"`.
   - `night_screen_off` (`"false"` default): when `"true"`, turns the LCD completely dark (`brightness=0`, `bl_power=4`, `asleep=true`) after idle timeout during night hours; when `"false"`, stays lit at `night_brightness`.
@@ -671,7 +671,7 @@ All MixPad services emit syslog records under facility `daemon` (`LOG_DAEMON`) w
 > [!IMPORTANT]
 > **Why `mixpad_configd` Explicitly Restarts `/etc/init.d/S01logging` at `S98`**:
 > 1. **At `S01` (`rcS` $\rightarrow$ `/etc/init.d/S01logging start`)**: Neither `/overlay`, `/userdata`, nor `/oem` is mounted yet (`S21mountall.sh` mounts them later at step `S21`). Therefore, `S01` executes the **stock** SquashFS `/rom/etc/init.d/S01logging`, which has an unquoted `SYSLOGD_ARGS=-n -s 5120 -b 2` bug on line 6. Because `-n` is dropped by that bug, the early `syslogd` forks into the background with default arguments and leaves a stale parent PID in `/var/run/syslogd.pid`.
-> 2. **At `S21` (`/etc/init.d/S21mountall.sh`)**: Mounts `/userdata`, `/oem`, and pivots `/` onto `overlayfs` (`/overlay/upper` on top of `/`). From `S21` onward, `/etc/init.d/S01logging` resolves to our overlaid [`services/S01logging`](file:///home/bennyboy/dev/mixpad_rea/services/S01logging).
+> 2. **At `S21` (`/etc/init.d/S21mountall.sh`)**: Mounts `/userdata`, `/oem`, and pivots `/` onto `overlayfs` (`/overlay/upper` on top of `/`). From `S21` onward, `/etc/init.d/S01logging` resolves to our overlaid [`services/S01logging`](../../services/S01logging).
 > 3. **At `S98` (`S98_lunch_init` $\rightarrow$ `/oem/system_init.sh` $\rightarrow$ `mixpad_configd`)**: `mixpad_configd` starts before all other MixPad daemons, loads `/userdata/cfg/network.json` and `/userdata/cfg/syslog.json`, sets the kernel hostname (`sethostname(2)`), writes `/tmp/hostname` and `/tmp/syslogd.env`, and invokes **`/etc/init.d/S01logging restart`**. Because `overlayfs` has been active since `S21`, this executes our overlaid `S01logging`, which runs `killall syslogd klogd` to clean up the early `S01` daemonized `syslogd` and relaunches `syslogd` in foreground-supervised mode (`-n`) with the configured hostname, `-l <max_severity>`, and optional `-L -R <server>:<port>` without needing to remount `/overlay` read-write at runtime.
 
 ### Runtime Configuration Examples via D-Bus
@@ -701,8 +701,8 @@ gdbus call --system --dest org.mixpad.Config \
 | 4 | Self-healing: adopt on restart, brownout re-upload | `kill` the daemon → light stays at its level; `ResetChip` → recovers and restores previous step |
 | 5 | `mixpad_buttond` gesture publisher + coordinator gesture policy and status API | Integration test verifies click/hold actions, coordinator status, and `ListenButton=false` while buttond continues publishing |
 | 6 | Boot wiring for all three daemons and system D-Bus policy deployment via OverlayFS | Reboot → all three names owned; coordinator reports source availability; Layer 1 7-press and 30 s hold still work |
-| 7 | `mixpad_webd` Web Console, WebSocket (`/api/ws`), REST/Sensors API (`/api/sensors`, `/api/dimmer`, `/api/display`, `/api/config`), and Prometheus `/metrics` | `http://192.168.1.231/` and `/api/ws` verified live; see [`web_api_and_ha_integration.md`](file:///home/bennyboy/dev/mixpad_rea/docs/architecture/web_api_and_ha_integration.md) |
-| 8 | Documentation sync: `provisioning_and_hardening.md` §5.3/§5.4, `web_api_and_ha_integration.md`, `skills/mixpad-os/SKILL.md`, `README.md` | Manual review |
+| 7 | `mixpad_webd` Web Console, WebSocket (`/api/ws`), REST/Sensors API (`/api/sensors`, `/api/dimmer`, `/api/display`, `/api/config`), and Prometheus `/metrics` | `http://192.168.1.231/` and `/api/ws` verified live; see [`web_api_and_ha_integration.md`](web_api_and_ha_integration.md) |
+| 8 | Documentation sync: `provisioning_and_hardening.md` §6/§7, `web_api_and_ha_integration.md`, `skills/mixpad-os/SKILL.md`, `README.md` | Manual review |
 
 ### Open Questions
 1. **Default `Mode`**: `"switch"` is the safe default for unknown loads. Should a freshly provisioned device default to `"dimmer"` instead?

@@ -104,7 +104,7 @@ Testing conducted on physical hardware verified perfect 1:1 mapping with standar
 
 ## 4. Reconstructed Monitor Utility (`mixpad_touch_monitor`)
 
-* **Source**: [`reconstructed_programs/mixpad_touch/mixpad_touch_monitor.c`](file:///home/bennyboy/dev/mixpad_rea/reconstructed_programs/mixpad_touch/mixpad_touch_monitor.c)
+* **Source**: [`reconstructed_programs/mixpad_touch/mixpad_touch_monitor.c`](../../src/drivers/mixpad_touch/mixpad_touch_monitor.c)
 * **Binary on Target**: `/userdata/mixpad_touch_monitor`
 
 ### Usage Examples:

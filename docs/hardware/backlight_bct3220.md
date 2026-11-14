@@ -69,7 +69,7 @@ For a full smart display deployment, three controls are essential:
 
 ## 4. Reconstructed Utility (`mixpad_backlight`)
 
-* **Source**: [`reconstructed_programs/mixpad_backlight/mixpad_backlight.c`](file:///home/bennyboy/dev/mixpad_rea/reconstructed_programs/mixpad_backlight/mixpad_backlight.c)
+* **Source**: [`reconstructed_programs/mixpad_backlight/mixpad_backlight.c`](../../src/drivers/mixpad_backlight/mixpad_backlight.c)
 * **Binary on Target**: `/userdata/mixpad_backlight`
 
 ### Usage Examples:

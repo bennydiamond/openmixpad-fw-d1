@@ -6,40 +6,93 @@ The goal of this project is to replace the proprietary Orvibo cloud software sta
 
 ---
 
-## Build, test and deploy: use the scripts
+> **AI coding agents:** project context, commands and rules written for you are in
+> [`AGENTS.md`](AGENTS.md). Start there.
 
-Everything you do with this project goes through the scripts in [`scripts/`](scripts/). They run the
-toolchain in a Docker container, so the only thing your machine needs is **Docker with the Compose
-plugin** (any Unix-like system). No Go, cross compiler, Flutter or CMake on the host.
+## Quick start
 
-| Script | What it does |
-| :--- | :--- |
-| [`scripts/init.sh`](scripts/init.sh) | One-time (and repeatable) setup: builds the Docker images, fetches the Flutter SDK, engine artifacts, packages and Go modules. |
-| [`scripts/build.sh`](scripts/build.sh) | No argument: builds everything, including both update packages. With arguments: just those components or sets (`go`, `native`, `flutter`, `mixpad_webd`, `full`, `ui`, ...). |
-| [`scripts/test.sh`](scripts/test.sh) | Runs the unit tests (Go, Flutter, shell script syntax). |
-| [`scripts/shell.sh`](scripts/shell.sh) | A shell inside the build container, for anything else. |
-| [`scripts/deploy.sh`](scripts/deploy.sh) | Puts what was built onto the device: no argument copies the built files straight in (fast dev loop); `full` or `ui` installs that update package through the real update path; `bootstrap` provisions a new device. |
-| [`scripts/simulator.sh`](scripts/simulator.sh) | Compiles the Flutter UI for your PC and opens it in a window, to try layouts and widgets before flashing. |
+**What you need:** Docker with the Compose plugin, on Linux or macOS. Nothing else: the compilers,
+Go and Flutter all live in a container. To put software on a device (or to read its state) you also
+need a MixPad D1 on your network that you can `ssh` into as root with a key.
 
 ```bash
-scripts/init.sh                       # once
-scripts/build.sh                      # everything; packages in build/update/full and build/update/ui
-scripts/test.sh
-scripts/simulator.sh --mode switch    # look at the UI on the PC
+git clone <this repository> && cd mixpad_rea
+cp scripts/local.env.example scripts/local.env
+$EDITOR scripts/local.env        # your device's address and ssh key (see "Your device" below)
+scripts/init.sh                  # builds the images, fetches the SDKs and the device's libraries (a few minutes, ~1 GB)
 
-echo 'MIXPAD_DEVICE=root@192.168.1.50' >> scripts/local.env
-scripts/build.sh mixpad_webd          # rebuild one daemon...
-scripts/deploy.sh mixpad_webd         # ...and push just that file to the device
-scripts/deploy.sh full                # or install the whole package like a user would
+scripts/build.sh                 # build everything, including both update packages
+scripts/test.sh                  # unit tests
+scripts/simulator.sh             # see the touch UI on your PC
+scripts/deploy.sh                # put what you built on your device
 ```
 
-`init.sh` cannot invent the device's own libraries (`/lib`, `/rom/usr/lib`), which the C programs and
-the Flutter runner link against. If `mixpad_d1_backup/rootfs_tree` is missing it tells you, and
-`scripts/init.sh --sysroot-from root@DEVICE_IP` copies them from a device. Per-machine settings
-(device address, ssh key) live in `scripts/local.env`, which is git-ignored.
+Everything you do with this project goes through the scripts in [`scripts/`](scripts/); each one
+explains itself with `--help`.
 
-How the container is built and why (the toolchain is deliberately old, to match the device's libc),
-and the known limits, are in [`docker/README.md`](docker/README.md).
+| Script | What it is for |
+| :--- | :--- |
+| [`init.sh`](scripts/init.sh) | Sets up a machine: builds the Docker images, fetches the Flutter SDK, packages and Go modules, and the device's system libraries (see below). Safe to run again. |
+| [`build.sh`](scripts/build.sh) | Builds. With no argument: everything, including the `full` and `ui` update packages (in `build/update/`). With arguments: only what you name: a set (`go`, `native`, `flutter`, `full`, `ui`, ...) or a single component (`mixpad_webd`, `mixpad_portal`, ...). |
+| [`test.sh`](scripts/test.sh) | Runs the unit tests: Go, Flutter, and a syntax check of the shell scripts. |
+| [`lint.sh`](scripts/lint.sh) | Static checks: `gofmt` and `go vet`, Dart analysis, `shellcheck`. `--fix` formats the Go code. |
+| [`simulator.sh`](scripts/simulator.sh) | Compiles the Flutter UI for your PC and opens it in a window the size of the device's screen, to try layouts and widgets before flashing. `--mode switch` shows the single-button mode. |
+| [`deploy.sh`](scripts/deploy.sh) | Puts what you built on the device. No argument: copies every built file straight in, recovery suite included, and restarts what changed (the quick development loop). A component name: just that one. `full` or `ui`: installs that update package the way a user would. `bootstrap`: first-time setup of a new device. `--dry-run` shows what it would do. |
+| [`status.sh`](scripts/status.sh) | Reports on a device without changing it: installed versions, whether the files are intact, whether the services run, whether an update was interrupted. |
+| [`logs.sh`](scripts/logs.sh) | Shows a device's logs: `logs.sh`, `logs.sh -f mixpad_webd`, `logs.sh gui`, `logs.sh -n 2000 > device.log`. Needs nothing but ssh. |
+| [`shell.sh`](scripts/shell.sh) | A shell inside the build container, for anything the scripts do not cover. |
+| [`clean.sh`](scripts/clean.sh) | Removes build outputs. `--all` also forgets the container's caches and images. |
+
+A typical change to one daemon:
+
+```bash
+scripts/build.sh mixpad_webd     # compile it
+scripts/test.sh go               # test
+scripts/deploy.sh mixpad_webd    # copy just that file to the device and restart it
+scripts/logs.sh -f mixpad_webd   # watch it run
+```
+
+### Your device
+
+The scripts that talk to a device (`deploy.sh`, `status.sh`, `logs.sh`) read which one from
+`scripts/local.env`. That file is yours: git ignores it, and `init.sh` creates it from
+[`scripts/local.env.example`](scripts/local.env.example).
+
+```bash
+MIXPAD_DEVICE=root@192.168.1.50       # the device's address (a bare IP means root@IP)
+SSH_IDENTITY_FILE=mixpad_d1_ecdsa     # the ssh private key that logs in to it
+```
+
+A relative key path is relative to the repository root, so you can keep the key next to the sources
+(it is git-ignored there) or point at one in `~/.ssh`.
+
+**More than one device**, or a one-off: name it on the command line instead. It overrides
+`local.env` for that command only:
+
+```bash
+scripts/status.sh --device root@192.168.1.60 --identity ~/.ssh/other_key
+scripts/deploy.sh --device 192.168.1.60 --identity ~/.ssh/other_key full
+```
+
+**Getting a key onto a device:** the device accepts the public keys listed in
+`/oem/ssh_keys/authorized_keys`; how to set that up is in
+[`docs/reverse_engineering/lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md)
+(*Persistent Root Access & SSH Keys*). Check that it works with `ssh -i <key> root@<address>`.
+The scripts never ask for a password and give up after a few seconds when a device does not answer.
+
+### Why `init.sh` wants a device
+
+The C programs (the dimmer drivers, the updater, the recovery tools) and the Flutter runner are
+linked against the **system libraries of the device itself**: its C library, ALSA, libdrm, GLib,
+ffmpeg and so on (`/lib` and `/rom/usr/lib`, about 80 MB), because those exact files are what they
+run against. They are Orvibo's firmware, so they are not in this repository. `init.sh` copies them
+from your device the first time (read-only: it only reads the two directories), into
+`mixpad_d1_backup/rootfs_tree`. Until it has them, `build.sh` cannot link those programs; `init.sh`
+says so ("NOT READY") and what to do. If you have no device yet, any copy of the device's root
+filesystem in that folder works as well.
+
+How the build container is made, and why its toolchain is deliberately old (to match the device's
+libc), is in [`docker/README.md`](docker/README.md).
 
 ---
 
@@ -141,14 +194,11 @@ mixpad_rea/
 │   ├── apply_network.sh               # Live IPv4 addressing manager (DHCP vs Static IP) (/oem)
 │   └── btn_listener.sh                # Non-invasive /dev/input/event3 button reader (/oem)
 │
-├── scripts/                           # The way to build, test and deploy: init, build, test, shell, deploy, simulator
+├── scripts/                           # How you work with the project: init, build, test, lint, deploy, status, logs, simulator, shell, clean
 │
 ├── docker/                            # Build container (Dockerfile, compose.yaml) and what runs inside it
 │
 ├── deploy/                            # Update package spec and SSH push tooling (driven by scripts/deploy.sh)
-│
-├── skills/                            # Agent skill specifications & operational runbooks
-│   └── mixpad-os/SKILL.md             # Complete MixPad OS architecture & recovery guide
 │
 ├── tools/
 │   └── perf/                          # UI performance tooling: touch injector, ftrace capture & analyzer, recipes

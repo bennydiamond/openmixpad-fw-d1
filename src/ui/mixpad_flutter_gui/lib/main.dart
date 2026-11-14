@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'models/layout_config.dart';
 import 'services/hardware_service.dart';
 import 'services/ui_ipc_service.dart';

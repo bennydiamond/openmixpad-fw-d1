@@ -7,7 +7,9 @@
 
 # The following line activates a set of recommended lints for Flutter apps,
 # packages, and plugins designed to encourage good coding practices.
-include: package:flutter_lints/flutter.yaml
+# package:flutter_lints is not a dependency of this app (and the build runs offline), so the
+# template's `include: package:flutter_lints/flutter.yaml` could not be resolved and made every
+# analysis report a warning. Add the package to dev_dependencies to bring the rule set back.
 
 linter:
   # The lint rules applied to this project can be customized in the

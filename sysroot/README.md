@@ -8,7 +8,7 @@ firmware backup. `src/Makefile` uses it as `ROOTFS`, and the Flutter runner's CM
 sysroot.
 
 They are unmodified files from the device's firmware (a Buildroot system), and only the ones the
-build links against, plus the libraries those depend on: 33 libraries, about 26 MB.
+build links against, plus the libraries those depend on: 43 libraries, about 28 MB.
 
 | Library | Version | License |
 | :--- | :--- | :--- |
@@ -23,6 +23,11 @@ build links against, plus the libraries those depend on: 33 libraries, about 26 
 | `libffi` | 3.2 (soname 6) | MIT |
 | `libpcre` (PCRE) | 8.x | BSD-3-Clause |
 | `libwayland-client`, `libwayland-cursor`, `libwayland-server`, `libxkbcommon` | 1.x / 0.x | MIT |
+| `libinput` (with `libevdev`, `libmtdev`) | 1.13 (soname 10) / 1.x / 1.x | MIT |
+| `libudev`, `libsystemd` (systemd) | 2xx | LGPL-2.1-or-later |
+| `libgcrypt`, `libgpg-error` (needed by `libsystemd`) | 1.8 / 1.3x | LGPL-2.1-or-later |
+| `liblz4`, `liblzma` (needed by `libsystemd`) | 1.8 / 5.2 | BSD-2-Clause (the library) / public domain (xz) |
+| `libGLESv2.so.2` | | Wrapper library from the Rockchip Mali packaging, like `libEGL` above |
 | `librga` (Rockchip RGA), `librockchip_mpp` (Rockchip MPP) | 2.1 / 1.x | Apache-2.0 (upstream: rockchip-linux/linux-rga, rockchip-linux/mpp); not verified in the binaries |
 | `libEGL.so.1`, `libgbm.so.1`, `libwayland-egl.so.1` | | 5 KB wrapper libraries from the Rockchip Mali packaging. They contain no driver code, only symbol stubs that name `libmali`; their license is **not confirmed** |
 
@@ -32,6 +37,12 @@ Sources are the upstream releases of those versions (for example <https://ftp.gn
 <https://www.pcre.org/>). The programs only link to these libraries dynamically; the device keeps
 its own copies. This is a description of where the files come from, not legal advice, and the two
 "not verified / not confirmed" rows are exactly that: check them if you redistribute this repository.
+
+The last five rows are what the Flutter display backend (`libflutter_elinux_gbm.so`, built from source by
+`docker/run.sh backend`) links against. `libsystemd` and the four libraries it needs are in the device's
+`/rom/usr/share/libflutter/`, not in the normal library directories, so they sit in
+`sysroot/rom/usr/share/libflutter/`. Versions in the table are those reported by the file names; licences are
+those of the upstream projects, not verified in the binaries.
 
 ## What is deliberately not here
 

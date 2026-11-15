@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         zlib1g-dev libdrm-dev libglib2.0-dev libasound2-dev \
         libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
         libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgles2-mesa-dev \
-        libinput-dev libudev-dev libgbm-dev libsystemd-dev \
+        libinput-dev libudev-dev libgbm-dev \
         libegl1 libgles2 libgl1-mesa-dri libwayland-egl1 libxkbcommon0 \
         fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*

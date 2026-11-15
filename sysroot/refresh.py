@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "mixpad_d1_backup", "rootfs_tree")
-DIRS = ["lib", "rom/usr/lib", "rom/usr/share/libflutter"]
+DIRS = ["lib", "rom/usr/lib"]
 
 # What the whole build links: src/Makefile (the programs in the update packages, and the bench
 # drivers) and the native Flutter runner (the NEEDED entries of libflutter_elinux_wayland.so, plus
@@ -30,7 +30,7 @@ ROOTS = [
     "libavformat.so", "libavcodec.so", "libavutil.so", "libswscale.so", "libswresample.so",  # mixpad_drm_view
     "libEGL.so.1", "libwayland-client.so.0", "libwayland-cursor.so.0", "libwayland-egl.so.1",
     "libxkbcommon.so.0",                      # the Flutter runner
-    "libinput.so.10", "libudev.so.1", "libsystemd.so.0", "libGLESv2.so.2",  # the Flutter display backend (built from source)
+    "libinput.so.10", "libudev.so.1", "libGLESv2.so.2",  # the Flutter display backend (built from source)
 ]
 
 
@@ -75,8 +75,8 @@ for d in DIRS:
         p = os.path.join(SRC, d, f)
         if (os.path.isfile(p) or os.path.islink(p)) and os.path.realpath(p) in keep:
             shutil.copy2(p, os.path.join(target, f), follow_symlinks=False)
-# The device ships no development symlinks for these; the linker looks for the plain .so name.
-DEV_LINKS = {"libsystemd.so.0": "libsystemd.so", "libudev.so.1": "libudev.so"}
+# The device ships no development symlink for this one; the linker looks for the plain .so name.
+DEV_LINKS = {"libudev.so.1": "libudev.so"}
 for soname, dev in DEV_LINKS.items():
     for d in DIRS:
         if os.path.lexists(os.path.join(HERE, d, soname)):

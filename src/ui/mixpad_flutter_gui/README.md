@@ -29,6 +29,12 @@ built from Sony's `github.com/sony/flutter-embedded-linux` at a pinned commit wi
 Google's `libflutter_engine.so`. The runner source is the unmodified flutter-elinux template; what this device needs beyond upstream is in the backend patches. Nothing is loaded from `/rom/usr/share/libflutter` any more: `libinput` and `libudev` are the system's own. There is no shader-cache path: the backend
 does not pass one to the engine, and the first-drag numbers in the plan showed no cost (backend plan, C4).
 
+**Logging.** The backend is built with its logger on. It writes to standard error, which the launch lines send to
+`/tmp/mixpad_gui.log` (RAM, lost at reboot; `scripts/logs.sh gui` shows it), and prints warnings and errors only.
+For more detail while debugging, start the runner by hand with `FLUTTER_LOG_LEVELS=INFO` (or `DEBUG`, `TRACE`) in its
+environment; `FLUTTER_DRM_DEVICE` is set in the launch lines so that the one start-up warning about the default
+device does not appear.
+
 The UI renders straight to DRM/KMS through GBM + Mali EGL (`/dev/dri/card0`); there is no compositor. It needs exclusive use of the display, so `mixpad_drm_view` must not be holding it.
 
 ## How it talks to the rest of the system
@@ -91,6 +97,7 @@ ssh -i ../../../mixpad_d1_ecdsa root@192.168.1.231 '
   killall -9 mixpad_gui; sleep 1
   ( cd /userdata/flutter_gui
     export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
+    export FLUTTER_DRM_DEVICE=/dev/dri/card0
     exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
   ) >/tmp/mixpad_gui.log 2>&1 </dev/null &'
 ```

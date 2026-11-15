@@ -127,7 +127,7 @@ in_backend() {
 	ln -sf "$ROOT/tools/flutter-elinux/flutter/bin/cache/artifacts/engine/elinux-arm64-release/libflutter_engine.so" \
 		"$src/build/libflutter_engine.so"
 	CC=clang CXX=clang++ cmake -S "$src" -B "$out" -DCMAKE_BUILD_TYPE=Release \
-		-DBUILD_ELINUX_SO=ON -DBACKEND_TYPE=DRM-GBM -DFLUTTER_RELEASE=ON \
+		-DBUILD_ELINUX_SO=ON -DBACKEND_TYPE=DRM-GBM -DFLUTTER_RELEASE=ON -DENABLE_ELINUX_EMBEDDER_LOG=ON \
 		-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
 		-DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu -DCMAKE_CXX_COMPILER_TARGET=aarch64-linux-gnu \
 		-DCMAKE_SYSROOT="$sysroot" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \

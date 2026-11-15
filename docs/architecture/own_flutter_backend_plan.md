@@ -112,7 +112,12 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
   stalls are in both, so they come from something else on the device (not yet investigated), not from these patches.
 - [ ] C4 Persistent cache path: engine argument plus a `-c` runner option. Only worth keeping if measurements show a
   benefit (the runner plan found none); otherwise record why it was not done.
-- [ ] C5 Logger on, at a quiet level, so a failure to start explains itself.
+- [x] C5 Logger on, at a quiet level. It turned out the logger is compiled in by default
+  (`ENABLE_ELINUX_EMBEDDER_LOG` is ON in upstream's CMake files, unlike the SDK's prebuilt release backend, which
+  printed nothing); `docker/run.sh backend` now says so explicitly. Its default level is WARNING and it is read from
+  `FLUTTER_LOG_LEVELS` (TRACE, DEBUG, INFO, WARNING, ERROR, FATAL) at run time, so no patch was needed. The launch
+  lines set `FLUTTER_DRM_DEVICE=/dev/dri/card0`, which removes the single warning the backend printed at every
+  start; the log is empty on a normal start. Documented in the UI README ("Logging").
 - [ ] C6 Compare Orvibo's `set dart old gen heap size:70` and `set low memory threshold:180` behaviour; decide
   whether the runner should set them.
 
@@ -139,6 +144,7 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
 
 ## Progress log
 
+- 2026-11-15: C5 done: no patch needed; explicit DRM device in the launch lines, logging documented.
 - 2026-11-15: C2 and C3 done: the runner is the stock template again; the two device workarounds are patches in the backend.
 - 2026-11-15: D2 done: the UI runs with no library from Orvibo's `/rom/usr/share/libflutter`. Left: C2 and C3 (the two runner shims), then the optional C4 to C6.
 - 2026-11-15: C1 done: the backend no longer uses `libsystemd`; the next dependency to remove is the Orvibo `libinput`/`libwacom` (D2), then the two runner shims (C2, C3).

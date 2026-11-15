@@ -155,6 +155,18 @@ turns up.
 - [x] 5.4 Docs updated: UI README ("What is still Orvibo's"), `lean_system_and_boot.md` catalog (section 4.1),
   `orvibo_flutter_runner_and_libs.md` (status note), the performance guidelines (engine row),
   `wifi_recovery_and_provisioning.md` (section 4.4).
+## Open issues
+
+- **Intermittent frame stalls.** In synthetic drags (`tools/perf/perf_capture.sh -p 0`), about 40% of runs show a
+  single gap of roughly 80 to 450 ms between frames in an otherwise 60 fps drag (2026-11-15, after the backend work).
+  Earlier the same day, about a dozen runs showed nothing above 100 ms. A before/after comparison of the backend
+  patches C2 and C3 (six drags each) found the stalls in both states, so they are not caused by those changes; what
+  differs from the earlier measurements is that all four cores are now online (two were offline then), the
+  device's uptime and temperature (51 to 52 C), and what the rest of the system is doing. Not investigated yet.
+  Next steps when it is picked up: capture with ftrace around a stall (`tools/perf/device/capture.sh`), see whether
+  the raster thread blocks (page flip, `eglSwapBuffers`) or the whole process is descheduled, and repeat with two
+  cores offline and with `mixpad_thermald` stopped to rule those in or out.
+
 ## Later (not part of this plan)
 
 - Our own video/intercom plugin, using the Orvibo plugin as a guide (shared-memory layout and the

@@ -112,8 +112,13 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
 - [x] D1 `docker/run.sh app-so` (so `scripts/build.sh flutter`) builds the backend from source and stages it in
   `build/flutter_gui/`; the `mixpad_flutter_backend` package component carries our build. (The `runner` command still
   bundles the SDK's prebuilt one; it is the old comparison build.)
-- [ ] D2 Launch lines without `/rom/usr/share/libflutter` once the system `libinput` is confirmed to work; delete
-  nothing from the device that is still needed.
+- [x] D2 The launch lines (`user_services.sh`, `wifi_failover.sh`, `dev-push.sh`) now set
+  `LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib` only. On the device the UI maps `libinput.so.10.13.0` from
+  `/usr/lib` and `libudev` from `/lib`, nothing from `/rom/usr/share/libflutter`, and the "failed to load the device
+  quirks" libinput warnings in the log are gone. Touch delivered all 500 injected reports; the first drag right after
+  the restart measured 57.7 fps (three intervals over 34 ms), the next two 59.7 fps with no interval over 34 ms.
+  Nothing was deleted from the device: that directory is part of the read-only rootfs and Orvibo's other Flutter
+  libraries in it are simply unused.
 - [ ] D3 Repeat the runner plan's measurements (frame rate, cold first drag, memory) and the reboot and recovery tests.
 - [ ] D4 Docs: UI README ("What the runner is built from"), `docker/README.md`, `sysroot/README.md`, the runner plan's
   status, and this plan. Commit in topical commits.
@@ -125,6 +130,7 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
 
 ## Progress log
 
+- 2026-11-15: D2 done: the UI runs with no library from Orvibo's `/rom/usr/share/libflutter`. Left: C2 and C3 (the two runner shims), then the optional C4 to C6.
 - 2026-11-15: C1 done: the backend no longer uses `libsystemd`; the next dependency to remove is the Orvibo `libinput`/`libwacom` (D2), then the two runner shims (C2, C3).
 - 2026-11-15: Phase B done and D1: the unmodified backend builds from source in the container and runs on the device (59.5 fps); `build/flutter_gui` now holds our build. The whole Flutter stack except Google's engine is built from source.
 - 2026-11-15: Phase A done: the tags are the same code; upstream improvements start after the 3.0.4 engine generation.

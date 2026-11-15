@@ -27,8 +27,7 @@ What the runner is built from: the runner source in this tree; the GBM display b
 built from Sony's `github.com/sony/flutter-embedded-linux` at a pinned commit with our patches
 ([`elinux/backend/`](elinux/backend/), `docker/run.sh backend`); and one prebuilt library from the flutter-elinux SDK,
 Google's `libflutter_engine.so`. The runner also supplies `drmIsMaster()` and an `eglGetDisplay()` that asks
-for the GBM platform, which that prebuilt backend and the device's old libdrm and Mali EGL need. `libinput` and `libwacom` are
-still taken from the device's `/rom/usr/share/libflutter`. There is no shader-cache path: the backend
+for the GBM platform, which that prebuilt backend and the device's old libdrm and Mali EGL need. Nothing is loaded from `/rom/usr/share/libflutter` any more: `libinput` and `libudev` are the system's own. There is no shader-cache path: the backend
 cannot take one, and the first-drag numbers in the plan showed no cost.
 
 The UI renders straight to DRM/KMS through GBM + Mali EGL (`/dev/dri/card0`); there is no compositor. It needs exclusive use of the display, so `mixpad_drm_view` must not be holding it.
@@ -92,7 +91,7 @@ ssh -i ../../../mixpad_d1_ecdsa root@192.168.1.231 '
   mv /userdata/flutter_gui/bundle/lib/libapp.so.new /userdata/flutter_gui/bundle/lib/libapp.so
   killall -9 mixpad_gui; sleep 1
   ( cd /userdata/flutter_gui
-    export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:$LD_LIBRARY_PATH
+    export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
     exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
   ) >/tmp/mixpad_gui.log 2>&1 </dev/null &'
 ```

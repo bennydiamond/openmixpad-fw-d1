@@ -7,10 +7,10 @@
  *    - Eliminates screen tearing and release flickers.
  *
  * 2. Priority-Based Display Orchestrator:
- *    - Priority 0  (DEFAULT) : Home Assistant Standby Screen (/userdata/home_assistant_screen.raw).
- *    - Priority 1  (DIMMER)  : Dimmer state & brightness (/userdata/dimmer_screen.raw), 15s timeout.
+ *    - Priority 0  (DEFAULT) : Home Assistant Standby Screen (/oem/home_assistant_screen.raw).
+ *    - Priority 1  (DIMMER)  : Dimmer state & brightness (/oem/dimmer_screen.raw), 15s timeout.
  *    - Priority 5  (VIDEO)   : Hardware-accelerated Video + Audio playback (Rockchip MPP + ALSA).
- *    - Priority 10 (RECOVERY): Wi-Fi Recovery & Setup (/userdata/recovery_screen.raw), no timeout.
+ *    - Priority 10 (RECOVERY): Wi-Fi Recovery & Setup (/oem/recovery_screen.raw), no timeout.
  *
  * 3. IPC Socket & CLI Interface (/tmp/mixpad_screen.sock):
  *    - 'daemon'           : Starts orchestrator daemon loop.
@@ -54,9 +54,9 @@
 #define HEIGHT              320
 #define SOCK_PATH           "/tmp/mixpad_screen.sock"
 
-#define PATH_DEFAULT_RAW    "/userdata/home_assistant_screen.raw"
-#define PATH_RECOVERY_RAW   "/userdata/recovery_screen.raw"
-#define PATH_DIMMER_RAW     "/userdata/dimmer_screen.raw"
+#define PATH_DEFAULT_RAW    "/oem/home_assistant_screen.raw"
+#define PATH_RECOVERY_RAW   "/oem/recovery_screen.raw"
+#define PATH_DIMMER_RAW     "/oem/dimmer_screen.raw"
 
 enum {
     PRIO_DEFAULT  = 0,
@@ -282,7 +282,7 @@ static void orchestrator_revert_default(app_drm_ctx_t *ctx, screen_state_t *stat
     }
     const char *def_path = PATH_DEFAULT_RAW;
     if (access(def_path, R_OK) != 0) {
-        def_path = "/userdata/orientation_test.raw";
+        def_path = "/oem/orientation_test.raw";
     }
     blit_raw_file(ctx, def_path);
     state->current_prio = PRIO_DEFAULT;
@@ -566,7 +566,7 @@ int main(int argc, char *argv[]) {
         /* Default: display Home Assistant standby screen */
         const char *def_path = PATH_DEFAULT_RAW;
         if (access(def_path, R_OK) != 0) {
-            def_path = "/userdata/orientation_test.raw";
+            def_path = "/oem/orientation_test.raw";
         }
         blit_raw_file(&ctx, def_path);
     }

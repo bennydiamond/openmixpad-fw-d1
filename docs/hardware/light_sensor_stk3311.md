@@ -112,7 +112,7 @@ $$\text{Illuminance (Lux)} = \text{Raw ADC Count} \times 0.100 \quad \left(\text
 
 The reconstructed program is located at:
 * Source: [`reconstructed_programs/mixpad_light_sensor/mixpad_light_sensor.c`](../../src/drivers/mixpad_light_sensor/mixpad_light_sensor.c)
-* Target Deployment: `/userdata/mixpad_light_sensor`
+* Target Deployment: `/tmp/mixpad_light_sensor` (a bench tool: copy it to the device first, for example `scp <binary> root@<DEVICE_IP>:/tmp/`; it is not part of an update package)
 
 ### Features
 1. **Accurate Calibrated Lux**: Applies the exact $0.100$ scale factor while preserving raw integer telemetry.
@@ -127,7 +127,7 @@ The reconstructed program is located at:
 
 ### Example Run
 ```text
-[root@rk3326_64:/userdata]# /userdata/mixpad_light_sensor
+[root@rk3326_64:/tmp]# /tmp/mixpad_light_sensor
 =========================================================================
  MixPad D1 Ambient Light Sensor (Sensortek STK3311/STK3331)
 =========================================================================

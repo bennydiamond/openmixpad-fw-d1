@@ -93,8 +93,6 @@ if ! pidof mixpad_thermald >/dev/null 2>&1; then
     log_msg "info" "Starting initial mixpad_thermald instance..."
     if [ -x /oem/mixpad_thermald ]; then
         nice -n -10 /oem/mixpad_thermald &
-    elif [ -x /userdata/mixpad_thermald ]; then
-        nice -n -10 /userdata/mixpad_thermald &
     fi
 fi
 
@@ -137,8 +135,6 @@ while true; do
         # Attempt respawn
         if [ -x /oem/mixpad_thermald ]; then
             nice -n -10 /oem/mixpad_thermald &
-        elif [ -x /userdata/mixpad_thermald ]; then
-            nice -n -10 /userdata/mixpad_thermald &
         fi
 
         # If consecutive failures reach threshold, engage emergency hardware failsafe

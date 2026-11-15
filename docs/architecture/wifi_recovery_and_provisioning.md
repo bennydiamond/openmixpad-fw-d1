@@ -145,10 +145,10 @@ The helper script [`services/apply_network.sh`](../../services/apply_network.sh)
 
 ## 5. Live Verification
 
-On the MixPad D1, running `/userdata/mixpad_ble_improv` logs:
+On the MixPad D1, running `/oem/mixpad_ble_improv` logs:
 
 ```console
-[root@rk3326_64:~]# /userdata/mixpad_ble_improv
+[root@rk3326_64:~]# /oem/mixpad_ble_improv
 [mixpad_ble_improv] Starting MixPad D1 Improv Wi-Fi BLE Provisioning Daemon...
 [mixpad_ble_improv] Event loop running. Ready for incoming BLE provisioning connections.
 [mixpad_ble_improv] Improv GATT Service registered successfully with BlueZ.

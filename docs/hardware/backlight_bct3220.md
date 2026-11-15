@@ -70,35 +70,35 @@ For a full smart display deployment, three controls are essential:
 ## 4. Reconstructed Utility (`mixpad_backlight`)
 
 * **Source**: [`reconstructed_programs/mixpad_backlight/mixpad_backlight.c`](../../src/drivers/mixpad_backlight/mixpad_backlight.c)
-* **Binary on Target**: `/userdata/mixpad_backlight`
+* **Binary on Target**: `/tmp/mixpad_backlight` (a bench tool: copy it to the device first, for example `scp <binary> root@<DEVICE_IP>:/tmp/`; it is not part of an update package)
 
 ### Usage Examples:
 ```bash
 # Display current backlight status and meter
-/userdata/mixpad_backlight
+/tmp/mixpad_backlight
 
 # Set brightness by percentage
-/userdata/mixpad_backlight set 50%
+/tmp/mixpad_backlight set 50%
 
 # Set brightness by raw integer (0..255)
-/userdata/mixpad_backlight set 200
+/tmp/mixpad_backlight set 200
 
 # Smoothly fade to 100% over 500 ms
-/userdata/mixpad_backlight fade 100% 500
+/tmp/mixpad_backlight fade 100% 500
 
 # Smoothly fade to 0% over 500 ms (sleep)
-/userdata/mixpad_backlight fade 0% 500
+/tmp/mixpad_backlight fade 0% 500
 
 # Turn backlight OFF (blank screen)
-/userdata/mixpad_backlight off
+/tmp/mixpad_backlight off
 
 # Turn backlight ON
-/userdata/mixpad_backlight on
+/tmp/mixpad_backlight on
 
 # Toggle backlight power
-/userdata/mixpad_backlight toggle
+/tmp/mixpad_backlight toggle
 
 # Launch ambient light-tracking auto-brightness daemon
-/userdata/mixpad_backlight auto
+/tmp/mixpad_backlight auto
 ```
 

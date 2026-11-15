@@ -25,7 +25,7 @@ already installed in a wall does not have to be removed.
 1. **Deterministic Static DHCP**: Eliminates DHCPv6 DUID timestamp cycling; forces standard hardware MAC Client ID (`Option 61`) so router/firewall static leases (OPNsense Kea, pfSense, ISC-DHCP) never hop IPs.
 2. **Resilient early-boot remote access** (`S50dropbear`): SSH on port 22 (ECDSA key, persistent host keys in `/oem/dropbear/`) and an emergency passwordless telnet console on port 23 (`inetd` plus `/tmp/telnet_sh.sh`) start right after `dhcpcd`, independent of `S98_lunch_init`, and a 5-second watchdog keeps them alive. The tiers, limits and the watchdog's rules are in [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md).
 3. **Button failover**: 7 rapid presses or a 180-second Wi-Fi outage open the recovery SoftAP, captive portal and BLE provisioning, and a 30-second hold reboots. How that works is in [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md); the button gestures are in [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md).
-4. **Display**: the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) renders straight to `/dev/dri/card0` (170×320 via GBM and Mali EGL) and gets its state through `mixpad_uid`. During failover `wifi_failover.sh` stops `mixpad_gui` and uses `mixpad_drm_view show` to display `/userdata/recovery_screen.raw`.
+4. **Display**: the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) renders straight to `/dev/dri/card0` (170×320 via GBM and Mali EGL) and gets its state through `mixpad_uid`. During failover `wifi_failover.sh` stops `mixpad_gui` and uses `mixpad_drm_view show` to display `/oem/recovery_screen.raw`.
 5. **CPU, thermal and memory**: all four cores stay online with the `interactive` governor (see [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md)). Removing the stock Orvibo daemons frees about 425 MB of RAM; the system runs in about 34 MB.
 6. **Local dimmer control**: the Prolific PL7211 is driven over UART `/dev/ttyS5` at 115200 baud by `/oem/mixpad_dimmer`.
 
@@ -184,7 +184,7 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S50dropbear && sy
 > [!IMPORTANT]
 > **Kernel Mode Switching & Scan Cache Constraints (`nl80211`)**:
 > 1. The Realtek RTL8723DS driver will fail with `-EBUSY` if `wlan0` is `UP` when `hostapd` launches. Additionally, bringing `wlan0` down flushes the kernel's `cfg80211` BSS scan table, and synchronous `iw dev wlan0 scan` can block indefinitely in `__skb_recv_datagram`.
-> 2. Therefore, `wifi_failover.sh` pre-caches visible 2.4 GHz networks to `/tmp/wifi_scan_cache.txt` using non-blocking `iw dev wlan0 scan trigger` + `sleep 2` + `iw dev wlan0 scan dump` before bringing `wlan0` down, then launches `hostapd`, assigns `10.201.126.1/24`, starts `dnsmasq` (with wildcard Captive Portal DNS `address=/#/10.201.126.1` and DHCP Option 114), and spawns `/userdata/mixpad_portal` and `/userdata/mixpad_ble_improv`.
+> 2. Therefore, `wifi_failover.sh` pre-caches visible 2.4 GHz networks to `/tmp/wifi_scan_cache.txt` using non-blocking `iw dev wlan0 scan trigger` + `sleep 2` + `iw dev wlan0 scan dump` before bringing `wlan0` down, then launches `hostapd`, assigns `10.201.126.1/24`, starts `dnsmasq` (with wildcard Captive Portal DNS `address=/#/10.201.126.1` and DHCP Option 114), and spawns `/oem/mixpad_portal` and `/oem/mixpad_ble_improv`.
 > 3. In Station Mode, `wifi_failover.sh` explicitly brings `hci0` `DOWN` (`hciconfig hci0 down`) so Bluetooth is completely off and undiscoverable during normal operation, while `mixpad_ble_improv` brings `hci0` `UP` (`MixPad-D1-Improv`) and evicts any competing Bluetooth socket holders (`evict_competing_bt_processes()`) only while Recovery Mode is active.
 
 Deploy [`services/wifi_failover.sh`](../../services/wifi_failover.sh) to `/oem/wifi_failover.sh`:
@@ -217,7 +217,7 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/power-key.sh /oem/btn_li
 Instead of running Orvibo's stock `S98_lunch_init` (`hardware_init`, `userdata_config_init`, `export_system_gpio`, and `/oem/orb_start.sh`), we overlay [`services/S98_lunch_init`](../../services/S98_lunch_init) directly onto `/etc/init.d/S98_lunch_init`:
 1. **`/etc/init.d/S98_lunch_init`**: Disables `/dev/orb-watchdog`, enables the DRM LCD connector (`card0-DSI-1`), initializes 30 MB ZRAM swap, configures the audio codec gains (RK809) (`/oem/acodec-gain.sh`), applies VM writeback sysctls, and invokes `/oem/system_init.sh start`.
 2. **[`/oem/system_init.sh`](../../services/system_init.sh)**: Verifies `S50dropbear` remote access, initializes the 5-tier cgroup/OOM hierarchy via [`/oem/proc_limits.sh`](../../services/proc_limits.sh), selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh` early, and finally delegates to `/oem/user_services.sh start`.
-3. **[`/oem/user_services.sh`](../../services/user_services.sh)**: Launches the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) and the userland daemons (`mixpad_dimmer_coordinator`, `mixpad_buttond`, `mixpad_energyd`, `mixpad_uid`, `mixpad_webd`) at `nice 0`. The touch UI is Tier 4 for OOM purposes (`OOM +200`) but is **not** CPU-throttled: only background helpers started through `proc_limits.sh run` (such as `/userdata/mixpad_drm_view daemon`, launched by `wifi_failover.sh`) go into the $\le 50\%$ CPU cgroup with a 64 MB memory cap, `nice +10` and `OOM +400`.
+3. **[`/oem/user_services.sh`](../../services/user_services.sh)**: Launches the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) and the userland daemons (`mixpad_dimmer_coordinator`, `mixpad_buttond`, `mixpad_energyd`, `mixpad_uid`, `mixpad_webd`) at `nice 0`. The touch UI is Tier 4 for OOM purposes (`OOM +200`) but is **not** CPU-throttled: only background helpers started through `proc_limits.sh run` (such as `/oem/mixpad_drm_view daemon`, launched by `wifi_failover.sh`) go into the $\le 50\%$ CPU cgroup with a 64 MB memory cap, `nice +10` and `OOM +400`.
 
 ```bash
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /overlay"
@@ -230,19 +230,18 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S98_lunch_init /o
 
 ### Step 4.6: Deploy Recovery Daemons, Screen Assets & Dimmer CLI
 
-Copy the cross-compiled userland daemons and screen frames into `/userdata/` and `/oem/`:
+Copy the cross-compiled userland programs and the pre-rendered screen frames into `/oem/`. **Programs and screen frames live in `/oem/`; `/userdata/` is for the device's own data (settings, caches), not for anything we install.**
 ```bash
 scp -i mixpad_d1_ecdsa \
     src/daemons/mixpad_portal/mixpad_portal \
     src/daemons/mixpad_ble_improv/mixpad_ble_improv \
     src/drivers/mixpad_drm_view/mixpad_drm_view \
+    build/arm64/mixpad_dimmer \
     assets/screens/home_assistant_screen.raw \
     assets/screens/recovery_screen.raw \
-    root@<DEVICE_IP>:/userdata/
+    root@<DEVICE_IP>:/oem/
 
-scp -i mixpad_d1_ecdsa src/drivers/mixpad_dimmer/mixpad_dimmer root@<DEVICE_IP>:/oem/mixpad_dimmer
-
-ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /userdata/mixpad_portal /userdata/mixpad_ble_improv /userdata/mixpad_drm_view /oem/mixpad_dimmer && sync && mount -o remount,ro /oem"
+ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /oem/mixpad_portal /oem/mixpad_ble_improv /oem/mixpad_drm_view /oem/mixpad_dimmer && sync && mount -o remount,ro /oem"
 ```
 
 ---
@@ -338,10 +337,10 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/oem/mixpad_buttond`** | [`src/go/mixpad/cmd/mixpad_buttond/`](../../src/go/mixpad/cmd/mixpad_buttond) | Stateless userland gesture classifier (`org.mixpad.Button` on D-Bus): publishes click/hold gestures only; coordinator decides what they mean. |
 | **`/oem/mixpad_dimmer`** | [`src/go/mixpad/cmd/mixpad_dimmer/`](../../src/go/mixpad/cmd/mixpad_dimmer) | Unified CLI tool controlling the dimmer via D-Bus or direct UART (`--direct`). |
 | **`/userdata/cfg/*.json`** & **`*.json.bak`** | Managed by `mixpad_configd` | Versioned persistent settings (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`); config access is serialized using stable `.lock` sidecars. |
-| **`/userdata/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](../../src/drivers/mixpad_drm_view) | DRM dumb-buffer raw frame renderer (`/dev/dri/card0`, 704B stride) used by `wifi_failover.sh` in `show` mode to display `recovery_screen.raw`. |
-| **`/userdata/mixpad_portal`** | [`src/daemons/mixpad_portal/`](../../src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
-| **`/userdata/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
-| **`/userdata/home_assistant_screen.raw`** & **`/userdata/recovery_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). |
+| **`/oem/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](../../src/drivers/mixpad_drm_view) | DRM dumb-buffer raw frame renderer (`/dev/dri/card0`, 704B stride) used by `wifi_failover.sh` in `show` mode to display `recovery_screen.raw`. |
+| **`/oem/mixpad_portal`** | [`src/daemons/mixpad_portal/`](../../src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
+| **`/oem/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
+| **`/oem/home_assistant_screen.raw`** & **`/oem/recovery_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). |
 
 ---
 
@@ -362,8 +361,8 @@ To ensure a fresh device can never lose remote access mid-provisioning even if p
    - Copy `services/dbus/org.mixpad.conf` to `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path, then reload with `dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig`.
 5. **Copy Core Supervisors & Dimmer Daemons to `/oem`**:
    - Copy `proc_limits.sh`, `btn_listener.sh`, `wifi_failover.sh`, `system_init.sh`, `user_services.sh`, `mixpad_configd`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and `mixpad_dimmer` to `/oem/` (`chmod 755` on binaries/scripts).
-6. **Copy Daemons & Screen Assets to `/userdata`**:
-   - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_drm_view`, `home_assistant_screen.raw`, and `recovery_screen.raw` to `/userdata/` (`chmod 755` on binaries).
+6. **Copy the Recovery Programs and Screen Frames to `/oem`**:
+   - Copy `mixpad_portal`, `mixpad_ble_improv` and `mixpad_drm_view` (`chmod 755`), and `home_assistant_screen.raw` and `recovery_screen.raw`, to `/oem/`. Nothing we install goes to `/userdata/`.
 7. **Apply `power-key.sh` & `S98_lunch_init` Overlays (`/etc/...` via `/overlay`)**:
    - Copy `services/power-key.sh` to `/etc/power-key.sh` and `services/S98_lunch_init` to `/etc/init.d/S98_lunch_init` (`chmod 755`) **only after** `/oem/system_init.sh` and `/oem/user_services.sh` are already in place on `/oem`.
 8. **Purge Stock Orvibo Bloatware, Lock Partitions (`ro`), and Reboot**:
@@ -498,8 +497,8 @@ scp -i mixpad_d1_ecdsa \
     src/drivers/mixpad_drm_view/mixpad_drm_view \
     assets/screens/home_assistant_screen.raw \
     assets/screens/recovery_screen.raw \
-    root@<DEVICE_IP>:/userdata/
+    root@<DEVICE_IP>:/oem/
 
 # 4. Set permissions, sync, and lock /overlay & /oem RO
-ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S01logging /etc/init.d/S50dropbear /etc/init.d/S98_lunch_init /etc/power-key.sh /oem/*.sh /oem/mixpad_* /userdata/mixpad_portal /userdata/mixpad_ble_improv /userdata/mixpad_drm_view && sync && mount -o remount,ro /overlay && mount -o remount,ro /oem"
+ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S01logging /etc/init.d/S50dropbear /etc/init.d/S98_lunch_init /etc/power-key.sh /oem/*.sh /oem/mixpad_* && sync && mount -o remount,ro /overlay && mount -o remount,ro /oem"
 ```

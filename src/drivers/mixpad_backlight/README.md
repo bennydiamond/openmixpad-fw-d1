@@ -16,22 +16,22 @@ make CC=aarch64-linux-gnu-gcc mixpad_backlight/mixpad_backlight
 ## Usage
 ```bash
 # Query status & meter
-/userdata/mixpad_backlight
+/tmp/mixpad_backlight
 
 # Set brightness
-/userdata/mixpad_backlight set 50%
-/userdata/mixpad_backlight set 220
+/tmp/mixpad_backlight set 50%
+/tmp/mixpad_backlight set 220
 
 # Smoothly fade to target level
-/userdata/mixpad_backlight fade 100% 500
-/userdata/mixpad_backlight fade 20% 300
+/tmp/mixpad_backlight fade 100% 500
+/tmp/mixpad_backlight fade 20% 300
 
 # Power management
-/userdata/mixpad_backlight on
-/userdata/mixpad_backlight off
-/userdata/mixpad_backlight toggle
+/tmp/mixpad_backlight on
+/tmp/mixpad_backlight off
+/tmp/mixpad_backlight toggle
 
 # Ambient light auto-brightness daemon
-/userdata/mixpad_backlight auto
+/tmp/mixpad_backlight auto
 ```
 

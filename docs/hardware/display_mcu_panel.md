@@ -77,19 +77,19 @@ Verification with the orientation calibration pattern confirmed that the display
 ## 4. Standalone Display Tooling
 
 ### `mixpad_drm_view`
-Located in [`reconstructed_programs/mixpad_fb/mixpad_drm_view.c`](../../src/drivers/mixpad_drm_view/mixpad_drm_view.c), deployed to `/userdata/mixpad_drm_view`:
+Located in [`reconstructed_programs/mixpad_fb/mixpad_drm_view.c`](../../src/drivers/mixpad_drm_view/mixpad_drm_view.c), deployed to `/oem/mixpad_drm_view`:
 
 ```bash
 # Display orientation calibration image
-/userdata/mixpad_drm_view show /userdata/orientation_test.raw
+/oem/mixpad_drm_view show /oem/recovery_screen.raw
 
 # Clear screen to solid black (0x000000)
-/userdata/mixpad_drm_view clear 0x000000
+/oem/mixpad_drm_view clear 0x000000
 
 # Clear screen to solid color
-/userdata/mixpad_drm_view clear 0x0000FF   # Pure Blue
-/userdata/mixpad_drm_view clear 0x00FF00   # Pure Green
-/userdata/mixpad_drm_view clear 0xFF0000   # Pure Red
+/oem/mixpad_drm_view clear 0x0000FF   # Pure Blue
+/oem/mixpad_drm_view clear 0x00FF00   # Pure Green
+/oem/mixpad_drm_view clear 0xFF0000   # Pure Red
 ```
 
 

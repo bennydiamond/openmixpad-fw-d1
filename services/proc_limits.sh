@@ -78,7 +78,7 @@ protect_critical_services() {
     # slider drag needs ~45-70% of one core across its UI, raster and Mali threads, and
     # under the quota it was throttled in more than half of all 100 ms periods (29 fps,
     # stalls up to 50 ms). The quota stays for background helpers started via `run`.
-    for p in $(pidof mixpad_gui orvibo-gui); do
+    for p in $(pidof mixpad_gui); do
         set_proc_priority "$p" 0 200
         if [ -f "$CGROUP_CPU_DIR/cgroup.procs" ] && grep -qx "$p" "$USERLAND_CGROUP/cgroup.procs" 2>/dev/null; then
             echo "$p" > "$CGROUP_CPU_DIR/cgroup.procs" 2>/dev/null

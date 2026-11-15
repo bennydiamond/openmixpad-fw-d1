@@ -118,7 +118,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 ## 2. Dimmer Daemon Specification (`mixpad_dimmerd`)
 
 ### 2.1 Overview & Hardware Responsibilities
-- **Binary Path**: `/oem/mixpad_dimmerd` (or `/userdata/mixpad_dimmerd`)
+- **Binary Path**: `/oem/mixpad_dimmerd`
 - **Persistent Config File**: `/userdata/cfg/dimmer.json`
 - **D-Bus Bus Name**: `org.mixpad.Dimmer`
 - **D-Bus Object Path**: `/org/mixpad/Dimmer`
@@ -279,7 +279,7 @@ The MixPad D1 has a single physical momentary push-button on the bottom bezel (`
 ---
 
 ### 3.3 D-Bus Properties, Methods & Signals (`org.mixpad.Button`)
-- **Binary Path**: `/oem/mixpad_buttond` (or `/userdata/mixpad_buttond`)
+- **Binary Path**: `/oem/mixpad_buttond`
 - **Persistent Config File**: `/userdata/cfg/button.json`
 - **D-Bus Bus Name**: `org.mixpad.Button`
 - **D-Bus Object Path**: `/org/mixpad/Button`

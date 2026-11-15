@@ -16,21 +16,21 @@ make CC=aarch64-linux-gnu-gcc mixpad_light_sensor/mixpad_light_sensor
 ## Usage
 ```bash
 # Interactive visual terminal mode
-/userdata/mixpad_light_sensor
+/tmp/mixpad_light_sensor
 
 # Fast 10 Hz polling
-/userdata/mixpad_light_sensor -i 100
+/tmp/mixpad_light_sensor -i 100
 
 # Scripting output (calibrated Lux float only)
-/userdata/mixpad_light_sensor -r
+/tmp/mixpad_light_sensor -r
 
 # Raw ADC integer count only
-/userdata/mixpad_light_sensor --raw-counts
+/tmp/mixpad_light_sensor --raw-counts
 
 # JSON streaming output
-/userdata/mixpad_light_sensor -j
+/tmp/mixpad_light_sensor -j
 
 # Custom scaling factor
-/userdata/mixpad_light_sensor -s 0.125
+/tmp/mixpad_light_sensor -s 0.125
 ```
 

@@ -165,14 +165,10 @@ takeover_display_recovery() {
     DRM_VIEW_BIN=""
     if [ -x /oem/mixpad_drm_view ]; then
         DRM_VIEW_BIN="/oem/mixpad_drm_view"
-    elif [ -x /userdata/mixpad_drm_view ]; then
-        DRM_VIEW_BIN="/userdata/mixpad_drm_view"
     fi
 
     RECOVERY_RAW=""
-    if [ -f /userdata/recovery_screen.raw ]; then
-        RECOVERY_RAW="/userdata/recovery_screen.raw"
-    elif [ -f /oem/recovery_screen.raw ]; then
+    if [ -f /oem/recovery_screen.raw ]; then
         RECOVERY_RAW="/oem/recovery_screen.raw"
     fi
 
@@ -275,12 +271,12 @@ EOF
 
     # 5. Launch BLE Improv Provisioning Daemon (Tier 3: 48MB cap, nice 0, oom 0 - prioritized over UI)
     killall -9 mixpad_ble_improv 2>/dev/null
-    if [ -x /userdata/mixpad_ble_improv ]; then
+    if [ -x /oem/mixpad_ble_improv ]; then
         (
             ulimit -c 0 2>/dev/null
             ulimit -n 256 2>/dev/null
             ulimit -v 49152 2>/dev/null
-            exec nice -n 0 /userdata/mixpad_ble_improv
+            exec nice -n 0 /oem/mixpad_ble_improv
         ) &
         ble_pid=$!
         echo 0 > "/proc/$ble_pid/oom_score_adj" 2>/dev/null
@@ -288,12 +284,12 @@ EOF
 
     # 6. Launch HTTP Captive Portal Daemon (Tier 3: 32MB cap, nice 0, oom 0 - prioritized over UI)
     killall -9 mixpad_portal 2>/dev/null
-    if [ -x /userdata/mixpad_portal ]; then
+    if [ -x /oem/mixpad_portal ]; then
         (
             ulimit -c 0 2>/dev/null
             ulimit -n 256 2>/dev/null
             ulimit -v 32768 2>/dev/null
-            exec nice -n 0 /userdata/mixpad_portal
+            exec nice -n 0 /oem/mixpad_portal
         ) &
         portal_pid=$!
         echo 0 > "/proc/$portal_pid/oom_score_adj" 2>/dev/null
@@ -314,13 +310,13 @@ ensure_ap_services_healthy() {
         $DNSMASQ_BIN -C /tmp/dnsmasq.conf
     fi
     # Ensure captive portal is alive
-    if [ -x /userdata/mixpad_portal ] && ! pidof mixpad_portal >/dev/null 2>&1; then
+    if [ -x /oem/mixpad_portal ] && ! pidof mixpad_portal >/dev/null 2>&1; then
         log_msg "Respawning mixpad_portal..."
         (
             ulimit -c 0 2>/dev/null
             ulimit -n 256 2>/dev/null
             ulimit -v 32768 2>/dev/null
-            exec nice -n 0 /userdata/mixpad_portal
+            exec nice -n 0 /oem/mixpad_portal
         ) &
     fi
 }

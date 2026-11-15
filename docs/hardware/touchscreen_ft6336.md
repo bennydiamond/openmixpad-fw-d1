@@ -105,19 +105,19 @@ Testing conducted on physical hardware verified perfect 1:1 mapping with standar
 ## 4. Reconstructed Monitor Utility (`mixpad_touch_monitor`)
 
 * **Source**: [`reconstructed_programs/mixpad_touch/mixpad_touch_monitor.c`](../../src/drivers/mixpad_touch/mixpad_touch_monitor.c)
-* **Binary on Target**: `/userdata/mixpad_touch_monitor`
+* **Binary on Target**: `/tmp/mixpad_touch_monitor` (a bench tool: copy it to the device first, for example `scp <binary> root@<DEVICE_IP>:/tmp/`; it is not part of an update package)
 
 ### Usage Examples:
 ```bash
 # Interactive visual terminal mode
-/userdata/mixpad_touch_monitor
+/tmp/mixpad_touch_monitor
 
 # Exit automatically after 5 touch cycles (press + release)
-/userdata/mixpad_touch_monitor -c 5
+/tmp/mixpad_touch_monitor -c 5
 
 # Stream JSON for web/UI automation
-/userdata/mixpad_touch_monitor -j
+/tmp/mixpad_touch_monitor -j
 
 # Stream raw kernel input events
-/userdata/mixpad_touch_monitor -r
+/tmp/mixpad_touch_monitor -r
 ```

@@ -16,15 +16,15 @@ make CC=aarch64-linux-gnu-gcc mixpad_touch/mixpad_touch_monitor
 ## Usage
 ```bash
 # Interactive terminal display with gesture engine
-/userdata/mixpad_touch_monitor
+/tmp/mixpad_touch_monitor
 
 # Automatically exit after 5 touches
-/userdata/mixpad_touch_monitor -c 5
+/tmp/mixpad_touch_monitor -c 5
 
 # Stream JSON events
-/userdata/mixpad_touch_monitor -j
+/tmp/mixpad_touch_monitor -j
 
 # Stream raw kernel input events
-/userdata/mixpad_touch_monitor -r
+/tmp/mixpad_touch_monitor -r
 ```
 

@@ -3,6 +3,12 @@
 # Minimal low-level hardware initialization & handoff to /oem/system_init.sh
 
 start_system() {
+    # 0. A kernel panic or oops reboots the device 10 s later. Without this the kernel stops for good (the
+    #    hardware watchdog below is off and the button handler is a userland script), and only cutting the
+    #    power recovers it, as happened on 2026-11-15. Set first, so it covers the rest of the boot too.
+    sysctl -w kernel.panic=10 >/dev/null 2>&1
+    sysctl -w kernel.panic_on_oops=1 >/dev/null 2>&1
+
     # 1. Disable Orvibo hardware watchdog so it never resets the SoC
     if [ -e /dev/orb-watchdog ]; then
         echo "stop" > /dev/orb-watchdog 2>/dev/null

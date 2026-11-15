@@ -50,6 +50,27 @@ runs a **5-second keepalive loop** that respawns Dropbear, telnet and the USB `a
   `telnetd`. Why the wrapper reads 27 bytes first is explained in
   [`provisioning_and_hardening.md`](provisioning_and_hardening.md) (Step 4.2).
 
+## When the system hangs
+
+What recovers the device when the kernel or the whole system stops, and what does not:
+
+| Failure | Recovers by itself? |
+| :--- | :--- |
+| The UI, `mixpad_webd` or another daemon dies or hangs | Yes: the watchdog in `user_services.sh` restarts it; three quick failures send the device to Recovery Mode |
+| SSH or telnet dies | Yes: the keepalive loop above respawns it within 5 seconds |
+| **Kernel panic or oops** | **Yes, since 2026-11-15:** `S98_lunch_init` sets `kernel.panic=10` and `kernel.panic_on_oops=1`, so the device reboots 10 seconds later. Before that the kernel stopped for good |
+| **A hang without a panic** (memory thrash, a stuck driver, a frozen scheduler) | **No.** The hardware watchdog `/dev/orb-watchdog` is disarmed on purpose (`S98_lunch_init` writes `stop`), the kernel's hang detectors are off (`hung_task_timeout_secs` is 0), and the 30-second button hold is a userland script (`btn_listener.sh`), which cannot run in a hung system. Only a power cycle recovers it |
+
+**What happened on 2026-11-15.** A test that grew the UI's memory by 80 MB per second made the kernel panic
+(`/sys/fs/pstore` held a `Panic#1` record from that minute; its compressed text could not be decoded, so the exact
+message is unknown). The screen kept its last frame, the network and Bluetooth were gone, the button hold did nothing,
+and the device stayed that way until the power was cut. The pstore records survive a reboot and are the place to
+look after such an event; there is no kernel memory cgroup on this kernel (`/proc/cgroups` lists only `cpuset`, `cpu`,
+`cpuacct`, `devices` and `freezer`), so memory cannot be capped by the kernel.
+
+The stock firmware's watchdog is armed by writing `start` to `/dev/orb-watchdog` (a 30-second window), fed by writing
+`kick`, and disarmed by writing `stop`; Orvibo's `monitor` did the feeding.
+
 ## CPU cores and governor
 
 `system_init.sh` keeps all four cores online and selects the `interactive` governor. Why this departs

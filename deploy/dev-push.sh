@@ -80,12 +80,20 @@ add_comp() {
     esac
 }
 
+# Our own Flutter runner and the two libraries it loads (see docs/architecture/own_flutter_runner_plan.md).
+add_flutter_runner() {
+    add_comp mixpad_flutter_runner
+    add_comp mixpad_flutter_engine
+    add_comp mixpad_flutter_backend
+}
+
 for arg in "$@"; do
     case "$arg" in
         ui)
             add_comp mixpad_webd
             if [ -n "${FLUTTER_APP_SO:-}" ]; then
                 add_comp mixpad_flutter_gui
+                add_flutter_runner
             fi
             ;;
         go)
@@ -104,10 +112,15 @@ for arg in "$@"; do
             done
             if [ -n "${FLUTTER_APP_SO:-}" ]; then
                 add_comp mixpad_flutter_gui
+                add_flutter_runner
             fi
             ;;
-        libapp.so|flutter)
+        libapp.so)
             add_comp mixpad_flutter_gui
+            ;;
+        flutter)
+            add_comp mixpad_flutter_gui
+            add_flutter_runner
             ;;
         *)
             add_comp "$arg"
@@ -173,6 +186,20 @@ for c in $EXPANDED; do
         mixpad_flutter_gui)
             src_path="${FLUTTER_APP_SO:-$REPO_ROOT/build/update/mixpad_flutter_gui_libapp.so}"
             dst_path="/userdata/flutter_gui/bundle/lib/libapp.so"
+            mode="644"
+            ;;
+        mixpad_flutter_runner)
+            src_path="$REPO_ROOT/build/flutter_gui/mixpad_gui"
+            dst_path="/userdata/flutter_gui/mixpad_gui"
+            ;;
+        mixpad_flutter_engine)
+            src_path="$REPO_ROOT/build/flutter_gui/libflutter_engine.so"
+            dst_path="/userdata/flutter_gui/bundle/lib/libflutter_engine.so"
+            mode="644"
+            ;;
+        mixpad_flutter_backend)
+            src_path="$REPO_ROOT/build/flutter_gui/libflutter_elinux_gbm.so"
+            dst_path="/userdata/flutter_gui/bundle/lib/libflutter_elinux_gbm.so"
             mode="644"
             ;;
         *)
@@ -245,7 +272,7 @@ if [ "$RESTART" -eq 1 ]; then
             wifi_failover)
                 killall wifi_failover.sh 2>/dev/null || true
                 ;;
-            mixpad_flutter_gui)
+            mixpad_flutter_gui|mixpad_flutter_runner|mixpad_flutter_engine|mixpad_flutter_backend)
                 killall mixpad_recovery_lcd 2>/dev/null || true
                 killall -9 mixpad_gui 2>/dev/null || true
                 fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null || true
@@ -314,12 +341,15 @@ if [ "$RESTART" -eq 1 ]; then
                 setsid nice -n -5 /oem/wifi_failover.sh </dev/null >/dev/null 2>&1 &
                 echo "Launched wifi_failover.sh"
                 ;;
-            mixpad_flutter_gui)
+            mixpad_flutter_gui|mixpad_flutter_runner|mixpad_flutter_engine|mixpad_flutter_backend)
+                # One launch for the whole set, not one per file.
+                case "$STARTED" in *gui*|*user_services*) continue ;; esac
+                STARTED="$STARTED gui"
                 if [ -x /userdata/flutter_gui/mixpad_gui ]; then
                     (
                         cd /userdata/flutter_gui
                         export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:${LD_LIBRARY_PATH:-}
-                        exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
+                        exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
                     ) </dev/null >/tmp/mixpad_gui.log 2>&1 &
                     echo "Launched mixpad_gui"
                 fi

@@ -4,8 +4,10 @@
 # (docker/compose.yaml) and call this.
 #
 #   run.sh make [make args]    `make -C src ...` with the cross toolchain
-#   run.sh app-so              Full Flutter arm64 release build in place (refreshes libapp.so)
+#   run.sh app-so              Full Flutter arm64 release build in place: refreshes libapp.so and stages the
+#                              runner and its libraries in build/flutter_gui/
 #   run.sh full                The same build from a copy; keeps the bundle in build/full
+#   run.sh runner              The same with the GBM backend (the device's), for our own runner
 #   run.sh test [go|dart|shell]  Unit tests (default: all)
 #   run.sh simulator [opts]    Build the UI for x64 and open it through Wayland
 #                                --no-run, --size WxH, --mode dimmer|switch, --no-mock
@@ -55,15 +57,21 @@ flutter_sysroot() {
 # C++ target headers (bits/c++config.h) or the libc headers (features.h) by itself.
 arm64_args() {
 	local cxx=/usr/aarch64-linux-gnu/include/c++/9
-	arm64_args=(build elinux "--target-arch=arm64" --release
+	arm64_args=(build elinux "--target-arch=arm64" --release ${MIXPAD_BACKEND:+"--target-backend-type=$MIXPAD_BACKEND"}
 		"--system-include-directories=$cxx;$cxx/aarch64-linux-gnu;$cxx/backward;/usr/aarch64-linux-gnu/include")
 }
 
 # In place: refreshes elinux/flutter/ephemeral/libapp.so and leaves the bundle in the app's build/.
+# It builds the GBM backend (the device's) and stages our runner and its two libraries in build/flutter_gui/,
+# where the update package and the dev deploy pick them up.
 in_app_so() {
-	toolchain_env; arm64_args
+	toolchain_env; MIXPAD_BACKEND=gbm arm64_args
 	cd "$APP_DIR"
 	"$FLUTTER" "${arm64_args[@]}"
+	local bundle="$APP_DIR/build/elinux/arm64/release/bundle" out="$ROOT/build/flutter_gui"
+	mkdir -p "$out"
+	cp -f "$bundle/mixpad_flutter_gui" "$out/mixpad_gui"
+	cp -f "$bundle/lib/libflutter_engine.so" "$bundle/lib/libflutter_elinux_gbm.so" "$out/"
 }
 
 # Copies the app (without build outputs) to an in-memory directory, so the device libapp.so in
@@ -214,6 +222,7 @@ inside() {
 		make) in_make "$@" ;;
 		app-so) in_app_so ;;
 		full) in_full ;;
+		runner) MIXPAD_BACKEND=gbm in_full ;;
 		test) in_test "$@" ;;
 		simulator) in_simulator "$@" ;;
 		lint) in_lint "$@" ;;

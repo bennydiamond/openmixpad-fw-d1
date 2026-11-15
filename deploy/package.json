@@ -20,6 +20,9 @@
     { "source": "src/recovery/mixpad_updater", "path": "/orb_data/recovery/mixpad_updater", "mode": 493, "component": "mixpad_updater", "version": "0.1.0", "profiles": ["full"], "role": "recovery" },
     { "source": "src/recovery/mixpad_recovery_web", "path": "/orb_data/recovery/mixpad_recovery_web", "mode": 493, "component": "mixpad_recovery_web", "version": "0.1.0", "profiles": ["full"], "role": "recovery" },
     { "source": "src/recovery/mixpad_recovery_lcd", "path": "/orb_data/recovery/mixpad_recovery_lcd", "mode": 493, "component": "mixpad_recovery_lcd", "version": "0.1.0", "profiles": ["full"], "role": "recovery" },
-    { "source": "build/update/mixpad_flutter_gui_libapp.so", "path": "/userdata/flutter_gui/bundle/lib/libapp.so", "mode": 420, "component": "mixpad_flutter_gui", "version": "0.1.1", "profiles": ["full", "ui"] }
+    { "source": "build/update/mixpad_flutter_gui_libapp.so", "path": "/userdata/flutter_gui/bundle/lib/libapp.so", "mode": 420, "component": "mixpad_flutter_gui", "version": "0.1.1", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_runner", "path": "/userdata/flutter_gui/mixpad_gui", "mode": 493, "component": "mixpad_flutter_runner", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_engine.so", "path": "/userdata/flutter_gui/bundle/lib/libflutter_engine.so", "mode": 420, "component": "mixpad_flutter_engine", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_backend.so", "path": "/userdata/flutter_gui/bundle/lib/libflutter_elinux_gbm.so", "mode": 420, "component": "mixpad_flutter_backend", "version": "0.1.0", "profiles": ["full", "ui"] }
   ]
 }

@@ -117,7 +117,7 @@ start_station_mode() {
             (
                 cd /userdata/flutter_gui
                 export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:$LD_LIBRARY_PATH
-                exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
+                exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
             ) >/tmp/mixpad_gui.log 2>&1 &
         fi
     fi

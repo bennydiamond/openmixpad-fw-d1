@@ -8,11 +8,27 @@ Before changing anything visual, read [`docs/architecture/flutter_ui_performance
 
 | Piece | Where | Notes |
 | :--- | :--- | :--- |
-| Runner binary | `/userdata/flutter_gui/mixpad_gui` | Already on the device; **not** built from this tree (see "Building"). Launched as `mixpad_gui -c /data/orvibo-gui -r 0 -b bundle` from `/userdata/flutter_gui`. |
-| Flutter engine | `/rom/usr/share/libflutter/libflutter_engine.so` | Stock, release mode, Flutter 3.0.4. No Dart VM service: no DevTools, no hot reload. |
+| Runner binary | `/userdata/flutter_gui/mixpad_gui` | Built from [`elinux/runner/`](elinux/runner/) in this tree (flutter-elinux GBM backend; `docker/run.sh app-so` stages it in `build/flutter_gui/`). Launched as `mixpad_gui -r 0 -b bundle` from `/userdata/flutter_gui` with `LD_LIBRARY_PATH=bundle/lib:/rom/usr/share/libflutter`. Plan and history: [`own_flutter_runner_plan.md`](../../../docs/architecture/own_flutter_runner_plan.md). |
+| Flutter engine and backend | `/userdata/flutter_gui/bundle/lib/libflutter_engine.so`, `libflutter_elinux_gbm.so` | Prebuilt by the flutter-elinux SDK (Flutter 3.0.4, release mode), shipped in the update package. No Dart VM service: no DevTools, no hot reload. |
 | Our Dart code | `/userdata/flutter_gui/bundle/lib/libapp.so` | The AOT snapshot built from `lib/`. This is the only file a UI change needs to replace. |
 | Assets | `/userdata/flutter_gui/bundle/data/flutter_assets` | Material icon font, manifests. |
 | Launcher | [`services/user_services.sh`](../../../services/user_services.sh) | Starts the UI at `nice 0`. It is deliberately kept out of the 50% CPU cgroup. |
+
+**What is still Orvibo's.** Only `bundle/lib/liborb_video_player_plugin.so`, kept as the reference for the planned
+camera and intercom plugin. Nothing loads it: our runner never does, and the five Orvibo libraries it needs
+(`libPPCS_API`, `libguiservice`, `libplatform`, `libvicenter_service`, `libzlog`) were deleted from the device, so
+it cannot load as it stands. The Orvibo runner itself was replaced by the one in [`elinux/runner/`](elinux/runner/).
+What the stock pieces were and did is in
+[`docs/reverse_engineering/orvibo_flutter_runner_and_libs.md`](../../../docs/reverse_engineering/orvibo_flutter_runner_and_libs.md);
+how and why they were replaced, with measurements, is in
+[`docs/architecture/own_flutter_runner_plan.md`](../../../docs/architecture/own_flutter_runner_plan.md).
+
+What the runner is built from: the runner source in this tree, plus two prebuilt libraries from the
+flutter-elinux SDK (`libflutter_engine.so` and the GBM backend `libflutter_elinux_gbm.so`, sources at
+`github.com/sony/flutter-embedded-linux`). The runner also supplies `drmIsMaster()` and an `eglGetDisplay()` that asks
+for the GBM platform, which that prebuilt backend and the device's old libdrm and Mali EGL need. `libsystemd` and its
+dependencies come from the device's own `/rom/usr/share/libflutter`. There is no shader-cache path: the backend
+cannot take one, and the first-drag numbers in the plan showed no cost.
 
 The UI renders straight to DRM/KMS through GBM + Mali EGL (`/dev/dri/card0`); there is no compositor. It needs exclusive use of the display, so `mixpad_drm_view` must not be holding it.
 
@@ -76,7 +92,7 @@ ssh -i ../../../mixpad_d1_ecdsa root@192.168.1.231 '
   killall -9 mixpad_gui; sleep 1
   ( cd /userdata/flutter_gui
     export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:/rom/usr/share/libflutter:$LD_LIBRARY_PATH
-    exec nice -n 0 /userdata/flutter_gui/mixpad_gui -c /data/orvibo-gui -r 0 -b bundle
+    exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
   ) >/tmp/mixpad_gui.log 2>&1 </dev/null &'
 ```
 

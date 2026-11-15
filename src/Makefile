@@ -254,8 +254,8 @@ FLUTTER_BUILD_CMD = cd $(FLUTTER_DIR) && MIXPAD_FLUTTER_APP_SO_ONLY=1 $(FLUTTER_
 endif
 
 flutter:
-	@if [ ! -f "$(FLUTTER_DEFAULT_APP_SO)" ] || \
-		[ -n "$$(find $(FLUTTER_DIR)/lib $(FLUTTER_DIR)/pubspec.yaml -newer "$(FLUTTER_DEFAULT_APP_SO)" 2>/dev/null | head -n 1)" ]; then \
+	@if [ ! -f "$(FLUTTER_DEFAULT_APP_SO)" ] || [ ! -f "$(FLUTTER_BUILD_DIR)/mixpad_gui" ] || \
+		[ -n "$$(find $(FLUTTER_DIR)/lib $(FLUTTER_DIR)/elinux/runner $(FLUTTER_DIR)/pubspec.yaml -newer "$(FLUTTER_DEFAULT_APP_SO)" 2>/dev/null | head -n 1)" ]; then \
 		($(FLUTTER_BUILD_CMD)) || exit 1; \
 		rm -rf $(FLUTTER_DIR)/build; \
 	fi
@@ -320,6 +320,11 @@ update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
 	if [ -n "$$app_so" ]; then \
 		test -f "$$app_so" || { echo "Flutter app artifact not found: $$app_so" >&2; exit 1; }; \
 		cp "$$app_so" $(UPDATE_BUILD_DIR)/mixpad_flutter_gui_libapp.so; \
+	fi
+	@if [ -f "$(FLUTTER_BUILD_DIR)/mixpad_gui" ]; then \
+		cp "$(FLUTTER_BUILD_DIR)/mixpad_gui" $(UPDATE_BUILD_DIR)/mixpad_flutter_runner; \
+		cp "$(FLUTTER_BUILD_DIR)/libflutter_engine.so" $(UPDATE_BUILD_DIR)/mixpad_flutter_engine.so; \
+		cp "$(FLUTTER_BUILD_DIR)/libflutter_elinux_gbm.so" $(UPDATE_BUILD_DIR)/mixpad_flutter_backend.so; \
 	fi
 	@components="$(UPDATE_COMPONENTS)"; \
 	case ",$$components," in *,mixpad_flutter_gui,*) \

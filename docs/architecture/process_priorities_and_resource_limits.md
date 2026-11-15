@@ -39,7 +39,7 @@ stay fast.
 
 `services/S50dropbear` starts SSH and the emergency telnet console at boot step `S50`, right after
 `dhcpcd` and before `S98_lunch_init`, so they do not depend on anything that can fail later. It then
-runs a **5-second keepalive loop** that respawns Dropbear, telnet and the USB `adbd` if any is missing.
+runs a **5-second keepalive loop** that respawns Dropbear, telnet and the USB `adbd` if any is missing. The same loop arms and kicks the hardware watchdog (see "When the system hangs").
 
 - Each tick does one process-table scan. After a respawn the loop re-applies `nice -15` and
   `oom_score_adj -1000` through `proc_limits.sh protect`; otherwise it does that once a minute.
@@ -52,24 +52,50 @@ runs a **5-second keepalive loop** that respawns Dropbear, telnet and the USB `a
 
 ## When the system hangs
 
-What recovers the device when the kernel or the whole system stops, and what does not:
+What recovers the device when something stops, and how:
 
-| Failure | Recovers by itself? |
+| Failure | What recovers it |
 | :--- | :--- |
-| The UI, `mixpad_webd` or another daemon dies or hangs | Yes: the watchdog in `user_services.sh` restarts it; three quick failures send the device to Recovery Mode |
-| SSH or telnet dies | Yes: the keepalive loop above respawns it within 5 seconds |
-| **Kernel panic or oops** | **Yes, since 2026-11-15:** `S98_lunch_init` sets `kernel.panic=10` and `kernel.panic_on_oops=1`, so the device reboots 10 seconds later. Before that the kernel stopped for good |
-| **A hang without a panic** (memory thrash, a stuck driver, a frozen scheduler) | **No.** The hardware watchdog `/dev/orb-watchdog` is disarmed on purpose (`S98_lunch_init` writes `stop`), the kernel's hang detectors are off (`hung_task_timeout_secs` is 0), and the 30-second button hold is a userland script (`btn_listener.sh`), which cannot run in a hung system. Only a power cycle recovers it |
+| The UI, `mixpad_webd` or another daemon dies or hangs | The watchdog in `user_services.sh` restarts it; three quick failures send the device to Recovery Mode |
+| SSH or telnet dies | The keepalive loop above respawns it within 5 seconds |
+| The UI uses too much memory | The kernel's OOM killer kills it first (it runs at `oom_score_adj` 200, see below) and the watchdog restarts it |
+| A kernel panic or oops | `kernel.panic=10` and `kernel.panic_on_oops=1` (set first thing in `S98_lunch_init`): the device reboots 10 seconds later |
+| A hang without a panic, or the loop below dying | The **hardware watchdog**: the SoC resets about 30 seconds after the last kick |
 
-**What happened on 2026-11-15.** A test that grew the UI's memory by 80 MB per second made the kernel panic
-(`/sys/fs/pstore` held a `Panic#1` record from that minute; its compressed text could not be decoded, so the exact
-message is unknown). The screen kept its last frame, the network and Bluetooth were gone, the button hold did nothing,
-and the device stayed that way until the power was cut. The pstore records survive a reboot and are the place to
-look after such an event; there is no kernel memory cgroup on this kernel (`/proc/cgroups` lists only `cpuset`, `cpu`,
-`cpuacct`, `devices` and `freezer`), so memory cannot be capped by the kernel.
+**The hardware watchdog.** `/dev/orb-watchdog` has a 30-second window: writing `start` arms it, `kick` feeds it and
+`stop` disarms it (these are the words Orvibo's own `monitor` used). The keepalive loop in `S50dropbear` arms it on its
+first tick and kicks it on every tick, 5 seconds apart. That loop is the owner on purpose: it starts at `S50`, before
+anything that can fail later; it runs at nice -15 with OOM immunity, so it keeps running when the UI and the rest are
+starving; and if it cannot run at all, which is exactly a hung system, the reset follows. Feeding the watchdog from the UI
+or from `mixpad_webd` would only detect those programs hanging, and `user_services.sh` already does that. Do not add
+conditions that stop the kicks for a reason other than "the system is not running"; that is how a reboot loop starts.
+`S98_lunch_init` used to write `stop` to the device at every boot; it no longer does.
 
-The stock firmware's watchdog is armed by writing `start` to `/dev/orb-watchdog` (a 30-second window), fed by writing
-`kick`, and disarmed by writing `stop`; Orvibo's `monitor` did the feeding.
+- **Way out of a reboot loop or for maintenance:** while the file `/oem/watchdog.off` exists, the loop does not arm the
+  watchdog (and disarms it if it was armed). Create it from SSH (`mount -o remount,rw /oem`, `touch`, `sync`) within the
+  first 30 seconds after a boot, or at any time while the device is up.
+- `S50dropbear stop` disarms it; `start` and `restart` arm it again on the next tick.
+- Tested on 2026-11-15: with the loop killed (`kill -9`), the device stopped answering after about 39 seconds and
+  was answering again after about 58, with no kernel dump (it is a hardware reset). A panic triggered with
+  `echo c > /proc/sysrq-trigger` (sysrq has to be enabled first) rebooted the device 18 seconds later. Both came
+  back to a normal UI, one watchdog and all services.
+
+**The UI is killable.** `oom_score_adj` is inherited. A UI started from an SSH session (a dev deploy, a restart by hand)
+inherits Dropbear's -1000 and is immune to the OOM killer until `proc_limits.sh protect` sets it to 200, up to a minute
+later. So every place that launches the UI (`user_services.sh`, `wifi_failover.sh`, `deploy/dev-push.sh`) now writes 200
+to `/proc/self/oom_score_adj` before it executes the runner. With that, a UI whose memory balloons is killed first and
+restarted: a test that grew it by 80 MB per second was killed at about 400 MB within 6 seconds, restarted at the normal
+72 MB, and no other process was touched.
+
+**What happened on 2026-11-15.** A memory test, with the UI started by hand from an SSH session, ran the UI at
+-1000. The OOM killer could not kill it, so it killed everything else it could find (the daemons, `wpa_supplicant`,
+`ntpd`, `dhcpcd`) until nothing was killable, and the kernel panicked. With no automatic reboot after a panic, the
+screen kept its last frame, the network and Bluetooth were gone, and the 30-second button hold (a userland script)
+did nothing; only cutting the power recovered it. Repeating the test gave the same panic once more, which this time
+rebooted by itself, and the kernel's record of it (the pstore files in `/sys/fs/pstore`, which survive a reboot and are
+plain text) showed every kill. Memory cannot be capped by the kernel on this device: the kernel has no memory cgroup
+(`/proc/cgroups` lists only `cpuset`, `cpu`, `cpuacct`, `devices` and `freezer`). A cap on the Dart heap
+(`old-gen-heap-size`, backend patch 0004) did not limit the test and is not used.
 
 ## CPU cores and governor
 

@@ -9,10 +9,8 @@ start_system() {
     sysctl -w kernel.panic=10 >/dev/null 2>&1
     sysctl -w kernel.panic_on_oops=1 >/dev/null 2>&1
 
-    # 1. Disable Orvibo hardware watchdog so it never resets the SoC
-    if [ -e /dev/orb-watchdog ]; then
-        echo "stop" > /dev/orb-watchdog 2>/dev/null
-    fi
+    # 1. The hardware watchdog (/dev/orb-watchdog) is no longer disabled here: S50dropbear's keepalive loop arms
+    #    it and kicks it (stock Orvibo software did that and is gone). Writing "stop" here would disarm it.
 
     # 2. Ensure DRM LCD panel connector is enabled
     if [ -f /sys/class/drm/card0-DSI-1/status ]; then

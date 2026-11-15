@@ -11,8 +11,8 @@ Use it through the scripts in [`scripts/`](../scripts/): everything except `simu
 containers from [`compose.yaml`](compose.yaml) and call [`run.sh`](run.sh), which does the work
 inside. Do not run `run.sh` on the host.
 
-The images are rebuilt automatically when `Dockerfile` / `Dockerfile.simulator` change (or when you
-run `scripts/init.sh`). `BUILD_IN_DOCKER=0` makes `deploy/dev-push.sh` and `deploy/update-device.sh`
+The images are refreshed automatically when `Dockerfile`, `entrypoint.sh` or `Dockerfile.simulator`
+change (or when you run `scripts/init.sh`): see [Published images](#published-images). `BUILD_IN_DOCKER=0` makes `deploy/dev-push.sh` and `deploy/update-device.sh`
 use the host toolchain; `make -C src ...` on the host works as before.
 
 ## What is in the image
@@ -26,7 +26,9 @@ runner `GLIBCXX_3.4.26` (device: 2.29 / 3.4.28).
 
 Build image tools: Go (the version `go.mod` asks for), `aarch64-linux-gnu-gcc/g++`, clang + cmake + ninja for
 flutter-elinux, and the dev headers the C programs use (libdrm, glib, alsa, ffmpeg, zlib).
-The image is tagged with a hash of `Dockerfile` and rebuilt when it changes.
+The image carries a hash of its sources (`image-hash.sh`) as a label and is replaced when it changes.
+It is not built for a particular user: the container runs as your uid (`compose.yaml`) and
+`entrypoint.sh` gives that uid a passwd entry, so one image serves every host.
 
 How it plugs into the repo:
 
@@ -37,6 +39,25 @@ How it plugs into the repo:
   dev packages' headers *after* the cross libc headers (`HOST_INC_FLAG=-idirafter`).
 - The same `build.sh` runs inside the container, so `make flutter` there does the Flutter build
   directly instead of starting another container.
+
+## Published images
+
+[`.github/workflows/build-images.yml`](../.github/workflows/build-images.yml) builds both images on
+GitHub and publishes them to `ghcr.io/bennydiamond/mixpad-build` and `.../mixpad-simulator` (linux/amd64
+only). Pull requests only build. Tags on each published image:
+
+| Tag | Meaning |
+| :--- | :--- |
+| `dockerfile-<hash>` | The hash of the image's sources, from `docker/image-hash.sh`. The one `scripts/init.sh` pulls, so a checkout always gets the image matching its own files. |
+| `latest` | The newest image from `main` or from a version tag. |
+| `1.2.3`, `1.2` | Only for a git tag such as `v1.2.3`: `git tag v1.2.3 && git push origin v1.2.3`. |
+
+`scripts/init.sh` (and every script that needs an image) pulls `dockerfile-<hash>` when the host is
+x86_64 and the image is published, and otherwise builds the image from this directory. That covers
+other architectures, no network, and a Dockerfile change that has not been published yet.
+`init.sh --no-pull` always builds locally; `MIXPAD_REGISTRY=ghcr.io/you` points the pull at a fork's
+images. The first publication creates the packages as private: make them public in the repository's
+Packages settings, or nobody else can pull them.
 
 ## Simulator
 
@@ -55,6 +76,11 @@ Off the device the UI finds no `mixpad_uid`, dimmer CLI or `/userdata`. It retri
 `switch`, `dimmer` or `name Kitchen` in the terminal to change what the UI shows.
 
 ## Known limits
+
+- The image is built and published for x86_64. Its Go toolchain and include paths follow the
+  architecture it is built on, so `init.sh --no-pull` on an arm64 host builds an arm64 image, but
+  that has not been tried: the aarch64 cross compiler package and the Flutter 3.0.4 host tools may
+  not exist for arm64 Linux.
 
 - `drivers/mixpad_dimmer_cli` (`mixpad_dimmer_cli`, `dimmer_demo`) links with the toolchain's own
   libc (2.31) instead of the device's. They are bench tools and are not part of any package.

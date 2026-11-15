@@ -5,9 +5,14 @@
 # Needs only Docker with the Compose plugin, on a Unix-like system. Safe to run again.
 #
 #   scripts/init.sh                      set up (or check) everything
-#   scripts/init.sh --rebuild            rebuild the images from scratch first (no cache)
+#   scripts/init.sh --rebuild            build the images from scratch locally (no cache, no pulling)
+#   scripts/init.sh --no-pull            build the images locally instead of pulling published ones
 #   scripts/init.sh --sysroot-from [HOST]  maintainers: copy a device's libraries (see below) from
 #                                        HOST (root@IP) or from scripts/local.env
+#
+# The images are published to ghcr.io (see .github/workflows/build-images.yml). On an x86_64 host
+# init.sh pulls the one built from your checkout's docker/ files; when the registry cannot be
+# reached, the image is not published, or the host is another architecture, it builds locally.
 #
 # The libraries the programs link against (the device's own) are in the repository, in sysroot/, so
 # a clean checkout needs no device to build. --sysroot-from is for maintainers: it reads a device's
@@ -22,10 +27,11 @@ while [ $# -gt 0 ]; do
 	if [ "$1" = --device ] || [ "$1" = --identity ]; then device_option "$@"; shift "$DEVICE_OPT_SHIFT"; continue; fi
 	case "$1" in
 		--rebuild) rebuild=1 ;;
+		--no-pull) export MIXPAD_PULL=0 ;;
 		--sysroot-from)
 			fetch_sysroot=1
 			if [ $# -ge 2 ] && [[ "$2" != -* ]]; then MIXPAD_DEVICE="$2"; shift; fi ;;
-		-h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $1 (see --help)" ;;
 	esac
 	shift

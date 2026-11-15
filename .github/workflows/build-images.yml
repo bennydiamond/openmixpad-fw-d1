@@ -1,0 +1,91 @@
+# Builds the two Docker images the project's scripts use (docker/Dockerfile: the build image;
+# docker/Dockerfile.simulator: the UI simulator) and publishes them to GitHub Container Registry.
+#
+# Pull requests only build, to prove the Dockerfiles still work. Pushes to main and version tags
+# also publish. Tags on each published image:
+#
+#   dockerfile-<hash>   content hash of the image's sources (docker/image-hash.sh). This is the tag
+#                       scripts/init.sh pulls: a checkout always finds the image matching its files.
+#   latest              the newest image from main or from a version tag
+#   1.2.3, 1.2          only when you push a git tag such as v1.2.3
+#
+# Release an image version:  git tag v1.2.3 && git push origin v1.2.3
+name: Build images
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - docker/Dockerfile
+      - docker/Dockerfile.simulator
+      - docker/entrypoint.sh
+      - docker/image-hash.sh
+      - .github/workflows/build-images.yml
+  pull_request:
+    paths:
+      - docker/Dockerfile
+      - docker/Dockerfile.simulator
+      - docker/entrypoint.sh
+      - docker/image-hash.sh
+      - .github/workflows/build-images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: build, dockerfile: docker/Dockerfile }
+          - { name: simulator, dockerfile: docker/Dockerfile.simulator }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the image name and content hash
+        id: meta
+        run: |
+          owner="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          echo "image=ghcr.io/${owner}/mixpad-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "hash=$(docker/image-hash.sh ${{ matrix.name }})" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags and labels
+        id: tags
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.meta.outputs.image }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=dockerfile-${{ steps.meta.outputs.hash }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref_type == 'tag' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build, and publish unless this is a pull request
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          file: ${{ matrix.dockerfile }}
+          # The device toolchain and the Flutter SDK are x86_64 only.
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: ${{ steps.tags.outputs.labels }}
+          build-args: DOCKERFILE_HASH=${{ steps.meta.outputs.hash }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max

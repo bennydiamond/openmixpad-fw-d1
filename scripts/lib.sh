@@ -77,28 +77,51 @@ export_compose_env() {
 	export MIXPAD_PUB_CACHE="${PUB_CACHE:-$HOME/.pub-cache}"
 	export MIXPAD_GOMODCACHE="${GOMODCACHE:-$HOME/go/pkg/mod}"
 	mkdir -p "$MIXPAD_PUB_CACHE" "$MIXPAD_GOMODCACHE"
-	# The image depends on its Dockerfile and on the user it is built for.
+	# The images depend on their sources only (the container takes the host's uid at run time).
 	export MIXPAD_IMAGE_HASH MIXPAD_SIMULATOR_HASH
-	MIXPAD_IMAGE_HASH="$( { cat "$MIXPAD_ROOT/docker/Dockerfile"; echo "$MIXPAD_UID:$MIXPAD_GID"; } | sha256_of | cut -c1-16)"
-	MIXPAD_SIMULATOR_HASH="$(sha256_of < "$MIXPAD_ROOT/docker/Dockerfile.simulator" | cut -c1-16)"
+	MIXPAD_IMAGE_HASH="$("$MIXPAD_ROOT/docker/image-hash.sh" build)"
+	MIXPAD_SIMULATOR_HASH="$("$MIXPAD_ROOT/docker/image-hash.sh" simulator)"
 }
 
 dc() { docker compose -f "$COMPOSE_FILE" "$@"; }
 
-# Builds a service's image when it is missing or no longer matches its Dockerfile.
+# Where the published images live. Forks can point MIXPAD_REGISTRY at their own; MIXPAD_PULL=0
+# (init.sh --no-pull) never pulls.
+MIXPAD_REGISTRY="${MIXPAD_REGISTRY:-ghcr.io/bennydiamond}"
+
+# image_label <image>: the source hash an image was built from, or nothing.
+image_label() {
+	docker image inspect --format '{{index .Config.Labels "mixpad.dockerfile"}}' "$1" 2>/dev/null || true
+}
+
+# pull_image <service> <image> <hash>: fetches the published image built from exactly these sources
+# and tags it as the local one. Fails (quietly) when pulling is off, the host is not x86_64 (that is
+# all the registry has), the registry cannot be reached, or the image is not published.
+pull_image() {
+	local service="$1" image="$2" want="$3" ref
+	[ "${MIXPAD_PULL:-1}" != 0 ] || return 1
+	[ "$(docker info --format '{{.Architecture}}' 2>/dev/null)" = x86_64 ] || return 1
+	ref="$MIXPAD_REGISTRY/mixpad-$service:dockerfile-$want"
+	docker pull --quiet --platform linux/amd64 "$ref" >/dev/null 2>&1 || return 1
+	[ "$(image_label "$ref")" = "$want" ] || return 1
+	docker tag "$ref" "$image"
+}
+
+# Makes a service's image current: pulls the published one when there is one for these sources,
+# otherwise builds it from docker/. Does nothing when the local image already matches.
 # ensure_image [build|simulator]
 ensure_image() {
-	local service="${1:-build}" image want have
+	local service="${1:-build}" image want
 	case "$service" in
 		build) image=mixpad-build:local; want="$MIXPAD_IMAGE_HASH" ;;
 		simulator) image=mixpad-simulator:local; want="$MIXPAD_SIMULATOR_HASH" ;;
 		*) die "unknown service: $service" ;;
 	esac
-	have="$(docker image inspect --format '{{index .Config.Labels "mixpad.dockerfile"}}' "$image" 2>/dev/null || true)"
-	if [ "$have" != "$want" ]; then
-		info "Building the $service image ($image)"
-		dc build "$service" >&2
-	fi
+	[ "$(image_label "$image")" != "$want" ] || return 0
+	info "Fetching the $service image from $MIXPAD_REGISTRY"
+	if pull_image "$service" "$image" "$want"; then return 0; fi
+	info "No published $service image for this host and these sources; building it ($image)"
+	dc build "$service" >&2
 }
 
 # Prepares the host side and the image; every script calls this first.

@@ -24,18 +24,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Go: the version go.mod asks for. GOPROXY stays off in the Makefile, so modules come from the
 # host's module cache.
-ARG GO_VERSION=1.27.3
-RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | tar -C /usr/local -xz
+ARG GO_VERSION=1.27.4
+# The toolchain matches the architecture the image is built for (dpkg names it amd64 or arm64, as Go does).
+RUN arch="$(dpkg --print-architecture)" \
+    && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" | tar -C /usr/local -xz
 ENV PATH=/usr/local/go/bin:$PATH
 
-# The container runs as the host user (same uid/gid, so files written in the repo belong to them).
-# OpenSSH and git need that uid to exist in /etc/passwd. HOME is /home/dev; a named volume mounted
-# there keeps the Go build cache and ssh known_hosts between runs.
-ARG USER_UID=1000
-ARG USER_GID=1000
-RUN (getent group "${USER_GID}" >/dev/null || groupadd -g "${USER_GID}" dev) \
-    && (getent passwd "${USER_UID}" >/dev/null || useradd -u "${USER_UID}" -g "${USER_GID}" -d /home/dev -s /bin/bash dev) \
-    && mkdir -p /home/dev/.ssh && chown -R "${USER_UID}:${USER_GID}" /home/dev && chmod 700 /home/dev/.ssh
+# The container runs as the host user (compose.yaml sets `user:`), whatever its uid is, so files
+# written in the repo belong to them and one published image serves every host. OpenSSH and git
+# need that uid to have a passwd entry: entrypoint.sh adds it at start-up, which is why /etc/passwd
+# is writable here. HOME is /home/dev, writable by anyone; a named volume mounted there keeps the Go
+# build cache and ssh known_hosts between runs.
+RUN mkdir -p /home/dev && chmod 777 /home/dev && chmod 666 /etc/passwd
+COPY entrypoint.sh /usr/local/bin/mixpad-entrypoint
+ENTRYPOINT ["/usr/local/bin/mixpad-entrypoint"]
 # The device is on the local network and its host key is not known beforehand: trust it on first
 # use (a changed key is still refused).
 RUN printf 'Host *\n    StrictHostKeyChecking accept-new\n    UserKnownHostsFile /home/dev/.ssh/known_hosts\n' \

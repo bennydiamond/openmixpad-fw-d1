@@ -38,8 +38,10 @@ toolchain_env() {
 	# Architecture-independent headers of the dev packages (libdrm, glib, alsa, ffmpeg) are taken
 	# from the container's /usr/include, after the cross libc headers.
 	export HOST_INC_FLAG=-idirafter
-	export GLIB_ARCH_INC=/usr/lib/x86_64-linux-gnu/glib-2.0/include
-	export HOST_INC_ARCH=/usr/include/x86_64-linux-gnu
+	# The image's own (host) architecture: x86_64-linux-gnu or aarch64-linux-gnu.
+	local multiarch; multiarch="$(uname -m)-linux-gnu"
+	export GLIB_ARCH_INC=/usr/lib/$multiarch/glib-2.0/include
+	export HOST_INC_ARCH=/usr/include/$multiarch
 	export MIXPAD_LIBC_NONSHARED="$LIBC_NONSHARED"
 	flutter_sysroot
 }

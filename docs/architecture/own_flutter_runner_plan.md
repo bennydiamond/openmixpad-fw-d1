@@ -95,6 +95,8 @@ turns up.
   Also found: Orvibo's runner prints `set low memory threshold:180` and `set dart old gen heap size:70`,
   so its embedder sets a Dart heap limit and a low-memory threshold; ours sets neither (to be compared in
   3.4).
+  (Superseded: items 2 and 3 are now patches in the backend source, see
+  [`own_flutter_backend_plan.md`](own_flutter_backend_plan.md) C2 and C3, and the runner carries no shims.)
   Result: the new runner starts, uses 76 MB resident and 15 threads, the same as the stock one, and
   connects to `mixpad_uid`. Display and touch are being checked by eye.
 - [x] 3.3 Check (owner confirmed by eye, 2026-11-15: "works just fine"): image correct and upright, touch works (taps, vertical drag), brightness/dimmer commands

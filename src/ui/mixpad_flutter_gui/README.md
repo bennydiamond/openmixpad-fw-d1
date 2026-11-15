@@ -26,10 +26,8 @@ how and why they were replaced, with measurements, is in
 What the runner is built from: the runner source in this tree; the GBM display backend `libflutter_elinux_gbm.so`,
 built from Sony's `github.com/sony/flutter-embedded-linux` at a pinned commit with our patches
 ([`elinux/backend/`](elinux/backend/), `docker/run.sh backend`); and one prebuilt library from the flutter-elinux SDK,
-Google's `libflutter_engine.so`. The runner also supplies `drmIsMaster()` and an `eglGetDisplay()` that asks
-for the GBM platform, which the backend as upstream wrote it and the device's old libdrm and Mali EGL need; they
-go when the backend itself is patched ([plan](../../../docs/architecture/own_flutter_backend_plan.md), C2 and C3). Nothing is loaded from `/rom/usr/share/libflutter` any more: `libinput` and `libudev` are the system's own. There is no shader-cache path: the backend
-cannot take one, and the first-drag numbers in the plan showed no cost.
+Google's `libflutter_engine.so`. The runner source is the unmodified flutter-elinux template; what this device needs beyond upstream is in the backend patches. Nothing is loaded from `/rom/usr/share/libflutter` any more: `libinput` and `libudev` are the system's own. There is no shader-cache path: the backend
+does not pass one to the engine, and the first-drag numbers in the plan showed no cost (backend plan, C4).
 
 The UI renders straight to DRM/KMS through GBM + Mali EGL (`/dev/dri/card0`); there is no compositor. It needs exclusive use of the display, so `mixpad_drm_view` must not be holding it.
 

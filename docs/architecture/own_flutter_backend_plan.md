@@ -99,8 +99,17 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
   drag after the change: 59.1 fps, 500 touch reports, 75 MB resident. Building again from scratch gives a byte-identical
   library. `libsystemd` and the four libraries it needed are out of `sysroot/`, and `libsystemd-dev` out of the image.
   Only `libinput` and `libwacom` still come from `/rom/usr/share/libflutter` (see D2).
-- [ ] C2 GBM display requested through `eglGetPlatformDisplayEXT`; remove the `eglGetDisplay` override from the runner.
-- [ ] C3 `drmIsMaster()` replaced; remove it from the runner.
+- [x] C2 `0002-gbm-display-through-eglgetplatformdisplayext.patch`: `EnvironmentEgl::GetDisplay()` asks for the GBM
+  platform display through `eglGetPlatformDisplayEXT` on the GBM backend and falls back to `eglGetDisplay`. The
+  `eglGetDisplay` override is gone from the runner.
+- [x] C3 `0003-drm-master-check-without-drmismaster.patch`: the master test uses `drmAuthMagic()`, the same test libdrm
+  uses inside `drmIsMaster()`, which the device's libdrm lacks. `drmIsMaster` is gone from the runner, and
+  `runner/main.cc` is the unmodified flutter-elinux template again. The backend no longer imports `drmIsMaster`.
+  Verified on the device. Intermittent frame stalls showed up during the synthetic drags (310 to 450 ms in some
+  runs), so the state before C2 and C3 (runner shims, patch 1 only) and the state after were built, deployed and
+  measured six drags each, back to back: before, 59.7 / 58.1 / 59.7 / 53.5 / 56.9 / 59.5 fps with stalls of 83, 449 and
+  199 ms in three runs; after, 59.7 / 59.9 / 59.7 / 57.5 / 55.5 / 57.9 fps with stalls of 83 and 100 ms in two. The
+  stalls are in both, so they come from something else on the device (not yet investigated), not from these patches.
 - [ ] C4 Persistent cache path: engine argument plus a `-c` runner option. Only worth keeping if measurements show a
   benefit (the runner plan found none); otherwise record why it was not done.
 - [ ] C5 Logger on, at a quiet level, so a failure to start explains itself.
@@ -130,6 +139,7 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
 
 ## Progress log
 
+- 2026-11-15: C2 and C3 done: the runner is the stock template again; the two device workarounds are patches in the backend.
 - 2026-11-15: D2 done: the UI runs with no library from Orvibo's `/rom/usr/share/libflutter`. Left: C2 and C3 (the two runner shims), then the optional C4 to C6.
 - 2026-11-15: C1 done: the backend no longer uses `libsystemd`; the next dependency to remove is the Orvibo `libinput`/`libwacom` (D2), then the two runner shims (C2, C3).
 - 2026-11-15: Phase B done and D1: the unmodified backend builds from source in the container and runs on the device (59.5 fps); `build/flutter_gui` now holds our build. The whole Flutter stack except Google's engine is built from source.

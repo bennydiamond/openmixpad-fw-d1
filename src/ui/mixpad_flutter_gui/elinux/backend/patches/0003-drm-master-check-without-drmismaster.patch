@@ -1,0 +1,37 @@
+diff --git a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
+index 3effb66..c0afee8 100644
+--- a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
++++ b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.h"
+ 
++#include <xf86drm.h>
++
++#include <cerrno>
++
+ #include "flutter/shell/platform/linux_embedded/logger.h"
+ #include "flutter/shell/platform/linux_embedded/surface/context_egl.h"
+ #include "flutter/shell/platform/linux_embedded/surface/cursor_data.h"
+@@ -13,6 +17,12 @@ namespace flutter {
+ namespace {
+ constexpr char kCursorNameNone[] = "none";
+ 
++// drmIsMaster() is newer than the libdrm of some devices (the MixPad D1's has no such function). This is how
++// libdrm implements it: only the DRM master may authenticate a magic number, so EACCES means "not master".
++bool IsDrmMaster(int fd) {
++  return drmAuthMagic(fd, 0) != -EACCES;
++}
++
+ // Buffer size for cursor image. The size must be at least 64x64 due to the
+ // restrictions of drmModeSetCursor API.
+ constexpr uint32_t kCursorBufferWidth = 64;
+@@ -26,7 +36,7 @@ NativeWindowDrmGbm::NativeWindowDrmGbm(const char* device_filename,
+     return;
+   }
+ 
+-  if (!drmIsMaster(drm_device_)) {
++  if (!IsDrmMaster(drm_device_)) {
+     ELINUX_LOG(ERROR)
+         << "Couldn't become the DRM master. Please confirm if another display "
+            "backend such as X11 and Wayland is not running.";

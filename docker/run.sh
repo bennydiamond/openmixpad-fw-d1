@@ -101,15 +101,27 @@ in_full() {
 }
 
 # The display backend (libflutter_elinux_gbm.so) built from source: Sony's flutter-embedded-linux at the revision
-# pinned above, for the device. Unmodified for now; see docs/architecture/own_flutter_backend_plan.md.
-# The device's libraries (sysroot/) are only linked against; the headers come from the image.
+# pinned above, plus our patches (src/ui/mixpad_flutter_gui/elinux/backend/patches, see its README.md), for the
+# device. The pinned revision is exported from the clone in tools/ into build/backend-src, so the clone itself
+# is never modified. The device's libraries (sysroot/) are only linked against; the headers come from the image.
 in_backend() {
-	local src="$ROOT/tools/flutter-embedded-linux" out="$ROOT/build/backend"
-	[ -d "$src/.git" ] || die "$src is missing: run scripts/init.sh"
+	local upstream="$ROOT/tools/flutter-embedded-linux" src="$ROOT/build/backend-src" out="$ROOT/build/backend"
+	[ -d "$upstream/.git" ] || die "$upstream is missing: run scripts/init.sh"
+	rm -rf "$src" "$out"
+	mkdir -p "$src"
+	git -C "$upstream" archive "$FLUTTER_EMBEDDED_LINUX_COMMIT" | tar -x -C "$src"
+	# The export is its own git repository, so that `git apply` works on it and not on the enclosing checkout.
+	git -C "$src" init -q
+	local patch
+	for patch in "$APP_DIR"/elinux/backend/patches/*.patch; do
+		[ -e "$patch" ] || continue
+		echo "patch: ${patch#"$ROOT"/}"
+		git -C "$src" apply --whitespace=nowarn "$patch" || die "patch does not apply: $patch"
+	done
 	local sysroot="$ROOT/sysroot" cxx=/usr/aarch64-linux-gnu/include/c++/9
 	local inc="-isystem $cxx -isystem $cxx/aarch64-linux-gnu -isystem $cxx/backward -isystem /usr/aarch64-linux-gnu/include -idirafter /usr/include -idirafter /usr/include/libdrm"
-	local libs="-L$sysroot/lib -L$sysroot/rom/usr/lib -L$sysroot/rom/usr/share/libflutter"
-	local link="$libs -Wl,--allow-shlib-undefined -Wl,-rpath-link=$sysroot/lib -Wl,-rpath-link=$sysroot/rom/usr/lib -Wl,-rpath-link=$sysroot/rom/usr/share/libflutter"
+	local libs="-L$sysroot/lib -L$sysroot/rom/usr/lib"
+	local link="$libs -Wl,--allow-shlib-undefined -Wl,-rpath-link=$sysroot/lib -Wl,-rpath-link=$sysroot/rom/usr/lib"
 	# The CMake files link against the engine at a fixed place in the source tree: the SDK's release engine.
 	mkdir -p "$out" "$src/build"
 	ln -sf "$ROOT/tools/flutter-elinux/flutter/bin/cache/artifacts/engine/elinux-arm64-release/libflutter_engine.so" \

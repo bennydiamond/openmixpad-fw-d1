@@ -72,9 +72,9 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
   is rebuilt when this is pushed.
 - [x] B2 `sysroot/` now also holds `libinput`, `libevdev`, `libmtdev`, `libudev`, `libGLESv2` and, from the device's
   `/rom/usr/share/libflutter/`, `libsystemd` with `libgcrypt`, `libgpg-error`, `liblz4` and `liblzma` (43 libraries,
-  28 MB), via `sysroot/refresh.py` (new roots, the extra directory, and `.so` development symlinks the device lacks for
+  28 MB; 38 and 27 MB after C1), via `sysroot/refresh.py` (new roots, the extra directory, and `.so` development symlinks the device lacks for
   `libsystemd` and `libudev`); `sysroot/README.md` has the rows (licences are upstream's, not verified in the
-  binaries). The `libsystemd` group goes again at step C1.
+  binaries). (The `libsystemd` group was removed again at C1.)
   **Finding:** the system `libinput.so.10.13.0` (`/rom/usr/lib`) is a different build from the one in
   `/rom/usr/share/libflutter` and does **not** need `libwacom`; the latter does. That makes dropping the Orvibo
   directory from the library path (D2) plausible.
@@ -90,7 +90,15 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
 
 ## Phase C: our changes (one patch each, each tested on the device)
 
-- [ ] C1 `sd_event` replaced by `epoll`; the backend no longer needs `libsystemd`.
+- [x] C1 `sd_event` replaced by `epoll` (`elinux/backend/patches/0001-epoll-instead-of-sd-event.patch`: a 90-line
+  `epoll_event_loop.h` and edits to `elinux_window_drm.h`, plus the two CMake lines). The patch also fixes an
+  uninitialised `sd_event*` the window's constructor left behind on early failure. `docker/run.sh backend` now exports
+  the pinned commit to `build/backend-src` (its own git repository, so `git apply` cannot touch the enclosing checkout),
+  applies the patches and builds. Result: the backend's `NEEDED` list loses `libsystemd`, no `sd_` symbols remain,
+  and on the device `libsystemd`, `libgcrypt`, `libgpg-error`, `liblz4` and `liblzma` are no longer mapped. Synthetic
+  drag after the change: 59.1 fps, 500 touch reports, 75 MB resident. Building again from scratch gives a byte-identical
+  library. `libsystemd` and the four libraries it needed are out of `sysroot/`, and `libsystemd-dev` out of the image.
+  Only `libinput` and `libwacom` still come from `/rom/usr/share/libflutter` (see D2).
 - [ ] C2 GBM display requested through `eglGetPlatformDisplayEXT`; remove the `eglGetDisplay` override from the runner.
 - [ ] C3 `drmIsMaster()` replaced; remove it from the runner.
 - [ ] C4 Persistent cache path: engine argument plus a `-c` runner option. Only worth keeping if measurements show a
@@ -117,6 +125,7 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
 
 ## Progress log
 
+- 2026-11-15: C1 done: the backend no longer uses `libsystemd`; the next dependency to remove is the Orvibo `libinput`/`libwacom` (D2), then the two runner shims (C2, C3).
 - 2026-11-15: Phase B done and D1: the unmodified backend builds from source in the container and runs on the device (59.5 fps); `build/flutter_gui` now holds our build. The whole Flutter stack except Google's engine is built from source.
 - 2026-11-15: Phase A done: the tags are the same code; upstream improvements start after the 3.0.4 engine generation.
 - 2026-11-15: plan written. Upstream cloned to `tools/flutter-embedded-linux` for study; its tags map to engine

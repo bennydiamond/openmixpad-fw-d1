@@ -23,11 +23,12 @@ What the stock pieces were and did is in
 how and why they were replaced, with measurements, is in
 [`docs/architecture/own_flutter_runner_plan.md`](../../../docs/architecture/own_flutter_runner_plan.md).
 
-What the runner is built from: the runner source in this tree, plus two prebuilt libraries from the
-flutter-elinux SDK (`libflutter_engine.so` and the GBM backend `libflutter_elinux_gbm.so`, sources at
-`github.com/sony/flutter-embedded-linux`). The runner also supplies `drmIsMaster()` and an `eglGetDisplay()` that asks
-for the GBM platform, which that prebuilt backend and the device's old libdrm and Mali EGL need. `libsystemd` and its
-dependencies come from the device's own `/rom/usr/share/libflutter`. There is no shader-cache path: the backend
+What the runner is built from: the runner source in this tree; the GBM display backend `libflutter_elinux_gbm.so`,
+built from Sony's `github.com/sony/flutter-embedded-linux` at a pinned commit with our patches
+([`elinux/backend/`](elinux/backend/), `docker/run.sh backend`); and one prebuilt library from the flutter-elinux SDK,
+Google's `libflutter_engine.so`. The runner also supplies `drmIsMaster()` and an `eglGetDisplay()` that asks
+for the GBM platform, which that prebuilt backend and the device's old libdrm and Mali EGL need. `libinput` and `libwacom` are
+still taken from the device's `/rom/usr/share/libflutter`. There is no shader-cache path: the backend
 cannot take one, and the first-drag numbers in the plan showed no cost.
 
 The UI renders straight to DRM/KMS through GBM + Mali EGL (`/dev/dri/card0`); there is no compositor. It needs exclusive use of the display, so `mixpad_drm_view` must not be holding it.

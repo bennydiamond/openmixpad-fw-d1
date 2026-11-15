@@ -1,0 +1,265 @@
+diff --git a/cmake/build.cmake b/cmake/build.cmake
+index a14bdc0..1f88eb9 100644
+--- a/cmake/build.cmake
++++ b/cmake/build.cmake
+@@ -201,7 +201,6 @@ target_include_directories(${TARGET}
+     ${GBM_INCLUDE_DIRS}
+     ${LIBINPUT_INCLUDE_DIRS}
+     ${LIBUDEV_INCLUDE_DIRS}
+-    ${LIBSYSTEMD_INCLUDE_DIRS}
+     ${X11_INCLUDE_DIRS}
+     ${LIBWESTON_INCLUDE_DIRS}
+     ## User libraries
+@@ -219,7 +218,6 @@ target_link_libraries(${TARGET}
+     ${GBM_LIBRARIES}
+     ${LIBINPUT_LIBRARIES}
+     ${LIBUDEV_LIBRARIES}
+-    ${LIBSYSTEMD_LIBRARIES}
+     ${X11_LIBRARIES}
+     ${LIBWESTON_LIBRARIES}
+     ${FLUTTER_EMBEDDER_LIB}
+diff --git a/cmake/package.cmake b/cmake/package.cmake
+index 390d811..06d6b26 100644
+--- a/cmake/package.cmake
++++ b/cmake/package.cmake
+@@ -14,7 +14,6 @@ if(${BACKEND_TYPE} MATCHES "DRM-(GBM|EGLSTREAM)")
+   pkg_check_modules(DRM REQUIRED libdrm)
+   pkg_check_modules(LIBINPUT REQUIRED libinput)
+   pkg_check_modules(LIBUDEV REQUIRED libudev)
+-  pkg_check_modules(LIBSYSTEMD REQUIRED libsystemd)
+   if(${BACKEND_TYPE} STREQUAL "DRM-GBM")
+     pkg_check_modules(GBM REQUIRED gbm)
+   endif()
+diff --git a/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h b/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h
+index 55e2985..97c76ae 100644
+--- a/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h
++++ b/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h
+@@ -8,7 +8,6 @@
+ #include <fcntl.h>
+ #include <libinput.h>
+ #include <linux/input-event-codes.h>
+-#include <systemd/sd-event.h>
+ #include <unistd.h>
+ 
+ #include <chrono>
+@@ -18,6 +17,7 @@
+ #include "flutter/shell/platform/linux_embedded/logger.h"
+ #include "flutter/shell/platform/linux_embedded/surface/surface_gl.h"
+ #include "flutter/shell/platform/linux_embedded/window/elinux_window.h"
++#include "flutter/shell/platform/linux_embedded/window/epoll_event_loop.h"
+ #include "flutter/shell/platform/linux_embedded/window/native_window_drm.h"
+ #include "flutter/shell/platform/linux_embedded/window_binding_handler.h"
+ 
+@@ -56,33 +56,29 @@ class ELinuxWindowDrm : public ELinuxWindow, public WindowBindingHandler {
+       return;
+     }
+ 
+-    ret = sd_event_new(&libinput_event_loop_);
+-    if (ret < 0) {
++    libinput_event_loop_ = std::make_unique<EpollEventLoop>();
++    if (!libinput_event_loop_->IsValid()) {
+       ELINUX_LOG(ERROR) << "Failed to create libinput event loop.";
++      libinput_event_loop_ = nullptr;
+       return;
+     }
+-    ret =
+-        sd_event_add_io(libinput_event_loop_, NULL, libinput_get_fd(libinput_),
+-                        EPOLLIN | EPOLLRDHUP | EPOLLPRI, OnLibinputEvent, this);
+-    if (ret < 0) {
++    if (!libinput_event_loop_->Add(libinput_get_fd(libinput_),
++                                   EPOLLIN | EPOLLRDHUP | EPOLLPRI,
++                                   OnLibinputEvent, this)) {
+       ELINUX_LOG(ERROR) << "Failed to listen for user input.";
+-      libinput_event_loop_ = sd_event_unref(libinput_event_loop_);
++      libinput_event_loop_ = nullptr;
+       return;
+     }
+   }
+ 
+   ~ELinuxWindowDrm() {
+-    if (udev_drm_event_loop_) {
+-      sd_event_unref(udev_drm_event_loop_);
+-    }
++    udev_drm_event_loop_ = nullptr;
+ 
+     if (udev_monitor_) {
+       udev_monitor_unref(udev_monitor_);
+     }
+ 
+-    if (libinput_event_loop_) {
+-      sd_event_unref(libinput_event_loop_);
+-    }
++    libinput_event_loop_ = nullptr;
+     libinput_unref(libinput_);
+     display_valid_ = false;
+   }
+@@ -98,9 +94,13 @@ class ELinuxWindowDrm : public ELinuxWindow, public WindowBindingHandler {
+ 
+   // |FlutterWindowBindingHandler|
+   bool DispatchEvent() override {
+-    constexpr uint64_t kMaxWaitTime = 0;
+-    sd_event_run(libinput_event_loop_, kMaxWaitTime);
+-    sd_event_run(udev_drm_event_loop_, kMaxWaitTime);
++    constexpr int kMaxWaitTime = 0;
++    if (libinput_event_loop_) {
++      libinput_event_loop_->Run(kMaxWaitTime);
++    }
++    if (udev_drm_event_loop_) {
++      udev_drm_event_loop_->Run(kMaxWaitTime);
++    }
+     return true;
+   }
+ 
+@@ -262,14 +262,16 @@ class ELinuxWindowDrm : public ELinuxWindow, public WindowBindingHandler {
+     drm_device_id_ = std::atoi(sysnum);
+     udev_unref(udev);
+ 
+-    if (sd_event_new(&udev_drm_event_loop_) < 0) {
++    udev_drm_event_loop_ = std::make_unique<EpollEventLoop>();
++    if (!udev_drm_event_loop_->IsValid()) {
+       ELINUX_LOG(ERROR) << "Failed to create udev drm event loop.";
++      udev_drm_event_loop_ = nullptr;
+       return false;
+     }
+ 
+-    if (sd_event_add_io(
+-            udev_drm_event_loop_, NULL, udev_monitor_get_fd(udev_monitor_),
+-            EPOLLIN | EPOLLRDHUP | EPOLLPRI, OnUdevDrmEvent, this) < 0) {
++    if (!udev_drm_event_loop_->Add(udev_monitor_get_fd(udev_monitor_),
++                                   EPOLLIN | EPOLLRDHUP | EPOLLPRI,
++                                   OnUdevDrmEvent, this)) {
+       ELINUX_LOG(ERROR) << "Failed to listen for udev drm event.";
+       return false;
+     }
+@@ -282,10 +284,7 @@ class ELinuxWindowDrm : public ELinuxWindow, public WindowBindingHandler {
+     return true;
+   }
+ 
+-  static int OnUdevDrmEvent(sd_event_source* source,
+-                            int fd,
+-                            uint32_t revents,
+-                            void* data) {
++  static int OnUdevDrmEvent(int fd, uint32_t revents, void* data) {
+     auto self = reinterpret_cast<ELinuxWindowDrm*>(data);
+     auto device = udev_monitor_receive_device(self->udev_monitor_);
+     if (!device) {
+@@ -340,10 +339,7 @@ class ELinuxWindowDrm : public ELinuxWindow, public WindowBindingHandler {
+     return std::strcmp(value, kPropertyOn) == 0;
+   }
+ 
+-  static int OnLibinputEvent(sd_event_source* source,
+-                             int fd,
+-                             uint32_t revents,
+-                             void* data) {
++  static int OnLibinputEvent(int fd, uint32_t revents, void* data) {
+     auto self = reinterpret_cast<ELinuxWindowDrm*>(data);
+     auto ret = libinput_dispatch(self->libinput_);
+     if (ret < 0) {
+@@ -679,13 +675,13 @@ class ELinuxWindowDrm : public ELinuxWindow, public WindowBindingHandler {
+ 
+   bool display_valid_;
+   bool is_pending_cursor_add_event_;
+-  sd_event* libinput_event_loop_;
++  std::unique_ptr<EpollEventLoop> libinput_event_loop_;
+   libinput* libinput_;
+   std::unordered_map<size_t, std::unique_ptr<LibinputDeviceData>>
+       libinput_devices_;
+   int libinput_pointer_devices_ = 0;
+ 
+-  sd_event* udev_drm_event_loop_ = nullptr;
++  std::unique_ptr<EpollEventLoop> udev_drm_event_loop_;
+   udev_monitor* udev_monitor_ = nullptr;
+   int drm_device_id_;
+ };
+diff --git a/src/flutter/shell/platform/linux_embedded/window/epoll_event_loop.h b/src/flutter/shell/platform/linux_embedded/window/epoll_event_loop.h
+new file mode 100644
+index 0000000..56ed544
+--- /dev/null
++++ b/src/flutter/shell/platform/linux_embedded/window/epoll_event_loop.h
+@@ -0,0 +1,86 @@
++// Copyright 2021 Sony Corporation. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef FLUTTER_SHELL_PLATFORM_LINUX_EMBEDDED_WINDOW_EPOLL_EVENT_LOOP_H_
++#define FLUTTER_SHELL_PLATFORM_LINUX_EMBEDDED_WINDOW_EPOLL_EVENT_LOOP_H_
++
++#include <sys/epoll.h>
++#include <unistd.h>
++
++#include <cstdint>
++#include <memory>
++#include <vector>
++
++namespace flutter {
++
++// A minimal file-descriptor event loop on epoll: what the DRM window needs from systemd's sd-event
++// (watch a few descriptors, poll them without blocking, call a handler for each one that is ready),
++// without depending on libsystemd.
++class EpollEventLoop {
++ public:
++  // Called when `fd` is ready. `revents` is the epoll event mask.
++  using Handler = int (*)(int fd, uint32_t revents, void* data);
++
++  EpollEventLoop() : epoll_fd_(epoll_create1(EPOLL_CLOEXEC)) {}
++
++  ~EpollEventLoop() {
++    if (epoll_fd_ >= 0) {
++      close(epoll_fd_);
++    }
++  }
++
++  EpollEventLoop(const EpollEventLoop&) = delete;
++  EpollEventLoop& operator=(const EpollEventLoop&) = delete;
++
++  bool IsValid() const { return epoll_fd_ >= 0; }
++
++  // Watches `fd` for `events` (EPOLLIN, ...). Returns false on failure.
++  bool Add(int fd, uint32_t events, Handler handler, void* data) {
++    if (!IsValid()) {
++      return false;
++    }
++    auto source = std::make_unique<Source>();
++    source->fd = fd;
++    source->handler = handler;
++    source->data = data;
++    epoll_event event = {};
++    event.events = events;
++    event.data.ptr = source.get();
++    if (epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &event) < 0) {
++      return false;
++    }
++    sources_.push_back(std::move(source));
++    return true;
++  }
++
++  // Waits up to `timeout_ms` (0: only look) and calls the handler of every watched descriptor that is
++  // ready. Returns the number of handlers called, or -1 on error.
++  int Run(int timeout_ms) {
++    if (!IsValid()) {
++      return -1;
++    }
++    constexpr int kMaxEvents = 8;
++    epoll_event events[kMaxEvents];
++    int count = epoll_wait(epoll_fd_, events, kMaxEvents, timeout_ms);
++    for (int i = 0; i < count; ++i) {
++      auto* source = static_cast<Source*>(events[i].data.ptr);
++      source->handler(source->fd, events[i].events, source->data);
++    }
++    return count;
++  }
++
++ private:
++  struct Source {
++    int fd;
++    Handler handler;
++    void* data;
++  };
++
++  int epoll_fd_;
++  std::vector<std::unique_ptr<Source>> sources_;
++};
++
++}  // namespace flutter
++
++#endif  // FLUTTER_SHELL_PLATFORM_LINUX_EMBEDDED_WINDOW_EPOLL_EVENT_LOOP_H_

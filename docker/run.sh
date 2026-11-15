@@ -8,6 +8,7 @@
 #                              runner and its libraries in build/flutter_gui/
 #   run.sh full                The same build from a copy; keeps the bundle in build/full
 #   run.sh runner              The same with the GBM backend (the device's), for our own runner
+#   run.sh backend             Builds the GBM display backend (libflutter_elinux_gbm.so) from its source, unmodified
 #   run.sh test [go|dart|shell]  Unit tests (default: all)
 #   run.sh simulator [opts]    Build the UI for x64 and open it through Wayland
 #                                --no-run, --size WxH, --mode dimmer|switch, --no-mock
@@ -30,6 +31,9 @@ die() { echo "run.sh: $*" >&2; exit 1; }
 
 # Pinned: the flutter-elinux revision this project was developed against (it pins Flutter 3.0.4).
 FLUTTER_ELINUX_COMMIT=6482348b083adcab59f9c97f159f7267b8d8232c
+# Pinned: the revision of the display backend's source we build (tag e85ea0e79c, named after the Flutter 3.0.4
+# engine it targets; see docs/architecture/own_flutter_backend_plan.md).
+FLUTTER_EMBEDDED_LINUX_COMMIT=3e81d39749197adad07b6edf883e4b792b02c0b9
 
 # Cross toolchain and host-side headers for the Makefile (read through `?=`).
 toolchain_env() {
@@ -62,7 +66,8 @@ arm64_args() {
 }
 
 # In place: refreshes elinux/flutter/ephemeral/libapp.so and leaves the bundle in the app's build/.
-# It builds the GBM backend (the device's) and stages our runner and its two libraries in build/flutter_gui/,
+# It builds the GBM backend (the device's) and stages our runner and its two libraries in build/flutter_gui/
+# (the engine is the SDK's; the backend library is built from source by in_backend),
 # where the update package and the dev deploy pick them up.
 in_app_so() {
 	toolchain_env; MIXPAD_BACKEND=gbm arm64_args
@@ -71,7 +76,10 @@ in_app_so() {
 	local bundle="$APP_DIR/build/elinux/arm64/release/bundle" out="$ROOT/build/flutter_gui"
 	mkdir -p "$out"
 	cp -f "$bundle/mixpad_flutter_gui" "$out/mixpad_gui"
-	cp -f "$bundle/lib/libflutter_engine.so" "$bundle/lib/libflutter_elinux_gbm.so" "$out/"
+	cp -f "$bundle/lib/libflutter_engine.so" "$out/"
+	# The display backend is built from source (in_backend), not taken from the SDK's prebuilt one.
+	in_backend
+	cp -f "$ROOT/build/backend/libflutter_elinux_gbm.so" "$out/"
 }
 
 # Copies the app (without build outputs) to an in-memory directory, so the device libapp.so in
@@ -90,6 +98,31 @@ in_full() {
 	"$FLUTTER" "${arm64_args[@]}"
 	cp -a build/elinux/arm64/release/bundle "$out/"
 	echo "Bundle: build/full/bundle"
+}
+
+# The display backend (libflutter_elinux_gbm.so) built from source: Sony's flutter-embedded-linux at the revision
+# pinned above, for the device. Unmodified for now; see docs/architecture/own_flutter_backend_plan.md.
+# The device's libraries (sysroot/) are only linked against; the headers come from the image.
+in_backend() {
+	local src="$ROOT/tools/flutter-embedded-linux" out="$ROOT/build/backend"
+	[ -d "$src/.git" ] || die "$src is missing: run scripts/init.sh"
+	local sysroot="$ROOT/sysroot" cxx=/usr/aarch64-linux-gnu/include/c++/9
+	local inc="-isystem $cxx -isystem $cxx/aarch64-linux-gnu -isystem $cxx/backward -isystem /usr/aarch64-linux-gnu/include -idirafter /usr/include -idirafter /usr/include/libdrm"
+	local libs="-L$sysroot/lib -L$sysroot/rom/usr/lib -L$sysroot/rom/usr/share/libflutter"
+	local link="$libs -Wl,--allow-shlib-undefined -Wl,-rpath-link=$sysroot/lib -Wl,-rpath-link=$sysroot/rom/usr/lib -Wl,-rpath-link=$sysroot/rom/usr/share/libflutter"
+	# The CMake files link against the engine at a fixed place in the source tree: the SDK's release engine.
+	mkdir -p "$out" "$src/build"
+	ln -sf "$ROOT/tools/flutter-elinux/flutter/bin/cache/artifacts/engine/elinux-arm64-release/libflutter_engine.so" \
+		"$src/build/libflutter_engine.so"
+	CC=clang CXX=clang++ cmake -S "$src" -B "$out" -DCMAKE_BUILD_TYPE=Release \
+		-DBUILD_ELINUX_SO=ON -DBACKEND_TYPE=DRM-GBM -DFLUTTER_RELEASE=ON \
+		-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+		-DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu -DCMAKE_CXX_COMPILER_TARGET=aarch64-linux-gnu \
+		-DCMAKE_SYSROOT="$sysroot" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+		-DCMAKE_C_FLAGS="$inc" -DCMAKE_CXX_FLAGS="$inc" \
+		-DCMAKE_SHARED_LINKER_FLAGS="$link" -DCMAKE_EXE_LINKER_FLAGS="$link"
+	cmake --build "$out" -- -j"$(nproc)"
+	ls -la "$out"/libflutter_elinux_gbm.so
 }
 
 in_simulator() {
@@ -207,6 +240,12 @@ in_setup() {
 		git clone https://github.com/sony/flutter-elinux.git "$sdk"
 		git -C "$sdk" checkout --quiet "$FLUTTER_ELINUX_COMMIT"
 	fi
+	local embedder="$ROOT/tools/flutter-embedded-linux"
+	if [ ! -d "$embedder/.git" ]; then
+		echo "== flutter-embedded-linux (the display backend's source) =="
+		git clone https://github.com/sony/flutter-embedded-linux.git "$embedder"
+		git -C "$embedder" checkout --quiet "$FLUTTER_EMBEDDED_LINUX_COMMIT"
+	fi
 	echo "== Flutter engine artifacts =="
 	# The wrapper clones the Flutter SDK it pins on first use.
 	"$FLUTTER" precache --elinux
@@ -223,6 +262,7 @@ inside() {
 		app-so) in_app_so ;;
 		full) in_full ;;
 		runner) MIXPAD_BACKEND=gbm in_full ;;
+		backend) toolchain_env; in_backend ;;
 		test) in_test "$@" ;;
 		simulator) in_simulator "$@" ;;
 		lint) in_lint "$@" ;;

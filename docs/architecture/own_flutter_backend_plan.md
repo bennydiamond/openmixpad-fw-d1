@@ -1,0 +1,123 @@
+# Plan: build the Flutter display backend from source
+
+**Goal:** stop shipping the prebuilt `libflutter_elinux_gbm.so` (Flutter display, touch and EGL backend) from
+the flutter-elinux SDK, and build it from its source, so that we can fix what the prebuilt one gets wrong on this
+device instead of working around it, and drop the last dependencies on Orvibo's `/rom/usr/share/libflutter`.
+
+This follows [`own_flutter_runner_plan.md`](own_flutter_runner_plan.md), which replaced Orvibo's runner with one
+built from this repository and found the prebuilt backend needs shims on this device. This document owns this plan
+and its progress. Tick a box only when the step is done and verified.
+
+## Why
+
+What the prebuilt backend costs us today (all found in the runner plan, Phase 3 and the follow-up):
+
+| Today | With the backend built from source |
+| :--- | :--- |
+| Needs `libsystemd.so.0` for four `sd_event_*` calls; the device has none, so `libsystemd`, `libgcrypt`, `libgpg-error`, `liblz4` and `liblzma` are loaded from Orvibo's `/rom/usr/share/libflutter` | Replace the four calls with `epoll` in `elinux_window_drm.h`: no systemd, and none of those five libraries |
+| Calls `drmIsMaster()`, missing from the device's libdrm; our runner defines it | Source change (or a small local replacement) in `native_window_drm_gbm.cc`; no shim |
+| Asks `eglGetDisplay(gbm_device)`, which the device's Mali EGL rejects; our runner overrides `eglGetDisplay` | Ask for the GBM platform display in `environment_egl.h`; no override |
+| Cannot take a shader-cache path | Pass `persistent_cache_path` to the engine; add `-c` |
+| `libinput` and `libwacom` come from `/rom/usr/share/libflutter` only because that directory is first on the library path | Verify the system `libinput` works, then drop the directory from the launch lines |
+| Release build logs nothing | Our own build can keep the logger on (`ENABLE_ELINUX_EMBEDDER_LOG`), at a level we choose |
+
+## What we know about the source
+
+- Upstream is `github.com/sony/flutter-embedded-linux`. Its **tags are named after the Flutter engine revision
+  they target** (first 10 characters): `6ba2af10bb` (2022-04-22) is what the flutter-elinux SDK's prebuilt backend
+  and engine were built for, and `e85ea0e79c` (2022-07-11) is the official Flutter 3.0.4 engine, the revision of
+  the stock engine on the device (and, we assume, the base of Orvibo's own embedder).
+- `HEAD` (2025) targets a much newer engine. Our UI is an AOT snapshot of Flutter 3.0.4 / Dart 2.17, which needs
+  an engine of that generation, so **the upstream improvements we can take are those up to the `e85ea0e79c` tag**,
+  plus whatever we backport. Moving to newer upstream means moving Flutter itself; that is a different project.
+- At `e85ea0e79c`, `sd_event` is used only in `window/elinux_window_drm.h`, `drmIsMaster()` only in
+  `window/native_window_drm_gbm.cc`, and `eglGetDisplay()` only in `surface/environment_egl.h`. The engine
+  header (`embedder.h`) is in the same repository.
+- It is a CMake project that wants clang and fetches RapidJSON; the build container has clang 10, cmake 3.16 and
+  ninja, but no `libinput`, `libudev` or `libgbm` headers (checked in the container).
+
+## Decisions to make along the way
+
+- **Revision:** `e85ea0e79c` or `6ba2af10bb`? Default: `e85ea0e79c` (newer fixes, matches the engine that already runs
+  on the device). Whichever is chosen, the engine in the bundle must match it; step A2 checks that.
+- **How to carry our changes:** a patch series applied to a pinned checkout (small, reviewable, easy to rebase)
+  versus a fork. Default: patch files in the repository, applied by the build.
+- **Engine:** we still ship the SDK's prebuilt `libflutter_engine.so` (that is Google's build of the engine, not
+  Sony's code). Building the engine is out of scope.
+
+## Phase A: source and scope
+
+- [x] A1 Pinned commit: tag `e85ea0e79c` = `3e81d39749197adad07b6edf883e4b792b02c0b9`. **Finding: the two tags are
+  the same code.** Between `6ba2af10bb` and `e85ea0e79c` there are two commits, a README line and a one-line change to
+  `embedder.h`; so the SDK's prebuilt backend and a build of `e85ea0e79c` differ in nothing we would notice, and
+  the "bug fixes from upstream" we hoped for do not exist at this engine generation. They are in the 100 commits
+  after it (to 2025-05), which target newer engines. Candidates worth backporting, if they do not need a newer
+  engine API (each to be checked when we get to it):
+  `595f7f5` libuv instead of systemd (2024-06, what C1 does by hand), `cff33ca` DRM initialisation enhancements
+  (2023-06), `48a047c` multiple DRI cards (2022-10; the prebuilt one already reads `FLUTTER_DRM_DEVICE`),
+  `9dc1156` choose the DRM connector (2024-09), `9d0ff07` destroy textures on the raster thread (2024-09,
+  matters for the video plugin later), `c01f99b` vsync option (2022-08). Not backportable without a newer engine:
+  dirty-region management and partial repaints (`c71ea47`, `6b14cf0`), Impeller (`9f08f4c`), the settings plugin.
+- [x] A2 Revision: `e85ea0e79c`. It is the same code as the prebuilt one (A1), and its tag names the stock engine
+  that ran our `libapp.so` on the device before the runner plan; the SDK's engine (`6ba2af10bb`) runs it too
+  (runner plan, Phase 3).
+- [x] A3 `docker/run.sh setup` clones `tools/flutter-embedded-linux` at the pinned commit (git-ignored, like the
+  flutter-elinux SDK). RapidJSON is already in that repository (`src/third_party/rapidjson`), so the build needs no
+  network.
+
+## Phase B: build the unmodified backend in the container
+
+- [x] B1 `libinput-dev`, `libudev-dev`, `libgbm-dev` and `libsystemd-dev` added to `docker/Dockerfile` (headers only; the
+  device's libraries are linked from `sysroot/`). Image rebuilt with `scripts/init.sh --no-pull`; the published image
+  is rebuilt when this is pushed.
+- [x] B2 `sysroot/` now also holds `libinput`, `libevdev`, `libmtdev`, `libudev`, `libGLESv2` and, from the device's
+  `/rom/usr/share/libflutter/`, `libsystemd` with `libgcrypt`, `libgpg-error`, `liblz4` and `liblzma` (43 libraries,
+  28 MB), via `sysroot/refresh.py` (new roots, the extra directory, and `.so` development symlinks the device lacks for
+  `libsystemd` and `libudev`); `sysroot/README.md` has the rows (licences are upstream's, not verified in the
+  binaries). The `libsystemd` group goes again at step C1.
+  **Finding:** the system `libinput.so.10.13.0` (`/rom/usr/lib`) is a different build from the one in
+  `/rom/usr/share/libflutter` and does **not** need `libwacom`; the latter does. That makes dropping the Orvibo
+  directory from the library path (D2) plausible.
+- [x] B3 `docker/run.sh backend` (`scripts/shell.sh docker/run.sh backend`) configures and builds the GBM backend with
+  clang for aarch64 against `sysroot/`, into `build/backend/` (about a minute). No toolchain file is needed; the
+  compiler check builds a static library because the sysroot has no C start-up files. The CMake files link the
+  engine from a fixed place in the source tree, so the command links the SDK's engine there (`tools/`, ignored).
+- [x] B4 Compared with the SDK's prebuilt backend: same `NEEDED` libraries (apart from `libpthread`), same exported
+  `Flutter*` API, needs at most `GLIBC_2.17` and `GLIBCXX_3.4.26`, 987 KB vs 956 KB. Run on the device in place of the
+  prebuilt one with the runner's shims: starts, the embedder logger prints (it is on in our build), display and touch
+  work, and the synthetic drag measured 59.5 fps, ui and raster CPU per frame 3.6 and 3.4 ms, 75 MB resident: the
+  same as before.
+
+## Phase C: our changes (one patch each, each tested on the device)
+
+- [ ] C1 `sd_event` replaced by `epoll`; the backend no longer needs `libsystemd`.
+- [ ] C2 GBM display requested through `eglGetPlatformDisplayEXT`; remove the `eglGetDisplay` override from the runner.
+- [ ] C3 `drmIsMaster()` replaced; remove it from the runner.
+- [ ] C4 Persistent cache path: engine argument plus a `-c` runner option. Only worth keeping if measurements show a
+  benefit (the runner plan found none); otherwise record why it was not done.
+- [ ] C5 Logger on, at a quiet level, so a failure to start explains itself.
+- [ ] C6 Compare Orvibo's `set dart old gen heap size:70` and `set low memory threshold:180` behaviour; decide
+  whether the runner should set them.
+
+## Phase D: ship it
+
+- [x] D1 `docker/run.sh app-so` (so `scripts/build.sh flutter`) builds the backend from source and stages it in
+  `build/flutter_gui/`; the `mixpad_flutter_backend` package component carries our build. (The `runner` command still
+  bundles the SDK's prebuilt one; it is the old comparison build.)
+- [ ] D2 Launch lines without `/rom/usr/share/libflutter` once the system `libinput` is confirmed to work; delete
+  nothing from the device that is still needed.
+- [ ] D3 Repeat the runner plan's measurements (frame rate, cold first drag, memory) and the reboot and recovery tests.
+- [ ] D4 Docs: UI README ("What the runner is built from"), `docker/README.md`, `sysroot/README.md`, the runner plan's
+  status, and this plan. Commit in topical commits.
+
+## Later (not part of this plan)
+
+- Moving to a newer Flutter and the matching upstream backend.
+- Our own video/intercom plugin on top of the external-texture support in this backend.
+
+## Progress log
+
+- 2026-11-15: Phase B done and D1: the unmodified backend builds from source in the container and runs on the device (59.5 fps); `build/flutter_gui` now holds our build. The whole Flutter stack except Google's engine is built from source.
+- 2026-11-15: Phase A done: the tags are the same code; upstream improvements start after the 3.0.4 engine generation.
+- 2026-11-15: plan written. Upstream cloned to `tools/flutter-embedded-linux` for study; its tags map to engine
+  revisions, `sd_event`/`drmIsMaster`/`eglGetDisplay` each live in one file at `e85ea0e79c`.

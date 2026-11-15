@@ -38,6 +38,7 @@ if(FLUTTER_TARGET_PLATFORM_SYSROOT)
   link_directories(
     ${SYSROOT_DIR}/lib
     ${SYSROOT_DIR}/rom/usr/lib
+    ${SYSROOT_DIR}/rom/usr/share/libflutter
   )
   # --allow-shlib-undefined: libEGL.so.1 and friends are thin wrappers that depend on the Mali driver
   # (libmali.so.1), which is proprietary and is not in sysroot/. Linking does not need it; the device

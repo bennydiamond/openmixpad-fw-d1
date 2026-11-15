@@ -58,3 +58,4 @@ scripts/local.env
 !sysroot/**/*.so
 !sysroot/**/*.so.*
 !assets/sounds/*.wav
+build/backend/

@@ -73,14 +73,14 @@ launch_webd() {
 }
 
 stop_watchdog() {
+    # The watchdog itself calls this through enter_recovery_mode and must not kill itself half-way.
+    [ -z "$IN_WATCHDOG" ] || return 0
     if [ -f "$WATCHDOG_PID_FILE" ]; then
         wpid=$(cat "$WATCHDOG_PID_FILE" 2>/dev/null)
         case "$wpid" in
             ''|*[!0-9]*) ;;
             *)
-                if [ "$wpid" != "$$" ]; then
-                    kill "$wpid" 2>/dev/null
-                fi
+                kill "$wpid" 2>/dev/null
                 ;;
         esac
         rm -f "$WATCHDOG_PID_FILE"
@@ -119,9 +119,7 @@ enter_recovery_mode() {
 }
 
 run_watchdog() {
-    echo "$$" > "$WATCHDOG_PID_FILE"
-    trap 'rm -f "$WATCHDOG_PID_FILE"' EXIT
-
+    IN_WATCHDOG=1
     curl_bin=$(find_curl_bin 2>/dev/null || true)
     gui_fails=0
     webd_fails=0
@@ -262,7 +260,11 @@ start_user_services() {
     launch_webd
 
     # 7. Launch bounded crash-loop supervisor (yields automatically during active updates)
+    # The pid file is written from here: inside the background subshell `$$` is still this script's pid,
+    # which exits at once, so a pid file written by run_watchdog never named the watchdog and `stop`
+    # left old watchdogs running (each of them respawning the UI).
     run_watchdog >/dev/null 2>&1 &
+    echo "$!" > "$WATCHDOG_PID_FILE"
 }
 
 stop_user_services() {

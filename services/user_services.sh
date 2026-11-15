@@ -71,6 +71,8 @@ launch_gui() {
             cd /userdata/flutter_gui
             export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
             export FLUTTER_DRM_DEVICE=/dev/dri/card0
+            # Killable first by the OOM killer whatever started us: a UI launched from an SSH session would inherit -1000.
+            echo 200 > /proc/self/oom_score_adj 2>/dev/null
             exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
         ) 2>&1 | logger -t mixpad_gui -p daemon.warning &
     fi

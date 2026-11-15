@@ -99,6 +99,7 @@ ssh -i ../../../mixpad_d1_ecdsa root@192.168.1.231 '
   ( cd /userdata/flutter_gui
     export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
     export FLUTTER_DRM_DEVICE=/dev/dri/card0
+    echo 200 > /proc/self/oom_score_adj
     exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
   ) 2>&1 </dev/null | logger -t mixpad_gui -p daemon.warning &'
 ```

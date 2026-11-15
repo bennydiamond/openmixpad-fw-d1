@@ -119,7 +119,7 @@ start_station_mode() {
                 export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
                 export FLUTTER_DRM_DEVICE=/dev/dri/card0
                 exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
-            ) >/tmp/mixpad_gui.log 2>&1 &
+            ) 2>&1 | logger -t mixpad_gui -p daemon.warning &
         fi
     fi
 

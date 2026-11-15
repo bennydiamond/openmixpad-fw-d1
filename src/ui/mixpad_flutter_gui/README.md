@@ -29,8 +29,9 @@ built from Sony's `github.com/sony/flutter-embedded-linux` at a pinned commit wi
 Google's `libflutter_engine.so`. The runner source is the unmodified flutter-elinux template; what this device needs beyond upstream is in the backend patches. Nothing is loaded from `/rom/usr/share/libflutter` any more: `libinput` and `libudev` are the system's own. There is no shader-cache path: the backend
 does not pass one to the engine, and the first-drag numbers in the plan showed no cost (backend plan, C4).
 
-**Logging.** The backend is built with its logger on. It writes to standard error, which the launch lines send to
-`/tmp/mixpad_gui.log` (RAM, lost at reboot; `scripts/logs.sh gui` shows it), and prints warnings and errors only.
+**Logging.** The backend is built with its logger on. It writes to standard error, which the launch lines pipe into
+`logger`: the lines land in syslog (BusyBox `syslogd`, in RAM, 5 MB in two rotated files, lost at reboot) tagged
+`mixpad_gui`, and `scripts/logs.sh gui` shows them. Nothing is written to flash. It prints warnings and errors only.
 For more detail while debugging, start the runner by hand with `FLUTTER_LOG_LEVELS=INFO` (or `DEBUG`, `TRACE`) in its
 environment; `FLUTTER_DRM_DEVICE` is set in the launch lines so that the one start-up warning about the default
 device does not appear.
@@ -99,13 +100,13 @@ ssh -i ../../../mixpad_d1_ecdsa root@192.168.1.231 '
     export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
     export FLUTTER_DRM_DEVICE=/dev/dri/card0
     exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
-  ) >/tmp/mixpad_gui.log 2>&1 </dev/null &'
+  ) 2>&1 </dev/null | logger -t mixpad_gui -p daemon.warning &'
 ```
 
 Things to know:
 - Copy to a `.new` name and `mv` it into place; overwriting `libapp.so` while the UI has it mapped can crash the running process.
 - A UI started from an SSH session inherits the session's `nice -20` rather than the `nice 0` it gets at boot. For performance comparisons, compare builds started the same way, or reboot.
-- The UI takes about 5 s to come up. Startup output goes to `/tmp/mixpad_gui.log`; the two `libinput` quirks errors and the `FLUTTER_DRM_DEVICE is not set` warning are normal.
+- The UI takes about 5 s to come up. Startup output goes to syslog under the tag `mixpad_gui` (`scripts/logs.sh gui`); a normal start prints nothing.
 - Keep the previous `libapp.so` somewhere on `/userdata` until the new one is confirmed working; there is no other rollback.
 
 ## Verifying a change

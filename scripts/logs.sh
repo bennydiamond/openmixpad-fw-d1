@@ -5,7 +5,7 @@
 #   scripts/logs.sh [options] [SOURCE | PROGRAM]
 #
 #   SOURCE   system    syslog: every daemon, plus the kernel (/var/log/messages). The default.
-#            gui       the Flutter UI (/tmp/mixpad_gui.log)
+#            gui       the Flutter UI (syslog lines tagged mixpad_gui)
 #            recovery  the recovery web server and LCD (/tmp/mixpad_recovery_*.log)
 #            updater   the updater (/tmp/mixpad_updater.log) and the last update error
 #   PROGRAM  only the system log lines of that program, e.g. mixpad_webd or dropbear
@@ -43,7 +43,7 @@ quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 files="" program=""
 case "$source" in
 	system) files=/var/log/messages ;;
-	gui) files=/tmp/mixpad_gui.log ;;
+	gui) files=/var/log/messages; program=mixpad_gui ;;
 	recovery) files="/tmp/mixpad_recovery_web.log /tmp/mixpad_recovery_lcd.log" ;;
 	updater) files="/tmp/mixpad_updater.log /orb_data/last_update_error.log" ;;
 	*[!A-Za-z0-9_.-]*) die "not a source or program name: $source" ;;

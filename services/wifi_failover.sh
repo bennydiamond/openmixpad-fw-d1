@@ -91,6 +91,7 @@ update_recovery_active() {
 
 start_station_mode() {
     log_msg "Switching to Station Mode (connecting to configured AP)..."
+    rm -f /tmp/wifi_recovery_ap.pid
     rm -f /tmp/ble_provisioning_active
     killall mixpad_ble_improv 2>/dev/null
     killall -9 hostapd dnsmasq mixpad_ble_improv mixpad_portal 2>/dev/null
@@ -182,6 +183,9 @@ takeover_display_recovery() {
 
 start_recovery_ap_mode() {
     log_msg "Launching Emergency Recovery Hotspot ($RECOVERY_SSID)..."
+    # Tells the UI watchdog in user_services.sh to leave the display and port 80 alone (see
+    # is_update_or_recovery_active). Removed again in start_station_mode.
+    echo "$$" > /tmp/wifi_recovery_ap.pid
     rm -f /tmp/ble_provisioning_active
 
     # Forcefully acquire display first so user immediately sees recovery status

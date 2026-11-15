@@ -141,6 +141,17 @@ The helper script [`services/apply_network.sh`](../../services/apply_network.sh)
    - On success, emits `STATE_PROVISIONED (0x04)` and the length-prefixed redirect URL (`http://<ip>`) over BLE GATT notifications, waits 1.5 seconds for the BLE client to receive the packet, and invokes `/oem/wifi_failover.sh sta` (which shuts `hci0` `DOWN` and reverts the screen to Home Assistant standby).
    - On failure (wrong password or timeout), emits `ERROR_UNABLE_CONNECT (0x03)` and `STATE_AUTHORIZED (0x02)` and restores `hostapd` + `dnsmasq` so the user can immediately retry.
 
+### 4.4 Interplay with the UI watchdog, and the success sound
+* **The UI watchdog stays out while the hotspot is up.** `wifi_failover.sh` writes its pid to
+  `/tmp/wifi_recovery_ap.pid` when it starts the recovery hotspot and removes it when it returns to station
+  mode. While that pid is alive, the watchdog in `user_services.sh` does not restart `mixpad_gui` (which would
+  cover the recovery screen) or `mixpad_webd` (which would take port 80 from the captive portal). Both did before
+  this was added.
+* **Success sound.** After a successful provisioning, `mixpad_ble_improv` and `mixpad_portal` play
+  `/userdata/audio/provisioning_success.wav` with `aplay`, falling back to the stock chime
+  `/oem/config/tts/volume_control_sound.wav` if it exists. The sound file is the owner's own and is not in the
+  repository; without it, provisioning is silent.
+
 ---
 
 ## 5. Live Verification

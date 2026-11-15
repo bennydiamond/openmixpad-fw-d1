@@ -88,7 +88,7 @@ static void play_sound(const char *path) {
 }
 
 static void play_success_sound(void) {
-    const char *grunt = "/userdata/audio/grunt_birthday_party.wav";
+    const char *grunt = "/userdata/audio/provisioning_success.wav";
     const char *chime = "/oem/config/tts/volume_control_sound.wav";
     if (access(grunt, R_OK) == 0) {
         play_sound(grunt);

@@ -13,6 +13,19 @@ is_update_or_recovery_active() {
     if pidof mixpad_updater >/dev/null 2>&1 || pidof mixpad_recovery_web >/dev/null 2>&1; then
         return 0
     fi
+    # wifi_failover.sh writes its pid here while it runs the recovery hotspot: it owns the display and
+    # port 80 then, and the watchdog must not start the UI or webd over them.
+    if [ -f /tmp/wifi_recovery_ap.pid ]; then
+        rpid=$(cat /tmp/wifi_recovery_ap.pid 2>/dev/null)
+        case "$rpid" in
+            ''|*[!0-9]*) ;;
+            *)
+                if kill -0 "$rpid" 2>/dev/null; then
+                    return 0
+                fi
+                ;;
+        esac
+    fi
     if [ -f /tmp/update_active.pid ]; then
         upid=$(cat /tmp/update_active.pid 2>/dev/null)
         case "$upid" in

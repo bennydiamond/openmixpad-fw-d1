@@ -132,8 +132,8 @@ static void play_audio_chime(void) {
 }
 
 static void play_success_sound(void) {
-    if (access("/userdata/audio/grunt_birthday_party.wav", R_OK) == 0) {
-        system("aplay -D default /userdata/audio/grunt_birthday_party.wav 2>/dev/null &");
+    if (access("/userdata/audio/provisioning_success.wav", R_OK) == 0) {
+        system("aplay -D default /userdata/audio/provisioning_success.wav 2>/dev/null &");
     } else {
         play_audio_chime();
     }

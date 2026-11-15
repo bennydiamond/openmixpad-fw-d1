@@ -244,6 +244,21 @@ scp -i mixpad_d1_ecdsa \
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /oem/mixpad_portal /oem/mixpad_ble_improv /oem/mixpad_drm_view /oem/mixpad_dimmer && sync && mount -o remount,ro /oem"
 ```
 
+**The "Wi-Fi connected" sound.** After a successful provisioning, `mixpad_portal` and `mixpad_ble_improv` play
+`/userdata/audio/provisioning_success.wav`. Install the default chime, which is part of the repository
+(`assets/sounds/provisioning_success.wav`, synthesised by `make_provisioning_success.py` next to it, so it carries no
+third-party licence), but do not overwrite a file that is already there: it may be the owner's own.
+
+```bash
+ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mkdir -p /userdata/audio && [ -e /userdata/audio/provisioning_success.wav ] || echo 'no custom sound yet'"
+scp -i mixpad_d1_ecdsa assets/sounds/provisioning_success.wav root@<DEVICE_IP>:/userdata/audio/provisioning_success.wav   # only if it printed the line above
+```
+
+To use your own sound, replace that file with any WAV that `aplay -D default` can play (16-bit, 48 kHz stereo
+needs no conversion). It lives in `/userdata` on purpose: it is the owner's data, so updates never touch it. Without
+the file, provisioning is silent. See [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md)
+section 4.4.
+
 ---
 
 ### Step 4.7: Clean Up Stock Orvibo Bloatware & Logs (`/oem`, `/userdata` & `/orb_data`)

@@ -149,8 +149,10 @@ The helper script [`services/apply_network.sh`](../../services/apply_network.sh)
   this was added.
 * **Success sound.** After a successful provisioning, `mixpad_ble_improv` and `mixpad_portal` play
   `/userdata/audio/provisioning_success.wav` with `aplay`, falling back to the stock chime
-  `/oem/config/tts/volume_control_sound.wav` if it exists. The sound file is the owner's own and is not in the
-  repository; without it, provisioning is silent.
+  `/oem/config/tts/volume_control_sound.wav` if it exists. The repository ships a default chime,
+  [`assets/sounds/provisioning_success.wav`](../../assets/sounds/provisioning_success.wav) (synthesised, no
+  third-party licence), which the install steps copy there only if no file exists, so an owner's own sound is never
+  overwritten. Replace the file with any WAV `aplay` can play to change it; without a file, provisioning is silent.
 
 ---
 

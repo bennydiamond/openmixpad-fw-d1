@@ -70,7 +70,7 @@ change), and record why.
 ### Phase 2: the app compiles and runs in the simulator
 - [x] Raise the `sdk` constraint, `flutter pub get`, `flutter analyze`: list every error
 - [x] Fix the code until analyze and `scripts/test.sh` pass
-- [ ] Look at it in the simulator (`scripts/simulator.sh`)
+- [ ] Look at it in the simulator (`scripts/simulator.sh`): it did not link at first, because the x64 engine of 3.13 and later needs `libfontconfig.so.1` and the simulator image (`docker/Dockerfile.simulator`) lacked it; `libfontconfig1` is added and the compile passes. Waiting for a look at the window
 
 ### Phase 3: the device stack from source
 - [x] Port the backend patches onto the 3.27.1 backend tag; build it (upstream now has a libuv event loop: patch 0001 is a header-only epoll replacement for it instead of a rewrite; 0002 and 0003 as before; new 0004 defines `DRM_MODE_CONNECTOR_USB` for the container's older libdrm headers)

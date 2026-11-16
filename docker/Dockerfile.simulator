@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         clang g++ make cmake ninja-build pkg-config \
         libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgles2-mesa-dev \
         libegl1 libgles2 libgl1-mesa-dri libwayland-egl1 libxkbcommon0 \
+        libfontconfig1 \
         fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 

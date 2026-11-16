@@ -85,8 +85,8 @@ void main() {
     // The app talks to mixpad_uid over 127.0.0.1:9090 when the unix socket is absent; this server
     // plays that role: it pushes mode/state messages and records what the UI sends back.
     Future<void> startApp(WidgetTester tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(260, 320);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      tester.view.physicalSize = const Size(260, 320);
+      tester.view.devicePixelRatio = 1.0;
       received.clear();
       uid = null;
 
@@ -109,8 +109,8 @@ void main() {
           uid?.destroy();
           await server?.close();
         });
-        tester.binding.window.clearPhysicalSizeTestValue();
-        tester.binding.window.clearDevicePixelRatioTestValue();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
       });
 
       await tester.pumpWidget(const MixPadApp());

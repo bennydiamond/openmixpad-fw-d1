@@ -40,13 +40,13 @@ change), and record why.
 ## Phases
 
 ### Phase 1: the new SDK, next to the old one
-- [ ] Keep the 3.0.4 SDK as `tools/flutter-elinux-3.0.4` (rollback), clone flutter-elinux 3.27.1 as `tools/flutter-elinux`
-- [ ] `flutter-elinux precache --elinux` for 3.27.1 (host, with network); check the artifacts' glibc again from the SDK itself
-- [ ] `docker/run.sh` builds with the new SDK in the container (offline)
+- [x] Keep the 3.0.4 SDK as `tools/flutter-elinux-3.0.4` (rollback), clone flutter-elinux 3.27.1 as `tools/flutter-elinux`
+- [x] `flutter-elinux precache --elinux` for 3.27.1 (host, with network); check the artifacts' glibc again from the SDK itself
+- [x] `docker/run.sh` builds with the new SDK in the container (offline)
 
 ### Phase 2: the app compiles and runs in the simulator
-- [ ] Raise the `sdk` constraint, `flutter pub get`, `flutter analyze`: list every error
-- [ ] Fix the code until analyze and `scripts/test.sh` pass
+- [x] Raise the `sdk` constraint, `flutter pub get`, `flutter analyze`: list every error
+- [x] Fix the code until analyze and `scripts/test.sh` pass
 - [ ] Look at it in the simulator (`scripts/simulator.sh`)
 
 ### Phase 3: the device stack from source
@@ -67,4 +67,5 @@ change), and record why.
 - [ ] If not: record what failed, go back to `main`, or step down a version
 
 ## Progress
+- 2026-11-15: Phase 1 done: Flutter 3.27.1 / Dart 3.6.0 / engine `cb4b5fff73` run in the build container; the engine needs `GLIBC_2.18` and `libfontconfig` only. Phase 2 (code): `pubspec.yaml` constraint raised to `>=3.6.0 <4.0.0`, no errors or warnings; 41 deprecation notices fixed (`withOpacity` to `withValues`, the tests' `binding.window` to `tester.view`); lint and all 13 widget tests pass. Not yet looked at in the simulator.
 - 2026-11-15: constraints checked against the real engine artifacts, plan written; nothing built yet.

@@ -10,8 +10,8 @@ import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
 void main() {
   testWidgets('dragging slider while light is OFF previews level and turns ON only on release',
       (WidgetTester tester) async {
-    tester.binding.window.physicalSizeTestValue = const Size(260, 320);
-    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    tester.view.physicalSize = const Size(260, 320);
+    tester.view.devicePixelRatio = 1.0;
 
     ServerSocket? server;
     Socket? clientSock;
@@ -39,8 +39,8 @@ void main() {
         clientSock?.destroy();
         await server?.close();
       });
-      tester.binding.window.clearPhysicalSizeTestValue();
-      tester.binding.window.clearDevicePixelRatioTestValue();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
 
     await tester.pumpWidget(const MixPadApp());

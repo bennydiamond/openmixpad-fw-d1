@@ -5,11 +5,11 @@ import 'package:mixpad_flutter_gui/main.dart';
 
 void main() {
   testWidgets('swipe up opens Quick Settings and swipe down closes it', (WidgetTester tester) async {
-    tester.binding.window.physicalSizeTestValue = const Size(260, 320);
-    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    tester.view.physicalSize = const Size(260, 320);
+    tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
-      tester.binding.window.clearPhysicalSizeTestValue();
-      tester.binding.window.clearDevicePixelRatioTestValue();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
 
     await tester.pumpWidget(const MixPadApp());
@@ -33,11 +33,11 @@ void main() {
   });
 
   testWidgets('swipe down opens Notifications and swipe up closes it', (WidgetTester tester) async {
-    tester.binding.window.physicalSizeTestValue = const Size(260, 320);
-    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    tester.view.physicalSize = const Size(260, 320);
+    tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
-      tester.binding.window.clearPhysicalSizeTestValue();
-      tester.binding.window.clearDevicePixelRatioTestValue();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
 
     await tester.pumpWidget(const MixPadApp());

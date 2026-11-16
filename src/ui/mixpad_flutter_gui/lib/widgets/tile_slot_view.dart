@@ -119,7 +119,7 @@ class TileSlotPage extends StatelessWidget {
           Text(
             slot.widgetType.toUpperCase(),
             style: TextStyle(
-              color: Colors.white.withOpacity(0.4),
+              color: Colors.white.withValues(alpha: 0.4),
               fontSize: 9,
               letterSpacing: 0.8,
             ),

@@ -9,8 +9,8 @@ import 'package:mixpad_flutter_gui/main.dart';
 void main() {
   testWidgets('asleep screen absorbs first wake tap without toggling dimmer, then allows normal taps',
       (WidgetTester tester) async {
-    tester.binding.window.physicalSizeTestValue = const Size(260, 320);
-    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    tester.view.physicalSize = const Size(260, 320);
+    tester.view.devicePixelRatio = 1.0;
 
     ServerSocket? server;
     Socket? clientSock;
@@ -35,8 +35,8 @@ void main() {
         clientSock?.destroy();
         await server?.close();
       });
-      tester.binding.window.clearPhysicalSizeTestValue();
-      tester.binding.window.clearDevicePixelRatioTestValue();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
 
     await tester.pumpWidget(const MixPadApp());

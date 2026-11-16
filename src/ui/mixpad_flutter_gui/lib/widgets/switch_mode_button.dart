@@ -8,14 +8,19 @@ import 'package:flutter/material.dart';
 /// on release. It deliberately draws no blurred shadow; the dimmer button pre-renders its glow
 /// because re-blurring every frame is too expensive on this GPU, and this button needs no glow
 /// to show its state (orange when on, dark when off).
+///
+/// [label] is the light's name, drawn under the power icon like the name on the dimmer page's power button; with no label
+/// the button shows the icon alone.
 class SwitchModeButton extends StatelessWidget {
   final bool isPowered;
   final VoidCallback onToggle;
+  final String label;
 
   const SwitchModeButton({
     Key? key,
     required this.isPowered,
     required this.onToggle,
+    this.label = '',
   }) : super(key: key);
 
   @override
@@ -41,10 +46,34 @@ class SwitchModeButton extends StatelessWidget {
               ),
             ),
             child: Center(
-              child: Icon(
-                Icons.power_settings_new,
-                color: isPowered ? Colors.black : Colors.white,
-                size: height * 0.5,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.power_settings_new,
+                    color: isPowered ? Colors.black : Colors.white,
+                    size: label.isEmpty ? height * 0.5 : height * 0.36,
+                  ),
+                  if (label.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          color: isPowered ? Colors.black : Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),

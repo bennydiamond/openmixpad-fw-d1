@@ -864,6 +864,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       child: SwitchModeButton(
         isPowered: _powerState,
         onToggle: _onPowerToggle,
+        label: _entityName,
       ),
     );
   }

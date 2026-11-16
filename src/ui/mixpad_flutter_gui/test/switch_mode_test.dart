@@ -46,6 +46,45 @@ void main() {
       expect(size.height, closeTo(300 * 0.33, 0.01));
     });
 
+    testWidgets('shows the light name in the button, in the right colour', (tester) async {
+      Future<void> pumpLabelled(bool isPowered) => tester.pumpWidget(MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 170,
+                height: 300,
+                child: Center(child: SwitchModeButton(isPowered: isPowered, onToggle: () {}, label: 'Kitchen')),
+              ),
+            ),
+          ));
+
+      await pumpLabelled(true);
+      final onText = tester.widget<Text>(find.descendant(of: find.byType(SwitchModeButton), matching: find.text('Kitchen')));
+      expect(onText.style!.color, Colors.black);
+
+      await pumpLabelled(false);
+      await tester.pumpAndSettle();
+      final offText = tester.widget<Text>(find.descendant(of: find.byType(SwitchModeButton), matching: find.text('Kitchen')));
+      expect(offText.style!.color, Colors.white);
+    });
+
+    testWidgets('a long name stays inside the button', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 170,
+            height: 300,
+            child: Center(
+              child: SwitchModeButton(isPowered: false, onToggle: () {}, label: 'The very long name of the master bedroom ceiling light'),
+            ),
+          ),
+        ),
+      ));
+      final button = tester.getRect(find.descendant(of: find.byType(SwitchModeButton), matching: find.byType(AnimatedContainer)));
+      final text = tester.getRect(find.byType(Text));
+      expect(button.contains(text.topLeft) && button.contains(text.bottomRight), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('is orange when on and dark when off', (tester) async {
       await pumpButton(tester, isPowered: true, onToggle: () {});
       expect(_decorationOf(tester).color, _onFill);
@@ -155,6 +194,18 @@ void main() {
       await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'dimmer'});
       expect(find.byType(VerticalDimmerSlider), findsOneWidget);
       expect(find.byType(SwitchModeButton), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('the big button carries the light name, and follows a rename', (tester) async {
+      await startApp(tester);
+
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'switch'});
+      expect(find.descendant(of: find.byType(SwitchModeButton), matching: find.text('Kitchen')), findsOneWidget);
+
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Hall'});
+      expect(find.descendant(of: find.byType(SwitchModeButton), matching: find.text('Hall')), findsOneWidget);
+      expect(find.text('Kitchen'), findsNothing);
       await finish(tester);
     });
 

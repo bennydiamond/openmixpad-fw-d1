@@ -24,7 +24,7 @@ already installed in a wall does not have to be removed.
 ### Core Capabilities Installed:
 1. **Deterministic Static DHCP**: Eliminates DHCPv6 DUID timestamp cycling; forces standard hardware MAC Client ID (`Option 61`) so router/firewall static leases (OPNsense Kea, pfSense, ISC-DHCP) never hop IPs.
 2. **Resilient early-boot remote access** (`S50dropbear`): SSH on port 22 (ECDSA key, persistent host keys in `/oem/dropbear/`) and an emergency passwordless telnet console on port 23 (`inetd` plus `/tmp/telnet_sh.sh`) start right after `dhcpcd`, independent of `S98_lunch_init`, and a 5-second watchdog keeps them alive. The tiers, limits and the watchdog's rules are in [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md).
-3. **Button failover**: 7 rapid presses or a 180-second Wi-Fi outage open the recovery SoftAP, captive portal and BLE provisioning, and a 30-second hold reboots. How that works is in [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md); the button gestures are in [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md).
+3. **Button failover**: 7 rapid presses or a 180-second Wi-Fi outage open the recovery SoftAP, captive portal and BLE provisioning, and a 30-second hold reboots (`mixpad_btn_daemon`, with a shell timer as a second path). How that works is in [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md); the button gestures are in [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md).
 4. **Display**: the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) renders straight to `/dev/dri/card0` (170×320 via GBM and Mali EGL) and gets its state through `mixpad_uid`. During failover `wifi_failover.sh` stops `mixpad_gui` and uses `mixpad_drm_view show` to display `/oem/recovery_screen.raw`.
 5. **CPU, thermal and memory**: all four cores stay online with the `interactive` governor (see [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md)). Removing the stock Orvibo daemons frees about 425 MB of RAM; the system runs in about 34 MB.
 6. **Local dimmer control**: the Prolific PL7211 is driven over UART `/dev/ttyS5` at 115200 baud by `/oem/mixpad_dimmer`.
@@ -235,13 +235,14 @@ Copy the cross-compiled userland programs and the pre-rendered screen frames int
 scp -i mixpad_d1_ecdsa \
     src/daemons/mixpad_portal/mixpad_portal \
     src/daemons/mixpad_ble_improv/mixpad_ble_improv \
+    src/daemons/mixpad_btn_daemon/mixpad_btn_daemon \
     src/drivers/mixpad_drm_view/mixpad_drm_view \
     build/arm64/mixpad_dimmer \
     assets/screens/home_assistant_screen.raw \
     assets/screens/recovery_screen.raw \
     root@<DEVICE_IP>:/oem/
 
-ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /oem/mixpad_portal /oem/mixpad_ble_improv /oem/mixpad_drm_view /oem/mixpad_dimmer && sync && mount -o remount,ro /oem"
+ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /oem/mixpad_portal /oem/mixpad_ble_improv /oem/mixpad_btn_daemon /oem/mixpad_drm_view /oem/mixpad_dimmer && sync && mount -o remount,ro /oem"
 ```
 
 **The "Wi-Fi connected" sound.** After a successful provisioning, `mixpad_portal` and `mixpad_ble_improv` play
@@ -355,6 +356,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/oem/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](../../src/drivers/mixpad_drm_view) | DRM dumb-buffer raw frame renderer (`/dev/dri/card0`, 704B stride) used by `wifi_failover.sh` in `show` mode to display `recovery_screen.raw`. |
 | **`/oem/mixpad_portal`** | [`src/daemons/mixpad_portal/`](../../src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
 | **`/oem/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
+| **`/oem/mixpad_btn_daemon`** | [`src/daemons/mixpad_btn_daemon/`](../../src/daemons/mixpad_btn_daemon) | The 30-second hold failsafe: a real-time, memory-locked, OOM -1000 program that reads the button and reboots the device itself. Started by `system_init.sh`. See [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) (button layers) and the process document ("The 30-second button hold"). |
 | **`/oem/home_assistant_screen.raw`** & **`/oem/recovery_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). |
 
 ---
@@ -377,7 +379,7 @@ To ensure a fresh device can never lose remote access mid-provisioning even if p
 5. **Copy Core Supervisors & Dimmer Daemons to `/oem`**:
    - Copy `proc_limits.sh`, `btn_listener.sh`, `wifi_failover.sh`, `system_init.sh`, `user_services.sh`, `mixpad_configd`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and `mixpad_dimmer` to `/oem/` (`chmod 755` on binaries/scripts).
 6. **Copy the Recovery Programs and Screen Frames to `/oem`**:
-   - Copy `mixpad_portal`, `mixpad_ble_improv` and `mixpad_drm_view` (`chmod 755`), and `home_assistant_screen.raw` and `recovery_screen.raw`, to `/oem/`. Nothing we install goes to `/userdata/`.
+   - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_btn_daemon` and `mixpad_drm_view` (`chmod 755`), and `home_assistant_screen.raw` and `recovery_screen.raw`, to `/oem/`. Nothing we install goes to `/userdata/`.
 7. **Apply `power-key.sh` & `S98_lunch_init` Overlays (`/etc/...` via `/overlay`)**:
    - Copy `services/power-key.sh` to `/etc/power-key.sh` and `services/S98_lunch_init` to `/etc/init.d/S98_lunch_init` (`chmod 755`) **only after** `/oem/system_init.sh` and `/oem/user_services.sh` are already in place on `/oem`.
 8. **Purge Stock Orvibo Bloatware, Lock Partitions (`ro`), and Reboot**:
@@ -509,6 +511,7 @@ scp -i mixpad_d1_ecdsa services/proc_limits.sh services/btn_listener.sh services
 scp -i mixpad_d1_ecdsa \
     src/daemons/mixpad_portal/mixpad_portal \
     src/daemons/mixpad_ble_improv/mixpad_ble_improv \
+    src/daemons/mixpad_btn_daemon/mixpad_btn_daemon \
     src/drivers/mixpad_drm_view/mixpad_drm_view \
     assets/screens/home_assistant_screen.raw \
     assets/screens/recovery_screen.raw \

@@ -254,7 +254,7 @@ The MixPad D1 has a single physical momentary push-button on the bottom bezel (`
    - Runs at `nice -10`. The shell scripts set their own `oom_score_adj` to -1000 (`evtest` is -800, set by `proc_limits.sh`).
    - Watches **only** for emergency hardware recovery sequences:
      - **7 rapid presses** ($\le 2\text{s}$ between presses) $\rightarrow$ triggers Wi-Fi Recovery SoftAP (`/tmp/wifi_force_ap`).
-     - **30-second continuous hold** $\rightarrow$ reboots: it logs to `/dev/kmsg`, starts `sync` in the background, waits 3 seconds and runs `reboot -f`, so a stalled `sync` cannot hold it back.
+     - **30-second continuous hold** $\rightarrow$ reboots. This has two independent implementations: the timer in `power-key.sh` (it logs to `/dev/kmsg`, starts `sync` in the background, waits 3 seconds and runs `reboot -f`) and `/oem/mixpad_btn_daemon`, which does only this (see below). Either one reboots the device.
 2. **Layer 2 — Userland Button Daemon (`mixpad_buttond` on D-Bus `org.mixpad.Button`)**:
    - Opens `/dev/input/event3` non-exclusively (`O_RDONLY`).
    - Classifies normal user gestures (`single_click`, `double_click`, `triple_click`, `hold_start`, `hold_tick`, `hold_release`) and **only publishes them** as `Action` signals. It has **no knowledge of the dimmer** and never calls any other daemon.
@@ -360,7 +360,7 @@ gdbus call --system --dest org.mixpad.DimmerCoordinator \
 | **Button daemon** | Go, static, same toolchain; reads `struct input_event` (24 bytes on arm64) from `/dev/input/event3` | Replaces the shell/`evtest` approach for userland. The Tier 1 `btn_listener.sh` stays untouched. |
 
 > [!NOTE]
-> `src/daemons/mixpad_btn_daemon/` (C) is an earlier prototype and is not the Layer 2 daemon specified here. Retire it once `mixpad_buttond` is verified.
+> `src/daemons/mixpad_btn_daemon/` (C) is not the Layer 2 daemon specified here. It is the **30-second hold failsafe**: one small program that reads the button's input device directly (any device with `KEY_F2` that is not a touchscreen), at real-time priority (`SCHED_FIFO` 50), with its memory locked (`mlockall`) and `oom_score_adj` -1000, set by itself (`proc_limits.sh` deliberately leaves it alone). At 30 seconds it checks the key's real state (`EVIOCGKEY`, so a lost release event cannot cause a reboot), runs `sync` in a child for at most 3 seconds, then calls `reboot(2)` itself, with the sysrq trigger as a fallback. It needs no shell, `evtest`, `logger` or helper process at that moment. Options: `-d` (daemonize), `-t SECONDS`, `-n` (dry run, logs instead of rebooting). Started by `system_init.sh`; it logs to the kernel log (`dmesg | grep mixpad_btn`). If the kernel itself is hung nothing in userland can help, and the hardware watchdog resets the device instead.
 
 ---
 

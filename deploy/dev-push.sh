@@ -336,6 +336,10 @@ if [ "$RESTART" -eq 1 ]; then
                     setsid nice -n -10 /oem/btn_listener.sh </dev/null >/dev/null 2>&1 &
                     echo "Launched btn_listener.sh"
                 fi
+                if [ -x /oem/mixpad_btn_daemon ]; then
+                    /oem/mixpad_btn_daemon -d </dev/null >/dev/null 2>&1
+                    echo "Launched mixpad_btn_daemon"
+                fi
                 ;;
             wifi_failover)
                 setsid nice -n -5 /oem/wifi_failover.sh </dev/null >/dev/null 2>&1 &

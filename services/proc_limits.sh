@@ -58,8 +58,9 @@ protect_critical_services() {
         set_proc_priority "$p" -15 -1000
     done
 
-    # Tier 1: Hardware Button Daemon / Listener, Dimmer MCU & Thermal Watchdog - Failsafes must never stall
-    for p in $(pidof mixpad_dimmerd mixpad_btn_daemon btn_listener.sh evtest mixpad_thermald thermal_supervisor.sh); do
+    # Tier 1: Hardware Button Listener, Dimmer MCU & Thermal Watchdog - Failsafes must never stall
+    # (mixpad_btn_daemon is not here on purpose: it sets its own real-time priority and OOM score -1000.)
+    for p in $(pidof mixpad_dimmerd btn_listener.sh evtest mixpad_thermald thermal_supervisor.sh); do
         set_proc_priority "$p" -10 -800
     done
 

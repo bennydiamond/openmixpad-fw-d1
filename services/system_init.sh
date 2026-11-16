@@ -80,6 +80,12 @@ run_system_init() {
         killall -9 btn_listener.sh evtest 2>/dev/null
         nice -n -10 /oem/btn_listener.sh &
     fi
+    # The 30-second hold has its own program, independent of the shell path above (real-time priority, locked memory,
+    # OOM score -1000, reboot(2) itself). It sets all that on itself, so proc_limits.sh leaves it alone.
+    if [ -x /oem/mixpad_btn_daemon ]; then
+        killall -9 mixpad_btn_daemon 2>/dev/null
+        /oem/mixpad_btn_daemon -d
+    fi
 
     # 6. Wi-Fi Failover Supervisor (Tier 2: nice -5, OOM -500)
     if [ -x /oem/wifi_failover.sh ]; then
@@ -124,7 +130,7 @@ case "$1" in
             sleep 0.1
             wait_loops=$((wait_loops + 1))
         done
-        killall wifi_failover.sh btn_listener.sh evtest thermal_supervisor.sh mixpad_thermald 2>/dev/null
+        killall wifi_failover.sh btn_listener.sh evtest mixpad_btn_daemon thermal_supervisor.sh mixpad_thermald 2>/dev/null
         sync
         ;;
     restart|reload)

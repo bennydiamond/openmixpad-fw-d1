@@ -12,7 +12,7 @@ The boot order itself is in [`provisioning_and_hardening.md`](provisioning_and_h
 
 ```text
 TIER 0  Remote access          nice -15  OOM -1000   dropbear (SSH, 22), emergency telnet (23)
-TIER 1  Hardware failsafe      nice -10  OOM -800    mixpad_btn_daemon / btn_listener.sh
+TIER 1  Hardware failsafe      nice -10  OOM -800    btn_listener.sh (mixpad_btn_daemon: real-time, OOM -1000, set by itself)
 TIER 2  Network supervisor     nice  -5  OOM -500    wifi_failover.sh
 TIER 3  Recovery services      nice   0  OOM    0    mixpad_portal (32 MB cap), mixpad_ble_improv (48 MB cap),
                                                      hostapd, dnsmasq
@@ -97,15 +97,28 @@ plain text) showed every kill. Memory cannot be capped by the kernel on this dev
 (`/proc/cgroups` lists only `cpuset`, `cpu`, `cpuacct`, `devices` and `freezer`). A cap on the Dart heap
 (`old-gen-heap-size`, backend patch 0004) did not limit the test and is not used.
 
-**The 30-second button hold.** It is a userland script (`btn_listener.sh` reading `evtest`, then the timer in
-`power-key.sh`), so it works only while the kernel and those processes do. It failed on 2026-11-15 because the kernel had
-panicked, which no userland can answer; `kernel.panic=10` and the hardware watchdog now cover that. Two weaknesses were
-also fixed. `proc_limits.sh protect` uses `pidof`, which does not match shell scripts, so `btn_listener.sh` (and so the
-timer) ran at OOM score 0 instead of the documented -800 (`wifi_failover.sh` and `thermal_supervisor.sh` are probably in
-the same state; not checked): `btn_listener.sh` now sets -1000 on itself. And the timer called `logger` and a blocking
-`sync` before it rebooted: it now writes to `/dev/kmsg`, gives `sync` 3 seconds in the background, and runs
-`reboot -f`. Tested on 2026-11-15: releasing after 4 seconds cancels the timer; a simulated hold rebooted the device
-about 35 seconds after the press, and every service came back.
+**The 30-second button hold.** The goal: hold the button for 30 seconds and the device reboots, whatever state it is in.
+No software can promise that literally, so it is layered, and each layer covers a different failure:
+
+| Failure | What reboots the device |
+| :--- | :--- |
+| The UI or any daemon runs away, the system is slow or thrashing | `mixpad_btn_daemon`: one small program at real-time priority, memory locked, OOM score -1000, reading the button directly and calling `reboot(2)` itself; `sync` gets 3 seconds in a child. Measured with all four cores saturated by 8 busy loops: the reboot came exactly 5.0 s after a 5-second test hold |
+| That program is gone or broken | The shell path (`btn_listener.sh` and the timer in `power-key.sh`), which is OOM -1000 and does the same |
+| The kernel panics | `kernel.panic=10`: the kernel reboots itself after 10 seconds |
+| The kernel hangs without a panic | The hardware watchdog: the SoC resets about 30 seconds after the last kick |
+| Nothing in the SoC runs at all (power or hardware fault) | Nothing in software. The button is wired to the SoC and to an analog mic-mute latch only, not to a reset line, so power has to be cut |
+
+It failed on 2026-11-15 because the kernel had panicked (no automatic reboot was configured, and no userland can answer a
+dead kernel). Two weaknesses of the shell path were fixed at the same time. `proc_limits.sh protect` uses `pidof`, which
+does not match shell scripts, so `btn_listener.sh` (and so the timer) ran at OOM score 0 instead of the documented -800
+(`wifi_failover.sh` and `thermal_supervisor.sh` are probably in the same state; not checked): `btn_listener.sh` now sets
+-1000 on itself. And the timer called `logger` and a blocking `sync` before it rebooted: it now writes to `/dev/kmsg`,
+gives `sync` 3 seconds in the background, and runs `reboot -f`.
+
+Tested on 2026-11-15 with a virtual button (`/dev/uinput`) and a 5-second hold: a full hold fires at 5.0 s, a release
+after 3 s does nothing, the same under full CPU load, the program recovers when an input device vanishes, and without
+`-n` it reboots the device itself, which came back healthy. The same was done with the shell timer by calling
+`power-key.sh` directly. What has not been done is a physical 30-second press.
 
 ## CPU cores and governor
 

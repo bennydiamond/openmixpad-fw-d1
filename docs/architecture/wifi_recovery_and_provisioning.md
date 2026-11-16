@@ -9,7 +9,7 @@ This allows zero-app onboarding directly from any smartphone or laptop:
 - **WebBluetooth / Home Assistant BLE**: Use Google Chrome / Microsoft Edge at [https://www.improv-wifi.com](https://www.improv-wifi.com) or the **Home Assistant Companion App**.
 
 Both services are tied to the same dual-trigger failover architecture:
-1. **7 Rapid Physical Button Presses** (via `mixpad_btn_daemon` / `/oem/power-key.sh`).
+1. **7 Rapid Physical Button Presses** (via `btn_listener.sh` / `/etc/power-key.sh`).
 2. **180-Second Continuous Wi-Fi Outage** (via `/oem/wifi_failover.sh`).
 3. **3-Minute Idle Auto-Revert**: If no client connects to `MixPad-D1-Recovery` within 180 seconds (`AP_IDLE_TIMEOUT` in `services/wifi_failover.sh`), the device automatically exits recovery mode and retries the configured Wi-Fi network.
 

@@ -3350,7 +3350,10 @@
   function renderUpdateProgress(phase, pct, step, errMsg) {
     const panel = document.getElementById('updateProgressPanel');
     panel.style.display = 'block';
-    document.getElementById('updateProgressPhase').textContent = (phase || 'updating').toUpperCase();
+    // Labels for the person; the phase names themselves are the updater's. A full update starts the new version to check it
+    // ("restarting"), then restarts the device ("rebooting").
+    const phaseLabels = { restarting: 'checking the new version', rebooting: 'restarting the device' };
+    document.getElementById('updateProgressPhase').textContent = (phaseLabels[phase] || phase || 'updating').toUpperCase();
     const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
     document.getElementById('updateProgressBar').style.width = `${clamped}%`;
     document.getElementById('updateProgressPct').textContent = `${clamped}%`;

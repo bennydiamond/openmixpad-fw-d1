@@ -1199,8 +1199,11 @@ static int cmd_apply(updater_ctx_t *ctx) {
     }
 
     /* Release recovery LCD/Web ports and start normal stack */
-    write_status_json(ctx->status_path, "restarting", 100, "Restarting services", NULL, ctx->version);
-    lcd_send_line("STATE RESTARTING Starting services...");
+    /* A full update restarts the device afterwards (see schedule_reboot), so say that this step is only the check. */
+    write_status_json(ctx->status_path, "restarting", 100,
+                      will_reboot ? "Starting the new version to check it. The device restarts after this." : "Restarting services",
+                      NULL, ctx->version);
+    lcd_send_line(will_reboot ? "STATE RESTARTING Checking the new version..." : "STATE RESTARTING Starting services...");
     usleep(300000);
 
     stop_child_cleanly(&ctx->lcd_pid);
@@ -1258,7 +1261,7 @@ static int cmd_apply(updater_ctx_t *ctx) {
     syslog(LOG_INFO, "Update %s (%s) completed and passed health gate", manifest.version, manifest.type);
 
     if (will_reboot) {
-        write_status_json(ctx->status_path, "rebooting", 100, "Update installed. Restarting the device...", NULL, ctx->version);
+        write_status_json(ctx->status_path, "rebooting", 100, "New version checked. Restarting the device to finish the update...", NULL, ctx->version);
         syslog(LOG_INFO, "restarting the device to finish the update");
         schedule_reboot();
         pkg_manifest_free(&manifest);

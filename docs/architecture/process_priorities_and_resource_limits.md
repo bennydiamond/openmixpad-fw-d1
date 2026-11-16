@@ -111,8 +111,10 @@ No software can promise that literally, so it is layered, and each layer covers 
 It failed on 2026-11-15 because the kernel had panicked (no automatic reboot was configured, and no userland can answer a
 dead kernel). Two weaknesses of the shell path were fixed at the same time. `proc_limits.sh protect` uses `pidof`, which
 does not match shell scripts, so `btn_listener.sh` (and so the timer) ran at OOM score 0 instead of the documented -800
-(`wifi_failover.sh` and `thermal_supervisor.sh` are probably in the same state; not checked): `btn_listener.sh` now sets
--1000 on itself. And the timer called `logger` and a blocking `sync` before it rebooted: it now writes to `/dev/kmsg`,
+(`wifi_failover.sh` and `thermal_supervisor.sh` were in the same state, at 0 instead of -500 and -800, until
+`proc_limits.sh` was given `script_pids`, which finds scripts by their command line): `btn_listener.sh` sets -1000 on
+itself. A second old bug went with it: BusyBox `renice -n` adds to the current nice value, so every `protect` run lowered
+the priorities again, down to -20; `set_proc_priority` now sets them, and they hold at the documented tiers. And the timer called `logger` and a blocking `sync` before it rebooted: it now writes to `/dev/kmsg`,
 gives `sync` 3 seconds in the background, and runs `reboot -f`.
 
 Tested on 2026-11-15 with a virtual button (`/dev/uinput`) and a 5-second hold: a full hold fires at 5.0 s, a release

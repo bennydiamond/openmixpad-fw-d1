@@ -44,10 +44,24 @@ set_proc_priority() {
     oom_adj="$3"
     [ -z "$pid" ] && return 1
 
-    renice -n "$nice_val" -p "$pid" >/dev/null 2>&1
+    # BusyBox renice: with -n the value is ADDED to the current nice (so every run lowered it again, down to -20); without it, it is set.
+    renice "$nice_val" -p "$pid" >/dev/null 2>&1
     if [ -f "/proc/$pid/oom_score_adj" ]; then
         echo "$oom_adj" > "/proc/$pid/oom_score_adj" 2>/dev/null
     fi
+}
+
+# script_pids NAME...: the PIDs of running shell scripts. pidof cannot do it: BusyBox pidof matches the program (sh), never
+# the script, so `pidof wifi_failover.sh` is always empty. This looks for "/NAME" as the script argument in the command line.
+script_pids() {
+    for proc in /proc/[0-9]*; do
+        cmd=$({ tr '\0' ' ' < "$proc/cmdline"; } 2>/dev/null)
+        for name in "$@"; do
+            case "$cmd" in
+                "/bin/sh /"*"/$name "*|"sh /"*"/$name "*) echo "${proc#/proc/}"; break ;;
+            esac
+        done
+    done
 }
 
 # Apply high priority and OOM immunity to critical infrastructure
@@ -59,13 +73,13 @@ protect_critical_services() {
     done
 
     # Tier 1: Hardware Button Listener, Dimmer MCU & Thermal Watchdog - Failsafes must never stall
-    # (mixpad_btn_daemon is not here on purpose: it sets its own real-time priority and OOM score -1000.)
-    for p in $(pidof mixpad_dimmerd btn_listener.sh evtest mixpad_thermald thermal_supervisor.sh); do
+    # (mixpad_btn_daemon and btn_listener.sh are not here on purpose: they set their own OOM score, -1000.)
+    for p in $(pidof mixpad_dimmerd evtest mixpad_thermald) $(script_pids thermal_supervisor.sh); do
         set_proc_priority "$p" -10 -800
     done
 
     # Tier 2: Central Config Daemon & Wi-Fi Failover Supervisor - Privileged management
-    for p in $(pidof mixpad_configd wifi_failover.sh); do
+    for p in $(pidof mixpad_configd) $(script_pids wifi_failover.sh); do
         set_proc_priority "$p" -5 -500
     done
 

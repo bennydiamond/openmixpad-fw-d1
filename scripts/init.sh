@@ -48,8 +48,8 @@ load_config
 
 SYSROOT="$MIXPAD_ROOT/mixpad_d1_backup/rootfs_tree"
 
-info "Build images (build, and the UI simulator)"
-if [ "$rebuild" = 1 ]; then dc build --no-cache build simulator >&2; else ensure_image build; ensure_image simulator; fi
+info "Build images (build, the UI simulator, and the Home Assistant integration)"
+if [ "$rebuild" = 1 ]; then dc build --no-cache build simulator ha >&2; else ensure_image build; ensure_image simulator; ensure_image ha; fi
 
 if [ "$fetch_sysroot" = 1 ]; then
 	require_device

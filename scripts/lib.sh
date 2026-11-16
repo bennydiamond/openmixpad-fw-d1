@@ -78,9 +78,10 @@ export_compose_env() {
 	export MIXPAD_GOMODCACHE="${GOMODCACHE:-$HOME/go/pkg/mod}"
 	mkdir -p "$MIXPAD_PUB_CACHE" "$MIXPAD_GOMODCACHE"
 	# The images depend on their sources only (the container takes the host's uid at run time).
-	export MIXPAD_IMAGE_HASH MIXPAD_SIMULATOR_HASH
+	export MIXPAD_IMAGE_HASH MIXPAD_SIMULATOR_HASH MIXPAD_HA_HASH
 	MIXPAD_IMAGE_HASH="$("$MIXPAD_ROOT/docker/image-hash.sh" build)"
 	MIXPAD_SIMULATOR_HASH="$("$MIXPAD_ROOT/docker/image-hash.sh" simulator)"
+	MIXPAD_HA_HASH="$("$MIXPAD_ROOT/docker/image-hash.sh" ha)"
 }
 
 dc() { docker compose -f "$COMPOSE_FILE" "$@"; }
@@ -109,12 +110,13 @@ pull_image() {
 
 # Makes a service's image current: pulls the published one when there is one for these sources,
 # otherwise builds it from docker/. Does nothing when the local image already matches.
-# ensure_image [build|simulator]
+# ensure_image [build|simulator|ha]
 ensure_image() {
 	local service="${1:-build}" image want
 	case "$service" in
 		build) image=mixpad-build:local; want="$MIXPAD_IMAGE_HASH" ;;
 		simulator) image=mixpad-simulator:local; want="$MIXPAD_SIMULATOR_HASH" ;;
+		ha) image=mixpad-ha:local; want="$MIXPAD_HA_HASH" ;;
 		*) die "unknown service: $service" ;;
 	esac
 	[ "$(image_label "$image")" != "$want" ] || return 0

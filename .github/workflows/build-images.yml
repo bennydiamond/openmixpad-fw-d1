@@ -1,5 +1,6 @@
-# Builds the two Docker images the project's scripts use (docker/Dockerfile: the build image;
-# docker/Dockerfile.simulator: the UI simulator) and publishes them to GitHub Container Registry.
+# Builds the three Docker images the project's scripts use (docker/Dockerfile: the build image;
+# docker/Dockerfile.simulator: the UI simulator; docker/Dockerfile.ha: the Home Assistant integration)
+# and publishes them to GitHub Container Registry.
 #
 # Pull requests only build, to prove the Dockerfiles still work. Pushes to main and version tags
 # also publish. Tags on each published image:
@@ -19,6 +20,7 @@ on:
     paths:
       - docker/Dockerfile
       - docker/Dockerfile.simulator
+      - docker/Dockerfile.ha
       - docker/entrypoint.sh
       - docker/image-hash.sh
       - .github/workflows/build-images.yml
@@ -26,6 +28,7 @@ on:
     paths:
       - docker/Dockerfile
       - docker/Dockerfile.simulator
+      - docker/Dockerfile.ha
       - docker/entrypoint.sh
       - docker/image-hash.sh
       - .github/workflows/build-images.yml
@@ -44,6 +47,7 @@ jobs:
         include:
           - { name: build, dockerfile: docker/Dockerfile }
           - { name: simulator, dockerfile: docker/Dockerfile.simulator }
+          - { name: ha, dockerfile: docker/Dockerfile.ha }
     steps:
       - uses: actions/checkout@v4
 

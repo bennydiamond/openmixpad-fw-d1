@@ -7,11 +7,12 @@ device libraries in `sysroot/`, which are mounted, not copied).
 
 Use it through the scripts in [`scripts/`](../scripts/): everything except `simulator.sh` (`init`,
 `build`, `test`, `lint`, `shell`, `deploy`, `status`, `logs`, `clean`) runs in the build image;
-`simulator.sh` runs in the simulator image. They start the
+`simulator.sh` runs in the simulator image, and the Home Assistant integration's tests and lint run in the
+`ha` image (see [Home Assistant image](#home-assistant-image)). They start the
 containers from [`compose.yaml`](compose.yaml) and call [`run.sh`](run.sh), which does the work
 inside. Do not run `run.sh` on the host.
 
-The images are refreshed automatically when `Dockerfile`, `entrypoint.sh` or `Dockerfile.simulator`
+The images are refreshed automatically when `Dockerfile`, `entrypoint.sh`, `Dockerfile.simulator` or `Dockerfile.ha`
 change (or when you run `scripts/init.sh`): see [Published images](#published-images). `BUILD_IN_DOCKER=0` makes `deploy/dev-push.sh` and `deploy/update-device.sh`
 use the host toolchain; `make -C src ...` on the host works as before.
 
@@ -49,9 +50,9 @@ How it plugs into the repo:
 
 ## Published images
 
-[`.github/workflows/build-images.yml`](../.github/workflows/build-images.yml) builds both images on
-GitHub and publishes them to `ghcr.io/bennydiamond/mixpad-build` and `.../mixpad-simulator` (linux/amd64
-only). Pull requests only build. Tags on each published image:
+[`.github/workflows/build-images.yml`](../.github/workflows/build-images.yml) builds the three images on
+GitHub and publishes them to `ghcr.io/bennydiamond/mixpad-build`, `.../mixpad-simulator` and `.../mixpad-ha`
+(linux/amd64 only). Pull requests only build. Tags on each published image:
 
 | Tag | Meaning |
 | :--- | :--- |
@@ -86,6 +87,20 @@ stays up as the container's main process (`exec`, no init wrapper).
 Off the device the UI finds no `mixpad_uid`, dimmer CLI or `/userdata`. It retries
 `127.0.0.1:9090`, so `mock_uid.py` stands in for `mixpad_uid` and is started with the simulator: type
 `switch`, `dimmer` or `name Kitchen` in the terminal to change what the UI shows.
+
+## Home Assistant image
+
+`Dockerfile.ha` (`python:3.14-slim-bookworm`) is for `custom_components/mixpad_d1`, the Home Assistant
+integration. It is separate from the build image because Home Assistant needs a current Python and the
+build image's toolchain is old on purpose; nothing built here goes to the device. It carries
+`pytest-homeassistant-custom-component` and `ruff`, both pinned in the Dockerfile. The harness release decides
+the Home Assistant version (and the minimum Python): `0.13.375` installs `homeassistant==2026.10.4`. To move to a
+newer Home Assistant, bump the harness and check its `Requires-Python` against the base image.
+
+The dependencies are baked in at image build, so tests and lint run without a network. The service in
+`compose.yaml` mounts only the repo (no Go, pub or sysroot) and runs as your uid; reach it from a script with
+`run_in ha <command>`. The repo's pytest configuration must set `asyncio_mode = auto`, which the harness's
+`hass` fixtures need.
 
 ## Known limits
 

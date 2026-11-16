@@ -66,8 +66,28 @@ services:
       - "${MIXPAD_GID_VIDEO:-44}"
       - "${MIXPAD_GID_RENDER:-105}"
 
+  # The Home Assistant custom integration (custom_components/mixpad_d1): tests and lint, in a current
+  # Python. It needs neither the Go and pub caches nor the device sysroot, only the repo.
+  ha:
+    image: mixpad-ha:local
+    build:
+      context: .
+      dockerfile: Dockerfile.ha
+      args:
+        DOCKERFILE_HASH: ${MIXPAD_HA_HASH:-unknown}
+    user: "${MIXPAD_UID}:${MIXPAD_GID}"
+    working_dir: ${MIXPAD_ROOT}
+    volumes:
+      - ${MIXPAD_ROOT}:${MIXPAD_ROOT}
+      - home-ha:/home/dev
+    # Host network: the integration is tried against a real device by IP.
+    network_mode: host
+    init: true
+
 volumes:
   home:
     name: mixpad-build-home
+  home-ha:
+    name: mixpad-ha-home
   home-simulator:
     name: mixpad-simulator-home

@@ -251,10 +251,10 @@ While a physical button hold is active (`hold_start` through `hold_release`), th
 The MixPad D1 has a single physical momentary push-button on the bottom bezel (`/dev/input/event3`, `EV_KEY`, `KEY_F2`, code `60`). To ensure userland customization can never compromise system recovery, button handling is split into two independent layers that read `/dev/input/event3` concurrently:
 
 1. **Layer 1 — Tier 1 Hardware Failsafe (`/oem/btn_listener.sh` $\rightarrow$ `/etc/power-key.sh`)**:
-   - Runs at `nice -10`, `oom_score_adj -800`.
+   - Runs at `nice -10`. The shell scripts set their own `oom_score_adj` to -1000 (`evtest` is -800, set by `proc_limits.sh`).
    - Watches **only** for emergency hardware recovery sequences:
      - **7 rapid presses** ($\le 2\text{s}$ between presses) $\rightarrow$ triggers Wi-Fi Recovery SoftAP (`/tmp/wifi_force_ap`).
-     - **30-second continuous hold** $\rightarrow$ triggers immediate `sync; reboot -f`.
+     - **30-second continuous hold** $\rightarrow$ reboots: it logs to `/dev/kmsg`, starts `sync` in the background, waits 3 seconds and runs `reboot -f`, so a stalled `sync` cannot hold it back.
 2. **Layer 2 — Userland Button Daemon (`mixpad_buttond` on D-Bus `org.mixpad.Button`)**:
    - Opens `/dev/input/event3` non-exclusively (`O_RDONLY`).
    - Classifies normal user gestures (`single_click`, `double_click`, `triple_click`, `hold_start`, `hold_tick`, `hold_release`) and **only publishes them** as `Action` signals. It has **no knowledge of the dimmer** and never calls any other daemon.

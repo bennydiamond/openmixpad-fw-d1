@@ -199,7 +199,7 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod +x /oem/wifi_failover.sh"
 
 [`services/power-key.sh`](../../services/power-key.sh) is overlaid directly onto `/etc/power-key.sh` via `/overlay` (no bind-mount needed) and handles:
 - **7 clicks within 2s** $\rightarrow$ Triggers `/oem/wifi_failover.sh ap`.
-- **30-second hold** $\rightarrow$ Background timer triggers `reboot -f`.
+- **30-second hold** $\rightarrow$ A timer forked at the press logs to `/dev/kmsg`, runs `sync` in the background for at most 3 seconds, then `reboot -f`. `btn_listener.sh` sets its own OOM score to -1000, and the timer inherits it.
 
 [`services/btn_listener.sh`](../../services/btn_listener.sh) tails `/dev/input/event3` (`KEY_F2`) concurrently without exclusive locking (`EVIOCGRAB`), ignoring auto-repeat pulses (`value 2`) and invoking `/etc/power-key.sh`:
 
@@ -338,7 +338,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/etc/dhcpcd.duid`** *(via `/overlay`)* | Symlink $\rightarrow$ `/userdata/cfg/dhcpcd.duid` | Prevents `S41dhcpcd` from symlinking `/etc/dhcpcd.duid` to volatile `/tmp/dhcpcd.duid`. |
 | **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](../../services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`) and Telnet (`23` via `/tmp/telnet_sh.sh` `dd bs=27 count=1` + `socat` PTY), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear`, `inetd`, and USB `adbd` (one process scan per tick; `proc_limits.sh protect` only after a respawn or once a minute). |
 | **`/etc/init.d/S98_lunch_init`** *(via `/overlay`)* | [`services/S98_lunch_init`](../../services/S98_lunch_init) | Replaces Orvibo's `S98_lunch_init` and `orb_start.sh`: sets the panic-reboot sysctls (the hardware watchdog is armed by `S50dropbear`'s loop instead), enables DRM LCD (`card0-DSI-1`), configures 30 MB `zram0` swap, runs `/oem/acodec-gain.sh`, sets VM writeback sysctls, and calls `/oem/system_init.sh start`. |
-| **`/etc/power-key.sh`** *(via `/overlay`)* | [`services/power-key.sh`](../../services/power-key.sh) | Physical button handler: 7 rapid presses ($\le 2\text{s}$ gap) $\rightarrow$ triggers `/oem/wifi_failover.sh ap`; 30s continuous hold $\rightarrow$ `sync; reboot -f`. |
+| **`/etc/power-key.sh`** *(via `/overlay`)* | [`services/power-key.sh`](../../services/power-key.sh) | Physical button handler: 7 rapid presses ($\le 2\text{s}$ gap) $\rightarrow$ triggers `/oem/wifi_failover.sh ap`; 30s continuous hold $\rightarrow$ background `sync` (3 s at most), then `reboot -f`. |
 | **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). |
 | **`/oem/dropbear/*`** & **`/oem/ssh_keys/authorized_keys`** | Generated / copied from host | Persistent RSA/ECDSA SSH host keys and admin workstation ECDSA public key. |
 | **`/oem/proc_limits.sh`** | [`services/proc_limits.sh`](../../services/proc_limits.sh) | Mounts `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU cap, used only for helpers started via `proc_limits.sh run`; the Flutter UI `mixpad_gui` is explicitly kept out of it) and enforces the 5-tier `nice` & `oom_score_adj` hierarchy. |

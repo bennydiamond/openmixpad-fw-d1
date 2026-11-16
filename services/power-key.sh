@@ -11,12 +11,16 @@ case "$ACTION" in
     press)
         # 1. Start 30-Second Continuous Hold Reboot Timer
         kill -9 $(cat "$HOLD_PID_FILE" 2>/dev/null) 2>/dev/null
+        # The timer is forked now, while the system still works, and does as little as possible when it fires: no
+        # logger and no sync in the way (either can stall on a wedged system). sync runs in the background and gets
+        # three seconds, then the reboot happens whatever state it is in. The watchdog is the backstop if even this
+        # cannot run.
         (
             sleep 30
-            logger -t mixpad_power_key -p daemon.crit "30s continuous hold reached! Rebooting..." 2>/dev/null
             echo "mixpad_power_key: 30s continuous hold reached! Rebooting..." > /dev/kmsg 2>/dev/null
-            sync
-            reboot -f
+            sync &
+            sleep 3
+            exec reboot -f
         ) &
         echo $! > "$HOLD_PID_FILE"
 

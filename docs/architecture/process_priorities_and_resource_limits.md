@@ -97,6 +97,16 @@ plain text) showed every kill. Memory cannot be capped by the kernel on this dev
 (`/proc/cgroups` lists only `cpuset`, `cpu`, `cpuacct`, `devices` and `freezer`). A cap on the Dart heap
 (`old-gen-heap-size`, backend patch 0004) did not limit the test and is not used.
 
+**The 30-second button hold.** It is a userland script (`btn_listener.sh` reading `evtest`, then the timer in
+`power-key.sh`), so it works only while the kernel and those processes do. It failed on 2026-11-15 because the kernel had
+panicked, which no userland can answer; `kernel.panic=10` and the hardware watchdog now cover that. Two weaknesses were
+also fixed. `proc_limits.sh protect` uses `pidof`, which does not match shell scripts, so `btn_listener.sh` (and so the
+timer) ran at OOM score 0 instead of the documented -800 (`wifi_failover.sh` and `thermal_supervisor.sh` are probably in
+the same state; not checked): `btn_listener.sh` now sets -1000 on itself. And the timer called `logger` and a blocking
+`sync` before it rebooted: it now writes to `/dev/kmsg`, gives `sync` 3 seconds in the background, and runs
+`reboot -f`. Tested on 2026-11-15: releasing after 4 seconds cancels the timer; a simulated hold rebooted the device
+about 35 seconds after the press, and every service came back.
+
 ## CPU cores and governor
 
 `system_init.sh` keeps all four cores online and selects the `interactive` governor. Why this departs

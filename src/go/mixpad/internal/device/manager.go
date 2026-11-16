@@ -329,9 +329,14 @@ func (m *Manager) GetInfo() map[string]any {
 }
 
 // GetDimmer returns the dimmer state map.
+//
+// It is the same entity the WebSocket state carries: the dimmer's own fields (State, Brightness, ...)
+// plus the Home Assistant style ones (state "ON"/"OFF", brightness in percent, brightness_255, mode,
+// curve), and the power meter. The raw fields stay, so existing readers keep working.
 func (m *Manager) GetDimmer() map[string]any {
-	dim := m.fetchDimmerMap()
-	dim["power_meter"] = normalizePowerMeter(dim, m.fetchEnergyMap())
+	raw := m.fetchDimmerMap()
+	dim := formatDimmerEntity(raw)
+	dim["power_meter"] = normalizePowerMeter(raw, m.fetchEnergyMap())
 	return dim
 }
 

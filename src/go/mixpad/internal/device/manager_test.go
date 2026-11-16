@@ -170,3 +170,22 @@ func TestWSCommandExecution(t *testing.T) {
 		t.Fatalf("expected error on invalid command, got nil")
 	}
 }
+
+// GET /api/dimmer and the reply to every dimmer command used to return only the raw fields (State true,
+// Brightness 75), while the API document and the WebSocket state promise state "ON" and brightness_255.
+func TestGetDimmerIsTheDocumentedEntity(t *testing.T) {
+	got := (&Manager{}).GetDimmer()
+	for _, key := range []string{"state", "powered", "brightness", "brightness_255", "mode", "curve", "power_meter"} {
+		if _, ok := got[key]; !ok {
+			t.Errorf("GetDimmer has no %q", key)
+		}
+	}
+	for _, key := range []string{"State", "Brightness", "Mode", "Curve"} { // what existing readers use
+		if _, ok := got[key]; !ok {
+			t.Errorf("GetDimmer lost the raw field %q", key)
+		}
+	}
+	if got["state"] != "OFF" {
+		t.Errorf("state = %v, want OFF for the default (off) dimmer", got["state"])
+	}
+}

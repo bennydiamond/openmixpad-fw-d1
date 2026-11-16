@@ -1,5 +1,5 @@
 diff --git a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
-index 3effb66..c0afee8 100644
+index 4565fcb..920a9fd 100644
 --- a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
 +++ b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
 @@ -4,6 +4,10 @@
@@ -26,9 +26,9 @@ index 3effb66..c0afee8 100644
  // Buffer size for cursor image. The size must be at least 64x64 due to the
  // restrictions of drmModeSetCursor API.
  constexpr uint32_t kCursorBufferWidth = 64;
-@@ -26,7 +36,7 @@ NativeWindowDrmGbm::NativeWindowDrmGbm(const char* device_filename,
-     return;
+@@ -28,7 +38,7 @@ NativeWindowDrmGbm::NativeWindowDrmGbm(const char* device_filename,
    }
+   enable_vsync_ = enable_vsync;
  
 -  if (!drmIsMaster(drm_device_)) {
 +  if (!IsDrmMaster(drm_device_)) {

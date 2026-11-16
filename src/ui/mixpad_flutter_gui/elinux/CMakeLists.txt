@@ -7,34 +7,23 @@ cmake_policy(SET CMP0063 NEW)
 
 set(CMAKE_INSTALL_RPATH "$ORIGIN/lib")
 
-# Root filesystem for cross-building.
-if(FLUTTER_TARGET_PLATFORM_SYSROOT)
-  set(CMAKE_SYSROOT ${FLUTTER_TARGET_PLATFORM_SYSROOT})
+# stop cmake from taking make from CMAKE_SYSROOT
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+
+# The device sysroot only applies when cross-building for the device; a native build (the desktop
+# preview in docker/flutter) uses the host toolchain as is. flutter-elinux passes -DCMAKE_SYSROOT
+# for cross builds (docker/run.sh: --target-sysroot).
+if(CMAKE_SYSROOT)
+  set(SYSROOT_DIR "${CMAKE_SYSROOT}")
   set(CMAKE_FIND_ROOT_PATH ${CMAKE_SYSROOT})
-  set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
   set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
   set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
   set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 
   # Basically we use this include when we got the following error:
   #  fatal error: 'bits/c++config.h' file not found
-  if(FLUTTER_TARGET_PLATFORM_SYSROOT)
-    include_directories(SYSTEM ${FLUTTER_SYSTEM_INCLUDE_DIRECTORIES})
-  endif()
-endif()
+  include_directories(SYSTEM ${FLUTTER_SYSTEM_INCLUDE_DIRECTORIES})
 
-# The device sysroot only applies when cross-building for the device; a native build (the
-# desktop preview in docker/flutter) uses the host toolchain as is. flutter-elinux passes
-# FLUTTER_TARGET_PLATFORM_SYSROOT for cross builds.
-if(FLUTTER_TARGET_PLATFORM_SYSROOT)
-  # MIXPAD_DEVICE_SYSROOT overrides the location when the app is built from a copy.
-  if(DEFINED ENV{MIXPAD_DEVICE_SYSROOT})
-    set(SYSROOT_DIR "$ENV{MIXPAD_DEVICE_SYSROOT}")
-  else()
-    get_filename_component(SYSROOT_DIR
-      "${CMAKE_CURRENT_SOURCE_DIR}/../../../../mixpad_d1_backup/rootfs_tree" ABSOLUTE)
-  endif()
-  set(CMAKE_SYSROOT ${SYSROOT_DIR})
   link_directories(
     ${SYSROOT_DIR}/lib
     ${SYSROOT_DIR}/rom/usr/lib
@@ -46,7 +35,6 @@ if(FLUTTER_TARGET_PLATFORM_SYSROOT)
     "-Wl,--allow-shlib-undefined"
     "-Wl,-rpath-link=${SYSROOT_DIR}/lib"
     "-Wl,-rpath-link=${SYSROOT_DIR}/rom/usr/lib"
-    "--sysroot=${SYSROOT_DIR}"
   )
 endif()
 

@@ -1,0 +1,128 @@
+diff --git a/cmake/build.cmake b/cmake/build.cmake
+index ad69502..1d57984 100644
+--- a/cmake/build.cmake
++++ b/cmake/build.cmake
+@@ -202,6 +202,13 @@ else()
+       "src/flutter/shell/platform/linux_embedded/public"
+   )
+ 
++  if(USE_UV_SHIM)
++    target_include_directories(${TARGET}
++      PRIVATE
++        "src/flutter/shell/platform/linux_embedded/window/uv_shim"
++    )
++  endif()
++
+   target_include_directories(${TARGET}
+     PRIVATE
+       "src/client_wrapper/include"
+diff --git a/cmake/package.cmake b/cmake/package.cmake
+index 7a2ebca..561b391 100644
+--- a/cmake/package.cmake
++++ b/cmake/package.cmake
+@@ -23,9 +23,9 @@ if(${BACKEND_TYPE} MATCHES "^DRM-(GBM|EGLSTREAM)$")
+   find_package(Threads REQUIRED)
+   # Check if either systemd or libuv exist
+   if((NOT "${LIBSYSTEMD_FOUND}" STREQUAL "1") AND (NOT "${LIBUV_FOUND}" STREQUAL "1"))
+-    message(FATAL_ERROR
+-            "${BACKEND_TYPE} backend requires either libsystemd or libuv, but
+-             they're not exist.")
++    # Neither is installed: use the header-only epoll replacement for the part of libuv we need.
++    message("!! NOTICE: neither libsystemd nor libuv found, using the built-in epoll shim.")
++    set(USE_UV_SHIM TRUE)
+   elseif(("${LIBSYSTEMD_FOUND}" STREQUAL "1") AND ("${LIBUV_FOUND}" STREQUAL "1"))
+     message("!! NOTICE: libsystemd found, libuv won't be used.")
+   endif()
+diff --git a/src/flutter/shell/platform/linux_embedded/window/uv_shim/uv.h b/src/flutter/shell/platform/linux_embedded/window/uv_shim/uv.h
+new file mode 100644
+index 0000000..0b0e2ff
+--- /dev/null
++++ b/src/flutter/shell/platform/linux_embedded/window/uv_shim/uv.h
+@@ -0,0 +1,87 @@
++// Copyright 2025 MixPad contributors. Use of this source code is governed by a
++// BSD-style license that can be found in the LICENSE file.
++//
++// The part of libuv that elinux_window_drm.h uses (one loop, a few poll
++// handles, a non-blocking run), over epoll. Used when neither libsystemd nor
++// libuv is available, so the backend needs no library for its event loop.
++#ifndef FLUTTER_SHELL_PLATFORM_LINUX_EMBEDDED_WINDOW_UV_SHIM_UV_H_
++#define FLUTTER_SHELL_PLATFORM_LINUX_EMBEDDED_WINDOW_UV_SHIM_UV_H_
++
++#include <sys/epoll.h>
++#include <unistd.h>
++
++#include <cerrno>
++
++enum {
++  UV_READABLE = 1,
++  UV_WRITABLE = 2,
++  UV_DISCONNECT = 4,
++  UV_PRIORITIZED = 8,
++};
++
++enum uv_run_mode {
++  UV_RUN_DEFAULT = 0,
++  UV_RUN_ONCE,
++  UV_RUN_NOWAIT,
++};
++
++struct uv_loop_t {
++  int epoll_fd = -1;
++};
++
++struct uv_poll_t;
++using uv_poll_cb = void (*)(uv_poll_t* handle, int status, int events);
++
++struct uv_poll_t {
++  void* data = nullptr;
++  uv_loop_t* loop = nullptr;
++  int fd = -1;
++  uv_poll_cb cb = nullptr;
++};
++
++inline int uv_loop_init(uv_loop_t* loop) {
++  loop->epoll_fd = epoll_create1(EPOLL_CLOEXEC);
++  return loop->epoll_fd < 0 ? -errno : 0;
++}
++
++inline int uv_poll_init(uv_loop_t* loop, uv_poll_t* handle, int fd) {
++  handle->loop = loop;
++  handle->fd = fd;
++  handle->cb = nullptr;
++  return 0;
++}
++
++inline int uv_poll_start(uv_poll_t* handle, int events, uv_poll_cb cb) {
++  handle->cb = cb;
++  epoll_event ev = {};
++  if (events & UV_READABLE) ev.events |= EPOLLIN;
++  if (events & UV_WRITABLE) ev.events |= EPOLLOUT;
++  if (events & UV_DISCONNECT) ev.events |= EPOLLRDHUP;
++  if (events & UV_PRIORITIZED) ev.events |= EPOLLPRI;
++  ev.data.ptr = handle;
++  if (epoll_ctl(handle->loop->epoll_fd, EPOLL_CTL_ADD, handle->fd, &ev) < 0 &&
++      (errno != EEXIST ||
++       epoll_ctl(handle->loop->epoll_fd, EPOLL_CTL_MOD, handle->fd, &ev) < 0)) {
++    return -errno;
++  }
++  return 0;
++}
++
++inline int uv_run(uv_loop_t* loop, uv_run_mode mode) {
++  constexpr int kMaxEvents = 8;
++  epoll_event events[kMaxEvents];
++  const int timeout = mode == UV_RUN_NOWAIT ? 0 : -1;
++  const int n = epoll_wait(loop->epoll_fd, events, kMaxEvents, timeout);
++  for (int i = 0; i < n; ++i) {
++    auto* handle = static_cast<uv_poll_t*>(events[i].data.ptr);
++    int uv_events = 0;
++    if (events[i].events & (EPOLLIN | EPOLLERR | EPOLLHUP)) uv_events |= UV_READABLE;
++    if (events[i].events & EPOLLOUT) uv_events |= UV_WRITABLE;
++    if (events[i].events & EPOLLRDHUP) uv_events |= UV_DISCONNECT;
++    if (events[i].events & EPOLLPRI) uv_events |= UV_PRIORITIZED;
++    if (handle->cb) handle->cb(handle, 0, uv_events);
++  }
++  return 0;
++}
++
++#endif  // FLUTTER_SHELL_PLATFORM_LINUX_EMBEDDED_WINDOW_UV_SHIM_UV_H_

@@ -1,0 +1,17 @@
+diff --git a/src/flutter/shell/platform/linux_embedded/window/native_window_drm.cc b/src/flutter/shell/platform/linux_embedded/window/native_window_drm.cc
+index 73023fd..d97b3c1 100644
+--- a/src/flutter/shell/platform/linux_embedded/window/native_window_drm.cc
++++ b/src/flutter/shell/platform/linux_embedded/window/native_window_drm.cc
+@@ -14,6 +14,12 @@
+ #include "flutter/shell/platform/linux_embedded/surface/cursor_data.h"
+ 
+ namespace flutter {
++// DRM_MODE_CONNECTOR_USB (20 in the kernel's drm_mode.h) is missing from older libdrm headers, such as the ones in
++// the Ubuntu 20.04 build container. The value is the kernel's, so the device's kernel does not need to know it.
++#ifndef DRM_MODE_CONNECTOR_USB
++#define DRM_MODE_CONNECTOR_USB 20
++#endif
++
+ namespace {
+ constexpr char kFlutterDrmConnectorEnvironmentKey[] = "FLUTTER_DRM_CONNECTOR";
+ static const std::unordered_map<uint32_t, std::string> connector_names = {

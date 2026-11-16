@@ -50,15 +50,15 @@ change), and record why.
 - [ ] Look at it in the simulator (`scripts/simulator.sh`)
 
 ### Phase 3: the device stack from source
-- [ ] Rebase backend patches 0001 and 0003 onto the 3.27.1 backend tag; build it
-- [ ] Add `libfontconfig` (and dependencies) to the sysroot with licenses
-- [ ] Build `libapp.so`, the runner and the backend (`docker/run.sh app-so`)
-- [ ] Check every library the runner, engine and backend need exists on the device (`readelf -d`, then `ldd`-style check)
+- [x] Port the backend patches onto the 3.27.1 backend tag; build it (upstream now has a libuv event loop: patch 0001 is a header-only epoll replacement for it instead of a rewrite; 0002 and 0003 as before; new 0004 defines `DRM_MODE_CONNECTOR_USB` for the container's older libdrm headers)
+- [x] `libfontconfig` in the sysroot: not needed. Only the prebuilt engine uses it, the engine is not linked from the sysroot, and the device has the library
+- [x] Build `libapp.so`, the runner and the backend (`docker/run.sh app-so`)
+- [x] Check every library the runner, engine and backend need exists on the device (`readelf -d`, then `ldd`-style check)
 
 ### Phase 4: on the device
-- [ ] Deploy the stack; the UI starts, draws, takes touch
+- [x] Deploy the stack; the UI starts and draws (frames are presented at about 58 fps during an injected drag). Not yet looked at by eye
 - [ ] Fonts: text renders (Roboto from the app, fallback through `fontconfig`)
-- [ ] Measure against 3.0.4 with `tools/perf/perf_capture.sh -p 0`: frame rate, CPU per frame, resident and peak memory, start time
+- [x] Measure against 3.0.4 with `tools/perf/perf_capture.sh -p 0`: frame rate, CPU per frame, resident and peak memory, start time
 - [ ] Check the frame stalls noted in the runner plan: better, same or worse
 - [ ] Long run: several hours, memory flat
 
@@ -67,5 +67,22 @@ change), and record why.
 - [ ] If not: record what failed, go back to `main`, or step down a version
 
 ## Progress
+- 2026-11-15: Phase 3 and most of Phase 4 on the device (rollback copy of the 3.0.4 stack in `/userdata/flutter_gui/rollback-3.0.4`).
+  The whole stack builds from source on 3.27.1: engine needs `GLIBC_2.18`, runner and backend `GLIBC_2.17` and `GLIBCXX_3.4.26`;
+  `libsystemd` is gone, `libfontconfig` is the one new library (on the device). Measured with `perf_capture.sh -p 0`, 5 s
+  injected drag, same device, same minute:
+
+  | | 3.0.4 | 3.27.1 (3 runs) |
+  | :--- | :--- | :--- |
+  | frames presented | 59.7 fps | 57.5, 58.7, 59.1 fps |
+  | frame interval p99 / max | 17 / 18 ms | 17 to 33 / 33 to 166 ms (one frame over 34 ms in two of three runs) |
+  | Dart (UI thread) CPU per frame | 3.6 ms | 3.2 to 3.5 ms |
+  | raster (Skia) CPU per frame | 3.3 ms | 4.1 to 4.2 ms |
+  | Mali driver CPU per frame | 0.7 ms | 0.8 ms |
+  | resident / peak resident | 77 / 78 MB | 80 / 82 MB |
+  | address space | 858 MB (peak 916) | 707 MB (peak 710) |
+
+  So: it works, with a little less smoothness (an occasional 33 to 50 ms frame, once 166 ms) and about 25% more raster CPU.
+  `tools/perf/analyze.py` now also finds the raster thread of newer engines (`io.flutter.raster`).
 - 2026-11-15: Phase 1 done: Flutter 3.27.1 / Dart 3.6.0 / engine `cb4b5fff73` run in the build container; the engine needs `GLIBC_2.18` and `libfontconfig` only. Phase 2 (code): `pubspec.yaml` constraint raised to `>=3.6.0 <4.0.0`, no errors or warnings; 41 deprecation notices fixed (`withOpacity` to `withValues`, the tests' `binding.window` to `tester.view`); lint and all 13 widget tests pass. Not yet looked at in the simulator.
 - 2026-11-15: constraints checked against the real engine artifacts, plan written; nothing built yet.

@@ -133,8 +133,10 @@ def main():
     # ---- identify threads
     ui = next((t for t, n in tids.items() if n == 'io.flutter.ui'), None)
     mali = next((t for t, n in tids.items() if n.startswith('mali-cmar')), None)
-    # raster thread: carries the process name, is not the main thread, and blocks in D once per frame
-    cands = [t for t, n in tids.items() if t != gui and not n.startswith(('io.', 'mali', 'dart', 'Dart'))]
+    # raster thread: blocks in D once per frame. Flutter 3.0.4 named it after the process; newer engines name it
+    # io.flutter.raster (the kernel keeps 15 characters). It is never the main thread.
+    cands = [t for t, n in tids.items() if t != gui and (n.startswith('io.flutter.rast') or
+             not n.startswith(('io.', 'mali', 'dart', 'Dart')))]
     raster = max(cands, key=lambda t: sum(1 for w in waits[t] if w[2].startswith('D')), default=None)
     if not ui or not raster:
         sys.exit('could not identify the UI/raster threads; see threads.txt')

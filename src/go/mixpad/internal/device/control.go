@@ -19,8 +19,45 @@ import (
 	"mixpad/internal/uid"
 )
 
+// dimmerTargetPct turns the brightness field a client used into the dimmer's 0..100 percentage, or nil
+// when the request sets no brightness. The three fields name one setting, so more than one is an
+// error rather than a guess about which wins. 0 means off; any other 0..255 value is at least 1%.
+func dimmerTargetPct(ctrl DimmerControl) (*uint32, error) {
+	given := 0
+	for _, f := range []*uint32{ctrl.Brightness, ctrl.BrightnessPct, ctrl.Brightness255} {
+		if f != nil {
+			given++
+		}
+	}
+	if given > 1 {
+		return nil, errors.New("set only one of brightness, brightness_pct and brightness_255")
+	}
+	if ctrl.BrightnessPct != nil {
+		p := min(*ctrl.BrightnessPct, 100)
+		return &p, nil
+	}
+	b255 := ctrl.Brightness255
+	if b255 == nil {
+		b255 = ctrl.Brightness
+	}
+	if b255 == nil {
+		return nil, nil
+	}
+	b := min(*b255, 255)
+	p := uint32(math.Round(float64(b) * 100.0 / 255.0))
+	if p == 0 && b > 0 {
+		p = 1
+	}
+	return &p, nil
+}
+
 // SetDimmer controls the dimmer using high-level state, brightness, or mode parameters.
 func (m *Manager) SetDimmer(ctrl DimmerControl) (map[string]any, error) {
+	// Refuse an ambiguous request before changing anything, so a rejected request has no effect.
+	targetPct, err := dimmerTargetPct(ctrl)
+	if err != nil {
+		return nil, err
+	}
 	if m.conn == nil {
 		return nil, errors.New("dbus unavailable")
 	}
@@ -69,26 +106,7 @@ func (m *Manager) SetDimmer(ctrl DimmerControl) (map[string]any, error) {
 		return m.GetDimmer(), nil
 	}
 
-	// Turn ON / Set Brightness
-	var targetPct *uint32
-	if ctrl.BrightnessPct != nil {
-		p := *ctrl.BrightnessPct
-		if p > 100 {
-			p = 100
-		}
-		targetPct = &p
-	} else if ctrl.Brightness != nil {
-		b := *ctrl.Brightness
-		if b > 255 {
-			b = 255
-		}
-		p := uint32(math.Round(float64(b) * 100.0 / 255.0))
-		if p == 0 && b > 0 {
-			p = 1
-		}
-		targetPct = &p
-	}
-
+	// Turn ON / Set Brightness (validated above, before anything was changed)
 	currentDim := m.fetchDimmerMap()
 	curMode, _ := currentDim["Mode"].(string)
 	if ctrl.Mode != "" {
@@ -550,6 +568,21 @@ func (m *Manager) SetThermal(target *float64, override *int32, gov string) (map[
 	return m.fetchThermalMap(), nil
 }
 
+// dimmerControlFromWS maps a WebSocket "dimmer" command onto the fields SetDimmer acts on. Every
+// field a client may send must be listed here: one left out is silently ignored.
+func dimmerControlFromWS(cmd WSCommand) DimmerControl {
+	return DimmerControl{
+		State:         cmd.State,
+		Powered:       cmd.Powered,
+		Brightness:    cmd.Brightness,
+		BrightnessPct: cmd.BrightnessPct,
+		Brightness255: cmd.Brightness255,
+		Delta:         cmd.Delta,
+		Mode:          cmd.Mode,
+		Curve:         cmd.Curve,
+	}
+}
+
 // ExecuteWSCommand executes an incoming WebSocket RPC command.
 func (m *Manager) ExecuteWSCommand(cmd WSCommand) (any, error) {
 	switch strings.ToLower(strings.TrimSpace(cmd.Cmd)) {
@@ -569,16 +602,7 @@ func (m *Manager) ExecuteWSCommand(cmd WSCommand) (any, error) {
 		if cmd.Action != "" {
 			return m.ExecuteDimmerAction(cmd.Action, cmd.Value, cmd.Delta, cmd.Mode, cmd.Curve)
 		}
-		ctrl := DimmerControl{
-			State:         cmd.State,
-			Powered:       cmd.Powered,
-			Brightness:    cmd.Brightness,
-			BrightnessPct: cmd.BrightnessPct,
-			Delta:         cmd.Delta,
-			Mode:          cmd.Mode,
-			Curve:         cmd.Curve,
-		}
-		return m.SetDimmer(ctrl)
+		return m.SetDimmer(dimmerControlFromWS(cmd))
 
 	case "display":
 		ctrl := DisplayControl{

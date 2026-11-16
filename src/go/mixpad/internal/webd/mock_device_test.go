@@ -9,6 +9,8 @@ type mockDevice struct {
 	mu           sync.Mutex
 	subscribers  map[chan device.Event]struct{}
 	rebootCalled bool
+	lastDimmer   device.DimmerControl // what SetDimmer last received
+	lastWS       device.WSCommand     // what ExecuteWSCommand last received
 }
 
 func newMockDevice() *mockDevice {
@@ -142,6 +144,9 @@ func (m *mockDevice) GetConfigNamespace(ns string) (map[string]string, bool) {
 }
 
 func (m *mockDevice) SetDimmer(ctrl device.DimmerControl) (map[string]any, error) {
+	m.mu.Lock()
+	m.lastDimmer = ctrl
+	m.mu.Unlock()
 	return m.GetDimmer(), nil
 }
 
@@ -263,6 +268,9 @@ func (m *mockDevice) ConnectWiFi(ssid, password string) error {
 }
 
 func (m *mockDevice) ExecuteWSCommand(cmd device.WSCommand) (any, error) {
+	m.mu.Lock()
+	m.lastWS = cmd
+	m.mu.Unlock()
 	if cmd.Cmd == "ping" {
 		return map[string]any{"pong": int64(123456789)}, nil
 	}

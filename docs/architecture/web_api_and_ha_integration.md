@@ -88,15 +88,20 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 
 ```json
 // 1. Control Dimmer (Home Assistant Light Entity style)
-{ "id": 1, "cmd": "dimmer", "state": "ON", "brightness": 75, "mode": "dimmer", "curve": "logarithmic" }
-// or 0..255 brightness scale:
+{ "id": 1, "cmd": "dimmer", "state": "ON", "brightness_pct": 75, "mode": "dimmer", "curve": "logarithmic" }
+// or Home Assistant's 0..255 scale (`brightness` is the same thing under its older name):
 { "id": 2, "cmd": "dimmer", "state": "ON", "brightness_255": 191 }
 // or action style:
 { "id": 3, "cmd": "dimmer", "action": "toggle" }
 { "id": 4, "cmd": "dimmer", "action": "step", "delta": -10 }
 
+// Brightness is one setting with three spellings: `brightness_pct` (0..100), `brightness_255` and
+// `brightness` (both 0..255). Send at most one; more than one is rejected. 0 is off, and any other
+// value is on at 1% or more. The same applies to `POST /api/dimmer`. Careful: in the dimmer's *state*
+// `brightness` is a percentage (75), but in a *command* it is 0..255, so echo `brightness_pct` back.
+
 // 2. Control LCD Display Backlight
-{ "id": 5, "cmd": "display", "state": "ON", "brightness": 80, "auto_brightness": true }
+{ "id": 5, "cmd": "display", "state": "ON", "brightness_pct": 80, "auto_brightness": true }
 
 // 3. Update or Reset Persistent Config Namespace (/userdata/cfg/<ns>.json)
 { "id": 6, "cmd": "config.set", "namespace": "syslog", "settings": { "enabled": "true", "server": "192.168.1.10", "max_severity": "info" } }
@@ -131,7 +136,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/sensors` | Normalized SI + raw hardware sensor readings (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `dimmer`, `mic_hardware_muted`, `system`). |
 | `GET /api/state` | Unified state snapshot across all domains (`device_id`, `model`, `sw_version`, `dimmer`, `display`, `button`, `thermal`, `energy`, `sensors`, `config`, `system`). |
 | `GET /api/dimmer` | Current dimmer light entity state + `power_meter` telemetry. |
-| `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness":75}` or `brightness_255`) or action payload. |
+| `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness_pct":75}` or `brightness_255`, 0..255) or action payload. |
 | `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
 | `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings + live `asleep`/`night_active`/`effective_brightness_pct`. |
 | `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), and `night_wake_on_button`. |

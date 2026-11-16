@@ -768,6 +768,7 @@ func (s *Server) applyDimmerControl(w http.ResponseWriter, r *http.Request) {
 		Powered       *bool   `json:"powered"`
 		Brightness    *uint32 `json:"brightness"`
 		BrightnessPct *uint32 `json:"brightness_pct"`
+		Brightness255 *uint32 `json:"brightness_255"`
 		Delta         *int32  `json:"delta"`
 		Mode          string  `json:"mode"`
 		Curve         string  `json:"curve"`
@@ -792,6 +793,7 @@ func (s *Server) applyDimmerControl(w http.ResponseWriter, r *http.Request) {
 		Powered:       req.Powered,
 		Brightness:    req.Brightness,
 		BrightnessPct: req.BrightnessPct,
+		Brightness255: req.Brightness255,
 		Delta:         req.Delta,
 		Mode:          req.Mode,
 		Curve:         req.Curve,

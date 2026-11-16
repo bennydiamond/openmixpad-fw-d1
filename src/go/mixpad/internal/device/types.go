@@ -13,10 +13,13 @@ type Event struct {
 
 // DimmerControl represents parameters for controlling the dimmer output.
 type DimmerControl struct {
-	State         string  `json:"state,omitempty"`          // "ON" | "OFF" | "TOGGLE"
-	Powered       *bool   `json:"powered,omitempty"`        // Legacy / Home Assistant helper
-	Brightness    *uint32 `json:"brightness,omitempty"`     // Home Assistant 0..255 or 0..100
+	State   string `json:"state,omitempty"`   // "ON" | "OFF" | "TOGGLE"
+	Powered *bool  `json:"powered,omitempty"` // Legacy / Home Assistant helper
+	// Brightness, BrightnessPct and Brightness255 are three spellings of one setting: give at most one.
+	// 0 is off in all three; anything above 0 is on, never below 1%.
+	Brightness    *uint32 `json:"brightness,omitempty"`     // 0..255 (Home Assistant's scale); same as Brightness255
 	BrightnessPct *uint32 `json:"brightness_pct,omitempty"` // 0..100
+	Brightness255 *uint32 `json:"brightness_255,omitempty"` // 0..255, the name Home Assistant uses for it
 	Delta         *int32  `json:"delta,omitempty"`          // Step adjustment
 	Mode          string  `json:"mode,omitempty"`           // "dimmer" | "switch"
 	Curve         string  `json:"curve,omitempty"`          // "linear" | "logarithmic" | etc.
@@ -59,6 +62,7 @@ type WSCommand struct {
 	Value            *uint32           `json:"value,omitempty"`
 	Brightness       *uint32           `json:"brightness,omitempty"`
 	BrightnessPct    *uint32           `json:"brightness_pct,omitempty"`
+	Brightness255    *uint32           `json:"brightness_255,omitempty"`
 	Delta            *int32            `json:"delta,omitempty"`
 	Mode             string            `json:"mode,omitempty"`
 	Curve            string            `json:"curve,omitempty"`

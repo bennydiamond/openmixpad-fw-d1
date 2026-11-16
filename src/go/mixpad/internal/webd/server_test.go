@@ -1033,3 +1033,28 @@ func TestDiscardCheckedRelease(t *testing.T) {
 		t.Fatalf("second discard = %d, want 200", rr.Code)
 	}
 }
+
+// brightness_255 is documented for the dimmer in both the REST and the WebSocket API; it used to be
+// parsed and then dropped, so a client that sent only that field got "ok" and no change.
+func TestDimmerBrightness255ReachesTheDevice(t *testing.T) {
+	mock := newMockDevice()
+	s := newTestServer(t, Options{Device: mock})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/dimmer", strings.NewReader(`{"state":"ON","brightness_255":191}`))
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/dimmer: %d %s", rr.Code, rr.Body.String())
+	}
+	if got := mock.lastDimmer.Brightness255; got == nil || *got != 191 {
+		t.Fatalf("REST: device received brightness_255 = %v, want 191", got)
+	}
+
+	v := uint32(64)
+	if _, err := s.executeWSCommand(wsCommand{Cmd: "dimmer", State: "ON", Brightness255: &v}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mock.lastWS.Brightness255; got == nil || *got != 64 {
+		t.Fatalf("WebSocket: device received brightness_255 = %v, want 64", got)
+	}
+}

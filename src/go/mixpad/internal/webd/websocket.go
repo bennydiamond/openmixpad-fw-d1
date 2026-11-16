@@ -225,7 +225,7 @@ type wsCommand struct {
 	State            string            `json:"state,omitempty"`          // "ON" | "OFF" | "TOGGLE"
 	Powered          *bool             `json:"powered,omitempty"`        // true | false
 	Value            *uint32           `json:"value,omitempty"`          // 0..100
-	Brightness       *uint32           `json:"brightness,omitempty"`     // 0..255 (HA) or 0..100
+	Brightness       *uint32           `json:"brightness,omitempty"`     // 0..255, same as brightness_255
 	BrightnessPct    *uint32           `json:"brightness_pct,omitempty"` // 0..100
 	Brightness255    *uint32           `json:"brightness_255,omitempty"`
 	Delta            *int32            `json:"delta,omitempty"`
@@ -374,6 +374,7 @@ func (s *Server) executeWSCommand(cmd wsCommand) (any, error) {
 		Value:            cmd.Value,
 		Brightness:       cmd.Brightness,
 		BrightnessPct:    cmd.BrightnessPct,
+		Brightness255:    cmd.Brightness255,
 		Delta:            cmd.Delta,
 		Mode:             cmd.Mode,
 		Curve:            cmd.Curve,

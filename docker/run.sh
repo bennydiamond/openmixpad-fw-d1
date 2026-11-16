@@ -78,6 +78,14 @@ in_app_so() {
 	mkdir -p "$out"
 	cp -f "$bundle/mixpad_flutter_gui" "$out/mixpad_gui"
 	cp -f "$bundle/lib/libflutter_engine.so" "$out/"
+	# The bundle's data directory: icudtl.dat (ICU data, which must be the engine's own ICU version) and flutter_assets (the icon
+	# font, trimmed to the icons the app uses, and the manifests). They change with every build and go in the packages.
+	mkdir -p "$out/data"
+	find "$out/data" -mindepth 1 -delete
+	cp -a "$bundle/data/." "$out/data/"
+	# The bundle's icudtl.dat is the full 10 MB ICU data. The engine's own is 0.8 MB, the same ICU version (74), and what Flutter's
+	# own Linux builds ship. A package installs every payload file each time, so 10 MB would be rewritten to flash on every update.
+	cp -f "$ROOT/tools/flutter-elinux/flutter/bin/cache/artifacts/engine/linux-x64/icudtl.dat" "$out/data/icudtl.dat"
 	# The display backend is built from source (in_backend), not taken from the SDK's prebuilt one.
 	in_backend
 	cp -f "$ROOT/build/backend/libflutter_elinux_gbm.so" "$out/"

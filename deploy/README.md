@@ -66,7 +66,8 @@ Packages support two profiles (`UPDATE_PROFILE`):
 
 - `full` (default): everything in the spec: the Go and native daemons (including `mixpad_btn_daemon`), `system_init.sh`,
   `user_services.sh`, `wifi_failover.sh`, the C recovery suite (`/orb_data/recovery/*`), and the whole Flutter stack
-  (`libapp.so`, the runner, the engine and the display backend).
+  (`libapp.so`, the runner, the engine and the display backend) and the data it reads (the ICU data and the assets, including the
+  icon font).
 - `ui`: `mixpad_webd` and the whole Flutter stack.
 
 Not in any package, because provisioning installs them by hand: `proc_limits.sh`, `btn_listener.sh`, `power-key.sh`, the

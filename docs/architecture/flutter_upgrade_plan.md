@@ -153,6 +153,14 @@ puts 3.27.1 back, and it is not in the repository, so a device that has had its 
 To go forward again: `git checkout main`, swap the SDK directories back, and repeat steps 3 and 4.
 
 ## Progress
+- 2026-11-16: Found that the data the UI reads was stale on the device, because it was never in a package: `bundle/data/icudtl.dat`
+  was ICU **70** data from the 3.0.4 stack while the 3.27 engine uses ICU **74**, and `flutter_assets/fonts/MaterialIcons-Regular.otf`
+  was a 2,032-byte subset from Nov 9 that lacks the power icon the switch-mode button added later (the button showed nothing). ICU
+  rejects data of another version, so line breaking and bidi text were probably running without ICU data; short Latin labels hid
+  it. Fixed: the build stages `data/` next to the runner and the packages and dev deploys carry six new components. The ICU file
+  shipped is the engine's own 0.8 MB `icudtl.dat` (same ICU 74), not the 10 MB one the flutter-elinux bundle contains, because a
+  package rewrites every payload file to flash on each install. The icon font is rebuilt with every build, so a new icon now
+  reaches the device with the UI that uses it.
 - 2026-11-15: Build reproducibility checked from a fresh clone: `git clone`, `scripts/init.sh`, `scripts/build.sh ui`, all
   through Docker, in a different directory, with no `tools/`, `build/` or device from the working checkout. It cloned and
   pinned the SDK and the backend source, built, and produced the UI update package with the four 3.27.1 components. The

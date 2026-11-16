@@ -337,6 +337,12 @@ update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
 		cp "$(FLUTTER_BUILD_DIR)/mixpad_gui" $(UPDATE_BUILD_DIR)/mixpad_flutter_runner; \
 		cp "$(FLUTTER_BUILD_DIR)/libflutter_engine.so" $(UPDATE_BUILD_DIR)/mixpad_flutter_engine.so; \
 		cp "$(FLUTTER_BUILD_DIR)/libflutter_elinux_gbm.so" $(UPDATE_BUILD_DIR)/mixpad_flutter_backend.so; \
+		cp "$(FLUTTER_BUILD_DIR)/data/icudtl.dat" $(UPDATE_BUILD_DIR)/mixpad_flutter_icu.dat; \
+		cp "$(FLUTTER_BUILD_DIR)/data/flutter_assets/fonts/MaterialIcons-Regular.otf" $(UPDATE_BUILD_DIR)/mixpad_flutter_icons.otf; \
+		cp "$(FLUTTER_BUILD_DIR)/data/flutter_assets/FontManifest.json" $(UPDATE_BUILD_DIR)/mixpad_flutter_font_manifest.json; \
+		cp "$(FLUTTER_BUILD_DIR)/data/flutter_assets/AssetManifest.bin" $(UPDATE_BUILD_DIR)/mixpad_flutter_asset_manifest.bin; \
+		cp "$(FLUTTER_BUILD_DIR)/data/flutter_assets/NOTICES.Z" $(UPDATE_BUILD_DIR)/mixpad_flutter_notices.z; \
+		cp "$(FLUTTER_BUILD_DIR)/data/flutter_assets/shaders/ink_sparkle.frag" $(UPDATE_BUILD_DIR)/mixpad_flutter_shader_ink_sparkle.frag; \
 	fi
 	@components="$(UPDATE_COMPONENTS)"; \
 	case ",$$components," in *,mixpad_flutter_gui,*) \

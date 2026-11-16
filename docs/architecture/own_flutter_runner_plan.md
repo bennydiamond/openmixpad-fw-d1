@@ -129,8 +129,10 @@ turns up.
 - [x] 4.2 Location and name: unchanged, `/userdata/flutter_gui/mixpad_gui`, with the libraries in
   `bundle/lib/` (so `libapp.so` and the deploy tooling stay where they were). The runner finds its libraries
   through the `LD_LIBRARY_PATH` the launch lines already set (`bundle/lib` first, then `/rom/usr/share/libflutter`
-  for `libsystemd` and its dependencies). Not shipped yet: `bundle/data` (`icudtl.dat`, `flutter_assets`), which
-  are on the device from the first install; add them to the package before claiming a from-scratch install works.
+  for `libsystemd` and its dependencies). `bundle/data` (`icudtl.dat`, `flutter_assets`) was not shipped at first: it
+  stayed on the device from the first install, and went stale (see `flutter_upgrade_plan.md`, 2026-11-16). It is now part of
+  every package and dev deploy, built with the app (components `mixpad_flutter_icu`, `_icons`, `_font_manifest`,
+  `_asset_manifest`, `_notices`, `_shader_ink_sparkle`).
 - [x] 4.3 Package and build: `docker/run.sh app-so` (`scripts/build.sh flutter`) now builds the GBM backend and stages
   `build/flutter_gui/{mixpad_gui,libflutter_engine.so,libflutter_elinux_gbm.so}`; `src/Makefile` copies them
   into the package; `deploy/package.json` has three new components (`mixpad_flutter_runner`,

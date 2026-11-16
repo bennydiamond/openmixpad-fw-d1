@@ -80,11 +80,18 @@ add_comp() {
     esac
 }
 
-# Our own Flutter runner and the two libraries it loads (see docs/architecture/own_flutter_runner_plan.md).
+# Our own Flutter runner, the two libraries it loads, and the data it reads (the ICU data and the assets of the build; see
+# docs/architecture/own_flutter_runner_plan.md).
 add_flutter_runner() {
     add_comp mixpad_flutter_runner
     add_comp mixpad_flutter_engine
     add_comp mixpad_flutter_backend
+    add_comp mixpad_flutter_icu
+    add_comp mixpad_flutter_icons
+    add_comp mixpad_flutter_font_manifest
+    add_comp mixpad_flutter_asset_manifest
+    add_comp mixpad_flutter_notices
+    add_comp mixpad_flutter_shader_ink_sparkle
 }
 
 for arg in "$@"; do
@@ -202,6 +209,36 @@ for c in $EXPANDED; do
             dst_path="/userdata/flutter_gui/bundle/lib/libflutter_elinux_gbm.so"
             mode="644"
             ;;
+        mixpad_flutter_icu)
+            src_path="$REPO_ROOT/build/flutter_gui/data/icudtl.dat"
+            dst_path="/userdata/flutter_gui/bundle/data/icudtl.dat"
+            mode="644"
+            ;;
+        mixpad_flutter_icons)
+            src_path="$REPO_ROOT/build/flutter_gui/data/flutter_assets/fonts/MaterialIcons-Regular.otf"
+            dst_path="/userdata/flutter_gui/bundle/data/flutter_assets/fonts/MaterialIcons-Regular.otf"
+            mode="644"
+            ;;
+        mixpad_flutter_font_manifest)
+            src_path="$REPO_ROOT/build/flutter_gui/data/flutter_assets/FontManifest.json"
+            dst_path="/userdata/flutter_gui/bundle/data/flutter_assets/FontManifest.json"
+            mode="644"
+            ;;
+        mixpad_flutter_asset_manifest)
+            src_path="$REPO_ROOT/build/flutter_gui/data/flutter_assets/AssetManifest.bin"
+            dst_path="/userdata/flutter_gui/bundle/data/flutter_assets/AssetManifest.bin"
+            mode="644"
+            ;;
+        mixpad_flutter_notices)
+            src_path="$REPO_ROOT/build/flutter_gui/data/flutter_assets/NOTICES.Z"
+            dst_path="/userdata/flutter_gui/bundle/data/flutter_assets/NOTICES.Z"
+            mode="644"
+            ;;
+        mixpad_flutter_shader_ink_sparkle)
+            src_path="$REPO_ROOT/build/flutter_gui/data/flutter_assets/shaders/ink_sparkle.frag"
+            dst_path="/userdata/flutter_gui/bundle/data/flutter_assets/shaders/ink_sparkle.frag"
+            mode="644"
+            ;;
         *)
             echo "Unknown component: $c" >&2
             exit 2
@@ -276,7 +313,7 @@ if [ "$RESTART" -eq 1 ]; then
             wifi_failover)
                 killall wifi_failover.sh 2>/dev/null || true
                 ;;
-            mixpad_flutter_gui|mixpad_flutter_runner|mixpad_flutter_engine|mixpad_flutter_backend)
+            mixpad_flutter_*)
                 killall mixpad_recovery_lcd 2>/dev/null || true
                 killall -9 mixpad_gui 2>/dev/null || true
                 fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null || true
@@ -349,7 +386,7 @@ if [ "$RESTART" -eq 1 ]; then
                 setsid nice -n -5 /oem/wifi_failover.sh </dev/null >/dev/null 2>&1 &
                 echo "Launched wifi_failover.sh"
                 ;;
-            mixpad_flutter_gui|mixpad_flutter_runner|mixpad_flutter_engine|mixpad_flutter_backend)
+            mixpad_flutter_*)
                 # One launch for the whole set, not one per file.
                 case "$STARTED" in *gui*|*user_services*) continue ;; esac
                 STARTED="$STARTED gui"

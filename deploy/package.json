@@ -23,6 +23,12 @@
     { "source": "build/update/mixpad_flutter_gui_libapp.so", "path": "/userdata/flutter_gui/bundle/lib/libapp.so", "mode": 420, "component": "mixpad_flutter_gui", "version": "0.1.1", "profiles": ["full", "ui"] },
     { "source": "build/update/mixpad_flutter_runner", "path": "/userdata/flutter_gui/mixpad_gui", "mode": 493, "component": "mixpad_flutter_runner", "version": "0.1.0", "profiles": ["full", "ui"] },
     { "source": "build/update/mixpad_flutter_engine.so", "path": "/userdata/flutter_gui/bundle/lib/libflutter_engine.so", "mode": 420, "component": "mixpad_flutter_engine", "version": "0.1.0", "profiles": ["full", "ui"] },
-    { "source": "build/update/mixpad_flutter_backend.so", "path": "/userdata/flutter_gui/bundle/lib/libflutter_elinux_gbm.so", "mode": 420, "component": "mixpad_flutter_backend", "version": "0.1.0", "profiles": ["full", "ui"] }
+    { "source": "build/update/mixpad_flutter_backend.so", "path": "/userdata/flutter_gui/bundle/lib/libflutter_elinux_gbm.so", "mode": 420, "component": "mixpad_flutter_backend", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_icu.dat", "path": "/userdata/flutter_gui/bundle/data/icudtl.dat", "mode": 420, "component": "mixpad_flutter_icu", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_icons.otf", "path": "/userdata/flutter_gui/bundle/data/flutter_assets/fonts/MaterialIcons-Regular.otf", "mode": 420, "component": "mixpad_flutter_icons", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_font_manifest.json", "path": "/userdata/flutter_gui/bundle/data/flutter_assets/FontManifest.json", "mode": 420, "component": "mixpad_flutter_font_manifest", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_asset_manifest.bin", "path": "/userdata/flutter_gui/bundle/data/flutter_assets/AssetManifest.bin", "mode": 420, "component": "mixpad_flutter_asset_manifest", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_notices.z", "path": "/userdata/flutter_gui/bundle/data/flutter_assets/NOTICES.Z", "mode": 420, "component": "mixpad_flutter_notices", "version": "0.1.0", "profiles": ["full", "ui"] },
+    { "source": "build/update/mixpad_flutter_shader_ink_sparkle.frag", "path": "/userdata/flutter_gui/bundle/data/flutter_assets/shaders/ink_sparkle.frag", "mode": 420, "component": "mixpad_flutter_shader_ink_sparkle", "version": "0.1.0", "profiles": ["full", "ui"] }
   ]
 }

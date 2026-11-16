@@ -85,7 +85,7 @@ case "${args[0]:-}" in
 			# Everything that was built, recovery suite included.
 			[ -f "$MIXPAD_ROOT/build/arm64/mixpad_webd" ] || die "nothing built yet: run scripts/build.sh first"
 			components=(go mixpad_portal mixpad_ble_improv mixpad_btn_daemon system_init user_services wifi_failover recovery)
-			[ -f "$app_so" ] && components+=(mixpad_flutter_gui)
+			[ -f "$app_so" ] && components+=(flutter)
 		fi
 		# "recovery" is shorthand for the permanent recovery suite.
 		expanded=()

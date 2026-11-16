@@ -153,6 +153,12 @@ puts 3.27.1 back, and it is not in the repository, so a device that has had its 
 To go forward again: `git checkout main`, swap the SDK directories back, and repeat steps 3 and 4.
 
 ## Progress
+- 2026-11-15: Build reproducibility checked from a fresh clone: `git clone`, `scripts/init.sh`, `scripts/build.sh ui`, all
+  through Docker, in a different directory, with no `tools/`, `build/` or device from the working checkout. It cloned and
+  pinned the SDK and the backend source, built, and produced the UI update package with the four 3.27.1 components. The
+  engine, the backend and `libapp.so` are bit-for-bit identical to the working checkout's; only the runner binary differs
+  (it embeds its build path). Found on the way and fixed: `scripts/build.sh flutter` did not notice a changed SDK, pins,
+  backend patches or runner CMake file (see `docker/README.md`).
 - 2026-11-15: Real finger drag, 12 s on the test slider, two runs per version, the same gesture asked each time, the stacks
   swapped on the device between runs (`perf_capture.sh -p 0 -f 12`). The finger was down the whole time, so only frame
   intervals under 100 ms count as "while moving"; longer ones may be pauses.

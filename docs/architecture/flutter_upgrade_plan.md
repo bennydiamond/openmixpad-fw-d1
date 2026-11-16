@@ -59,7 +59,7 @@ change), and record why.
 - [x] Deploy the stack; the UI starts and draws (frames are presented at about 58 fps during an injected drag). Not yet looked at by eye
 - [ ] Fonts: text renders (Roboto from the app, fallback through `fontconfig`)
 - [x] Measure against 3.0.4 with `tools/perf/perf_capture.sh -p 0`: frame rate, CPU per frame, resident and peak memory, start time
-- [x] Check the frame stalls noted in the runner plan: fewer 34 to 100 ms hitches under a real finger (see Progress); to repeat for confidence
+- [x] Check the frame stalls noted in the runner plan: no measurable difference under a real finger, two runs each (see Progress)
 - [ ] Long run: several hours, memory flat
 
 ### Phase 5: decide and land
@@ -67,20 +67,23 @@ change), and record why.
 - [ ] If not: record what failed, go back to `main`, or step down a version
 
 ## Progress
-- 2026-11-15: Real finger drag, 12 s on the test slider, one run per version, same gesture asked of the person each time
-  (`perf_capture.sh -p 0 -f 12`). The finger was down the whole time, so only intervals under 100 ms count as "while moving";
-  longer ones may be pauses.
+- 2026-11-15: Real finger drag, 12 s on the test slider, two runs per version, the same gesture asked each time, the stacks
+  swapped on the device between runs (`perf_capture.sh -p 0 -f 12`). The finger was down the whole time, so only frame
+  intervals under 100 ms count as "while moving"; longer ones may be pauses.
 
-  | While moving (frame intervals under 100 ms) | 3.0.4 | 3.27.1 |
-  | :--- | :--- | :--- |
-  | mean interval | 22.4 ms | 20.4 ms |
-  | intervals of 34 to 100 ms (visible hitches) | 40 of 467 | 22 of 459 |
-  | p90 / p99 | 33.3 / 99.7 ms | 33.2 / 99.6 ms |
-  | raster CPU per frame | 3.6 ms | 4.5 ms |
-  | Dart CPU per frame | 3.8 ms | 3.8 ms |
+  | While moving | 3.0.4 run 1 | 3.0.4 run 2 | 3.27.1 run 1 | 3.27.1 run 2 |
+  | :--- | :--- | :--- | :--- | :--- |
+  | mean frame interval | 22.4 ms | 19.7 ms | 20.4 ms | 21.4 ms |
+  | intervals of 34 to 100 ms (visible hitches) | 40 | 18 | 22 | 26 |
+  | raster CPU per frame (share of a core) | 14% | 14% | 17% | 15% |
 
-  Fewer mid-size hitches on 3.27.1, which matches the person's report that it feels smoother, at a higher raster cost. One
-  run each, so it is a sample, not proof. The 3.0.4 run also had flash writes going on (`rkflash` 3.5% of a core).
+  **Conclusion: no measurable difference in smoothness.** The first pair looked like 45% fewer hitches on 3.27.1; the second
+  pair went the other way. Run to run, the same version varies by more than the versions differ (18 to 40 hitches on 3.0.4).
+  The raster cost is a little higher on 3.27.1 in both runs. The person reported 3.27.1 feels smoother; this measurement
+  neither confirms nor contradicts it, so it may be something the frame intervals do not capture (touch latency, for one).
+  Both 3.0.4 runs also had flash writes going on during the drag (`rkflash` 3.5% and 2.1% of a core), the 3.27.1 runs had
+  none; the cause is not known and was not looked into.
+
 - 2026-11-15: Phase 3 and most of Phase 4 on the device (rollback copy of the 3.0.4 stack in `/userdata/flutter_gui/rollback-3.0.4`).
   The whole stack builds from source on 3.27.1: engine needs `GLIBC_2.18`, runner and backend `GLIBC_2.17` and `GLIBCXX_3.4.26`;
   `libsystemd` is gone, `libfontconfig` is the one new library (on the device). Measured with `perf_capture.sh -p 0`, 5 s

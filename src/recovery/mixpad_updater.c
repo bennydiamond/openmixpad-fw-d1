@@ -347,6 +347,12 @@ static void kill_proc_names(const char **names, size_t count, int wait_ms) {
     }
 }
 
+/* Closes every descriptor above stderr in a child about to exec. A program this updater starts must not inherit the package
+ * or any other file the updater has open: a package deleted from /tmp stays in RAM for as long as one process holds it. */
+static void close_inherited_fds(void) {
+    for (int fd = 3; fd < 1024; fd++) close(fd);
+}
+
 static pid_t spawn_detached(char *const argv[], char *const env_pairs[], const char *log_path) {
     pid_t pid = fork();
     if (pid < 0) return -1;
@@ -380,6 +386,7 @@ static pid_t spawn_detached(char *const argv[], char *const env_pairs[], const c
             putenv(env_pairs[i]);
         }
     }
+    close_inherited_fds();
     execv(argv[0], argv);
     _exit(127);
 }
@@ -388,6 +395,7 @@ static int run_command_wait(char *const argv[]) {
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
+        close_inherited_fds();
         execv(argv[0], argv);
         _exit(127);
     }
@@ -441,6 +449,163 @@ static int remount_oem(int rw) {
     const char *mode_opt = rw ? "remount,rw" : "remount,ro";
     char *const argv[] = { "/bin/mount", "-o", (char *)mode_opt, "/oem", NULL };
     return run_command_wait(argv);
+}
+
+/* An update replaces files by renaming new ones over the old. A process that is already running keeps the old file: a shell
+ * script holds it open as a descriptor, a program runs from it. The old file is then deleted but alive, and the kernel
+ * refuses to remount /oem read-only while any deleted file is in use on it. The failsafes (Wi-Fi recovery, the thermal
+ * watchdog, the button listener) are left running through an update on purpose, so afterwards this restarts the ones that
+ * still run a replaced file, as one group each, and then /oem can go back to read-only. */
+typedef struct {
+    const char *name;
+    const char *files[4];  /* a deleted copy of any of these in use marks the group stale */
+    const char *stop[4];   /* base names of the processes to stop, in order (SIGTERM lets a supervisor stop its own child) */
+    const char *start;     /* program or script started again, once, detached */
+    const char *arg;       /* its one argument, or NULL */
+    int nice_val;          /* 0: not started through nice (the program sets its own priority) */
+} failsafe_group_t;
+
+/* A new failsafe that an update can replace while it runs belongs in this table, with the command system_init.sh starts it by. */
+static const failsafe_group_t FAILSAFE_GROUPS[] = {
+    { "Wi-Fi failover", { "/oem/wifi_failover.sh", NULL }, { "wifi_failover.sh", NULL }, "/oem/wifi_failover.sh", NULL, -5 },
+    { "thermal watchdog", { "/oem/mixpad_thermald", "/oem/thermal_supervisor.sh", NULL },
+      { "thermal_supervisor.sh", "mixpad_thermald", NULL }, "/oem/thermal_supervisor.sh", NULL, -10 },
+    { "button listener", { "/oem/btn_listener.sh", NULL }, { "btn_listener.sh", "evtest", NULL }, "/oem/btn_listener.sh", NULL, -10 },
+    { "30-second hold failsafe", { "/oem/mixpad_btn_daemon", NULL }, { "mixpad_btn_daemon", NULL }, "/oem/mixpad_btn_daemon", "-d", 0 },
+};
+#define N_FAILSAFE_GROUPS (sizeof(FAILSAFE_GROUPS) / sizeof(FAILSAFE_GROUPS[0]))
+
+/* Is `pid` using a deleted copy of `path`: as its executable, or as an open file? */
+static int pid_uses_deleted(pid_t pid, const char *path) {
+    char want[320], link_path[384], target[320];
+    snprintf(want, sizeof(want), "%s (deleted)", path);
+
+    snprintf(link_path, sizeof(link_path), "/proc/%d/exe", (int)pid);
+    ssize_t len = readlink(link_path, target, sizeof(target) - 1);
+    if (len > 0) {
+        target[len] = '\0';
+        if (strcmp(target, want) == 0) return 1;
+    }
+
+    char fd_dir[64];
+    snprintf(fd_dir, sizeof(fd_dir), "/proc/%d/fd", (int)pid);
+    DIR *fds = opendir(fd_dir);
+    if (!fds) return 0;
+    struct dirent *fe;
+    int found = 0;
+    while (!found && (fe = readdir(fds)) != NULL) {
+        if (fe->d_name[0] == '.') continue;
+        snprintf(link_path, sizeof(link_path), "%s/%s", fd_dir, fe->d_name);
+        len = readlink(link_path, target, sizeof(target) - 1);
+        if (len <= 0) continue;
+        target[len] = '\0';
+        found = strcmp(target, want) == 0;
+    }
+    closedir(fds);
+    return found;
+}
+
+/* Does any process other than this one use a deleted copy of one of the group's files? */
+static int group_is_stale(const failsafe_group_t *g) {
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    pid_t self = getpid();
+    struct dirent *ent;
+    int stale = 0;
+    while (!stale && (ent = readdir(d)) != NULL) {
+        pid_t pid = 0;
+        if (parse_positive_pid(ent->d_name, &pid) != 0 || pid == self) continue;
+        for (int i = 0; g->files[i] && !stale; i++) stale = pid_uses_deleted(pid, g->files[i]);
+    }
+    closedir(d);
+    return stale;
+}
+
+/* The PIDs of the processes with an argument whose base name is `name` (a program is its own argv[0], a shell script is
+ * the shell's argv[1]). Returns how many were stored, at most `max`. */
+static int pids_named(const char *name, pid_t *pids, int max) {
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    pid_t self = getpid();
+    struct dirent *ent;
+    int n = 0;
+    while (n < max && (ent = readdir(d)) != NULL) {
+        pid_t pid = 0;
+        if (parse_positive_pid(ent->d_name, &pid) != 0 || pid == self) continue;
+        char path[64], buf[512];
+        snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) continue;
+        ssize_t nr = read(fd, buf, sizeof(buf) - 1);
+        close(fd);
+        if (nr <= 0) continue;
+        buf[nr] = '\0';
+        for (ssize_t off = 0; off < nr; off += (ssize_t)strlen(buf + off) + 1) {
+            const char *arg = buf + off;
+            const char *slash = strrchr(arg, '/');
+            if (strcmp(slash ? slash + 1 : arg, name) == 0) {
+                pids[n++] = pid;
+                break;
+            }
+        }
+    }
+    closedir(d);
+    return n;
+}
+
+static void stop_named(const char *name) {
+    pid_t pids[32];
+    int n = pids_named(name, pids, 32);
+    for (int i = 0; i < n; i++) kill(pids[i], SIGTERM);
+    for (int wait = 0; wait < 20 && pids_named(name, pids, 32) > 0; wait++) usleep(100000);
+    n = pids_named(name, pids, 32);
+    for (int i = 0; i < n; i++) kill(pids[i], SIGKILL);
+}
+
+static void start_script_niced(const char *script, const char *arg, int nice_val) {
+    char nice_arg[16];
+    snprintf(nice_arg, sizeof(nice_arg), "%d", nice_val);
+    if (nice_val != 0 && file_exists_exec("/usr/bin/nice")) {
+        char *const argv[] = { "/usr/bin/nice", "-n", nice_arg, (char *)script, (char *)arg, NULL };
+        spawn_detached(argv, NULL, "/dev/null");
+    } else {
+        char *const argv[] = { (char *)script, (char *)arg, NULL };
+        spawn_detached(argv, NULL, "/dev/null");
+    }
+}
+
+static int count_stale_failsafe_groups(void) {
+    int n = 0;
+    for (size_t i = 0; i < N_FAILSAFE_GROUPS; i++) n += group_is_stale(&FAILSAFE_GROUPS[i]);
+    return n;
+}
+
+static void restart_stale_failsafe_groups(void) {
+    for (size_t i = 0; i < N_FAILSAFE_GROUPS; i++) {
+        const failsafe_group_t *g = &FAILSAFE_GROUPS[i];
+        if (!group_is_stale(g) || !file_exists_exec(g->start)) continue;
+        syslog(LOG_INFO, "restarting the %s: it is still running a file this update replaced", g->name);
+        for (int k = 0; g->stop[k]; k++) stop_named(g->stop[k]);
+        start_script_niced(g->start, g->arg, g->nice_val);
+    }
+}
+
+/* /oem is read-only in normal operation. After an update that managed the services, put it back whatever happened to the
+ * remounts before: restart whatever runs a replaced file, then try again for a few seconds. */
+static void restore_oem_ro(updater_ctx_t *ctx) {
+    if (!ctx->manage_services || oem_is_ro()) return;
+    if (count_stale_failsafe_groups() > 0) {
+        restart_stale_failsafe_groups();
+        usleep(500000);
+    }
+    for (int attempt = 0; attempt < 15; attempt++) {
+        if (remount_oem(0) == 0) {
+            syslog(LOG_INFO, "/oem is read-only again");
+            return;
+        }
+        usleep(300000);
+    }
+    syslog(LOG_WARNING, "/oem is still read-write after the update (something holds a deleted file on it); it returns to read-only at the next boot");
 }
 
 static void resolve_recovery_dir(updater_ctx_t *ctx) {
@@ -1090,7 +1255,9 @@ static int cmd_apply(updater_ctx_t *ctx) {
 
     sync();
 
-    if (ctx->manage_services && ctx->oem_was_ro) {
+    if (ctx->manage_services && ctx->oem_was_ro && count_stale_failsafe_groups() > 0) {
+        syslog(LOG_INFO, "/oem stays writable for now: a running script holds a replaced file (restored at the end of the update)");
+    } else if (ctx->manage_services && ctx->oem_was_ro) {
         int ro_ok = 0;
         for (int attempt = 0; attempt < 5; attempt++) {
             if (remount_oem(0) == 0) {
@@ -1138,9 +1305,9 @@ static int cmd_apply(updater_ctx_t *ctx) {
         if (find_pid_by_name("mixpad_dimmerd") <= 0) {
             spawn_go_daemon("/oem/mixpad_dimmerd", -10, "24MiB", "/dev/null");
         }
-        if (file_exists_exec("/oem/thermal_supervisor.sh")) {
-            char *const argv[] = { "/oem/thermal_supervisor.sh", NULL };
-            spawn_detached(argv, NULL, "/dev/null");
+        pid_t sup[2];
+        if (file_exists_exec("/oem/thermal_supervisor.sh") && pids_named("thermal_supervisor.sh", sup, 2) == 0) {
+            start_script_niced("/oem/thermal_supervisor.sh", NULL, -10);
         }
     }
     if (file_exists_exec("/oem/user_services.sh")) {
@@ -1168,6 +1335,7 @@ static int cmd_apply(updater_ctx_t *ctx) {
     /* System is proven healthy and the marker is gone: only now drop files this release no longer
      * ships. Anything failing here leaves extra files behind, never a missing one. */
     run_stale_gc(ctx, &manifest);
+    restore_oem_ro(ctx);
 
     write_status_json(ctx->status_path, "complete", 100, "Update complete", NULL, ctx->version);
     syslog(LOG_INFO, "Update %s (%s) completed and passed health gate", manifest.version, manifest.type);

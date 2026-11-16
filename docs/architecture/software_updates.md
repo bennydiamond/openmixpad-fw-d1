@@ -130,6 +130,22 @@ signing or key provisioning so any community contributor can build packages.
    `user_services.sh`, `wifi_failover.sh` or any of those three recovery tools. UI packages and
    `--components`-filtered builds omit the stamp and never delete anything.
 
+7. **Failsafe Restart and Read-Only `/oem` (managed updates)**: The updater leaves the failsafes running
+   through an update (Wi-Fi failover, thermal watchdog, button listener, the 30-second hold daemon). A
+   package that replaces one of their files, by renaming a new file over it, leaves the running copy using
+   the old file, now deleted. The kernel refuses to remount `/oem` read-only while any deleted file is in
+   use on it, whether a script holds it open or a program runs from it. So after the health gate and the
+   stale-file cleanup, the updater restarts each failsafe that still uses a replaced file, as a group
+   (`FAILSAFE_GROUPS` in `src/recovery/mixpad_updater.c`: what to stop, in order, and the command
+   `system_init.sh` starts it with), then remounts `/oem` read-only, for a few seconds if needed. The
+   thermal supervisor stops its own `mixpad_thermald` on SIGTERM and starts a new one, so the gap is a few
+   seconds. A new failsafe that a package can replace belongs in that table. The updater also closes every
+   descriptor before it starts a daemon, and opens the package close-on-exec: a daemon started by the
+   updater used to inherit the package, which kept a deleted copy of it in RAM (25 MB) until that daemon
+   restarted. If `/oem` cannot be made read-only, the updater logs a warning and it returns to read-only at
+   the next boot. Found on 2026-11-15 when `/oem` stayed writable after an update and three
+   `thermal_supervisor.sh` (and two `mixpad_thermald`) had accumulated from one update per run.
+
 ## Interrupted Updates
 
 `mixpad_updater apply` refuses to start while another `mixpad_updater` is running. Otherwise,

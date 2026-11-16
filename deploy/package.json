@@ -17,7 +17,7 @@
     { "source": "services/system_init.sh", "path": "/oem/system_init.sh", "mode": 493, "component": "system_init", "version": "0.1.1", "profiles": ["full"] },
     { "source": "services/user_services.sh", "path": "/oem/user_services.sh", "mode": 493, "component": "user_services", "version": "0.1.1", "profiles": ["full"] },
     { "source": "services/wifi_failover.sh", "path": "/oem/wifi_failover.sh", "mode": 493, "component": "wifi_failover", "version": "0.1.1", "profiles": ["full"] },
-    { "source": "src/recovery/mixpad_updater", "path": "/orb_data/recovery/mixpad_updater", "mode": 493, "component": "mixpad_updater", "version": "0.1.0", "profiles": ["full"], "role": "recovery" },
+    { "source": "src/recovery/mixpad_updater", "path": "/orb_data/recovery/mixpad_updater", "mode": 493, "component": "mixpad_updater", "version": "0.1.3", "profiles": ["full"], "role": "recovery" },
     { "source": "src/recovery/mixpad_recovery_web", "path": "/orb_data/recovery/mixpad_recovery_web", "mode": 493, "component": "mixpad_recovery_web", "version": "0.1.0", "profiles": ["full"], "role": "recovery" },
     { "source": "src/recovery/mixpad_recovery_lcd", "path": "/orb_data/recovery/mixpad_recovery_lcd", "mode": 493, "component": "mixpad_recovery_lcd", "version": "0.1.0", "profiles": ["full"], "role": "recovery" },
     { "source": "build/update/mixpad_flutter_gui_libapp.so", "path": "/userdata/flutter_gui/bundle/lib/libapp.so", "mode": 420, "component": "mixpad_flutter_gui", "version": "0.1.1", "profiles": ["full", "ui"] },

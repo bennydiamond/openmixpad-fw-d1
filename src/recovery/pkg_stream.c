@@ -610,7 +610,7 @@ typedef struct {
 
 static int gz_reader_open(gz_reader_t *gr, const char *path, char *err, size_t err_sz) {
     memset(gr, 0, sizeof(*gr));
-    gr->fp = fopen(path, "rb");
+    gr->fp = fopen(path, "rbe"); /* "e": close-on-exec, so a daemon started later does not inherit the package */
     if (!gr->fp) {
         set_err(err, err_sz, "open archive %s: %s", path, strerror(errno));
         return -1;

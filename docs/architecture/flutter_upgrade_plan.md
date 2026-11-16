@@ -79,8 +79,8 @@ change), and record why.
 - [x] Check every library the runner, engine and backend need exists on the device (`readelf -d`, then `ldd`-style check)
 
 ### Phase 4: on the device
-- [x] Deploy the stack; the UI starts and draws (frames are presented at about 58 fps during an injected drag). Not yet looked at by eye
-- [ ] Fonts: text renders (Roboto from the app, fallback through `fontconfig`)
+- [x] Deploy the stack; the UI starts and draws (frames are presented at about 58 fps during an injected drag). Looked at by eye afterwards: text and fonts render correctly
+- [x] Fonts: text renders (Roboto from the app, fallback through `fontconfig`); confirmed by eye on the device, 2026-11-15
 - [x] Measure against 3.0.4 with `tools/perf/perf_capture.sh -p 0`: frame rate, CPU per frame, resident and peak memory, start time
 - [x] Check the frame stalls noted in the runner plan: no measurable difference under a real finger, two runs each (see Progress)
 - [ ] Long run: several hours, memory flat

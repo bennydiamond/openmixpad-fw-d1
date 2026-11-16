@@ -120,7 +120,7 @@ gives `sync` 3 seconds in the background, and runs `reboot -f`.
 Tested on 2026-11-15 with a virtual button (`/dev/uinput`) and a 5-second hold: a full hold fires at 5.0 s, a release
 after 3 s does nothing, the same under full CPU load, the program recovers when an input device vanishes, and without
 `-n` it reboots the device itself, which came back healthy. The same was done with the shell timer by calling
-`power-key.sh` directly. What has not been done is a physical 30-second press.
+`power-key.sh` directly. A physical 30-second press of the real button, done afterwards (2026-11-15), restarted the unit.
 
 ## CPU cores and governor
 

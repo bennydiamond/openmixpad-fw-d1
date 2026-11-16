@@ -64,18 +64,20 @@ SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/bootstrap.sh root@DEVICE
 
 Packages support two profiles (`UPDATE_PROFILE`):
 
-- `full` (default): all core Go/native daemons, `system_init.sh`,
-  `user_services.sh`, `wifi_failover.sh`, `mixpad_webd`, the C recovery suite
-  (`/orb_data/recovery/*`), and optionally `mixpad_flutter_gui`.
-- `ui`: UI-only components (`mixpad_webd`, and `mixpad_flutter_gui` when
-  `FLUTTER_APP_SO` is supplied).
+- `full` (default): everything in the spec: the Go and native daemons (including `mixpad_btn_daemon`), `system_init.sh`,
+  `user_services.sh`, `wifi_failover.sh`, the C recovery suite (`/orb_data/recovery/*`), and the whole Flutter stack
+  (`libapp.so`, the runner, the engine and the display backend).
+- `ui`: `mixpad_webd` and the whole Flutter stack.
+
+Not in any package, because provisioning installs them by hand: `proc_limits.sh`, `btn_listener.sh`, `power-key.sh`, the
+`/etc/init.d` overlay scripts and the D-Bus policy (`provisioning_and_hardening.md`).
 
 The package spec is [`package.json`](./package.json). To build a package in the build
 container and push it to the device:
 
 ```sh
 scripts/build.sh full --version 2026.11.10
-SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/push.sh root@DEVICE build/update/full/mixpad-update.tar.gz
+scripts/deploy.sh full        # or, by hand: SSH_IDENTITY_FILE=mixpad_d1_ecdsa ./deploy/push.sh root@DEVICE build/update/full/mixpad-update.tar.gz
 ```
 
 Or run build + bootstrap + push + verify in one command:
@@ -85,14 +87,14 @@ SSH_IDENTITY_FILE=mixpad_d1_ecdsa \
   ./deploy/update-device.sh root@DEVICE
 ```
 
-For a UI-only package (with optional Flutter `app.so`):
+For a UI-only package:
 
 ```sh
-SSH_IDENTITY_FILE=mixpad_d1_ecdsa \
-  UPDATE_PROFILE=ui \
-  FLUTTER_APP_SO=/absolute/path/to/app.so \
-  ./deploy/update-device.sh root@DEVICE
+scripts/build.sh ui
+scripts/deploy.sh ui
 ```
+
+`build.sh` stages the Flutter stack itself. `FLUTTER_APP_SO` is only for using a `libapp.so` built somewhere else.
 
 `deploy/push.sh` runs `/orb_data/recovery/mixpad_updater apply --package ...`
 in place. If the package carries a newer updater, it hands off to it itself.

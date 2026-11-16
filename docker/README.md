@@ -59,6 +59,11 @@ only). Pull requests only build. Tags on each published image:
 | `latest` | The newest image from `main` or from a version tag. |
 | `1.2.3`, `1.2` | Only for a git tag such as `v1.2.3`: `git tag v1.2.3 && git push origin v1.2.3`. |
 
+The packages inherit the repository's visibility: while the repository is private, pulling needs `docker login ghcr.io`
+with a token that has `read:packages`; without it `scripts/init.sh` quietly builds the same image locally (a few minutes).
+Making the images public is a package setting on GitHub (Packages, the package's settings, *Change visibility*); there is
+no API for it.
+
 `scripts/init.sh` (and every script that needs an image) pulls `dockerfile-<hash>` when the host is
 x86_64 and the image is published, and otherwise builds the image from this directory. That covers
 other architectures, no network, and a Dockerfile change that has not been published yet.

@@ -218,6 +218,27 @@ scripts/deploy.sh mixpad_webd
 scripts/logs.sh -f mixpad_webd
 ```
 
+To build an **update package** and install it on the device (everything runs in the build container):
+
+```bash
+scripts/build.sh full --version 2026.11.16   # Go, C and Flutter, then build/update/full/mixpad-update.tar.gz
+scripts/deploy.sh full --dry-run             # say what it would do, touch nothing
+scripts/deploy.sh full                       # send it over SSH and install it through the device's updater
+scripts/status.sh                            # check the result: services, versions, file integrity
+```
+
+`scripts/build.sh` with no argument builds both packages; `--version` is only a label (the default is the build date
+and time). For a UI-only change, `scripts/build.sh ui` and `scripts/deploy.sh ui` build and install the smaller `ui`
+package (the web console and the whole Flutter stack). The device installs a package through its permanent recovery
+suite (checked, with a fallback to recovery mode if the update fails), and the screen shows the progress. You can also
+upload the `.tar.gz` in the web console (*Software Update*), or point the console at a hosted `mixpad-update.json`.
+A first-time device needs `scripts/deploy.sh bootstrap` once (it installs the recovery suite). What a package contains
+and how an update runs: [`deploy/README.md`](deploy/README.md) and
+[`software_updates.md`](docs/architecture/software_updates.md).
+
+A plain `scripts/deploy.sh` (no `full` or `ui`) is a dev deploy, not a package: it copies files and leaves the device's
+installed-state record alone, so `status.sh` reports a file mismatch until a package is installed.
+
 Things worth knowing before you start:
 
 - The target is aarch64 Linux with **glibc 2.29** and BusyBox. The build container's toolchain is

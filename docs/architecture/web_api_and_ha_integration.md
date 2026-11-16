@@ -76,11 +76,21 @@ Immediately upon connection, the server sends a full `state` message, followed b
 | :--- | :--- | :--- |
 | **`state`** | Initial WebSocket connect | Complete state dictionary (`dimmer`, `button`, `display`, `sensors`, `config`, `system`). |
 | **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118, "PowerWatts": 42, "RawConductionStep": 768, "RelayClosed": true }` |
-| **`button`** | `org.mixpad.Button.Action` / `StateChanged` | `{"Pressed": false, "LastGesture": "single_click", "DurationMs": 135, "last_gesture": "single_click", "last_duration_ms": 135}` |
+| **`button`** | `org.mixpad.Button.Action`, once per step of a gesture (below) | `{"last_gesture": "single_click", "last_duration_ms": 118, "press_count": 3, "pressed": false}` |
 | **`display`** | `org.mixpad.Config.NamespaceChanged("display")` / `DisplayPowerChanged` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "effective_brightness_pct": 80, "asleep": false, "night_active": false, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false, "night_brightness": 20, "night_screen_off": false, "night_sleep_timeout_sec": 10, "night_wake_on_button": true, "night_start": "22:00", "night_end": "07:00"}` |
 | **`sensors`** | Every 5 seconds | Full normalized hardware telemetry (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
 | **`config`** | `org.mixpad.Config.NamespaceChanged` | `{"namespace": "dimmer", "settings": {"mode": "dimmer", "curve": "logarithmic", ...}}` |
 | **`fault`** | `org.mixpad.Dimmer.HardwareFault` | `{"alarm_raw": 1, "alarm_status": "over_current"}` |
+
+**Button frames.** One physical action is several `button` frames, in this order (captured from a device; `last_duration_ms` is how long the button was down, 0 at `press`):
+
+| Action | Frames |
+| :--- | :--- |
+| click | `press`, `release`, `single_click` (after the click window, 300 ms by default) |
+| double / triple click | (`press`, `release`) twice / three times, then `double_click` / `triple_click` |
+| hold | `press`, `hold_start` (at the hold threshold, 400 ms by default), `hold_tick` every `hold_tick_ms` (120 ms), then `release` and `hold_release` together |
+
+Only `single_click`, `double_click`, `triple_click`, `hold_start` and `hold_release` are gestures; the others are steps, and a 2 s hold alone is 16 `hold_tick`s. `pressed` is true from `press` through the hold ticks. `press_count` counts every frame, not presses. The `state` and `sensors` frames repeat the last gesture in `last_gesture`, so a client must act on `button` frames only. Seven presses in quick succession put the device into Wi-Fi recovery mode (see [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md)), whatever the gestures are.
 
 ### 2.2 Client $\rightarrow$ Server RPC Commands (`wsOpText`)
 
@@ -294,8 +304,8 @@ flowchart LR
 
 1. **Custom Home Assistant Integration (`custom_components/mixpad_d1`)**:
    - **State of the work.** The integration exists and passes its tests against a fake device (`scripts/test.sh ha`); it has not been tried on a real device or a real Home Assistant yet. The list below is the target; what is built differs in these ways:
-     - Entities: `light` (dimmer, and the screen backlight as a config entity), `sensor`, `binary_sensor`, `number` (fades, minimum level, button timing, night-mode level and timeout), `select` (curve, power-on behaviour), `switch` (night mode and its options), `time` (night start and end). There is **no** dimmer/switch mode entity: that stays on the device.
-     - Not built yet: `event.mixpad_button` (needs a look at the real gesture frames), the entity feed below, media, camera and BLE.
+     - Entities: `light` (dimmer, and the screen backlight as a config entity), `sensor`, `binary_sensor`, `event`, `number` (fades, minimum level, button timing, night-mode level and timeout), `select` (curve, power-on behaviour), `switch` (night mode and its options), `time` (night start and end). There is **no** dimmer/switch mode entity: that stays on the device.
+     - `event` (the button): fires for the five gestures above only. Not built yet: the entity feed below, media, camera and BLE.
      - Connection: the device is the server, so the integration reconnects. It sends a `ping` RPC every 5 s and treats 15 s without any frame as a dead link; entities are unavailable while the socket is down. Brightness is sent as `brightness_pct`, because `executeWSCommand` does not pass `brightness_255` on. Settings go through `config.set` (string values, ranges validated by `configd`); the curve goes through the `dimmer` command so it reaches the hardware.
      - Setup: host, port (8080 by default) and optional Basic-auth credentials, over plain `ws://`. No discovery yet.
    - **Planned: entity feed for the touch screen.** The integration, not the device, talks to Home Assistant's API: it pushes the list of entities the user exposed (a domain and entity filter in its options flow, like the HomeKit bridge) with their name, icon, unit and rendered state over the same WebSocket, and the device keeps the last values so its pages still draw when Home Assistant is down. Pages hold up to three tiles (1+1+1, 2+1, 1+2 or 3); the web console edits the layout. The device needs a read deadline on this socket so it can tell when Home Assistant has gone.

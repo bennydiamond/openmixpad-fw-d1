@@ -60,3 +60,4 @@ scripts/local.env
 !assets/sounds/*.wav
 build/backend/
 build/backend-src/
+__pycache__/

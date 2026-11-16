@@ -1,5 +1,7 @@
 # Plan: our own Flutter runner
 
+> **History:** written against Flutter 3.0.4. The stack has since moved to 3.27.1 (see [`flutter_upgrade_plan.md`](flutter_upgrade_plan.md)); the 3.0.4 details here describe the branch `flutter-3.0.4`.
+
 **Goal:** stop using Orvibo's `mixpad_gui` binary. Build the runner that hosts our `libapp.so` from source in
 this repository, so that nothing from the stock UI stack remains on the device (except, for now, the
 video plugin, see Phase 5).

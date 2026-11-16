@@ -82,7 +82,7 @@ Off the device the UI finds no `mixpad_uid`, dimmer CLI or `/userdata`. It retri
 
 - The image is built and published for x86_64. Its Go toolchain and include paths follow the
   architecture it is built on, so `init.sh --no-pull` on an arm64 host builds an arm64 image, but
-  that has not been tried: the aarch64 cross compiler package and the Flutter 3.0.4 host tools may
+  that has not been tried: the aarch64 cross compiler package and the Flutter host tools may
   not exist for arm64 Linux.
 
 - `drivers/mixpad_dimmer_cli` (`mixpad_dimmer_cli`, `dimmer_demo`) links with the toolchain's own

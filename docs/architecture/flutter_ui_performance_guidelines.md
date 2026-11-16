@@ -15,7 +15,7 @@ This document mixes three kinds of statements. Each rule is tagged so you know h
 
 | Item | Value | Tag |
 | :--- | :--- | :--- |
-| Flutter / Dart | Flutter 3.0.4, Dart 2.17.5 (Skia backend, no Impeller): the version of the local flutter-elinux SDK whose AOT snapshot the engine loads. Do not use APIs newer than Flutter 3.0. | [Measured] |
+| Flutter / Dart | Flutter 3.27.1, Dart 3.6.0 (Skia backend, no Impeller): the version of the local flutter-elinux SDK whose AOT snapshot the engine loads. Do not use APIs newer than Flutter 3.27. The measurements below were made on 3.0.4; on 3.27.1 a real-finger drag showed no measurable difference in frame intervals (see [`flutter_upgrade_plan.md`](flutter_upgrade_plan.md)). | [Measured] |
 | Engine build | `libflutter_engine.so` of the flutter-elinux SDK, shipped in `bundle/lib`, **release mode**. The numbers below were measured on 2026-11-09 with the stock engine from `/rom/usr/share/libflutter`; the same drag measured the same on our engine and runner on 2026-11-15 ([`own_flutter_runner_plan.md`](own_flutter_runner_plan.md), step 3.4). No Dart VM service, so no DevTools, no timeline, no hot reload on the device. | [Measured] |
 | Frame presentation | 60 Hz. Vblank events arrive every 16.6 ms while the UI animates; the DRM mode's nominal "2453 Hz" is not the frame rate. | [Measured] |
 | Idle behavior | No frames are produced when nothing changes (0 GPU/VOP interrupts in 10 s). The process idles at about 2% of one core (its event loop wakes ~66 times a second). | [Measured] |

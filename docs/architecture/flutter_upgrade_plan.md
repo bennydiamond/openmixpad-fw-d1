@@ -3,8 +3,8 @@
 **Goal:** run the touch UI on a Flutter newer than 3.0.4 (Dart 2.17), built entirely from this repository's tooling,
 without breaking any of the device's hard limits. This follows [`own_flutter_backend_plan.md`](own_flutter_backend_plan.md),
 which built the display backend from source on 3.0.4 and left "moving to a newer Flutter" as a separate project. This
-document owns that project and its progress. Tick a box only when the step is done and verified. The work happens on the
-branch `flutter-upgrade`; `main` keeps running 3.0.4 until the new stack is measured on the device.
+document owns that project and its progress. **Status: adopted (2026-11-15).** The stack on `main` and on the device is Flutter 3.27.1; the 3.0.4 stack is kept on the branch `flutter-3.0.4` and as a copy on the device (see *Rolling back to 3.0.4*). Tick a box only when the step is done and verified. The work was done on the
+branch `flutter-upgrade`, merged into `main` once the new stack ran on the device.
 
 ## The hard limits, and what we measured (2026-11-15)
 
@@ -63,8 +63,37 @@ change), and record why.
 - [ ] Long run: several hours, memory flat
 
 ### Phase 5: decide and land
-- [ ] If the numbers are not worse: update the pins and every document that says 3.0.4, merge to `main`
-- [ ] If not: record what failed, go back to `main`, or step down a version
+- [x] The numbers are not worse (frame intervals, memory) and the person finds it smoother: pins and every document that said 3.0.4 updated, merged to `main`. The several-hour memory run (Phase 4) was not done before merging, by decision
+- [x] (not needed) record what failed, go back, or step down a version
+
+## Rolling back to 3.0.4
+
+Nothing from 3.0.4 was deleted. A stack must be one version throughout: `libapp.so` only loads in the engine that matches its
+Flutter, and the runner and backend are built against that engine's embedder API.
+
+**On the device only (fast, no build):** the 3.0.4 runner and libraries are in `/userdata/flutter_gui/rollback-3.0.4`.
+
+```sh
+ssh root@<DEVICE_IP> 'cd /userdata/flutter_gui && for f in libapp.so libflutter_engine.so libflutter_elinux_gbm.so; do
+  cp -p rollback-3.0.4/$f bundle/lib/$f.tmp && mv bundle/lib/$f.tmp bundle/lib/$f; done
+  cp -p rollback-3.0.4/mixpad_gui mixpad_gui.tmp && mv mixpad_gui.tmp mixpad_gui; sync; killall -9 mixpad_gui'
+```
+
+`user_services.sh` starts the UI again. This copy is not part of any update package: installing a package built from `main`
+puts 3.27.1 back, and it is not in the repository, so a device that has had its `/userdata` reset no longer has it.
+
+**From source:** the branch `flutter-3.0.4` is `main` as it was just before the upgrade (commit `1676231`): the 3.0.4 pins in
+`docker/run.sh`, the old backend patches, the old runner CMake.
+
+1. `git checkout flutter-3.0.4`.
+2. Switch the SDK. `tools/` is not in git. `docker/run.sh` only clones the SDK when `tools/flutter-elinux` is absent, so move
+   the 3.27.1 one away first. On the machine that made the upgrade the 3.0.4 SDK is kept as `tools/flutter-elinux-3.0.4`:
+   `mv tools/flutter-elinux tools/flutter-elinux-3.27.1 && mv tools/flutter-elinux-3.0.4 tools/flutter-elinux`. On another
+   machine, `mv tools/flutter-elinux tools/flutter-elinux-3.27.1` and run `scripts/init.sh` (it clones and pins 3.0.4).
+3. `scripts/shell.sh docker/run.sh app-so` (builds `libapp.so`, the runner and the backend from the branch's pins).
+4. `scripts/deploy.sh mixpad_flutter_gui mixpad_flutter_runner mixpad_flutter_engine mixpad_flutter_backend`.
+
+To go forward again: `git checkout main`, swap the SDK directories back, and repeat steps 3 and 4.
 
 ## Progress
 - 2026-11-15: Real finger drag, 12 s on the test slider, two runs per version, the same gesture asked each time, the stacks

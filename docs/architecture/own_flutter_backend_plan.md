@@ -4,6 +4,8 @@
 the flutter-elinux SDK, and build it from its source, so that we can fix what the prebuilt one gets wrong on this
 device instead of working around it, and drop the last dependencies on Orvibo's `/rom/usr/share/libflutter`.
 
+> **History:** written against Flutter 3.0.4. The stack has since moved to 3.27.1 (see [`flutter_upgrade_plan.md`](flutter_upgrade_plan.md)); the 3.0.4 details here describe the branch `flutter-3.0.4`.
+
 This follows [`own_flutter_runner_plan.md`](own_flutter_runner_plan.md), which replaced Orvibo's runner with one
 built from this repository and found the prebuilt backend needs shims on this device. This document owns this plan
 and its progress. Tick a box only when the step is done and verified.

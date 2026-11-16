@@ -2,7 +2,7 @@
 
 The display backend, `libflutter_elinux_gbm.so`, is built from Sony's open-source
 [`flutter-embedded-linux`](https://github.com/sony/flutter-embedded-linux) at the commit pinned in
-`docker/run.sh` (`FLUTTER_EMBEDDED_LINUX_COMMIT`, tag `e85ea0e79c`, the Flutter 3.0.4 engine generation) by
+`docker/run.sh` (`FLUTTER_EMBEDDED_LINUX_COMMIT`, tag `cb4b5fff73`, the Flutter 3.27.1 engine) by
 `docker/run.sh backend`. That command exports the pinned commit from the clone in `tools/` into `build/backend-src`,
 applies the patches in [`patches/`](patches/) in name order, and builds the result. The clone is never modified.
 
@@ -11,10 +11,10 @@ The plan and the reasons are in
 
 | Patch | What it changes | Why |
 | :--- | :--- | :--- |
-| `0001-epoll-instead-of-sd-event.patch` | `window/elinux_window_drm.h` and a new `window/epoll_event_loop.h`: the touch (libinput) and DRM hotplug (udev) descriptors are watched with `epoll` instead of systemd's `sd_event`; the CMake files no longer link `libsystemd`. Also fixes an uninitialised event-loop pointer in the window's constructor. | The device has no `libsystemd` of its own; it was loaded, with four more libraries, from Orvibo's `/rom/usr/share/libflutter`. |
+| `0001-epoll-shim-for-libuv.patch` | A new header-only `window/uv_shim/uv.h`: the few libuv calls `elinux_window_drm.h` uses (one loop, two poll handles, a non-blocking run), over `epoll`. `cmake/package.cmake` uses it when neither `libsystemd` nor `libuv` is installed instead of stopping with an error; `cmake/build.cmake` adds its include directory. | Upstream needs `libsystemd` or `libuv` for the touch (libinput) and DRM hotplug (udev) descriptors. The device has neither, and we would rather not ship a library for it. (Before the 3.27 upgrade this patch was a rewrite of the window code to use `epoll` instead of `sd_event`.) |
 | `0002-gbm-display-through-eglgetplatformdisplayext.patch` | `surface/environment_egl.h`: on the GBM backend the EGL display is requested with `eglGetPlatformDisplayEXT(EGL_PLATFORM_GBM_KHR, ...)`, falling back to `eglGetDisplay()` when the extension is missing or fails. | The device's Mali EGL answers `eglGetDisplay(gbm_device)` with `EGL_NO_DISPLAY`. Orvibo's own runner asks for the GBM platform too. |
 | `0003-drm-master-check-without-drmismaster.patch` | `window/native_window_drm_gbm.cc`: the "are we the DRM master" test is done with `drmAuthMagic()`, as libdrm implements `drmIsMaster()` itself. | The device's libdrm has `drmAuthMagic` but no `drmIsMaster`, so the library would not load. |
-| `0004-engine-switch-old-gen-heap-size-in-release.patch` | `common/engine_switches.cc`: a release build takes engine switches from the environment (`FLUTTER_ENGINE_SWITCHES=1 FLUTTER_ENGINE_SWITCH_1=old-gen-heap-size=96`) again, but only the whitelisted `old-gen-heap-size=`. | Orvibo's runner capped the Dart heap at 70 MB. **Not shown to work:** a test with a 64 MB cap did not stop the heap growing past 200 MB, so do not rely on it; no launch line sets it. See the process document, "When the system hangs". |
+| `0004-drm-connector-usb-fallback.patch` | `window/native_window_drm.cc`: defines `DRM_MODE_CONNECTOR_USB` (20, the kernel's value) when the header lacks it. | Only the build container's libdrm headers (Ubuntu 20.04) are too old for it; the device is not affected. |
 
 To add a patch: edit a clean export of the pinned commit, `git diff` it into the next numbered file here, and
 add a row above.

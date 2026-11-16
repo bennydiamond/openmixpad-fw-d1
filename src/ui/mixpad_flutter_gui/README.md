@@ -8,8 +8,8 @@ Before changing anything visual, read [`docs/architecture/flutter_ui_performance
 
 | Piece | Where | Notes |
 | :--- | :--- | :--- |
-| Runner binary | `/userdata/flutter_gui/mixpad_gui` | Built from [`elinux/runner/`](elinux/runner/) in this tree (flutter-elinux GBM backend; `docker/run.sh app-so` stages it in `build/flutter_gui/`). Launched as `mixpad_gui -r 0 -b bundle` from `/userdata/flutter_gui` with `LD_LIBRARY_PATH=bundle/lib:/rom/usr/share/libflutter`. Plan and history: [`own_flutter_runner_plan.md`](../../../docs/architecture/own_flutter_runner_plan.md). |
-| Flutter engine and backend | `/userdata/flutter_gui/bundle/lib/libflutter_engine.so`, `libflutter_elinux_gbm.so` | Prebuilt by the flutter-elinux SDK (Flutter 3.0.4, release mode), shipped in the update package. No Dart VM service: no DevTools, no hot reload. |
+| Runner binary | `/userdata/flutter_gui/mixpad_gui` | Built from [`elinux/runner/`](elinux/runner/) in this tree (flutter-elinux GBM backend; `docker/run.sh app-so` stages it in `build/flutter_gui/`). Launched as `mixpad_gui -r 0 -b bundle` from `/userdata/flutter_gui` with `LD_LIBRARY_PATH=bundle/lib`. Plan and history: [`own_flutter_runner_plan.md`](../../../docs/architecture/own_flutter_runner_plan.md). |
+| Flutter engine and backend | `/userdata/flutter_gui/bundle/lib/libflutter_engine.so`, `libflutter_elinux_gbm.so` | The engine is the flutter-elinux SDK's prebuilt release engine (Flutter 3.27.1); the backend is built from source (`docker/run.sh backend`, patches in [`elinux/backend/`](elinux/backend/)). Both are shipped in the update package. No Dart VM service: no DevTools, no hot reload. |
 | Our Dart code | `/userdata/flutter_gui/bundle/lib/libapp.so` | The AOT snapshot built from `lib/`. This is the only file a UI change needs to replace. |
 | Assets | `/userdata/flutter_gui/bundle/data/flutter_assets` | Material icon font, manifests. |
 | Launcher | [`services/user_services.sh`](../../../services/user_services.sh) | Starts the UI at `nice 0`. It is deliberately kept out of the 50% CPU cgroup. |
@@ -67,7 +67,7 @@ Page 0 (left of the dimmer page) is an isolated test slider with no IPC and a fr
 
 ## Building
 
-Requires the flutter-elinux SDK at `tools/flutter-elinux` (Flutter 3.0.4 / Dart 2.17.5; the `tools/` directory is not in git). The Dart SDK constraint is `>=2.17.0 <3.0.0`, so Dart 3 language features are not available.
+Requires the flutter-elinux SDK at `tools/flutter-elinux` (Flutter 3.27.1 / Dart 3.6.0; the `tools/` directory is not in git). The Dart SDK constraint is `>=3.6.0 <4.0.0`.
 
 ```bash
 cd src/ui/mixpad_flutter_gui

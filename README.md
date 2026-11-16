@@ -225,7 +225,9 @@ Things worth knowing before you start:
   [`docker/README.md`](docker/README.md).
 - Builds use no network: Go runs with `GOPROXY=off` from your module cache, and `scripts/init.sh` is
   what downloads things.
-- Flutter is pinned (flutter-elinux, Flutter 3.0.4, Dart 2.17): no newer language features or packages.
+- Flutter is pinned (flutter-elinux, Flutter 3.27.1, Dart 3.6): no newer language features or packages. The previous
+  stack, Flutter 3.0.4 / Dart 2.17, is kept on the branch `flutter-3.0.4`; how to go back is in
+  [`flutter_upgrade_plan.md`](docs/architecture/flutter_upgrade_plan.md) (*Rolling back to 3.0.4*).
   UI performance on this GPU is tight; read
   [`flutter_ui_performance_guidelines.md`](docs/architecture/flutter_ui_performance_guidelines.md)
   before adding widgets.

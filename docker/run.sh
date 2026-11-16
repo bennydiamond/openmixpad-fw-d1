@@ -31,7 +31,7 @@ die() { echo "run.sh: $*" >&2; exit 1; }
 
 # Pinned: the flutter-elinux revision this project was developed against (it pins Flutter 3.27.1).
 FLUTTER_ELINUX_COMMIT=cbc86f6e71e26f20e0f823549d81e1f3cf4a26ae
-# Pinned: the revision of the display backend's source we build (tag e85ea0e79c, named after the Flutter 3.0.4
+# Pinned: the revision of the display backend's source we build (tag cb4b5fff73, named after the Flutter 3.27.1
 # engine it targets; see docs/architecture/own_flutter_backend_plan.md).
 FLUTTER_EMBEDDED_LINUX_COMMIT=61b90d507d68b1db2ec891bf06537def68fc3ab8
 

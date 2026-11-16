@@ -86,6 +86,13 @@ func (a *API) GetDisplayPowerState() (bool, uint32, bool, *dbus.Error) {
 	return asleep, pct, nightActive, nil
 }
 
+// ReapplyDisplay rewrites the backlight to the level the display state calls for and returns (asleep, brightnessPct,
+// nightActive). mixpad_uid calls it when a UI connects, so a backlight changed by something else is put right.
+func (a *API) ReapplyDisplay() (bool, uint32, bool, *dbus.Error) {
+	asleep, pct, nightActive := a.d.ReapplyDisplayBacklight()
+	return asleep, pct, nightActive, nil
+}
+
 // DisplayBusHook wires Daemon display sleep/wake transitions to DisplayPowerChanged signals.
 func DisplayBusHook(get func() *busutil.Service) func(asleep bool, brightnessPct uint32, nightActive bool) {
 	return func(asleep bool, brightnessPct uint32, nightActive bool) {
@@ -363,6 +370,11 @@ const introspectXML = `<interface name="org.mixpad.Config">
   <arg name="ok" type="b" direction="out"/>
 </method>
 <method name="GetDisplayPowerState">
+  <arg name="asleep" type="b" direction="out"/>
+  <arg name="brightness_pct" type="u" direction="out"/>
+  <arg name="night_active" type="b" direction="out"/>
+</method>
+<method name="ReapplyDisplay">
   <arg name="asleep" type="b" direction="out"/>
   <arg name="brightness_pct" type="u" direction="out"/>
   <arg name="night_active" type="b" direction="out"/>

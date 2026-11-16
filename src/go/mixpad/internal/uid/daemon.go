@@ -566,7 +566,14 @@ func (d *Daemon) sendInitialDisplayState(client *clientConn) {
 	}
 	var asleep, nightActive bool
 	var pct uint32
-	call := conn.Object("org.mixpad.Config", "/org/mixpad/Config").Call("org.mixpad.Config.GetDisplayPowerState", 0)
+	// A UI has just connected, so put the backlight right as well as reading the state: something else (the recovery LCD
+	// during an update) may have changed the hardware since configd last wrote it. An older configd without the method
+	// falls back to the plain read.
+	cfg := conn.Object("org.mixpad.Config", "/org/mixpad/Config")
+	call := cfg.Call("org.mixpad.Config.ReapplyDisplay", 0)
+	if call.Err != nil {
+		call = cfg.Call("org.mixpad.Config.GetDisplayPowerState", 0)
+	}
 	if err := call.Store(&asleep, &pct, &nightActive); err == nil {
 		d.mu.Lock()
 		_ = client.enc.Encode(map[string]any{

@@ -604,6 +604,11 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
       <arg name="brightness_pct" type="u" direction="out"/>
       <arg name="night_active" type="b" direction="out"/>
     </method>
+    <method name="ReapplyDisplay">
+      <arg name="asleep" type="b" direction="out"/>
+      <arg name="brightness_pct" type="u" direction="out"/>
+      <arg name="night_active" type="b" direction="out"/>
+    </method>
     <signal name="NamespaceChanged">
       <arg name="namespace" type="s"/>
       <arg name="values" type="a{ss}"/>
@@ -650,6 +655,7 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
   - `night_sleep_timeout_sec` (`"10"` default, `1..3600`): seconds of inactivity before a woken night screen goes dark again. Touch events on `/dev/input/event1` (`BTN_TOUCH` / `EV_ABS`) wake the display and extend the timer during drags/interaction (`TouchDisplayActivity`).
   - `night_wake_on_button` (`"true"` default): controls whether `org.mixpad.Button.Action` wakes the darkened night screen. When `"false"`, pressing the physical button still toggles/dims the light without waking the screen.
   - Emits `DisplayPowerChanged(asleep, brightness_pct, night_active)`, consumed by `mixpad_uid` (which pushes `{"cmd":"display_state",...}` to Flutter so the UI paints `#000000` and absorbs the first wake tap via `wake_display`).
+  - The backlight is written only when configd's own level changes, so anything else that changes the hardware is not undone by the normal 500 ms evaluation. `ReapplyDisplay` writes the effective level unconditionally and returns the state like `GetDisplayPowerState`; `mixpad_uid` calls it whenever a UI connects (falling back to `GetDisplayPowerState` on an older configd). This matters after an update: `mixpad_recovery_lcd` turns the backlight up (brightness 192, unblanked) to show its progress and leaves it up when it exits, while configd still held "asleep, 0%", so the UI drew its black veil over a lit screen until the next change of state (found 2026-11-16, a `ui` package installed from the web console during night mode).
 - **`system.json`**:
   - `timezone` (IANA zone from `/usr/share/zoneinfo`, applied to `/etc/localtime` with brief `/overlay` rw/ro remount when needed), `ntp_enabled` (`"true"`), `ntp_servers` (default BusyBox/ntpd pool string).
 

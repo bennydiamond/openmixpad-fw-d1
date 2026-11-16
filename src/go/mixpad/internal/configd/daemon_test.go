@@ -275,3 +275,64 @@ func TestNightModeScheduleAndTouchWake(t *testing.T) {
 		t.Fatalf("expected backlight writes and power events, got applied=%v events=%v", applied, powerEvents)
 	}
 }
+
+// Something else (the recovery LCD during an update) can turn the backlight on while configd still holds "asleep, 0%".
+// SyncDisplayBacklight, which only writes when its own level changes, never undoes it; ReapplyDisplayBacklight does.
+func TestReapplyDisplayBacklightRewritesHardware(t *testing.T) {
+	dir := t.TempDir()
+	curTime := time.Date(2026, 11, 11, 23, 0, 0, 0, time.UTC)
+	var applied []int
+	var events []bool
+
+	d := New(Options{
+		ConfDir:      dir,
+		NowFunc:      func() time.Time { return curTime },
+		WakeDuration: 10 * time.Second,
+		WriteBacklightFunc: func(pct int) {
+			applied = append(applied, pct)
+		},
+		OnDisplayPowerChanged: func(asleep bool, _ uint32, _ bool) {
+			events = append(events, asleep)
+		},
+	})
+	if err := d.Set("display", map[string]string{
+		"brightness":              "80",
+		"night_mode_enabled":      "true",
+		"night_start":             "22:00",
+		"night_end":               "07:00",
+		"night_brightness":        "20",
+		"night_screen_off":        "true",
+		"night_sleep_timeout_sec": "10",
+		"night_wake_on_button":    "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	d.SyncDisplayBacklight()
+	if asleep, pct, night := d.GetDisplayPowerState(); !asleep || pct != 0 || !night {
+		t.Fatalf("at 23:00 got asleep=%v pct=%d night=%v, want true/0/true", asleep, pct, night)
+	}
+	writes := len(applied)
+	if writes == 0 || applied[writes-1] != 0 {
+		t.Fatalf("expected the backlight to have been written to 0, got %v", applied)
+	}
+
+	// Nothing changed for configd, so a plain sync writes nothing: this is the bug.
+	d.SyncDisplayBacklight()
+	if len(applied) != writes {
+		t.Fatalf("a sync with no change should not write the backlight, got %v", applied)
+	}
+
+	// Reapplying writes it again, and reports the same state.
+	eventsBefore := len(events)
+	asleep, pct, night := d.ReapplyDisplayBacklight()
+	if !asleep || pct != 0 || !night {
+		t.Fatalf("ReapplyDisplayBacklight returned asleep=%v pct=%d night=%v, want true/0/true", asleep, pct, night)
+	}
+	if len(applied) != writes+1 || applied[len(applied)-1] != 0 {
+		t.Fatalf("expected one more write of 0, got %v", applied)
+	}
+	if len(events) != eventsBefore {
+		t.Fatalf("a reapply that changes no state should not emit DisplayPowerChanged, got %d new events", len(events)-eventsBefore)
+	}
+}

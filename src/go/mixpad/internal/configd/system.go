@@ -306,6 +306,39 @@ func (d *Daemon) GetDisplayPowerState() (asleep bool, brightnessPct uint32, nigh
 	return d.lastDisplayAsleep, uint32(pct), d.lastNightActive
 }
 
+// ReapplyDisplayBacklight writes the effective backlight level to the hardware even when it is the level this daemon already
+// believes it set, and returns the display state like GetDisplayPowerState.
+//
+// SyncDisplayBacklight only writes when its own remembered level changes, so anything else that changes the hardware is
+// never undone. That happened after an update: the recovery LCD program turns the backlight up to show its progress and
+// leaves it up when it exits, while this daemon still held "asleep, 0%". The UI then drew its black asleep veil over a lit
+// screen until the next change of state. A UI that has just connected is the moment to put the hardware right.
+func (d *Daemon) ReapplyDisplayBacklight() (asleep bool, brightnessPct uint32, nightActive bool) {
+	now := d.currentLocalTime()
+	displayCfg, err := d.GetNamespace("display")
+	if err != nil {
+		return d.GetDisplayPowerState()
+	}
+
+	d.dispMu.Lock()
+	pct, night, _, sleeping := d.computeEffectiveDisplayLocked(now, displayCfg)
+	if d.o.WriteBacklightFunc != nil {
+		d.o.WriteBacklightFunc(pct)
+	}
+	stateChanged := !d.displayStateInit || pct != d.lastAppliedPct || sleeping != d.lastDisplayAsleep || night != d.lastNightActive
+	d.lastAppliedPct = pct
+	d.lastDisplayAsleep = sleeping
+	d.lastNightActive = night
+	d.displayStateInit = true
+	cb := d.o.OnDisplayPowerChanged
+	d.dispMu.Unlock()
+
+	if stateChanged && cb != nil {
+		cb(sleeping, uint32(pct), night)
+	}
+	return sleeping, uint32(pct), night
+}
+
 // SyncDisplayBacklight evaluates the current Night Mode schedule and wake timer,
 // updates backlight sysfs only when the effective level changes, and notifies
 // listeners whenever sleep/brightness/night state changes.

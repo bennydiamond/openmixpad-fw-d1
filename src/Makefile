@@ -253,10 +253,22 @@ else
 FLUTTER_BUILD_CMD = cd $(FLUTTER_DIR) && MIXPAD_FLUTTER_APP_SO_ONLY=1 $(FLUTTER_ELINUX) build elinux --target-arch=arm64 --release
 endif
 
+# What the Flutter stack is built from, beyond our Dart and runner sources: the SDK's engine revision (so swapping the
+# SDK, as when rolling back to Flutter 3.0.4, rebuilds), the pins in docker/run.sh, the backend patches and the runner's
+# CMake file. The hash of these is kept next to the staged binaries; when it differs, `make flutter` rebuilds the whole
+# stack. Without it, a libapp.so built for one Flutter version could be reused with another version's engine.
+FLUTTER_STAMP = $(FLUTTER_BUILD_DIR)/.stack-stamp
+flutter_stamp_value = $$( { cat ../tools/flutter-elinux/bin/internal/engine.version 2>/dev/null; \
+	grep -h '^FLUTTER_.*_COMMIT=' ../docker/run.sh; \
+	cat $(FLUTTER_DIR)/elinux/backend/patches/*.patch $(FLUTTER_DIR)/elinux/CMakeLists.txt; } | sha256sum | cut -d' ' -f1 )
+
 flutter:
-	@if [ ! -f "$(FLUTTER_DEFAULT_APP_SO)" ] || [ ! -f "$(FLUTTER_BUILD_DIR)/mixpad_gui" ] || \
+	@stamp="$(flutter_stamp_value)"; \
+	if [ ! -f "$(FLUTTER_DEFAULT_APP_SO)" ] || [ ! -f "$(FLUTTER_BUILD_DIR)/mixpad_gui" ] || \
+		[ "$$(cat $(FLUTTER_STAMP) 2>/dev/null)" != "$$stamp" ] || \
 		[ -n "$$(find $(FLUTTER_DIR)/lib $(FLUTTER_DIR)/elinux/runner $(FLUTTER_DIR)/pubspec.yaml -newer "$(FLUTTER_DEFAULT_APP_SO)" 2>/dev/null | head -n 1)" ]; then \
 		($(FLUTTER_BUILD_CMD)) || exit 1; \
+		mkdir -p $(FLUTTER_BUILD_DIR); echo "$$stamp" > $(FLUTTER_STAMP); \
 		rm -rf $(FLUTTER_DIR)/build; \
 	fi
 

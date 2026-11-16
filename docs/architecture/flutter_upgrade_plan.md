@@ -6,6 +6,29 @@ which built the display backend from source on 3.0.4 and left "moving to a newer
 document owns that project and its progress. **Status: adopted (2026-11-15).** The stack on `main` and on the device is Flutter 3.27.1; the 3.0.4 stack is kept on the branch `flutter-3.0.4` and as a copy on the device (see *Rolling back to 3.0.4*). Tick a box only when the step is done and verified. The work was done on the
 branch `flutter-upgrade`, merged into `main` once the new stack ran on the device.
 
+## Why we upgraded, and what it gave us
+
+**Why.** Flutter 3.0.4 (mid-2022) and Dart 2.17 were the oldest thing in the stack, and everything else about the UI was
+going to grow on top of it. Staying put meant: no Dart 3 language (records, patterns, sealed classes), no newer Flutter APIs
+or packages (a package that needs a newer SDK cannot be used), and none of the framework and engine fixes of two and a half
+years (text, scrolling, leaks, gestures). The display backend's upstream improvements after the 3.0.4 generation could not
+be taken without a newer engine (see [`own_flutter_backend_plan.md`](own_flutter_backend_plan.md)). The UI is about to get
+much more complex, so the cost of moving only goes up. We did not upgrade for speed, and we did not expect it.
+
+**What it gave us, measured on the device:**
+- Frame rate and frame intervals: no measurable difference, with an injected drag or a real finger (two runs each).
+- Resident memory: the same (about 77 MB against 80 MB). Address space: 707 MB against 858 MB.
+- Raster CPU per frame: about 25% higher (3.3 to 4.2 ms injected; 14% to 15 to 17% of a core under a finger).
+- Dependencies: `libsystemd` is gone; `libfontconfig` is new (already on the device).
+- The person using the unit finds 3.27.1 smoother. The frame intervals do not show why; touch latency was not measured.
+
+**Why 3.27.1.** It is the newest version with a flutter-elinux release, and every limit we could check passes
+(`docker/flutter-compat.sh`). 3.24.5 and 3.22.3 were the fallbacks if it had failed on the device; it did not.
+
+**Decision (2026-11-15).** Keep 3.27.1 as the stack although the frame measurements are neutral. Keep the branch
+`flutter-3.0.4` (pushed to origin) and a copy of the 3.0.4 stack on the device, so going back is cheap (*Rolling back to
+3.0.4* below). Not done before adopting it: a several-hour memory run.
+
 ## The hard limits, and what we measured (2026-11-15)
 
 | Limit | Value | Check |
@@ -66,6 +89,40 @@ change), and record why.
 - [x] The numbers are not worse (frame intervals, memory) and the person finds it smoother: pins and every document that said 3.0.4 updated, merged to `main`. The several-hour memory run (Phase 4) was not done before merging, by decision
 - [x] (not needed) record what failed, go back, or step down a version
 
+## Upgrading again
+
+What worked for 3.0.4 to 3.27.1, in order. Most steps are in the build container; nothing here needs the host's compiler.
+
+1. **Check the limits first.** `scripts/shell.sh docker/flutter-compat.sh <flutter-elinux tag>` downloads that version's engine
+   and `gen_snapshot` and compares what they need with the device (glibc 2.29, GLIBCXX 3.4.28, CXXABI 1.3.12) and the build
+   container (glibc 2.31), and lists the libraries the engine links that are not in `sysroot/`. Each of those must exist on the
+   device. The tags are listed with `git ls-remote --tags https://github.com/sony/flutter-elinux`. What it cannot tell: whether
+   the engine works with the Mali driver and kernel 4.4, and what it costs in CPU and memory. Only running it does.
+2. **Get the SDK beside the old one**, so the old one stays as a rollback: `mv tools/flutter-elinux tools/flutter-elinux-<old>`,
+   clone `sony/flutter-elinux` at the tag into `tools/flutter-elinux`, then
+   `scripts/shell.sh tools/flutter-elinux/bin/flutter-elinux precache --elinux` (needs the network). The "should not have
+   happened" lines it prints for the elinux artifacts are Flutter's generic warning about a download host that is not Google's.
+3. **Pin it** in `docker/run.sh`: `FLUTTER_ELINUX_COMMIT` (the tag's commit) and `FLUTTER_EMBEDDED_LINUX_COMMIT` (the backend
+   source). The backend repository's tags are the first 10 characters of the engine revision in the SDK's
+   `bin/internal/engine.version`: `git -C tools/flutter-embedded-linux rev-parse <tag>^{commit}`.
+4. **The app:** raise the `sdk` constraint in `pubspec.yaml`, then `scripts/lint.sh` and `scripts/test.sh`. For 3.27.1 this
+   found no errors, only deprecations.
+5. **The backend:** try the patches on a clean export of the new source (`git archive`, `git init`, `patch -p1 -F3`). Rebase
+   what fails, drop what upstream now does itself, and regenerate the files in `elinux/backend/patches/` with `git diff`.
+   Newer upstream may need a build-container tweak (for 3.27.1: a constant missing from the container's libdrm headers).
+6. **The runner:** compare `tools/flutter-elinux/templates/app/` with our `elinux/` files. For 3.27.1 the runner sources were
+   identical and only the CMake file differed: the new tool forces clang and expects `--target-compiler-triple` and
+   `--target-sysroot` (set in `docker/run.sh`, `arm64_args`), and passes `CMAKE_SYSROOT` where the old one passed
+   `FLUTTER_TARGET_PLATFORM_SYSROOT`.
+7. **Build:** `scripts/build.sh flutter`. It rebuilds the whole stack whenever the SDK, the pins, the patches or the runner's
+   CMake file change (a hash in `build/flutter_gui/.stack-stamp`), so swapping SDKs cannot reuse a `libapp.so` of the wrong
+   version.
+8. **On the device:** first copy the working stack aside (`/userdata/flutter_gui/rollback-<old>`), then
+   `scripts/deploy.sh mixpad_flutter_gui mixpad_flutter_runner mixpad_flutter_engine mixpad_flutter_backend`. Measure against
+   the old stack with `tools/perf/perf_capture.sh -p 0` (injected drag) and `-p 0 -f 12` (real finger; swap the stacks between
+   runs and repeat, one run varies by more than the versions differ), and look at the screen: text, touch, fonts.
+9. **Adopt or back out:** update the pins and every document that names the version, keep a branch of the previous stack.
+
 ## Rolling back to 3.0.4
 
 Nothing from 3.0.4 was deleted. A stack must be one version throughout: `libapp.so` only loads in the engine that matches its
@@ -90,7 +147,7 @@ puts 3.27.1 back, and it is not in the repository, so a device that has had its 
    the 3.27.1 one away first. On the machine that made the upgrade the 3.0.4 SDK is kept as `tools/flutter-elinux-3.0.4`:
    `mv tools/flutter-elinux tools/flutter-elinux-3.27.1 && mv tools/flutter-elinux-3.0.4 tools/flutter-elinux`. On another
    machine, `mv tools/flutter-elinux tools/flutter-elinux-3.27.1` and run `scripts/init.sh` (it clones and pins 3.0.4).
-3. `scripts/shell.sh docker/run.sh app-so` (builds `libapp.so`, the runner and the backend from the branch's pins).
+3. `scripts/build.sh flutter` (builds `libapp.so`, the runner and the backend from the branch's pins; the stack stamp makes it rebuild after the SDK swap).
 4. `scripts/deploy.sh mixpad_flutter_gui mixpad_flutter_runner mixpad_flutter_engine mixpad_flutter_backend`.
 
 To go forward again: `git checkout main`, swap the SDK directories back, and repeat steps 3 and 4.

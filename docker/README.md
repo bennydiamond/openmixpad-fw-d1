@@ -28,7 +28,11 @@ Build image tools: Go (the version `go.mod` asks for), `aarch64-linux-gnu-gcc/g+
 flutter-elinux, and the dev headers the C programs and the Flutter display backend use (libdrm, glib, alsa,
 ffmpeg, zlib, libinput, libudev, libgbm, libsystemd, EGL, GLES, xkbcommon). `run.sh backend` builds the display
 backend (`libflutter_elinux_gbm.so`) from Sony's `flutter-embedded-linux` (cloned into `tools/` by `setup`) with
-clang, against the device libraries in `sysroot/`; `scripts/build.sh flutter` does it as part of the UI build.
+clang, against the device libraries in `sysroot/`; `scripts/build.sh flutter` does it as part of the UI build, and rebuilds the whole
+Flutter stack when the SDK, the pins in `run.sh`, the backend patches or the runner's CMake file change (a hash kept in
+`build/flutter_gui/.stack-stamp`). Before moving to another Flutter version, `scripts/shell.sh docker/flutter-compat.sh <tag>` checks
+its engine against the device's glibc and libraries; the procedure is in
+[`flutter_upgrade_plan.md`](../docs/architecture/flutter_upgrade_plan.md).
 The image carries a hash of its sources (`image-hash.sh`) as a label and is replaced when it changes.
 It is not built for a particular user: the container runs as your uid (`compose.yaml`) and
 `entrypoint.sh` gives that uid a passwd entry, so one image serves every host.

@@ -245,6 +245,10 @@ if [ "$RESTART" -eq 1 ]; then
     printf '%s\n' "$$" > /tmp/update_active.pid
 fi
 
+# /oem is read-only in normal operation; remember that, so it can be put back at the end.
+OEM_WAS_RO=0
+case "$(grep ' /oem ' /proc/mounts)" in *' ro,'*) OEM_WAS_RO=1 ;; esac
+
 printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
     [ -n "$comp" ] || continue
     case "$dst" in
@@ -366,6 +370,13 @@ if [ "$RESTART" -eq 1 ]; then
     if [ -x /oem/proc_limits.sh ]; then
         /oem/proc_limits.sh protect 2>/dev/null || true
     fi
+fi
+
+# Put /oem back to read-only. Best effort: a running program or script whose file was just replaced keeps the old file in use,
+# and the kernel refuses the remount until that process restarts (a reboot, or the next package install, puts it right).
+if [ "$OEM_WAS_RO" -eq 1 ]; then
+    sync
+    mount -o remount,ro /oem 2>/dev/null || echo "note: /oem stays read-write: something still runs a file this push replaced"
 fi
 EOF
 } | ssh_cmd "$DEVICE" "sh -s"

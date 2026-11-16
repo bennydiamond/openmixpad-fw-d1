@@ -55,6 +55,7 @@ typedef struct {
     char recovery_dir[512];
     int recovery_handoff;
     int manage_services;
+    int no_reboot;
     int oem_was_ro;
     int dimmerd_stopped_for_replace;
     pid_t lcd_pid;
@@ -451,76 +452,6 @@ static int remount_oem(int rw) {
     return run_command_wait(argv);
 }
 
-/* An update replaces files by renaming new ones over the old. A process that is already running keeps the old file: a shell
- * script holds it open as a descriptor, a program runs from it. The old file is then deleted but alive, and the kernel
- * refuses to remount /oem read-only while any deleted file is in use on it. The failsafes (Wi-Fi recovery, the thermal
- * watchdog, the button listener) are left running through an update on purpose, so afterwards this restarts the ones that
- * still run a replaced file, as one group each, and then /oem can go back to read-only. */
-typedef struct {
-    const char *name;
-    const char *files[4];  /* a deleted copy of any of these in use marks the group stale */
-    const char *stop[4];   /* base names of the processes to stop, in order (SIGTERM lets a supervisor stop its own child) */
-    const char *start;     /* program or script started again, once, detached */
-    const char *arg;       /* its one argument, or NULL */
-    int nice_val;          /* 0: not started through nice (the program sets its own priority) */
-} failsafe_group_t;
-
-/* A new failsafe that an update can replace while it runs belongs in this table, with the command system_init.sh starts it by. */
-static const failsafe_group_t FAILSAFE_GROUPS[] = {
-    { "Wi-Fi failover", { "/oem/wifi_failover.sh", NULL }, { "wifi_failover.sh", NULL }, "/oem/wifi_failover.sh", NULL, -5 },
-    { "thermal watchdog", { "/oem/mixpad_thermald", "/oem/thermal_supervisor.sh", NULL },
-      { "thermal_supervisor.sh", "mixpad_thermald", NULL }, "/oem/thermal_supervisor.sh", NULL, -10 },
-    { "button listener", { "/oem/btn_listener.sh", NULL }, { "btn_listener.sh", "evtest", NULL }, "/oem/btn_listener.sh", NULL, -10 },
-    { "30-second hold failsafe", { "/oem/mixpad_btn_daemon", NULL }, { "mixpad_btn_daemon", NULL }, "/oem/mixpad_btn_daemon", "-d", 0 },
-};
-#define N_FAILSAFE_GROUPS (sizeof(FAILSAFE_GROUPS) / sizeof(FAILSAFE_GROUPS[0]))
-
-/* Is `pid` using a deleted copy of `path`: as its executable, or as an open file? */
-static int pid_uses_deleted(pid_t pid, const char *path) {
-    char want[320], link_path[384], target[320];
-    snprintf(want, sizeof(want), "%s (deleted)", path);
-
-    snprintf(link_path, sizeof(link_path), "/proc/%d/exe", (int)pid);
-    ssize_t len = readlink(link_path, target, sizeof(target) - 1);
-    if (len > 0) {
-        target[len] = '\0';
-        if (strcmp(target, want) == 0) return 1;
-    }
-
-    char fd_dir[64];
-    snprintf(fd_dir, sizeof(fd_dir), "/proc/%d/fd", (int)pid);
-    DIR *fds = opendir(fd_dir);
-    if (!fds) return 0;
-    struct dirent *fe;
-    int found = 0;
-    while (!found && (fe = readdir(fds)) != NULL) {
-        if (fe->d_name[0] == '.') continue;
-        snprintf(link_path, sizeof(link_path), "%s/%s", fd_dir, fe->d_name);
-        len = readlink(link_path, target, sizeof(target) - 1);
-        if (len <= 0) continue;
-        target[len] = '\0';
-        found = strcmp(target, want) == 0;
-    }
-    closedir(fds);
-    return found;
-}
-
-/* Does any process other than this one use a deleted copy of one of the group's files? */
-static int group_is_stale(const failsafe_group_t *g) {
-    DIR *d = opendir("/proc");
-    if (!d) return 0;
-    pid_t self = getpid();
-    struct dirent *ent;
-    int stale = 0;
-    while (!stale && (ent = readdir(d)) != NULL) {
-        pid_t pid = 0;
-        if (parse_positive_pid(ent->d_name, &pid) != 0 || pid == self) continue;
-        for (int i = 0; g->files[i] && !stale; i++) stale = pid_uses_deleted(pid, g->files[i]);
-    }
-    closedir(d);
-    return stale;
-}
-
 /* The PIDs of the processes with an argument whose base name is `name` (a program is its own argv[0], a shell script is
  * the shell's argv[1]). Returns how many were stored, at most `max`. */
 static int pids_named(const char *name, pid_t *pids, int max) {
@@ -553,59 +484,48 @@ static int pids_named(const char *name, pid_t *pids, int max) {
     return n;
 }
 
-static void stop_named(const char *name) {
-    pid_t pids[32];
-    int n = pids_named(name, pids, 32);
-    for (int i = 0; i < n; i++) kill(pids[i], SIGTERM);
-    for (int wait = 0; wait < 20 && pids_named(name, pids, 32) > 0; wait++) usleep(100000);
-    n = pids_named(name, pids, 32);
-    for (int i = 0; i < n; i++) kill(pids[i], SIGKILL);
-}
-
-static void start_script_niced(const char *script, const char *arg, int nice_val) {
+static void start_script_niced(const char *script, int nice_val) {
     char nice_arg[16];
     snprintf(nice_arg, sizeof(nice_arg), "%d", nice_val);
-    if (nice_val != 0 && file_exists_exec("/usr/bin/nice")) {
-        char *const argv[] = { "/usr/bin/nice", "-n", nice_arg, (char *)script, (char *)arg, NULL };
+    if (file_exists_exec("/usr/bin/nice")) {
+        char *const argv[] = { "/usr/bin/nice", "-n", nice_arg, (char *)script, NULL };
         spawn_detached(argv, NULL, "/dev/null");
     } else {
-        char *const argv[] = { (char *)script, (char *)arg, NULL };
+        char *const argv[] = { (char *)script, NULL };
         spawn_detached(argv, NULL, "/dev/null");
     }
 }
 
-static int count_stale_failsafe_groups(void) {
-    int n = 0;
-    for (size_t i = 0; i < N_FAILSAFE_GROUPS; i++) n += group_is_stale(&FAILSAFE_GROUPS[i]);
-    return n;
-}
-
-static void restart_stale_failsafe_groups(void) {
-    for (size_t i = 0; i < N_FAILSAFE_GROUPS; i++) {
-        const failsafe_group_t *g = &FAILSAFE_GROUPS[i];
-        if (!group_is_stale(g) || !file_exists_exec(g->start)) continue;
-        syslog(LOG_INFO, "restarting the %s: it is still running a file this update replaced", g->name);
-        for (int k = 0; g->stop[k]; k++) stop_named(g->stop[k]);
-        start_script_niced(g->start, g->arg, g->nice_val);
-    }
-}
-
-/* /oem is read-only in normal operation. After an update that managed the services, put it back whatever happened to the
- * remounts before: restart whatever runs a replaced file, then try again for a few seconds. */
+/* /oem is read-only in normal operation. An update that does not reboot (a "ui" package, or --no-reboot) puts it back here,
+ * after the stale-file cleanup, which may have found it already writable and so left it that way. */
 static void restore_oem_ro(updater_ctx_t *ctx) {
-    if (!ctx->manage_services || oem_is_ro()) return;
-    if (count_stale_failsafe_groups() > 0) {
-        restart_stale_failsafe_groups();
-        usleep(500000);
-    }
+    if (!ctx->manage_services || !ctx->oem_was_ro || oem_is_ro()) return;
     for (int attempt = 0; attempt < 15; attempt++) {
-        if (remount_oem(0) == 0) {
-            syslog(LOG_INFO, "/oem is read-only again");
-            return;
-        }
+        if (remount_oem(0) == 0) return;
         usleep(300000);
     }
-    syslog(LOG_WARNING, "/oem is still read-write after the update (something holds a deleted file on it); it returns to read-only at the next boot");
+    syslog(LOG_WARNING, "/oem is still read-write after the update; it returns to read-only at the next boot");
+}
+
+/* A full update ends with a reboot, so that every process runs the new files and the boot itself mounts /oem read-only.
+ * Replacing a file that a running failsafe uses leaves it holding the old, now deleted, file, and the kernel refuses to
+ * remount /oem read-only while any deleted file is in use on it (a running program counts, not only an open file). The
+ * failsafes are kept running through an update on purpose, so restarting each one and remounting is far more machinery than
+ * one reboot, and the reboot also clears every other leftover of the old release.
+ *
+ * It is started from a detached helper after a short delay, so this process returns first and the ssh or web session that
+ * asked for the update gets its answer. The helper asks mixpad_webd for its reboot, which flushes the config and energy
+ * state first (webd refuses while it thinks an update is running; curl -f turns that into a failure), and falls back to a
+ * plain reboot. */
+static void schedule_reboot(void) {
+    sync();
+    const char *curl = file_exists_exec("/usr/bin/curl") ? "/usr/bin/curl" : "/rom/usr/bin/curl";
+    char script[512];
+    snprintf(script, sizeof(script),
+             "sleep 3; %s -sf -m 8 -X POST http://127.0.0.1:8080/api/system/reboot >/dev/null 2>&1 || { sync; /sbin/reboot; }",
+             curl);
+    char *const argv[] = { "/bin/sh", "-c", script, NULL };
+    spawn_detached(argv, NULL, "/dev/null");
 }
 
 static void resolve_recovery_dir(updater_ctx_t *ctx) {
@@ -1160,6 +1080,7 @@ static int cmd_apply(updater_ctx_t *ctx) {
             handoff_argv[h++] = (char *)ctx->status_path;
             handoff_argv[h++] = "--recovery-handoff";
             if (!ctx->manage_services) handoff_argv[h++] = "--no-services";
+            if (ctx->no_reboot) handoff_argv[h++] = "--no-reboot";
             handoff_argv[h] = NULL;
 
             syslog(LOG_INFO, "Handing off update execution to %s", next_updater);
@@ -1255,9 +1176,8 @@ static int cmd_apply(updater_ctx_t *ctx) {
 
     sync();
 
-    if (ctx->manage_services && ctx->oem_was_ro && count_stale_failsafe_groups() > 0) {
-        syslog(LOG_INFO, "/oem stays writable for now: a running script holds a replaced file (restored at the end of the update)");
-    } else if (ctx->manage_services && ctx->oem_was_ro) {
+    const int will_reboot = ctx->manage_services && is_full && !ctx->no_reboot;
+    if (ctx->manage_services && ctx->oem_was_ro && !will_reboot) {
         int ro_ok = 0;
         for (int attempt = 0; attempt < 5; attempt++) {
             if (remount_oem(0) == 0) {
@@ -1307,7 +1227,7 @@ static int cmd_apply(updater_ctx_t *ctx) {
         }
         pid_t sup[2];
         if (file_exists_exec("/oem/thermal_supervisor.sh") && pids_named("thermal_supervisor.sh", sup, 2) == 0) {
-            start_script_niced("/oem/thermal_supervisor.sh", NULL, -10);
+            start_script_niced("/oem/thermal_supervisor.sh", -10);
         }
     }
     if (file_exists_exec("/oem/user_services.sh")) {
@@ -1335,10 +1255,18 @@ static int cmd_apply(updater_ctx_t *ctx) {
     /* System is proven healthy and the marker is gone: only now drop files this release no longer
      * ships. Anything failing here leaves extra files behind, never a missing one. */
     run_stale_gc(ctx, &manifest);
-    restore_oem_ro(ctx);
-
-    write_status_json(ctx->status_path, "complete", 100, "Update complete", NULL, ctx->version);
     syslog(LOG_INFO, "Update %s (%s) completed and passed health gate", manifest.version, manifest.type);
+
+    if (will_reboot) {
+        write_status_json(ctx->status_path, "rebooting", 100, "Update installed. Restarting the device...", NULL, ctx->version);
+        syslog(LOG_INFO, "restarting the device to finish the update");
+        schedule_reboot();
+        pkg_manifest_free(&manifest);
+        return 0;
+    }
+
+    restore_oem_ro(ctx);
+    write_status_json(ctx->status_path, "complete", 100, "Update complete", NULL, ctx->version);
     pkg_manifest_free(&manifest);
     return 0;
 }
@@ -1351,7 +1279,7 @@ static void print_usage(const char *prog) {
             "  %s verify-installed [--components a,b] [--root DIR]\n"
             "  %s version --component NAME [--root DIR]\n"
             "  %s check-leftovers [--root DIR] [--clean]\n"
-            "  %s apply --package PATH [--root DIR] [--status-file PATH] [--no-services] [--recovery-handoff]\n"
+            "  %s apply --package PATH [--root DIR] [--status-file PATH] [--no-services] [--no-reboot] [--recovery-handoff]\n"
             "  %s install --url URL [--sha256 HEX] [--root DIR] [--status-file PATH] [--no-services]\n",
             prog, prog, prog, prog, prog, prog, prog);
 }
@@ -1473,6 +1401,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[i], "--status-file") == 0 && i + 1 < argc) ctx.status_path = argv[++i];
             else if (strcmp(argv[i], "--recovery-handoff") == 0) ctx.recovery_handoff = 1;
             else if (strcmp(argv[i], "--no-services") == 0) ctx.manage_services = 0;
+            else if (strcmp(argv[i], "--no-reboot") == 0) ctx.no_reboot = 1;
             else {
                 fprintf(stderr, "Unknown option: %s\n", argv[i]);
                 return 2;

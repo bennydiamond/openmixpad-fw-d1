@@ -53,6 +53,28 @@ case "${args[0]:-}" in
 		[ -f "$package" ] || die "$package does not exist: run scripts/build.sh $profile first"
 		info "Installing the $profile package on $device"
 		in_build "$MIXPAD_ROOT/deploy/push.sh" "$device" "$package"
+		if [ "$profile" = full ]; then
+			# A full update ends with a reboot of the device (docs: software_updates.md). Wait for it to go down and
+			# come back before checking anything, or the check would run against a device that is shutting down.
+			info "Waiting for the device to restart (a full update reboots it)"
+			if [ "$dry" = 1 ]; then
+				echo "would wait for $device to go down and come back"
+			else
+				went_down=0
+				for _ in $(seq 1 30); do
+					if ! in_build ssh -o ForwardX11=no -o BatchMode=yes -o ConnectTimeout=8 -i "$SSH_IDENTITY_FILE" "$device" true >/dev/null 2>&1; then went_down=1; break; fi
+					sleep 2
+				done
+				[ "$went_down" = 1 ] || warn "the device did not go down within a minute; checking it as it is"
+				up=0
+				for _ in $(seq 1 90); do
+					if in_build ssh -o ForwardX11=no -o BatchMode=yes -o ConnectTimeout=8 -i "$SSH_IDENTITY_FILE" "$device" true >/dev/null 2>&1; then up=1; break; fi
+					sleep 2
+				done
+				[ "$up" = 1 ] || die "the device did not come back within three minutes: check the screen (it may be in Recovery Mode)"
+				sleep 5
+			fi
+		fi
 		info "Verifying the installed files"
 		in_build ssh -o ForwardX11=no -i "$SSH_IDENTITY_FILE" "$device" \
 			"/orb_data/recovery/mixpad_updater verify-installed"

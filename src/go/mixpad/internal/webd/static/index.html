@@ -3382,7 +3382,7 @@
         }
         const st = await res.json();
         const phase = st.phase || (st.mode === 'recovery' ? 'recovery' : 'idle');
-        if (phase === 'restarting') sawRestarting = true;
+        if (phase === 'restarting' || phase === 'rebooting') sawRestarting = true;
 
         if (phase === 'failed' || st.mode === 'recovery') {
           clearInterval(updatePollTimer);
@@ -3424,7 +3424,7 @@
           setTimeout(() => location.reload(), 1000);
         }
       } catch (_) {
-        renderUpdateProgress('handoff', Number(document.getElementById('updateProgressPct').textContent.replace('%', '')) || 10, 'Transitioning to recovery web server...', '');
+        renderUpdateProgress(sawRestarting ? 'rebooting' : 'handoff', Number(document.getElementById('updateProgressPct').textContent.replace('%', '')) || 10, sawRestarting ? 'The device is restarting. This page reloads when it is back...' : 'Transitioning to recovery web server...', '');
       }
     };
 

@@ -346,7 +346,7 @@ static const char RECOVERY_HTML[] =
 "    const r = await fetch('/api/update/status', {cache: 'no-store'});\n"
 "    if (!r.ok) throw new Error('HTTP ' + r.status);\n"
 "    const s = await r.json();\n"
-"    const active = ['verifying','preparing','installing','restarting','downloading'].includes(s.phase);\n"
+"    const active = ['verifying','preparing','installing','restarting','rebooting','downloading'].includes(s.phase);\n"
 "    if (active) sawUpdate = true;\n"
 "    qs('verLine').textContent = 'Recovery ' + (s.recovery_version || '') + (s.version ? ' • Target ' + s.version : '');\n"
 "    const badge = qs('modeBadge');\n"

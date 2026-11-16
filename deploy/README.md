@@ -97,7 +97,8 @@ scripts/deploy.sh ui
 `build.sh` stages the Flutter stack itself. `FLUTTER_APP_SO` is only for using a `libapp.so` built somewhere else.
 
 `deploy/push.sh` runs `/orb_data/recovery/mixpad_updater apply --package ...`
-in place. If the package carries a newer updater, it hands off to it itself.
+in place. A `full` package ends with a reboot of the device (`apply --no-reboot` skips it); `scripts/deploy.sh full`
+waits for the device to come back before it verifies the install. If the package carries a newer updater, it hands off to it itself.
 
 ## Web Console & Recovery UI Flow
 

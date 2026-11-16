@@ -229,7 +229,8 @@ scripts/status.sh                            # check the result: services, versi
 
 `scripts/build.sh` with no argument builds both packages; `--version` is only a label (the default is the build date
 and time). For a UI-only change, `scripts/build.sh ui` and `scripts/deploy.sh ui` build and install the smaller `ui`
-package (the web console and the whole Flutter stack). The device installs a package through its permanent recovery
+package (the web console and the whole Flutter stack); a `full` update ends with a reboot of the device (about a minute,
+`deploy.sh` waits for it), a `ui` update does not. The device installs a package through its permanent recovery
 suite (checked, with a fallback to recovery mode if the update fails), and the screen shows the progress. You can also
 upload the `.tar.gz` in the web console (*Software Update*), or point the console at a hosted `mixpad-update.json`.
 A first-time device needs `scripts/deploy.sh bootstrap` once (it installs the recovery suite). What a package contains

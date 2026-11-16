@@ -130,21 +130,33 @@ signing or key provisioning so any community contributor can build packages.
    `user_services.sh`, `wifi_failover.sh` or any of those three recovery tools. UI packages and
    `--components`-filtered builds omit the stamp and never delete anything.
 
-7. **Failsafe Restart and Read-Only `/oem` (managed updates)**: The updater leaves the failsafes running
-   through an update (Wi-Fi failover, thermal watchdog, button listener, the 30-second hold daemon). A
-   package that replaces one of their files, by renaming a new file over it, leaves the running copy using
-   the old file, now deleted. The kernel refuses to remount `/oem` read-only while any deleted file is in
-   use on it, whether a script holds it open or a program runs from it. So after the health gate and the
-   stale-file cleanup, the updater restarts each failsafe that still uses a replaced file, as a group
-   (`FAILSAFE_GROUPS` in `src/recovery/mixpad_updater.c`: what to stop, in order, and the command
-   `system_init.sh` starts it with), then remounts `/oem` read-only, for a few seconds if needed. The
-   thermal supervisor stops its own `mixpad_thermald` on SIGTERM and starts a new one, so the gap is a few
-   seconds. A new failsafe that a package can replace belongs in that table. The updater also closes every
-   descriptor before it starts a daemon, and opens the package close-on-exec: a daemon started by the
-   updater used to inherit the package, which kept a deleted copy of it in RAM (25 MB) until that daemon
-   restarted. If `/oem` cannot be made read-only, the updater logs a warning and it returns to read-only at
-   the next boot. Found on 2026-11-15 when `/oem` stayed writable after an update and three
-   `thermal_supervisor.sh` (and two `mixpad_thermald`) had accumulated from one update per run.
+7. **Reboot (`"full"` packages, managed updates)**: After the health gate and the stale-file
+   cleanup, a full update restarts the device; a `"ui"` package does not. The updater writes the
+   status phase `rebooting` and returns, and a detached helper waits three seconds and asks
+   `mixpad_webd` for its graceful reboot (`POST /api/system/reboot`, which flushes config and energy
+   state first), falling back to `sync; /sbin/reboot`. The pause lets the ssh or web session that asked
+   for the update get its answer; `scripts/deploy.sh full` and the web console both wait for the device to
+   go down and come back (about a minute), and the web console reloads when it is back. `apply
+   --no-reboot` skips it, for testing.
+
+   Why not just restart what changed: the updater leaves the failsafes running through an update (Wi-Fi
+   failover, thermal watchdog, button listener, 30-second hold daemon). A package that replaces one of
+   their files, by renaming a new file over it, leaves the running copy using the old file, now deleted,
+   and the kernel refuses to remount `/oem` read-only while any deleted file is in use on it, whether a
+   script holds it open or a program runs from it. The first fix restarted each of them as a group and then
+   remounted; it needed a table of failsafes and their start commands, took four installs to get right,
+   and still left every other leftover of the old release. A reboot does all of it: every process runs the
+   new files, and the boot mounts `/oem` read-only. The cost is about a minute without the web console, Wi-Fi
+   and screen UI. The dimmer keeps its state across a warm reboot (the PL7211 is adopted, not reset, see
+   `dbus_daemons_and_ipc.md`). The reboot comes after the marker is removed, so a release that boots badly is
+   caught by the existing crash-loop rule (three quick `mixpad_gui` or `mixpad_webd` failures enter Recovery
+   Mode), not by the update itself.
+
+   Two smaller fixes belong with it: the updater closes every descriptor before it starts a daemon and opens
+   the package close-on-exec (a daemon it started used to inherit the package and keep a deleted copy of it,
+   25 MB, in RAM), and it starts a `thermal_supervisor.sh` only if none is running (it used to start one on
+   every full update, and three had accumulated). `"ui"` updates, which do not reboot, still remount `/oem`
+   read-only at the end.
 
 ## Interrupted Updates
 

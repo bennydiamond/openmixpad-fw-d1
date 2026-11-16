@@ -102,6 +102,12 @@ The dependencies are baked in at image build, so tests and lint run without a ne
 `run_in ha <command>`. The repo's pytest configuration must set `asyncio_mode = auto`, which the harness's
 `hass` fixtures need.
 
+`scripts/ha.sh` runs a real Home Assistant in a second container, the official `ghcr.io/home-assistant/home-assistant` image
+(`ha-dev` in `compose.yaml`), at the version the harness pins, so what the tests exercise is what runs. It listens on
+`localhost:8123`, keeps its configuration in the named volume `mixpad-ha-dev-config` (nothing lands in the repo) and
+mounts `custom_components/mixpad_d1` read-only, so code changes need `scripts/ha.sh restart`. The image is pulled the first
+time (about 2.4 GB). When the harness moves to a newer Home Assistant, change the version in `compose.yaml` to match.
+
 ## Known limits
 
 - The image is built and published for x86_64. Its Go toolchain and include paths follow the

@@ -84,9 +84,25 @@ services:
     network_mode: host
     init: true
 
+  # A real Home Assistant on this PC (http://localhost:8123) to try the integration against a real device,
+  # started by scripts/ha.sh. Keep the version equal to the one the test harness pins (Dockerfile.ha:
+  # pytest-homeassistant-custom-component 0.13.375 -> homeassistant 2026.10.4). Its config lives in a named
+  # volume, so nothing lands in the repo; the integration is mounted read-only, so edits show after a restart.
+  ha-dev:
+    image: ghcr.io/home-assistant/home-assistant:2026.10.4
+    volumes:
+      - ha-dev-config:/config
+      - ${MIXPAD_ROOT}/custom_components/mixpad_d1:/config/custom_components/mixpad_d1:ro
+    environment:
+      TZ: ${TZ:-UTC}
+    network_mode: host
+    restart: "no"
+
 volumes:
   home:
     name: mixpad-build-home
+  ha-dev-config:
+    name: mixpad-ha-dev-config
   home-ha:
     name: mixpad-ha-home
   home-simulator:

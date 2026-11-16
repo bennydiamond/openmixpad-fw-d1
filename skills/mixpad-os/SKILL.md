@@ -24,6 +24,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Rules for AI agents, conventions | [`AGENTS.md`](../../AGENTS.md) |
 | Flutter UI performance rules and measurements | [`flutter_ui_performance_guidelines.md`](../../docs/architecture/flutter_ui_performance_guidelines.md) |
 | Replacing Orvibo's Flutter runner with our own (plan and progress) | [`own_flutter_runner_plan.md`](../../docs/architecture/own_flutter_runner_plan.md) |
+| Moving the UI to a newer Flutter (limits, measurements, plan and progress) | [`flutter_upgrade_plan.md`](../../docs/architecture/flutter_upgrade_plan.md) |
 | Web console, REST and WebSocket API, Home Assistant plans | [`web_api_and_ha_integration.md`](../../docs/architecture/web_api_and_ha_integration.md) |
 | The build container, the simulator, published images | [`docker/README.md`](../../docker/README.md) |
 | Libraries the build links against, and their licenses | [`sysroot/README.md`](../../sysroot/README.md) |

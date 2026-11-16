@@ -611,7 +611,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"manufacturer": "Orvibo",
 		"model":        "MixPad D1",
 		"hw_platform":  "Rockchip PX30/RK3326 (aarch64)",
-		"sw_version":   "1.1.0",
+		"sw_version":   device.SoftwareVersion(s.o.UpdateRoot),
 		"mac_addr":     sys["mac_addr"],
 		"ip_addr":      sys["ip_addr"],
 		"ssid":         sys["ssid"],

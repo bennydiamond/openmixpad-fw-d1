@@ -301,7 +301,7 @@ func (m *Manager) GetState() map[string]any {
 		"hostname":     hostname,
 		"model":        "MixPad D1",
 		"manufacturer": "Orvibo",
-		"sw_version":   "1.1.0",
+		"sw_version":   SoftwareVersion("/"),
 		"dimmer":       formattedDim,
 		"energy":       energy,
 		"button":       btn,

@@ -288,6 +288,12 @@ flowchart LR
 ### Planned Feature Modules
 
 1. **Custom Home Assistant Integration (`custom_components/mixpad_d1`)**:
+   - **State of the work.** The integration exists and passes its tests against a fake device (`scripts/test.sh ha`); it has not been tried on a real device or a real Home Assistant yet. The list below is the target; what is built differs in these ways:
+     - Entities: `light` (dimmer, and the screen backlight as a config entity), `sensor`, `binary_sensor`, `number` (fades, minimum level, button timing, night-mode level and timeout), `select` (curve, power-on behaviour), `switch` (night mode and its options), `time` (night start and end). There is **no** dimmer/switch mode entity: that stays on the device.
+     - Not built yet: `event.mixpad_button` (needs a look at the real gesture frames), the entity feed below, media, camera and BLE.
+     - Connection: the device is the server, so the integration reconnects. It sends a `ping` RPC every 5 s and treats 15 s without any frame as a dead link; entities are unavailable while the socket is down. Brightness is sent as `brightness_pct`, because `executeWSCommand` does not pass `brightness_255` on. Settings go through `config.set` (string values, ranges validated by `configd`); the curve goes through the `dimmer` command so it reaches the hardware.
+     - Setup: host, port (8080 by default) and optional Basic-auth credentials, over plain `ws://`. No discovery yet.
+   - **Planned: entity feed for the touch screen.** The integration, not the device, talks to Home Assistant's API: it pushes the list of entities the user exposed (a domain and entity filter in its options flow, like the HomeKit bridge) with their name, icon, unit and rendered state over the same WebSocket, and the device keeps the last values so its pages still draw when Home Assistant is down. Pages hold up to three tiles (1+1+1, 2+1, 1+2 or 3); the web console edits the layout. The device needs a read deadline on this socket so it can tell when Home Assistant has gone.
    - Connects to `ws://<host>/api/ws` and queries `GET /api/info` for automatic device discovery.
    - Registers all core entities under one unified MixPad D1 device:
      - `light.mixpad_dimmer` (brightness `0..255`, on/off, effect/curve selection)

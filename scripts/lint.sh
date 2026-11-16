@@ -2,10 +2,11 @@
 # Static checks, in the build container.
 #
 #   scripts/lint.sh          report problems (exit 1 if there are any)
-#   scripts/lint.sh --fix    first format the Go code with gofmt
+#   scripts/lint.sh --fix    first format the Go code with gofmt and the Python code with ruff
 #
 #   Go     gofmt + go vet
 #   Dart   flutter analyze (formatting is not enforced for Dart)
+#   Python ruff check + ruff format --check, for the Home Assistant integration (in its own container)
 #   Shell  shellcheck: our scripts at warning level; the device boot scripts (services/) only for
 #          real errors, because they run under BusyBox ash, where several POSIX-sh warnings are wrong
 set -euo pipefail
@@ -13,9 +14,15 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 case "${1:-}" in
-	-h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	--fix|"") ;;
 	*) die "unknown option: $1 (see --help)" ;;
 esac
 prepare
-in_container lint "$@"
+rc=0
+in_container lint "$@" || rc=1
+ensure_image ha
+echo "== Python: ruff =="
+if [ "${1:-}" = --fix ]; then run_in ha sh -c 'ruff check --fix . && ruff format .' || rc=1
+else run_in ha sh -c 'ruff check . && ruff format --check .' || rc=1; fi
+exit "$rc"

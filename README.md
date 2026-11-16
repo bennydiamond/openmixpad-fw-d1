@@ -64,7 +64,7 @@ REA authors for the tooling.
 | Thermal watchdog, process priority tiers, SSH hardening | Working |
 | Update packages: SHA-256-checked archives, pushed over SSH, uploaded in the web console, or fetched from a release URL after you confirm; each component has its own version | Working |
 | Update failsafe: a permanent recovery suite (updater, emergency web interface, on-screen status) that lives on its own dedicated partition and is replaced in two slots, and an interrupted update puts the device into Recovery Mode on the next boot | Working |
-| Home Assistant integration (`custom_components/mixpad_d1`) | Planned |
+| Home Assistant integration (`custom_components/mixpad_d1`): the dimmer and screen lights, sensors, and a subset of the settings (button timing, night mode, fades, curve). Tested against a fake device only | In progress |
 | Home Assistant entities on the touch screen, to control: other lights and dimmers (RGB lights and effects if they fit the small screen), covers, locks, thermostats, to-do lists | Planned |
 | Home Assistant values on the touch screen, to read only: sensors and binary sensors | Planned |
 | Speaker as a `media_player` (TTS, chimes, Music Assistant) | Planned |
@@ -201,8 +201,8 @@ Everything goes through [`scripts/`](scripts/); each script explains itself with
 | :--- | :--- |
 | [`init.sh`](scripts/init.sh) | Set up a machine: pulls the published build images (or builds them), then the Flutter SDK, packages, Go modules. Safe to re-run. |
 | [`build.sh`](scripts/build.sh) | No argument: everything. Otherwise a set (`go`, `native`, `flutter`, `full`, `ui`) or a component (`mixpad_webd`, ...). |
-| [`test.sh`](scripts/test.sh) | Go, Flutter and shell tests. |
-| [`lint.sh`](scripts/lint.sh) | `gofmt`, `go vet`, Dart analysis, `shellcheck`. `--fix` formats Go. |
+| [`test.sh`](scripts/test.sh) | Go, Flutter, shell and Home Assistant integration tests (`test.sh ha`). |
+| [`lint.sh`](scripts/lint.sh) | `gofmt`, `go vet`, Dart analysis, `shellcheck`, `ruff`. `--fix` formats Go and Python. |
 | [`simulator.sh`](scripts/simulator.sh) | The touch UI in a window on your PC. `--mode switch` shows the single-button mode. |
 | [`deploy.sh`](scripts/deploy.sh) | No argument: quick copy of everything built, then restart. A component name: just that one. `full` or `ui`: install an update package. `bootstrap`: first-time setup. `--dry-run` previews. |
 | [`status.sh`](scripts/status.sh), [`logs.sh`](scripts/logs.sh) | Read a device's state and logs without changing it. |

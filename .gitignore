@@ -38,6 +38,8 @@ src/ui/mixpad_flutter_gui/build/
 # Local tools and SDKs (everything under tools/ except the tracked perf tooling)
 tools/*
 !tools/perf/
+!tools/soak/
+tools/soak/runs/
 tools/perf/bin/
 tools/perf/captures/
 

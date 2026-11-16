@@ -212,7 +212,7 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 					"last_gesture":     gesture,
 					"last_duration_ms": dur,
 					"press_count":      m.pressCount,
-					"pressed":          false,
+					"pressed":          buttonHeldAfter(gesture),
 				},
 			})
 		}
@@ -257,6 +257,17 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 			}
 		}
 	}
+}
+
+// buttonHeldAfter says whether the button is physically down once this gesture has been reported: it goes down
+// at "press" and stays down through the hold, and is up from "release" on (the click gestures are reported
+// after the release that completed them). The frame used to say false for all of them, even for "press".
+func buttonHeldAfter(gesture string) bool {
+	switch gesture {
+	case "press", "hold_start", "hold_tick":
+		return true
+	}
+	return false
 }
 
 // GetSensors returns the complete aggregated sensor snapshot across all physical subsystems.

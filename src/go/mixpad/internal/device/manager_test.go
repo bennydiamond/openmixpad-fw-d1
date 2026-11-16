@@ -189,3 +189,15 @@ func TestGetDimmerIsTheDocumentedEntity(t *testing.T) {
 		t.Errorf("state = %v, want OFF for the default (off) dimmer", got["state"])
 	}
 }
+
+func TestButtonHeldAfter(t *testing.T) {
+	for gesture, want := range map[string]bool{
+		"press": true, "hold_start": true, "hold_tick": true,
+		"release": false, "hold_release": false, "single_click": false, "double_click": false, "triple_click": false,
+		"none": false, "": false,
+	} {
+		if got := buttonHeldAfter(gesture); got != want {
+			t.Errorf("buttonHeldAfter(%q) = %v, want %v", gesture, got, want)
+		}
+	}
+}

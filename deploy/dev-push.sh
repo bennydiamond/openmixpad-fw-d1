@@ -105,15 +105,21 @@ for arg in "$@"; do
             ;;
         go)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
-                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid; do
+                     mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
+                     thermal_supervisor proc_limits; do
                 add_comp "$c"
             done
+            ;;
+        thermal_supervisor)
+            # The script is only read when it starts: the daemon is restarted with it.
+            add_comp thermal_supervisor
+            add_comp mixpad_thermald
             ;;
         all)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
                      mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
                      mixpad_portal mixpad_ble_improv mixpad_btn_daemon \
-                     system_init user_services wifi_failover \
+                     system_init user_services wifi_failover thermal_supervisor proc_limits \
                      mixpad_updater mixpad_recovery_web mixpad_recovery_lcd; do
                 add_comp "$c"
             done
@@ -182,7 +188,7 @@ for c in $EXPANDED; do
             src_path="$REPO_ROOT/src/daemons/$c/$c"
             dst_path="/oem/$c"
             ;;
-        system_init|user_services|wifi_failover)
+        system_init|user_services|wifi_failover|thermal_supervisor|proc_limits)
             src_path="$REPO_ROOT/services/$c.sh"
             dst_path="/oem/$c.sh"
             ;;

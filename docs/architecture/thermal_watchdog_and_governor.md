@@ -136,7 +136,9 @@ To guard against daemon deadlocks, memory exhaustion, or unexpected process term
 
 ### Monitoring Loop (1 Hz)
 1. **Liveness Check**: Verifies that `mixpad_thermald` PID is present and in active state (not zombie `Z`).
-2. **Heartbeat Stall Detection**: Reads timestamp from `/var/run/thermal_watchdog.alive`. If the file has not been touched for $> 3$ seconds, the watchdog is declared **stalled**.
+2. **Heartbeat Stall Detection**: `/var/run/thermal_watchdog.alive` holds `COUNTER UNIXTIME`. The daemon replaces the file (writes a temporary file, then renames it, so a reader never sees it empty) after every control-loop tick, and COUNTER goes up by one each time. Every second the supervisor asks only whether COUNTER is *different* from the last look (never "greater", so a wrap would not matter, and the wall clock, which time sync can step, is not used). A new pid restarts the count. When it has not changed for 4 checks in a row (about 4 s), the watchdog is declared **stalled**. An empty or unreadable file is read once more before it counts.
+
+   *History.* On 2026-11-16 the supervisor killed a healthy daemon about once an hour. The daemon wrote the file with a plain write, which empties it first; the supervisor read it in that moment, got nothing, took it for a heartbeat from 1970 and declared a stall. A soak run with per-step tick timing and stall dumps showed the daemon was fine (longest tick 49 ms, asleep in `epoll_wait`), so the file is now replaced atomically and holds a counter, and that tooling was removed. A confirmation soak of 2 hours had no kill.
 3. **Automated Recovery**:
    - Forcibly kills the stalled process (`kill -9`).
    - Cleans up stale PID and status locks.

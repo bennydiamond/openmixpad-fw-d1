@@ -3,9 +3,9 @@
 #
 # Capabilities:
 # 1. 1-Second Heartbeat Polling:
-#    Monitors /var/run/thermal_watchdog.alive updated every tick by mixpad_thermald.
+#    Monitors /var/run/thermal_watchdog.alive, a tick counter mixpad_thermald updates every tick.
 # 2. Stalled / Crash Detection:
-#    If the watchdog stalls (>3s heartbeat lag) or crashes, terminates any zombie process
+#    If the counter does not change for about 4 s (the loop stalled) or the daemon crashes, terminates any zombie process
 #    and respawns mixpad_thermald.
 # 3. Emergency Failsafe Fallback:
 #    If mixpad_thermald fails to recover after 3 consecutive attempts, forces the system
@@ -99,22 +99,40 @@ fi
 fail_count=0
 failsafe_engaged=0
 
+# Progress, not age. mixpad_thermald writes "COUNTER UNIXTIME" to $ALIVE_FILE after every control-loop tick (about once a
+# second). Each second the supervisor asks only: is COUNTER different from last time (not greater: a wrap would not matter,
+# and the wall clock, which time sync can step, is not used)? A different pid starts the count again. A loop that has not
+# ticked for STALL_CHECKS checks in a row (about 4 s) is stalled; two checks can fall inside one tick period, so one or two
+# unchanged checks are normal.
+STALL_CHECKS=4
+last_pid=""
+last_cnt=""
+same=0
+
 while true; do
     sleep 1
-
-    now=$(date +%s 2>/dev/null || echo 0)
     is_healthy=0
 
-    # 1. Check if process is running
-    if pidof mixpad_thermald >/dev/null 2>&1; then
-        # 2. Check if alive heartbeat file is fresh (<= 3 seconds old)
-        if [ -f "$ALIVE_FILE" ]; then
-            last_ts=$(cat "$ALIVE_FILE" 2>/dev/null || echo 0)
-            diff=$((now - last_ts))
-            if [ "$diff" -le 3 ] && [ "$diff" -ge -1 ]; then
-                is_healthy=1
-            fi
+    pid=$(pidof mixpad_thermald 2>/dev/null | cut -d' ' -f1)
+    if [ -n "$pid" ]; then
+        cnt=""
+        [ -f "$ALIVE_FILE" ] && read -r cnt _ < "$ALIVE_FILE" 2>/dev/null
+        # An empty or non-numeric read is a read that missed, not a verdict: read again once.
+        case "$cnt" in ''|*[!0-9]*) sleep 0.1; cnt=""; [ -f "$ALIVE_FILE" ] && read -r cnt _ < "$ALIVE_FILE" 2>/dev/null ;; esac
+        case "$cnt" in ''|*[!0-9]*) cnt="" ;; esac
+
+        if [ "$pid" != "$last_pid" ]; then
+            last_pid="$pid"; last_cnt="$cnt"; same=0   # a new instance: count from here
+            is_healthy=1
+        elif [ -n "$cnt" ] && [ "$cnt" != "$last_cnt" ]; then
+            last_cnt="$cnt"; same=0
+            is_healthy=1
+        else
+            same=$((same + 1))
+            [ "$same" -lt "$STALL_CHECKS" ] && is_healthy=1
         fi
+    else
+        last_pid=""; last_cnt=""; same=0
     fi
 
     if [ "$is_healthy" -eq 1 ]; then
@@ -125,11 +143,12 @@ while true; do
         fi
     else
         fail_count=$((fail_count + 1))
-        log_msg "warning" "mixpad_thermald is stalled or not running (failure $fail_count/3)..."
+        log_msg "warning" "mixpad_thermald is stalled or not running (failure $fail_count/3; no tick for $same checks, counter ${cnt:-unreadable}, load $(cut -d' ' -f1-3 /proc/loadavg))..."
 
         # Terminate any hung/stalled instance
         killall -9 mixpad_thermald 2>/dev/null
         rm -f "$ALIVE_FILE"
+        last_pid=""; last_cnt=""; same=0
         sleep 1
 
         # Attempt respawn

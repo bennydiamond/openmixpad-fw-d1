@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mixpad/internal/logx"
@@ -26,6 +27,7 @@ type Daemon struct {
 	lastHeartbeat  time.Time
 	running        bool
 	cancel         context.CancelFunc
+	beats          atomic.Uint64 // heartbeats written: the counter in the alive file
 }
 
 // NewDaemon creates an initialized Thermal Watchdog daemon.
@@ -190,8 +192,21 @@ func (d *Daemon) touchAliveFile(now time.Time) {
 	if path == "" {
 		return
 	}
-	content := fmt.Sprintf("%d\n", now.Unix())
-	_ = os.WriteFile(path, []byte(content), 0644)
+	// "COUNTER UNIXTIME". The supervisor asks only whether COUNTER is different from the last look (never "greater": a wrap
+	// would not matter), so the wall clock, which time sync can step, plays no part. The time is for people.
+	content := fmt.Sprintf("%d %d\n", d.beats.Add(1), now.Unix())
+	_ = writeFileAtomic(path, []byte(content))
+}
+
+// writeFileAtomic writes to a temporary file and renames it over path, so a reader sees the old content or the new, never an
+// empty or half-written file. os.WriteFile truncates first: the supervisor read the alive file in that window, got nothing,
+// took it for a heartbeat from 1970 and killed a healthy daemon every hour or so.
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func (d *Daemon) writeStatusFile() {
@@ -201,7 +216,7 @@ func (d *Daemon) writeStatusFile() {
 	}
 	data, err := json.MarshalIndent(d.status, "", "  ")
 	if err == nil {
-		_ = os.WriteFile(path, data, 0644)
+		_ = writeFileAtomic(path, data)
 	}
 }
 

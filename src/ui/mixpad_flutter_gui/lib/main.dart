@@ -771,55 +771,76 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       width: 1.5,
                     ),
                   ),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        // Light Name
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                          child: Text(
-                            _entityName,
-                            style: TextStyle(
-                              color: _powerState ? Colors.black : Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.2,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
+                  child: Stack(
+                    children: [
+                      // The power symbol, left-justified. It is part of the button's picture, not of the live "NN%" text below.
+                      Positioned(
+                        left: 10.0,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: Icon(
+                            Icons.power_settings_new,
+                            size: 20.0,
+                            color: _powerState ? Colors.black : Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        // Brightness % or ON/OFF State
-                        RepaintBoundary(
-                          child: ValueListenableBuilder<double>(
-                            valueListenable: _brightnessNotifier,
-                            builder: (context, bright, _) {
-                              final int pct = (bright * 100).round();
-                              final String label = _powerState
-                                  ? '$pct%'
-                                  : (_isUserDraggingSlider ? 'OFF · $pct%' : 'OFF');
-                              return Text(
-                                label,
-                                style: TextStyle(
-                                  color: _powerState
-                                      ? Colors.black
-                                      : (_isUserDraggingSlider
-                                          ? Colors.white70
-                                          : Colors.white38),
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.5,
+                      ),
+                      // The name and state are centred in what is left of the button, so a long name cannot run under the symbol.
+                      Padding(
+                        padding: const EdgeInsets.only(left: 32.0),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              // Light Name
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                                child: Text(
+                                  _entityName,
+                                  style: TextStyle(
+                                    color: _powerState ? Colors.black : Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
                                 ),
-                              );
-                            },
+                              ),
+                              const SizedBox(height: 2),
+                              // Brightness % or ON/OFF State
+                              RepaintBoundary(
+                                child: ValueListenableBuilder<double>(
+                                  valueListenable: _brightnessNotifier,
+                                  builder: (context, bright, _) {
+                                    final int pct = (bright * 100).round();
+                                    final String label = _powerState
+                                        ? '$pct%'
+                                        : (_isUserDraggingSlider ? 'OFF · $pct%' : 'OFF');
+                                    return Text(
+                                      label,
+                                      style: TextStyle(
+                                        color: _powerState
+                                            ? Colors.black
+                                            : (_isUserDraggingSlider
+                                                ? Colors.white70
+                                                : Colors.white38),
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),

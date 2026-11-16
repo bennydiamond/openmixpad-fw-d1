@@ -184,6 +184,19 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets("the dimmer page's power button has the power symbol on its left, clear of the name", (tester) async {
+      await startApp(tester);
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'A rather long light name', 'mode': 'dimmer'});
+
+      final icon = tester.getRect(find.byIcon(Icons.power_settings_new));
+      final name = tester.getRect(find.text('A rather long light name'));
+      expect(find.byIcon(Icons.power_settings_new), findsOneWidget);
+      expect(icon.right, lessThanOrEqualTo(name.left), reason: 'the name must not run under the symbol');
+      expect(icon.left, lessThan(40), reason: 'the symbol sits at the left edge of the button');
+      expect(tester.takeException(), isNull);
+      await finish(tester);
+    });
+
     testWidgets('swaps to one big button in switch mode and back in dimmer mode', (tester) async {
       await startApp(tester);
 

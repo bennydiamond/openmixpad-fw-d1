@@ -1,4 +1,4 @@
-# Image for developing and testing the Home Assistant custom integration (custom_components/mixpad_d1).
+# Image for developing and testing the Home Assistant custom integration (custom_components/openmixpad).
 # It is separate from the build image on purpose: that one needs an old toolchain to match the device's
 # libc, while Home Assistant needs a current Python. Nothing built here goes to the device.
 #

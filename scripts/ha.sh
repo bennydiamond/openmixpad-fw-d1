@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A Home Assistant on this PC, to try custom_components/mixpad_d1 against a real device.
+# A Home Assistant on this PC, to try custom_components/openmixpad against a real device.
 #
 #   scripts/ha.sh up         start it (http://localhost:8123; the first start takes a minute or two)
 #   scripts/ha.sh check      onboard it, add the device through the real config flow, and exercise it

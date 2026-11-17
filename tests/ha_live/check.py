@@ -1,4 +1,4 @@
-"""Tries custom_components/mixpad_d1 end to end: a running Home Assistant (scripts/ha.sh up) and a real device.
+"""Tries custom_components/openmixpad end to end: a running Home Assistant (scripts/ha.sh up) and a real device.
 
 Run it with `scripts/ha.sh check`. It onboards Home Assistant if that has not happened, adds the device through
 the real config flow, compares what Home Assistant shows with what the device's own API says, and exercises the
@@ -119,13 +119,13 @@ async def main(host: str) -> int:
         print("Home Assistant", (await ha.get("/api/config"))["version"], "-> device", host)
 
         # -- add the device through the real config flow ------------------------------------------------
-        entries = [e for e in await ha.get("/api/config/config_entries/entry") if e["domain"] == "mixpad_d1"]
+        entries = [e for e in await ha.get("/api/config/config_entries/entry") if e["domain"] == "openmixpad"]
         if not entries:
-            flow = await ha.post("/api/config/config_entries/flow", {"handler": "mixpad_d1"})
+            flow = await ha.post("/api/config/config_entries/flow", {"handler": "openmixpad"})
             res = await ha.post(f"/api/config/config_entries/flow/{flow['flow_id']}", {"host": host, "port": 8080})
             check("config flow creates the entry", res.get("type") == "create_entry", str(res.get("type")))
             await asyncio.sleep(3)
-            entries = [e for e in await ha.get("/api/config/config_entries/entry") if e["domain"] == "mixpad_d1"]
+            entries = [e for e in await ha.get("/api/config/config_entries/entry") if e["domain"] == "openmixpad"]
         check(
             "entry is loaded",
             bool(entries) and entries[0]["state"] == "loaded",
@@ -136,7 +136,7 @@ async def main(host: str) -> int:
 
         info = await device_get(s, host, "/api/info")
         prefix = info["device_id"] + "_"
-        registry = [e for e in await ha.ws("config/entity_registry/list") if e["platform"] == "mixpad_d1"]
+        registry = [e for e in await ha.ws("config/entity_registry/list") if e["platform"] == "openmixpad"]
         ids = {e["unique_id"].removeprefix(prefix): e["entity_id"] for e in registry}
         enabled = {k: v for k, v in ids.items() if not next(e for e in registry if e["entity_id"] == v)["disabled_by"]}
         print(f"\n{len(registry)} entities registered, {len(enabled)} enabled")
@@ -196,7 +196,7 @@ async def main(host: str) -> int:
             states["night_start"]["state"],
         )
         devices = await ha.ws("config/device_registry/list")
-        dev = next((d for d in devices if any(i[0] == "mixpad_d1" for i in d["identifiers"])), {})
+        dev = next((d for d in devices if any(i[0] == "openmixpad" for i in d["identifiers"])), {})
         check(
             "device page shows the real software version",
             dev.get("sw_version") == info["sw_version"],

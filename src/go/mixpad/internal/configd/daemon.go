@@ -328,7 +328,7 @@ func validateSystem(m map[string]string) error {
 //     is larger, so the threshold grows with the load; that share is not a setting.
 //
 // "energy" covers both energy sensors. The integration reads these from the device (see
-// custom_components/mixpad_d1/reporting.py); nothing on the device itself does.
+// custom_components/openmixpad/reporting.py); nothing on the device itself does.
 var haSensors = []struct{ name, min, max, delta string }{
 	{"power", "10", "30", "0.02"},        // W; the dimmer measures power and voltage only every 10 s
 	{"voltage", "10", "30", "0.2"},       // V

@@ -5,7 +5,7 @@
 #   scripts/test.sh go         Go unit tests (src/go/mixpad)
 #   scripts/test.sh dart       Flutter widget tests (src/ui/mixpad_flutter_gui/test)
 #   scripts/test.sh shell      syntax check of the shell scripts
-#   scripts/test.sh ha         Home Assistant integration tests (custom_components/mixpad_d1, tests/ha)
+#   scripts/test.sh ha         Home Assistant integration tests (custom_components/openmixpad, tests/ha)
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"

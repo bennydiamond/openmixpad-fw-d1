@@ -66,7 +66,7 @@ services:
       - "${MIXPAD_GID_VIDEO:-44}"
       - "${MIXPAD_GID_RENDER:-105}"
 
-  # The Home Assistant custom integration (custom_components/mixpad_d1): tests and lint, in a current
+  # The Home Assistant custom integration (custom_components/openmixpad): tests and lint, in a current
   # Python. It needs neither the Go and pub caches nor the device sysroot, only the repo.
   ha:
     image: mixpad-ha:local
@@ -92,7 +92,7 @@ services:
     image: ghcr.io/home-assistant/home-assistant:2026.10.4
     volumes:
       - ha-dev-config:/config
-      - ${MIXPAD_ROOT}/custom_components/mixpad_d1:/config/custom_components/mixpad_d1:ro
+      - ${MIXPAD_ROOT}/custom_components/openmixpad:/config/custom_components/openmixpad:ro
     environment:
       TZ: ${TZ:-UTC}
     network_mode: host

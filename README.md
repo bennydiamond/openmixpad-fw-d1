@@ -64,7 +64,7 @@ REA authors for the tooling.
 | Thermal watchdog, process priority tiers, SSH hardening | Working |
 | Update packages: SHA-256-checked archives, pushed over SSH, uploaded in the web console, or fetched from a release URL after you confirm; each component has its own version | Working |
 | Update failsafe: a permanent recovery suite (updater, emergency web interface, on-screen status) that lives on its own dedicated partition and is replaced in two slots, and an interrupted update puts the device into Recovery Mode on the next boot | Working |
-| Home Assistant integration (`custom_components/mixpad_d1`): the dimmer and screen lights, sensors, and a subset of the settings (button timing, night mode, fades, curve). Tested against a fake device, and against a real device with a real Home Assistant (`scripts/ha.sh check`) | In progress |
+| Home Assistant integration (`custom_components/openmixpad`): the dimmer and screen lights, sensors, and a subset of the settings (button timing, night mode, fades, curve). Tested against a fake device, and against a real device with a real Home Assistant (`scripts/ha.sh check`) | In progress |
 | Home Assistant entities on the touch screen, to control: other lights and dimmers (RGB lights and effects if they fit the small screen), covers, locks, thermostats, to-do lists | Planned |
 | Home Assistant values on the touch screen, to read only: sensors and binary sensors | Planned |
 | Speaker as a `media_player` (TTS, chimes, Music Assistant) | Planned |

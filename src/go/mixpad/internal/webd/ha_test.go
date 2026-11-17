@@ -398,3 +398,20 @@ func TestInfoAndTheFirstStateFrameCarryTheAssociation(t *testing.T) {
 		t.Fatalf("the first frame does not carry the association: %s", first)
 	}
 }
+
+func TestHAStatusReportsLightIconAndSource(t *testing.T) {
+	r := newHARig(t)
+	st := r.status()
+	if st["light_icon"] != "power_settings_new" || st["light_icon_source"] != "builtin" {
+		t.Fatalf("default status = (%v, %v), want (power_settings_new, builtin)", st["light_icon"], st["light_icon_source"])
+	}
+
+	_ = r.mock.SetConfigNamespace("dimmer", map[string]string{
+		"icon":     "mdi:sail-boat",
+		"icon_svg": "M3 13.5L11 2.03V13.5H3Z",
+	})
+	st = r.status()
+	if st["light_icon"] != "mdi:sail-boat" || st["light_icon_source"] != "home_assistant" {
+		t.Fatalf("after HA icon = (%v, %v), want (mdi:sail-boat, home_assistant)", st["light_icon"], st["light_icon_source"])
+	}
+}

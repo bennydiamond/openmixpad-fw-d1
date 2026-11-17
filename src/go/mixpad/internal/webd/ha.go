@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mixpad/internal/device"
 )
 
 // A device is associated with at most one Home Assistant instance. The integration enrols it (ha.associate), which
@@ -82,11 +84,18 @@ func (s *Server) haLink() (id, name string) {
 // associated but not connected (red).
 func (s *Server) haStatus() map[string]any {
 	id, name := s.haLink()
+	var dimCfg map[string]string
+	if s.dev != nil {
+		dimCfg, _ = s.dev.GetConfigNamespace("dimmer")
+	}
+	icon, iconSource := device.DimmerIconInfo(dimCfg)
 	return map[string]any{
-		"associated":    id != "",
-		"instance_id":   id,
-		"instance_name": name,
-		"connected":     id != "" && len(s.ha.connectionsOf(id)) > 0,
+		"associated":        id != "",
+		"instance_id":       id,
+		"instance_name":     name,
+		"connected":         id != "" && len(s.ha.connectionsOf(id)) > 0,
+		"light_icon":        icon,
+		"light_icon_source": iconSource,
 	}
 }
 

@@ -175,10 +175,13 @@ func TestWSCommandExecution(t *testing.T) {
 // Brightness 75), while the API document and the WebSocket state promise state "ON" and brightness_255.
 func TestGetDimmerIsTheDocumentedEntity(t *testing.T) {
 	got := (&Manager{}).GetDimmer()
-	for _, key := range []string{"state", "powered", "brightness", "brightness_255", "mode", "curve", "power_meter"} {
+	for _, key := range []string{"state", "powered", "brightness", "brightness_255", "mode", "curve", "power_meter", "icon", "icon_source"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("GetDimmer has no %q", key)
 		}
+	}
+	if got["icon"] != "power_settings_new" || got["icon_source"] != "builtin" {
+		t.Errorf("default icon/icon_source = (%v, %v), want (power_settings_new, builtin)", got["icon"], got["icon_source"])
 	}
 	for _, key := range []string{"State", "Brightness", "Mode", "Curve"} { // what existing readers use
 		if _, ok := got[key]; !ok {
@@ -187,6 +190,21 @@ func TestGetDimmerIsTheDocumentedEntity(t *testing.T) {
 	}
 	if got["state"] != "OFF" {
 		t.Errorf("state = %v, want OFF for the default (off) dimmer", got["state"])
+	}
+}
+
+func TestDimmerIconInfo(t *testing.T) {
+	icon, src := DimmerIconInfo(nil)
+	if icon != "power_settings_new" || src != "builtin" {
+		t.Fatalf("nil config = (%q, %q), want (power_settings_new, builtin)", icon, src)
+	}
+	icon, src = DimmerIconInfo(map[string]string{"icon": "mdi:sail-boat", "icon_svg": "M3 13.5Z"})
+	if icon != "mdi:sail-boat" || src != "home_assistant" {
+		t.Fatalf("HA icon = (%q, %q), want (mdi:sail-boat, home_assistant)", icon, src)
+	}
+	icon, src = DimmerIconInfo(map[string]string{"icon": "", "icon_svg": "M3 13.5Z"})
+	if icon != "custom" || src != "home_assistant" {
+		t.Fatalf("nameless SVG = (%q, %q), want (custom, home_assistant)", icon, src)
 	}
 }
 

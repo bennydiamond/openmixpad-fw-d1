@@ -301,6 +301,9 @@ func (m *Manager) GetState() map[string]any {
 	therm := m.fetchThermalMap()
 	micMuted := readMicHardwareMuted()
 	formattedDim := formatDimmerEntity(dim)
+	dimIcon, dimIconSource := DimmerIconInfo(cfgs["dimmer"])
+	formattedDim["icon"] = dimIcon
+	formattedDim["icon_source"] = dimIconSource
 	formattedDisp := formatDisplayEntity(disp)
 	sys := collectSystemMetrics()
 
@@ -350,8 +353,25 @@ func (m *Manager) GetInfo() map[string]any {
 func (m *Manager) GetDimmer() map[string]any {
 	raw := m.fetchDimmerMap()
 	dim := formatDimmerEntity(raw)
+	dimCfg, _ := m.GetConfigNamespace("dimmer")
+	icon, source := DimmerIconInfo(dimCfg)
+	dim["icon"] = icon
+	dim["icon_source"] = source
 	dim["power_meter"] = normalizePowerMeter(raw, m.fetchEnergyMap())
 	return dim
+}
+
+// DimmerIconInfo returns the active LCD light icon name and its source ("home_assistant" or "builtin")
+// from the dimmer config namespace.
+func DimmerIconInfo(dimCfg map[string]string) (icon, source string) {
+	if strings.TrimSpace(dimCfg["icon_svg"]) != "" {
+		name := strings.TrimSpace(dimCfg["icon"])
+		if name == "" {
+			name = "custom"
+		}
+		return name, "home_assistant"
+	}
+	return "power_settings_new", "builtin"
 }
 
 // GetDisplay returns the display state map.

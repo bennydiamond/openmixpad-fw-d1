@@ -2131,21 +2131,22 @@
       <div class="card-subtitle" style="margin-bottom:10px;">
         <b>How often each sensor is sent to Home Assistant.</b>
         A sensor is never sent more often than its <b>minimum</b> interval and, once its value has changed, at least once per <b>maximum</b> interval.
-        A change bigger than the sensor&rsquo;s <b>margin</b> (it grows with the value: for power, 1% of it but at least 0.02&nbsp;W) is sent straight away,
-        as soon as the minimum interval allows. A smaller change is held back and sent when the maximum interval has passed since the last time
-        the sensor was sent, whether that send was small or big, so a reading that jitters by a hundredth is neither lost nor sent every few seconds.
-        A value that has not changed is not sent again. A minimum of 0 means no limit.
+        A change is sent <b>straight away</b> (as soon as the minimum interval allows) when it is bigger than the larger of the sensor&rsquo;s
+        <b>minimum delta</b> (in the sensor&rsquo;s own unit) and a <b>percentage</b> of its value, so the threshold grows with the value: for power,
+        1% of it but at least 0.02&nbsp;W. A smaller change is held back and sent when the maximum interval has passed since the last time the sensor
+        was sent, whether that send was small or big, so a reading that jitters by a hundredth is neither lost nor sent every few seconds.
+        A value that has not changed is not sent again. A minimum interval of 0 means no limit, and a delta and percentage of 0 mean every change counts.
       </div>
       <div class="card-subtitle" style="margin-bottom:12px;">
-        <b>Limits of the hardware:</b> the dimmer measures power and voltage only once every <b>10&nbsp;s</b> (current is calculated from them), and the
+        <b>Limits of the hardware:</b> the dimmer measures power and voltage only once every <b>10&nbsp;s</b> (current and energy are calculated from them), and the
         device reports its sensors every <b>5&nbsp;s</b>, so a sensor cannot update faster than that, whatever the minimum is set to.
-        The minimum cannot be set above the maximum, or the maximum below the minimum.
+        The minimum interval cannot be set above the maximum, or the maximum below the minimum.
       </div>
 
       <div class="component-table-wrap">
         <table class="component-table">
           <thead>
-            <tr><th>Sensor</th><th>Sent straight away beyond</th><th>Minimum (s)</th><th>Maximum (s)</th><th>Measured</th></tr>
+            <tr><th>Sensor</th><th>Minimum delta</th><th>or % of value</th><th>Minimum interval (s)</th><th>Maximum interval (s)</th><th>Measured</th></tr>
           </thead>
           <tbody id="haSensorsBody"></tbody>
         </table>
@@ -3080,6 +3081,8 @@
       for (const sn of HA_SENSORS) {
         setVal(`cfg_ha_${sn.name}_min_sec`, cfg.homeassistant[`${sn.name}_min_sec`] ?? '0');
         setVal(`cfg_ha_${sn.name}_max_sec`, cfg.homeassistant[`${sn.name}_max_sec`] ?? '30');
+        setVal(`cfg_ha_${sn.name}_delta`, cfg.homeassistant[`${sn.name}_delta`] ?? '0');
+        setVal(`cfg_ha_${sn.name}_delta_pct`, cfg.homeassistant[`${sn.name}_delta_pct`] ?? '0');
       }
     }
     if (cfg.network) {
@@ -3763,13 +3766,13 @@
   // The sensors the Home Assistant integration reports on a schedule (names as in homeassistant.json), the margin
   // beyond which it reports a change straight away, and how often the device measures them.
   const HA_SENSORS = [
-    { name: 'power', label: 'Power', margin: '1% (at least 0.02 W)', measured: 'every 10 s' },
-    { name: 'voltage', label: 'Voltage', margin: '0.5% (at least 0.2 V)', measured: 'every 10 s' },
-    { name: 'current', label: 'Current', margin: '2% (at least 5 mA)', measured: 'every 10 s (from power and voltage)' },
-    { name: 'energy', label: 'Energy (today and total)', margin: '0.001 kWh', measured: 'every 10 s (from power)' },
-    { name: 'illuminance', label: 'Illuminance', margin: '10% (at least 1 lx)', measured: 'every 5 s' },
-    { name: 'wifi_signal', label: 'Wi-Fi signal', margin: '3 dB', measured: 'every 5 s' },
-    { name: 'soc_temperature', label: 'Processor temperature', margin: '1 \u00b0C', measured: 'every 5 s' },
+    { name: 'power', label: 'Power', unit: 'W', measured: 'every 10 s' },
+    { name: 'voltage', label: 'Voltage', unit: 'V', measured: 'every 10 s' },
+    { name: 'current', label: 'Current', unit: 'A', measured: 'every 10 s (from power and voltage)' },
+    { name: 'energy', label: 'Energy (today and total)', unit: 'kWh', measured: 'every 10 s (from power)' },
+    { name: 'illuminance', label: 'Illuminance', unit: 'lx', measured: 'every 5 s' },
+    { name: 'wifi_signal', label: 'Wi-Fi signal', unit: 'dB', measured: 'every 5 s' },
+    { name: 'soc_temperature', label: 'Processor temperature', unit: '\u00b0C', measured: 'every 5 s' },
   ];
 
   function renderHaSensorTable() {
@@ -3778,7 +3781,8 @@
     body.innerHTML = HA_SENSORS.map(sn => `
       <tr>
         <td>${sn.label}</td>
-        <td>${sn.margin}</td>
+        <td><input type="number" id="cfg_ha_${sn.name}_delta" min="0" step="any" style="width:84px;" /> ${sn.unit}</td>
+        <td><input type="number" id="cfg_ha_${sn.name}_delta_pct" min="0" max="100" step="any" style="width:70px;" /> %</td>
         <td><input type="number" id="cfg_ha_${sn.name}_min_sec" min="0" max="3600" step="1" style="width:84px;" onchange="haKeepMinBelowMax('${sn.name}', 'min')" /></td>
         <td><input type="number" id="cfg_ha_${sn.name}_max_sec" min="5" max="3600" step="1" style="width:84px;" onchange="haKeepMinBelowMax('${sn.name}', 'max')" /></td>
         <td>${sn.measured}</td>
@@ -3805,8 +3809,16 @@
         showToast(`${sn.label}: the minimum interval cannot exceed the maximum`, true);
         return;
       }
+      const delta = document.getElementById(`cfg_ha_${sn.name}_delta`).value.trim();
+      const pct = document.getElementById(`cfg_ha_${sn.name}_delta_pct`).value.trim();
+      if (delta === '' || Number(delta) < 0 || pct === '' || Number(pct) < 0 || Number(pct) > 100) {
+        showToast(`${sn.label}: the minimum delta must be 0 or more and the percentage 0 to 100`, true);
+        return;
+      }
       values[`${sn.name}_min_sec`] = lo;
       values[`${sn.name}_max_sec`] = hi;
+      values[`${sn.name}_delta`] = delta;
+      values[`${sn.name}_delta_pct`] = pct;
     }
     await saveNamespace('homeassistant', values, 'Home Assistant settings');
   }

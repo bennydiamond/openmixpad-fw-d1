@@ -6,6 +6,7 @@ package configd
 import (
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -320,37 +321,52 @@ func validateSystem(m map[string]string) error {
 	return nil
 }
 
-// haSensors are the sensors the Home Assistant integration reports on a schedule, with the default minimum and
-// maximum number of seconds between two reports of one. "energy" covers both energy sensors. The integration reads
-// these from the device (see custom_components/mixpad_d1/reporting.py); nothing on the device itself does.
-var haSensors = []struct{ name, min, max string }{
-	{"power", "10", "30"}, // the dimmer measures power and voltage only every 10 s, so less than that does nothing
-	{"voltage", "10", "30"},
-	{"current", "10", "30"}, // derived from power and voltage
-	{"energy", "10", "60"},
-	{"illuminance", "5", "30"},
-	{"wifi_signal", "30", "300"},
-	{"soc_temperature", "10", "60"},
+// haSensors are the sensors the Home Assistant integration reports on a schedule, with the defaults for each:
+//   - min and max: the least and the most seconds between two reports of one;
+//   - delta and pct: a change bigger than the larger of delta (in the sensor's own unit) and pct percent of the value
+//     last reported is reported at once (once the minimum interval allows).
+//
+// "energy" covers both energy sensors. The integration reads these from the device (see
+// custom_components/mixpad_d1/reporting.py); nothing on the device itself does.
+var haSensors = []struct{ name, min, max, delta, pct string }{
+	{"power", "10", "30", "0.02", "1"},        // W; the dimmer measures power and voltage only every 10 s
+	{"voltage", "10", "30", "0.2", "0.5"},     // V
+	{"current", "10", "30", "0.005", "2"},     // A; derived from power and voltage
+	{"energy", "10", "60", "0.001", "0"},      // kWh
+	{"illuminance", "5", "30", "1", "10"},     // lx
+	{"wifi_signal", "30", "300", "3", "0"},    // dB
+	{"soc_temperature", "10", "60", "1", "0"}, // degrees C
 }
 
 func haKeys() []string {
-	keys := make([]string, 0, 2*len(haSensors))
+	keys := make([]string, 0, 4*len(haSensors))
 	for _, sn := range haSensors {
-		keys = append(keys, sn.name+"_min_sec", sn.name+"_max_sec")
+		keys = append(keys, sn.name+"_min_sec", sn.name+"_max_sec", sn.name+"_delta", sn.name+"_delta_pct")
 	}
 	return keys
 }
 
 func haDefaults() map[string]string {
-	m := make(map[string]string, 2*len(haSensors))
+	m := make(map[string]string, 4*len(haSensors))
 	for _, sn := range haSensors {
 		m[sn.name+"_min_sec"], m[sn.name+"_max_sec"] = sn.min, sn.max
+		m[sn.name+"_delta"], m[sn.name+"_delta_pct"] = sn.delta, sn.pct
 	}
 	return m
 }
 
+// checkDecimal accepts a plain non-negative number up to hi (not NaN, not infinite, no exponent games).
+func checkDecimal(val string, hi float64, field string) error {
+	f, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > hi {
+		return invalid("%s must be a number from 0 to %g (got %q)", field, hi, val)
+	}
+	return nil
+}
+
 // validateHomeAssistant: each sensor's minimum interval is 0..3600 s (0 is no limit), its maximum is 5..3600 s (the
-// device sends its sensors every 5 s), and the minimum may not exceed the maximum.
+// device sends its sensors every 5 s), the minimum may not exceed the maximum, the minimum delta is a number from 0
+// up and the percentage is 0..100.
 func validateHomeAssistant(m map[string]string) error {
 	for _, sn := range haSensors {
 		lo, err := checkRange(m[sn.name+"_min_sec"], 0, 3600, "homeassistant."+sn.name+"_min_sec")
@@ -363,6 +379,12 @@ func validateHomeAssistant(m map[string]string) error {
 		}
 		if lo > hi {
 			return invalid("homeassistant.%s: the minimum interval (%d s) must not exceed the maximum (%d s)", sn.name, lo, hi)
+		}
+		if err := checkDecimal(m[sn.name+"_delta"], 100000, "homeassistant."+sn.name+"_delta"); err != nil {
+			return err
+		}
+		if err := checkDecimal(m[sn.name+"_delta_pct"], 100, "homeassistant."+sn.name+"_delta_pct"); err != nil {
+			return err
 		}
 	}
 	return nil

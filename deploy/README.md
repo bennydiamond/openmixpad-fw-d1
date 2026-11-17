@@ -31,6 +31,19 @@ SSH_IDENTITY_FILE=mixpad_d1_ecdsa FLUTTER_APP_SO=/path/to/libapp.so \
 `Installed Components` in the Web UI reports dev-pushed files as `modified`
 until an official release package is installed).
 
+Two things to know when deploying by hand:
+
+- **Restart `mixpad_configd` first and wait until it answers.** `mixpad_dimmerd` reads its saved settings from `configd`
+  over D-Bus when it starts. If `configd` is not on the bus yet it falls back to its defaults (brightness 100), and
+  the lamp can jump to 100% while the chip is lit. `scripts/deploy.sh mixpad_configd mixpad_dimmerd` in one go
+  triggers exactly that; deploy `configd` (and anything else), check it is up (`dbus-send --system --print-reply
+  --dest=org.mixpad.Config /org/mixpad/Config org.freedesktop.DBus.Peer.Ping` on the device), then deploy `dimmerd`.
+  Either daemon on its own is safe, and at boot `configd` starts first. (Making `dimmerd` wait for `configd` is a
+  known improvement that has not been made.)
+- **`/etc/init.d/S01logging` is not part of an update package or of `scripts/deploy.sh`.** It lives in the overlay
+  and is installed once, by provisioning (`provisioning_and_hardening.md`); a change to `services/S01logging` has to
+  be copied to the device by hand through the overlay (`skills/mixpad-os/SKILL.md`, rule 5).
+
 ---
 
 MixPad D1 uses v2 gzip-compressed tar update packages validated with per-file

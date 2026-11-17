@@ -56,7 +56,7 @@ For custom Home Assistant integrations (`custom_components/openmixpad`) and the 
 
 ### 2.1 Server $\rightarrow$ Client Push Frames (`wsOpText`)
 
-Immediately upon connection, the server sends a full `state` message, followed by real-time delta events whenever hardware or configuration state changes (plus a periodic `sensors` frame every 5 seconds and RFC 6455 `Ping` heartbeats every 30 seconds):
+Immediately upon connection, the server sends a full `state` message, followed by real-time delta events whenever hardware or configuration state changes (plus a periodic `sensors` frame every 5 seconds and RFC 6455 `Ping` heartbeats every 30 seconds). A connection that sends nothing for **90 seconds** is closed (the web console reconnects); a connection that has said `ha.hello` (the Home Assistant integration, which pings every 5 s) is closed after **20 seconds** of silence, which is how the device notices a Home Assistant that went away without closing its connection:
 
 ```json
 {
@@ -67,20 +67,26 @@ Immediately upon connection, the server sends a full `state` message, followed b
     "display": { "...": "..." },
     "sensors": { "...": "..." },
     "config": { "...": "..." },
-    "system": { "...": "..." }
+    "system": { "...": "..." },
+    "ha": { "associated": true, "connected": true, "instance_id": "...", "instance_name": "Home" }
   }
 }
 ```
 
 | Event `type` | Trigger | Example `data` Payload |
 | :--- | :--- | :--- |
-| **`state`** | Initial WebSocket connect | Complete state dictionary (`dimmer`, `button`, `display`, `sensors`, `config`, `system`). |
+| **`state`** | Initial WebSocket connect | Complete state dictionary (`device_id`, `device_name`, `dimmer`, `button`, `display`, `sensors`, `energy`, `thermal`, `config`, `system`, and `ha`, the association status of 3, `GET /api/ha`). |
 | **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118.35, "PowerWatts": 42.4, "RawConductionStep": 768, "RelayClosed": true }` |
 | **`button`** | `org.mixpad.Button.Action`, once per step of a gesture (below) | `{"last_gesture": "single_click", "last_duration_ms": 118, "press_count": 3, "pressed": false}` |
 | **`display`** | `org.mixpad.Config.NamespaceChanged("display")` / `DisplayPowerChanged` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "effective_brightness_pct": 80, "asleep": false, "night_active": false, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false, "night_brightness": 20, "night_screen_off": false, "night_sleep_timeout_sec": 10, "night_wake_on_button": true, "night_start": "22:00", "night_end": "07:00"}` |
 | **`sensors`** | Every 5 seconds | Full normalized hardware telemetry (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
 | **`config`** | `org.mixpad.Config.NamespaceChanged` | `{"namespace": "dimmer", "settings": {"mode": "dimmer", "curve": "logarithmic", ...}}` |
 | **`fault`** | `org.mixpad.Dimmer.HardwareFault` | `{"alarm_raw": 1, "alarm_status": "over_current"}` |
+| **`energy`** | `org.mixpad.Energy.StateChanged` | The energy accumulator: `{"ActivePowerWatts": 0.95, "EnergyTodayKwh": 0.031, "EnergyTotalKwh": 0.475, "VoltageRMS": 119, ...}`. |
+| **`thermal`** | A change made through `POST /api/thermal` (target temperature, manual override, governor) | The thermal status after the change (`soc_temp_c`, `tier`, `throttle_level`, ...); not sent periodically. |
+| **`system`** | A change made through `/api/system/time`, or its NTP sync | The system info map (`device_name`, `hostname`, network, time). |
+| **`ha`** | The association with Home Assistant, or its connection, changed | `{"associated": true, "connected": false, "instance_id": "...", "instance_name": "Home"}`: what the console's Home Assistant pill shows (grey: not associated, green: associated and connected, red: associated, not connected). |
+| **`ha_dissociate`** | The user pressed *Remove association* in the console, with Home Assistant connected | `{}`, sent to the integration's connection only: it deletes the device from Home Assistant, which tells the device back (`POST /api/ha/dissociate`). |
 
 **Button frames.** One physical action is several `button` frames, in this order (captured from a device; `last_duration_ms` is how long the button was down, 0 at `press`):
 
@@ -155,7 +161,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
 | `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings + live `asleep`/`night_active`/`effective_brightness_pct`. |
 | `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), and `night_wake_on_button`. |
-| `GET /api/button` | Physical wall pushbutton state (`Pressed`, `LastGesture`), gesture timing configuration, and `mic_hardware_muted` privacy latch state. |
+| `GET /api/button` | Physical wall pushbutton state (`pressed`, `last_gesture`, `last_duration_ms`, `press_count`), gesture timing configuration, and `mic_hardware_muted` privacy latch state. |
 | `POST /api/screen` | Send UI navigation command (`"home"`, `"settings"`, `"notifications"`, `"next"`, `"prev"`) or touch click (`{"command": "click", "x": 85, "y": 160}`) to `org.mixpad.UI`. |
 | `GET /api/ha` | The Home Assistant association: `{"associated", "instance_id", "instance_name", "connected"}`. `connected` is true while the integration of the associated instance has a WebSocket open (it said `ha.hello`, and keeps talking). Pushed as `ha` events, and in the first `state` frame. |
 | `POST /api/ha/dissociate` | Remove the association. `{"instance_id": "..."}`: Home Assistant says it has removed the device (cleared if it is the associated instance; 409 for another). `{}`: the user, in the web console; with Home Assistant connected it is asked (a `ha_dissociate` push) to delete the device and the call returns once the association is gone (504 if it never confirms). With Home Assistant not connected the removal is disregarded (409 with `needs_confirm`) unless `{"force": true}`, which clears it here. |
@@ -284,7 +290,62 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 
 ---
 
-## 4. Future Roadmap: Multimedia, Voice Intercom & Bluetooth Proxy
+## 4. The Home Assistant Integration (`custom_components/openmixpad`)
+
+A Home Assistant custom integration that gives the dimmer, its sensors and a subset of its settings to Home Assistant, and keeps a record on the device of which Home Assistant it belongs to. It talks to the device over the WebSocket of section 2 (`ws://<host>:<port>/api/ws`), so the device does not need a Home Assistant token and Home Assistant does not poll. It is built against Home Assistant 2026.10 (the version its tests pin; see `docker/README.md`).
+
+### 4.1 Installing and using it
+
+1. Copy the folder `custom_components/openmixpad` into the `custom_components` folder of the Home Assistant configuration, and restart Home Assistant.
+2. *Settings, Devices & services, Add integration, OpenMixPad.* Enter the device's **IP address** (there is no discovery yet), the **port** (8080, which is always open; 80 only while the device is on Wi-Fi) and a user name and password **only if** the device's web console asks for them (HTTP Basic). The connection is plain `ws://`.
+3. The device appears under the name set in its System & Time tab, with its entities, and the Home Assistant pill in the console's header turns green: the device is now associated with this Home Assistant (4.4).
+4. To take it out, delete the device or the integration in Home Assistant, or use *Remove association* in the console's Home Assistant tab; both end the association on both sides.
+
+To try the integration on a PC, `scripts/ha.sh up` runs a throwaway Home Assistant (sign in as `dev`, password `mixpad-dev`) with the integration mounted, and `scripts/ha.sh check` adds the device to it through the real config flow and exercises it. `scripts/test.sh ha` runs the tests against a fake device.
+
+### 4.2 What it provides
+
+Every entity id starts with the device name (4.3), for example `light.cuisine` and `sensor.cuisine_voltage`.
+
+| Platform | Entities |
+| :--- | :--- |
+| `light` | The dimmer (on/off and brightness; on/off only while the device is in switch mode, 4.6) and the screen backlight (a config entity). |
+| `sensor` | Voltage (V, to 10 mV), active power (W, to the milliwatt), current (A, calculated), energy today and total (kWh), illuminance (lx), processor temperature (diagnostic), conduction (diagnostic), and Wi-Fi signal (diagnostic, disabled by default). |
+| `binary_sensor` | Relay, fault (both diagnostic), microphone muted (diagnostic) and button pressed (disabled by default). |
+| `event` | The front button: `single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`, with `duration_ms`. The steps in between (`press`, `release`, `hold_tick`) are not events. |
+| `number` | Fade on and fade off time and minimum level (a dimmer only), multi-click window and hold time, night-mode brightness and screen timeout. |
+| `select` | Dimming curve (a dimmer only) and what happens after a power loss. |
+| `switch` | Night mode, automatic brightness, night screen off, night wake on button. |
+| `time` | Night mode start and end. |
+
+There is **no** dimmer/switch mode entity: the mode is changed on the device only, and the integration follows it (4.6). The advanced settings stay in the web console.
+
+How it talks to the device: it reconnects by itself (the device is the server), sends a `ping` RPC every 5 s and treats 15 s without any frame as a dead link, so every entity is unavailable while the device is away. State comes from the `state` frame and the pushed frames; the light is commanded with the `dimmer` command (brightness as `brightness_pct`; `brightness_255` also works), settings with `config.set` (string values, validated by `configd`), and the curve through the `dimmer` command so that it reaches the hardware. Firmware from before associations existed works as before, without them.
+
+### 4.3 Names
+
+The Home Assistant device, and so the start of every entity id (`light.cuisine`, `sensor.cuisine_voltage`), is the **device name** set in the System & Time tab of the web console (`system.device_name`, sent as `device_name` in `GET /api/info` and the state). A device with none set names itself `OpenMixPad-` and the last three bytes of its Wi-Fi MAC, so two units never share a name by default. The device's hostname comes from it too (accents lose their accent, other characters become hyphens), so the name is the one thing to set; syslog writes that hostname on every line. It is not the light's name (`dimmer.name`), which is what the touch screen shows. Unique ids come from the device id, so two units never clash even if they were given the same name: Home Assistant adds `_2` to the second one's ids. Home Assistant fixes an entity id when the entity is first registered, so renaming the device later renames it in Home Assistant but not the existing ids.
+
+### 4.4 Association
+
+A device is associated with one Home Assistant, identified by its installation id (`homeassistant.helpers.instance_id`, which survives a rename), and the device keeps it with the instance's name in `ha_link.json` (config namespace `ha_link`, apart from the update intervals so resetting those never drops it). The integration says `ha.hello` on every connect and enrols with `ha.associate` when it sets up; the config flow refuses a device another Home Assistant has (`associated_elsewhere`), and so does setup if the device acquired another owner meanwhile. The device ends a Home Assistant connection that is silent for 20 s (the integration pings every 5 s), so the console's header pill is grey when there is no association, green when the associated instance is connected and red when it is not. Removing the device in Home Assistant (deleting the integration entry, or the device, which the integration allows and turns into the removal of its entry) tells the device (`POST /api/ha/dissociate`), best effort. The user can also remove the association in the web console's Home Assistant tab: with Home Assistant connected the device pushes `ha_dissociate`, the integration removes its entry, which tells the device back, so both sides end together. With Home Assistant not connected the console warns that it cannot be told and, if the user insists, clears it on the device; a Home Assistant that still has the device then enrols it again when it reconnects (it still considers the device its own). Firmware from before associations works as before, without them.
+
+### 4.5 When a sensor is reported
+
+A sensor that jitters by a hundredth of a watt would make Home Assistant record a new state every few seconds. Each of power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature has a **minimum** and a **maximum** interval (`homeassistant.<sensor>_min_sec` and `_max_sec`, set per sensor under the Home Assistant pill of the web console and read live from the device; the minimum cannot exceed the maximum) and a **deadband** (the sensor's `_delta`, a minimum change in its own unit, or, for power, voltage, current and illuminance, a built-in percentage of the value when that is larger: the deadband is the larger of the two). A reading is reported (1) never sooner than the minimum interval after the last report, however big the change: it is held and goes out with the latest value once the minimum has passed; (2) at once, once the minimum has passed, when it is more than the deadband away from the value last reported; (3) otherwise, if it differs at all, once the maximum interval has passed since the last report (a moving window: it restarts at every report, small or big, so with a 30 s maximum a report at T and at T+10 followed by tiny changes is flushed at T+40); (4) never, if it equals the value already reported. The defaults are power 0.02 W or 1%, voltage 0.2 V or 0.5%, current 5 mA or 2%, energy 0.001 kWh, illuminance 1 lx or 10%, Wi-Fi signal 3 dB, processor temperature 1 degree; with a delta of 0 every change counts (for the sensors that have no built-in percentage). Reconnecting reports the current values at once. The device itself publishes every reading; the dimmer measures power and voltage only every 10 s (current and energy follow) and the sensors frame goes out every 5 s, so no sensor can update faster than that whatever its minimum. The policy is in `custom_components/openmixpad/reporting.py`.
+
+### 4.6 Switch mode
+
+There is no mode entity (the mode is changed on the device only), but the integration follows it. While the device is a switch the light is declared on/off only, so Home Assistant shows a toggle and not a slider that could only give 100%, and the settings that shape a dimmer (fade on, fade off, minimum level, dimming curve) are not provided at all and are removed from the entity registry if they were there. What happens after a power loss, the button timing and night mode mean the same for a switch and stay. When the mode changes while Home Assistant is running, the config entry reloads (a second of unavailability) and the entities follow the mode in both directions, with the same entity ids and the device's own values.
+
+### 4.7 Status
+
+- **Tested live** (the real device and a real Home Assistant, `scripts/ha.sh check` and by hand): the config flow, the entities and their states against the device's own API, the light, a number and a select, the sensor reporting rule with its settings changed live, switch mode and back, and the whole association life cycle (enrol, remove from either side, Home Assistant down, frozen and back, removal while it is away, re-association).
+- **Not yet seen live:** the button `event` entity firing from a physical press (the frames it reads were captured from the device, and the rule is tested), and long-run behaviour.
+- **Not built:** discovery (zeroconf) and encrypted transport, the entity feed (section 5), media, camera and the BLE proxy.
+
+
+## 5. Future Roadmap: Multimedia, Voice Intercom & Bluetooth Proxy
 
 Because the MixPad D1 runs a full 64-bit Linux kernel with ALSA audio (`rk809` speaker + dual PDM MEMS microphones), BlueZ 5.64 + BlueALSA (`rtl8723ds` on `hci0`), and DRM graphics, the architecture is designed to expand beyond lighting/sensors into a multi-purpose room hub:
 
@@ -311,25 +372,8 @@ flowchart LR
 
 ### Planned Feature Modules
 
-1. **Custom Home Assistant Integration (`custom_components/openmixpad`)**:
-   - **State of the work.** The integration exists and passes its tests against a fake device (`scripts/test.sh ha`). `scripts/ha.sh check` also runs it against a real Home Assistant and a real device: config flow, entity states against the device's own API, and the light, a number and a select, each put back. That check passes; the button event, availability when the device goes away, and long-run behaviour have not been tried live. The list below is the target; what is built differs in these ways:
-     - Entities: `light` (dimmer, and the screen backlight as a config entity), `sensor`, `binary_sensor`, `event`, `number` (fades and minimum level for a dimmer only, button timing, night-mode level and timeout), `select` (curve, power-on behaviour; the curve only for a dimmer), `switch` (night mode and its options), `time` (night start and end). There is **no** dimmer/switch mode entity: that stays on the device.
-     - `event` (the button): fires for the five gestures above only. Not built yet: the entity feed below, media, camera and BLE.
-     - Connection: the device is the server, so the integration reconnects. It sends a `ping` RPC every 5 s and treats 15 s without any frame as a dead link; entities are unavailable while the socket is down. Brightness is sent as `brightness_pct`, because `executeWSCommand` does not pass `brightness_255` on. Settings go through `config.set` (string values, ranges validated by `configd`); the curve goes through the `dimmer` command so it reaches the hardware.
-     - Setup: host, port (8080 by default) and optional Basic-auth credentials, over plain `ws://`. No discovery yet.
-     - Reporting: a sensor that jitters by a hundredth of a watt would make Home Assistant record a new state every few seconds. Each of power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature has a **minimum** and a **maximum** interval (`homeassistant.<sensor>_min_sec` and `_max_sec`, set per sensor under the Home Assistant pill of the web console and read live from the device; the minimum cannot exceed the maximum) and a **deadband** (the sensor's `_delta`, a minimum change in its own unit, or, for power, voltage, current and illuminance, a built-in percentage of the value when that is larger: the deadband is the larger of the two). A reading is reported (1) never sooner than the minimum interval after the last report, however big the change: it is held and goes out with the latest value once the minimum has passed; (2) at once, once the minimum has passed, when it is more than the deadband away from the value last reported; (3) otherwise, if it differs at all, once the maximum interval has passed since the last report (a moving window: it restarts at every report, small or big, so with a 30 s maximum a report at T and at T+10 followed by tiny changes is flushed at T+40); (4) never, if it equals the value already reported. The defaults are power 0.02 W or 1%, voltage 0.2 V or 0.5%, current 5 mA or 2%, energy 0.001 kWh, illuminance 1 lx or 10%, Wi-Fi signal 3 dB, processor temperature 1 degree; with a delta of 0 every change counts (for the sensors that have no built-in percentage). Reconnecting reports the current values at once. The device itself publishes every reading; the dimmer measures power and voltage only every 10 s (current and energy follow) and the sensors frame goes out every 5 s, so no sensor can update faster than that whatever its minimum. The policy is in `custom_components/openmixpad/reporting.py`.
-     - Switch mode: there is no mode entity (the mode is changed on the device only), but the integration follows it. While the device is a switch the light is declared on/off only, so Home Assistant shows a toggle and not a slider that could only give 100%, and the settings that shape a dimmer (fade on, fade off, minimum level, dimming curve) are not provided at all and are removed from the entity registry if they were there. What happens after a power loss, the button timing and night mode mean the same for a switch and stay. When the mode changes while Home Assistant is running, the config entry reloads (a second of unavailability) and the entities follow the mode in both directions, with the same entity ids and the device's own values.
-     - Association: a device is associated with one Home Assistant, identified by its installation id (`homeassistant.helpers.instance_id`, which survives a rename), and the device keeps it with the instance's name in `ha_link.json` (config namespace `ha_link`, apart from the update intervals so resetting those never drops it). The integration says `ha.hello` on every connect and enrols with `ha.associate` when it sets up; the config flow refuses a device another Home Assistant has (`associated_elsewhere`), and so does setup if the device acquired another owner meanwhile. The device ends a Home Assistant connection that is silent for 20 s (the integration pings every 5 s), so the console's header pill is grey when there is no association, green when the associated instance is connected and red when it is not. Removing the device in Home Assistant (deleting the integration entry, or the device, which the integration allows and turns into the removal of its entry) tells the device (`POST /api/ha/dissociate`), best effort. The user can also remove the association in the web console's Home Assistant tab: with Home Assistant connected the device pushes `ha_dissociate`, the integration removes its entry, which tells the device back, so both sides end together. With Home Assistant not connected the console warns that it cannot be told and, if the user insists, clears it on the device; a Home Assistant that still has the device then enrols it again when it reconnects (it still considers the device its own). Firmware from before associations works as before, without them.
-     - Names: the Home Assistant device, and so the start of every entity id (`light.cuisine`, `sensor.cuisine_voltage`), is the **device name** set in the System & Time tab of the web console (`system.device_name`, sent as `device_name` in `GET /api/info` and the state). A device with none set names itself `OpenMixPad-` and the last three bytes of its Wi-Fi MAC, so two units never share a name by default. The device's hostname comes from it too (accents lose their accent, other characters become hyphens), so the name is the one thing to set; syslog writes that hostname on every line. It is not the light's name (`dimmer.name`), which is what the touch screen shows. Unique ids come from the device id, so two units never clash even if they were given the same name: Home Assistant adds `_2` to the second one's ids. Home Assistant fixes an entity id when the entity is first registered, so renaming the device later renames it in Home Assistant but not the existing ids.
+1. **Entity feed for the touch screen (Home Assistant values on the LCD)**:
    - **Planned: entity feed for the touch screen.** The integration, not the device, talks to Home Assistant's API: it pushes the list of entities the user exposed (a domain and entity filter in its options flow, like the HomeKit bridge) with their name, icon, unit and rendered state over the same WebSocket, and the device keeps the last values so its pages still draw when Home Assistant is down. Pages hold up to three tiles (1+1+1, 2+1, 1+2 or 3); the web console edits the layout. The device needs a read deadline on this socket so it can tell when Home Assistant has gone.
-   - Connects to `ws://<host>/api/ws` and queries `GET /api/info` for automatic device discovery.
-   - Registers all core entities under one unified MixPad D1 device:
-     - `light.mixpad_dimmer` (brightness `0..255`, on/off, effect/curve selection)
-     - `light.mixpad_display` (LCD backlight brightness & power)
-     - `sensor.*` (Voltage `V`, Active Power `W`, Conduction `%`, Ambient Illuminance `lx`, SoC/GPU Temperature `°C`, Wi-Fi RSSI `dBm`)
-     - `binary_sensor.*` (Physical Button Pressed, Hardware Fault Alarm, Relay Closed, Microphone Hardware Muted / Privacy Latch)
-     - `event.mixpad_button` (`single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`)
-     - `select.*` & `number.*` (Dimmer Mode, Dimming Curve, Fade Duration, Night Mode)
 
 2. **`media_player` Entity (Speaker Playback for TTS, Chimes & Music Assistant)**:
    - Hardware: RK809 Class-D speaker amplifier (`amixer sset 'Playback Path' 'SPK_HP'`, ALSA `hw:0,0`).

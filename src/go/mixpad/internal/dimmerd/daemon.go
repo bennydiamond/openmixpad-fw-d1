@@ -77,7 +77,18 @@ type Options struct {
 	Log        *log.Logger
 	OnChange   func()                     // state changed (non-blocking)
 	OnFault    func(raw uint32, s string) // hardware fault / chip reset
+
+	// ConfigWait is how long startup waits for org.mixpad.Config to answer before it settles for defaults (5 s when
+	// Bus is set). ConfigPoll is how often it asks while waiting (200 ms). FetchConfig reads a namespace from it (the
+	// real bus unless a test provides one).
+	ConfigWait  time.Duration
+	ConfigPoll  time.Duration
+	FetchConfig func(namespace string) (map[string]string, bool)
 }
+
+// DefaultConfigWait is how long a starting dimmerd waits for configd. At boot configd is already up; the wait matters
+// when both are restarted together (a dev deploy, a crash), and configd needs a moment to appear on the bus.
+const DefaultConfigWait = 5 * time.Second
 
 // Daemon is the dimmer actor.
 type Daemon struct {
@@ -100,7 +111,9 @@ type Daemon struct {
 	pubVolts    float64
 	pubWatts    float64
 	savedRT     bool // runtime state already on flash
-	saveT       *time.Timer
+	// configFallback: configd never answered at startup, so the daemon runs on defaults (a switch that is off).
+	configFallback bool
+	saveT          *time.Timer
 }
 
 type fade struct {
@@ -121,6 +134,16 @@ func New(o Options) *Daemon {
 	}
 	if o.SaveDelay == 0 {
 		o.SaveDelay = 5 * time.Second
+	}
+	if o.ConfigWait == 0 {
+		o.ConfigWait = DefaultConfigWait
+	}
+	if o.ConfigPoll == 0 {
+		o.ConfigPoll = 200 * time.Millisecond
+	}
+	if o.FetchConfig == nil {
+		bus := o.Bus
+		o.FetchConfig = func(ns string) (map[string]string, bool) { return configd.FetchNamespace(bus, ns) }
 	}
 	if o.Log == nil {
 		o.Log = log.New(os.Stderr, "", log.LstdFlags)
@@ -206,7 +229,15 @@ func (d *Daemon) logf(f string, a ...any) { d.o.Log.Printf(f, a...) }
 // ---------------------------------------------------------------- startup
 
 func (d *Daemon) startup() {
-	cfg := d.loadConfig()
+	cfg, haveConfig := d.loadConfig()
+	if !haveConfig {
+		// configd did not answer in time. Do not guess the saved state: a switch that is off is the safe default,
+		// and it must not be reached through an ON state (which, with the default brightness of 100, would send a lit
+		// lamp to full before settling). The light goes straight to off in one latch below.
+		d.configFallback = true
+		cfg = confData{Settings: DefaultSettings()} // Mode "switch", off, brightness 0
+		d.logf("org.mixpad.Config did not answer within %v: using the defaults (switch mode, off)", d.o.ConfigWait)
+	}
 	d.mutate(func(s *state) { s.Settings = cfg.Settings; s.On = cfg.On; s.Brightness = cfg.Brightness })
 
 	tel, err := d.o.HW.Telemetry()
@@ -256,7 +287,7 @@ func (d *Daemon) startup() {
 		})
 	}
 
-	if adopt && isRestart {
+	if adopt && isRestart && !d.configFallback {
 		// Daemon restart with the light possibly live: mirror the hardware, change nothing.
 		on := tel.RelayClosed && tel.Step > 0
 		d.mutate(func(s *state) { s.On = on })
@@ -607,23 +638,42 @@ type confData struct {
 	Brightness uint32
 }
 
-func (d *Daemon) loadConfig() confData {
+// loadConfig reads the saved settings and the saved state. The boolean says whether they were found: false means
+// configd was expected (a bus is configured) but did not answer, even after waiting for it.
+func (d *Daemon) loadConfig() (confData, bool) {
 	c := confData{Settings: DefaultSettings(), Brightness: 100}
 	if d.o.ConfPath != "" {
 		m, err := persistconf.Load(d.o.ConfPath, "mixpad_configd", "dimmer")
 		if err != nil {
 			d.logf("config %s: %v (using defaults)", d.o.ConfPath, err)
-			return c
+			return c, true
 		}
-		return parseConfigMap(m)
+		return parseConfigMap(m), true
 	}
-	if d.o.Bus != "" {
-		if m, ok := configd.FetchNamespace(d.o.Bus, "dimmer"); ok && len(m) > 0 {
+	if d.o.Bus == "" {
+		return c, true // nothing to ask: the defaults are what was configured
+	}
+	// configd may be starting at the same moment (both restarted together): give it a few seconds to appear on the bus
+	// before settling for defaults, which would lose the saved state.
+	deadline := time.Now().Add(d.o.ConfigWait)
+	waiting := false
+	for {
+		if m, ok := d.o.FetchConfig("dimmer"); ok && len(m) > 0 {
+			if waiting {
+				d.logf("org.mixpad.Config answered")
+			}
 			d.logf("loaded config from org.mixpad.Config")
-			return parseConfigMap(m)
+			return parseConfigMap(m), true
 		}
+		if !time.Now().Before(deadline) {
+			return c, false
+		}
+		if !waiting {
+			waiting = true
+			d.logf("org.mixpad.Config is not answering: waiting up to %v for it", d.o.ConfigWait)
+		}
+		time.Sleep(d.o.ConfigPoll)
 	}
-	return c
 }
 
 func parseConfigMap(m map[string]string) confData {

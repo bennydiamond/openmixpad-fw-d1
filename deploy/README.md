@@ -33,13 +33,14 @@ until an official release package is installed).
 
 Two things to know when deploying by hand:
 
-- **Restart `mixpad_configd` first and wait until it answers.** `mixpad_dimmerd` reads its saved settings from `configd`
-  over D-Bus when it starts. If `configd` is not on the bus yet it falls back to its defaults (brightness 100), and
-  the lamp can jump to 100% while the chip is lit. `scripts/deploy.sh mixpad_configd mixpad_dimmerd` in one go
-  triggers exactly that; deploy `configd` (and anything else), check it is up (`dbus-send --system --print-reply
-  --dest=org.mixpad.Config /org/mixpad/Config org.freedesktop.DBus.Peer.Ping` on the device), then deploy `dimmerd`.
-  Either daemon on its own is safe, and at boot `configd` starts first. (Making `dimmerd` wait for `configd` is a
-  known improvement that has not been made.)
+- **Restarting `mixpad_configd` and `mixpad_dimmerd` together is safe, but deploy `configd` first when you can.**
+  `mixpad_dimmerd` reads its saved settings from `configd` over D-Bus when it starts. It waits up to 5 s for `configd`
+  to appear on the bus; if it still does not answer it comes up as a switch that is off and a lit lamp goes straight to
+  off (`dbus_daemons_and_ipc.md`, startup): safe, but the saved state is not restored. (What `configd` then does with
+  the settings `dimmerd` publishes after such a fallback has not been checked on hardware.) (Before this
+  wait existed, `scripts/deploy.sh mixpad_configd mixpad_dimmerd` could send a lit lamp to 100%.) To avoid even that,
+  deploy `configd`, check it is up (`dbus-send --system --print-reply --dest=org.mixpad.Config /org/mixpad/Config
+  org.freedesktop.DBus.Peer.Ping` on the device), then deploy `dimmerd`. At boot `configd` starts first.
 - **`/etc/init.d/S01logging` is not part of an update package or of `scripts/deploy.sh`.** It lives in the overlay
   and is installed once, by provisioning (the initial deploy script, `provisioning_and_hardening.md` section 7.1, which also
   says how it differs from stock and what breaks without it); until then a change to `services/S01logging` has to

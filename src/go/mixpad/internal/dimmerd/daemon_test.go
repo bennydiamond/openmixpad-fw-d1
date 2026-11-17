@@ -25,15 +25,25 @@ type rig struct {
 
 func newRig(t *testing.T, pre func(hw *pl7211.Fake, conf, marker string)) *rig {
 	t.Helper()
+	return newRigWith(t, pre, nil)
+}
+
+// newRigWith is newRig with a chance to change the daemon's options (to give it a bus to ask for its config, say).
+func newRigWith(t *testing.T, pre func(hw *pl7211.Fake, conf, marker string), mod func(*Options)) *rig {
+	t.Helper()
 	dir := t.TempDir()
 	r := &rig{hw: pl7211.NewFake(), conf: filepath.Join(dir, "dimmer.json"), marker: filepath.Join(dir, "started"),
 		faults: make(chan string, 16), done: make(chan struct{})}
 	if pre != nil {
 		pre(r.hw, r.conf, r.marker)
 	}
-	r.d = New(Options{HW: r.hw, ConfPath: r.conf, MarkerPath: r.marker,
+	opts := Options{HW: r.hw, ConfPath: r.conf, MarkerPath: r.marker,
 		PollEvery: time.Hour, FadeTick: 5 * time.Millisecond, SaveDelay: 50 * time.Millisecond,
-		OnFault: func(raw uint32, s string) { r.faults <- s }})
+		OnFault: func(raw uint32, s string) { r.faults <- s }}
+	if mod != nil {
+		mod(&opts)
+	}
+	r.d = New(opts)
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	go func() { r.d.Run(ctx); close(r.done) }()
@@ -663,5 +673,98 @@ func TestSwitchingToSwitchModeCutsAFadeShort(t *testing.T) {
 	mustOK(t, r.d.exec(func() error { fading = r.d.fade != nil; return nil }))
 	if fading {
 		t.Fatal("a fade was still running after the switch to switch mode")
+	}
+}
+
+// A dev deploy (or a crash) restarts dimmerd and configd together, and configd may not be on the bus yet when dimmerd
+// asks for its saved settings. It used to settle for defaults at once (brightness 100) and a lit lamp went to full.
+// Now it waits a few seconds for configd first.
+func TestDaemonWaitsForConfigdBeforeSettlingForDefaults(t *testing.T) {
+	calls := 0
+	r := newRigWith(t, func(hw *pl7211.Fake, conf, marker string) {
+		hw.Step, hw.Relay = 600, true // the lamp is lit at 60% in dimmer mode
+		_ = os.WriteFile(marker, []byte("1\n"), 0644)
+	}, func(o *Options) {
+		o.ConfPath, o.Bus = "", "test"
+		o.ConfigWait, o.ConfigPoll = 3*time.Second, 5*time.Millisecond
+		o.FetchConfig = func(string) (map[string]string, bool) {
+			calls++
+			if calls <= 5 { // configd is not on the bus yet ...
+				return nil, false
+			}
+			return map[string]string{"mode": "dimmer", "state": "on", "brightness": "60", "power_on": "restore", "fade_ms": "0"}, true
+		}
+	})
+	if r.d.configFallback {
+		t.Fatal("it gave up on configd, which answered on the sixth try")
+	}
+	if calls != 6 {
+		t.Fatalf("it asked %d times, want 6 (it waited, then used the answer)", calls)
+	}
+	// ... and with its answer in hand it restarts as it always did: it mirrors the live lamp and touches nothing.
+	s := r.d.snapshot()
+	if s.Mode != "dimmer" || !s.On || s.Brightness != 60 {
+		t.Fatalf("the saved settings were not used: %+v", s)
+	}
+	if r.hw.Applies != 0 || r.hw.ColdInits != 0 {
+		t.Fatalf("the lamp was touched (applies=%d)", r.hw.Applies)
+	}
+	if step, relay := r.hw.State(); step != 600 || !relay {
+		t.Fatalf("the lamp changed: %d/%v", step, relay)
+	}
+}
+
+// If configd never answers the daemon is a switch that is off, and a lit lamp goes straight to off: it is never driven
+// through an ON state (a mirrored ON at the default brightness would have sent it to full first).
+func TestWithoutConfigdTheDaemonComesUpOffInSwitchModeWithoutAnOnStep(t *testing.T) {
+	start := time.Now()
+	r := newRigWith(t, func(hw *pl7211.Fake, conf, marker string) {
+		hw.Step, hw.Relay = 124, true // lit at about 4%
+		_ = os.WriteFile(marker, []byte("1\n"), 0644)
+	}, func(o *Options) {
+		o.ConfPath, o.Bus = "", "test"
+		o.ConfigWait, o.ConfigPoll = 150*time.Millisecond, 10*time.Millisecond
+		o.FetchConfig = func(string) (map[string]string, bool) { return nil, false }
+	})
+	if waited := time.Since(start); waited < 150*time.Millisecond {
+		t.Fatalf("it did not wait for configd: %v", waited)
+	}
+	if !r.d.configFallback {
+		t.Fatal("it should be running on defaults")
+	}
+	s := r.d.snapshot()
+	if s.Mode != "switch" || s.On || s.Brightness != 0 {
+		t.Fatalf("want a switch that is off, got mode=%s on=%v brightness=%d", s.Mode, s.On, s.Brightness)
+	}
+	if step, relay := r.hw.State(); step != 0 || relay {
+		t.Fatalf("the lamp must be off, got step=%d relay=%v", step, relay)
+	}
+	// One write to the chip, and it was the one that turned the lamp off: no write to an ON level, no ramp.
+	if r.hw.Applies != 1 || r.hw.StepWrites != 0 || r.hw.ColdInits != 0 {
+		t.Fatalf("the lamp went through something on the way to off: applies=%d stepWrites=%d cold=%d",
+			r.hw.Applies, r.hw.StepWrites, r.hw.ColdInits)
+	}
+}
+
+// The same when it is the first start since boot and the chip is already lit.
+func TestWithoutConfigdAFirstStartWithALitChipAlsoGoesStraightToOff(t *testing.T) {
+	r := newRigWith(t, func(hw *pl7211.Fake, conf, marker string) {
+		hw.Step, hw.Relay = 600, true // no marker: not a daemon restart
+	}, func(o *Options) {
+		o.ConfPath, o.Bus = "", "test"
+		o.ConfigWait, o.ConfigPoll = 50*time.Millisecond, 10*time.Millisecond
+		o.FetchConfig = func(string) (map[string]string, bool) { return nil, false }
+	})
+	if step, relay := r.hw.State(); step != 0 || relay || r.hw.Applies != 1 || r.hw.StepWrites != 0 {
+		t.Fatalf("want one write that turns it off, got step=%d relay=%v applies=%d", step, relay, r.hw.Applies)
+	}
+}
+
+// A daemon with no bus to ask (the tests above this one, the -fake mode) has nothing to wait for.
+func TestNoBusMeansNoWait(t *testing.T) {
+	start := time.Now()
+	newRig(t, nil)
+	if time.Since(start) > time.Second {
+		t.Fatal("a daemon with no bus waited for configd")
 	}
 }

@@ -6,6 +6,7 @@ package pl7211
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -39,10 +40,10 @@ type Telemetry struct {
 	VersionOK   bool
 	DspVersion  string // e.g. "2024-03-05:0x2A"
 	RelayClosed bool
-	Step        uint16 // conduction step currently latched (0..1024)
-	VoltageRMS  uint32 // Volts
-	PowerWatts  uint32 // Watts
-	AlarmRaw    uint16 // b0 | b1<<8
+	Step        uint16  // conduction step currently latched (0..1024)
+	VoltageRMS  float64 // Volts RMS, with the register's fraction (to 10 mV)
+	PowerWatts  float64 // Watts, with the register's fraction (to the milliwatt)
+	AlarmRaw    uint16  // b0 | b1<<8
 }
 
 // AlarmStatus decodes AlarmRaw into "ok", "power_fault", "overtemp" or both.
@@ -69,9 +70,9 @@ type Hardware interface {
 	// Telemetry reads the full chip state at startup / CLI status check.
 	Telemetry() (Telemetry, error)
 	// ReadPower reads only register 0x3090 (Active Watts) for staggered runtime polling.
-	ReadPower() (uint32, error)
+	ReadPower() (float64, error)
 	// ReadVoltage reads only register 0x3078 (RMS Volts) for staggered runtime polling.
-	ReadVoltage() (uint32, error)
+	ReadVoltage() (float64, error)
 	// ReadAlarm reads only register 0x3916 (2-byte alarm flags) for staggered runtime polling.
 	ReadAlarm() (uint16, error)
 	// ColdInit hard-resets the chip (GPIO), uploads the DSP microcode and runs
@@ -91,6 +92,22 @@ func ExpectedDspVersionString() string {
 
 func versionString(v [4]byte) string {
 	return fmt.Sprintf("20%02X-%02X-%02X:0x%02X", v[0], v[1], v[2], v[3])
+}
+
+// Watts converts the raw power register to watts, to the milliwatt. The register is fixed point with 24 fractional
+// bits (watts = raw / 2^24), which a bulb on the development device confirmed: 10.59 W at full brightness for a
+// 10 W bulb, with samples repeating within about 1%. The stock firmware, and this code before, kept only raw >> 24,
+// so anything under 1 W read as 0.
+func Watts(raw uint64) float64 {
+	return math.Round(float64(raw)/(1<<24)*1000) / 1000
+}
+
+// Volts converts the raw voltage register to volts RMS, to 10 mV. It has the same 24 fractional bits as the power
+// register: on the development device the readings drift smoothly (119.28, 119.59, 120.07, 120.46 ...) rather than
+// jumping about, and sag by about half a volt when the load goes from 4% to 100%. The accuracy against a reference
+// meter has not been checked.
+func Volts(raw uint64) float64 {
+	return math.Round(float64(raw)/(1<<24)*100) / 100
 }
 
 func le48(b []byte) uint64 {

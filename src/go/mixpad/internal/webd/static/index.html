@@ -2924,8 +2924,8 @@
       chip.classList.toggle('active', isOn && chip.textContent === bright + '%');
     });
 
-    document.getElementById('valVoltage').textContent = (st.VoltageRms ?? 0) + ' V';
-    document.getElementById('valPower').textContent = (st.PowerWatts ?? 0) + ' W';
+    document.getElementById('valVoltage').textContent = Number(st.VoltageRms ?? 0).toFixed(1) + ' V';
+    document.getElementById('valPower').textContent = Number(st.PowerWatts ?? 0).toFixed(2) + ' W';
     const step = Number(st.RawConductionStep ?? 0);
     document.getElementById('valConduction').textContent = `${step} / 1024`;
     document.getElementById('valConductionPct').textContent = `${(step * 100 / 1024).toFixed(1)}% conduction`;

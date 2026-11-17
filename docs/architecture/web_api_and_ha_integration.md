@@ -75,7 +75,7 @@ Immediately upon connection, the server sends a full `state` message, followed b
 | Event `type` | Trigger | Example `data` Payload |
 | :--- | :--- | :--- |
 | **`state`** | Initial WebSocket connect | Complete state dictionary (`dimmer`, `button`, `display`, `sensors`, `config`, `system`). |
-| **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118, "PowerWatts": 42, "RawConductionStep": 768, "RelayClosed": true }` |
+| **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118.35, "PowerWatts": 42.4, "RawConductionStep": 768, "RelayClosed": true }` |
 | **`button`** | `org.mixpad.Button.Action`, once per step of a gesture (below) | `{"last_gesture": "single_click", "last_duration_ms": 118, "press_count": 3, "pressed": false}` |
 | **`display`** | `org.mixpad.Config.NamespaceChanged("display")` / `DisplayPowerChanged` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "effective_brightness_pct": 80, "asleep": false, "night_active": false, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false, "night_brightness": 20, "night_screen_off": false, "night_sleep_timeout_sec": 10, "night_wake_on_button": true, "night_start": "22:00", "night_end": "07:00"}` |
 | **`sensors`** | Every 5 seconds | Full normalized hardware telemetry (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
@@ -168,6 +168,8 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /metrics` | Prometheus text exposition endpoint for Grafana Alloy / Prometheus scraping. |
 | `GET /healthz` | Lightweight JSON health check (`ok`, `uptime_sec`, `sse_clients`). |
 
+`power_meter.voltage_v` is in volts to 10 mV and `active_power_w` in watts to the milliwatt (both fractional: a bulb dimmed to 4% draws about 0.96 W); `estimated_current_a` is the power divided by the voltage, assuming a power factor of 1. The dimmer samples each every 10 s.
+
 ### Example `GET /api/sensors` Response
 ```json
 {
@@ -205,7 +207,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
   },
   "mic_hardware_muted": false,
   "power_meter": {
-    "active_power_w": 42,
+    "active_power_w": 42.4,
     "alarm_raw": 0,
     "alarm_status": "ok",
     "apparent_power_va": 42.0,
@@ -217,12 +219,12 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
     "energy_today_wh": 142.0,
     "energy_total_kwh": 12.450,
     "energy_yesterday_kwh": 0.310,
-    "estimated_current_a": 0.356,
+    "estimated_current_a": 0.358,
     "fault_active": false,
     "power_factor": 1.0,
     "reactive_power_var": 0.0,
     "relay_closed": true,
-    "voltage_v": 118
+    "voltage_v": 118.35
   },
   "system": {
     "device_id": "mixpad_d1_001122123456",

@@ -143,7 +143,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 2. **Periodic Telemetry & Brownout Watchdog Loop (Every 2 Seconds)**:
    - Reads `0x3802` (DSP running check), `0x3804` (Relay state), `0x3916` (2-byte Alarm register), `0x3078` (6-byte RMS Voltage), and `0x3090` (6-byte Active Watts).
    - **Automatic Brownout Recovery**: Because the PL7211 stores its microcode in volatile SRAM, a brief AC mains glitch can reset the PL7211 MCU while the RK3326 SoC stays up. If the 2-second poll ever observes `0x3802 != 0x80`, `mixpad_dimmerd` automatically re-runs the DSP upload sequence and restores the active relay + conduction step within `< 400ms`.
-   - Whenever `VoltageRms` changes by $\ge 2\text{V}$, `PowerWatts` changes by $\ge 1\text{W}$, or `AlarmStatus` changes, `mixpad_dimmerd` emits `PropertiesChanged` and `StateChanged`.
+   - Whenever `VoltageRms` changes by $\ge 0.2\text{V}$, `PowerWatts` changes by $\ge 0.02\text{W}$ (or becomes or stops being 0), or `AlarmStatus` changes, `mixpad_dimmerd` emits `PropertiesChanged` and `StateChanged`.
 
 ---
 
@@ -166,8 +166,8 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 | **`RelayClosed`** | `b` | Read-Only | `false` | Physical air-gap relay state from register `0x3804` (`true` = `0x56` closed, `false` = `0x16` open). |
 | **`DspRunning`** | `b` | Read-Only | `true` | `true` when PL7211 DSP core register `0x3802 == 0x80`. |
 | **`DspVersion`** | `s` | Read-Only | `"2024-03-05:0x2A"` | Microcode version read back from SRAM register `0x2FFC`. |
-| **`VoltageRms`** | `u` | Read-Only | `120` | Live AC mains RMS voltage in Volts from register `0x3078`. |
-| **`PowerWatts`** | `u` | Read-Only | `0` | Live load active power in Watts from register `0x3090`. |
+| **`VoltageRms`** | `d` | Read-Only | `120` | Live AC mains RMS voltage in Volts, to 10 mV, from register `0x3078` (`raw / 2^24`). Republished when it moves by 0.2 V. Sampled every 10 s. |
+| **`PowerWatts`** | `d` | Read-Only | `0` | Live load active power in Watts, to the milliwatt, from register `0x3090` (`raw / 2^24`). Republished when it moves by 0.02 W or when it becomes or stops being 0. Sampled every 10 s (the stock firmware's staggered schedule). Both used to be whole numbers (`u`): a bulb dimmed to 4% read 0 W. |
 | **`AlarmRaw`** | `u` | Read-Only | `0` | Raw 16-bit fault register value from `0x3916`. |
 | **`AlarmStatus`** | `s` | Read-Only | `"ok"` | Decoded hardware alarm state: `"ok"`, `"power_fault"` (byte 0 bit 1), `"overtemp"` (byte 1 bit 6), or `"power_fault,overtemp"`. |
 
@@ -501,8 +501,8 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
     <property name="RelayClosed"         type="b" access="read"/>
     <property name="DspRunning"          type="b" access="read"/>
     <property name="DspVersion"          type="s" access="read"/>
-    <property name="VoltageRms"          type="u" access="read"/>
-    <property name="PowerWatts"          type="u" access="read"/>
+    <property name="VoltageRms"          type="d" access="read"/>
+    <property name="PowerWatts"          type="d" access="read"/>
     <property name="AlarmRaw"            type="u" access="read"/>
     <property name="AlarmStatus"         type="s" access="read"/>
     <method name="TurnOn"><arg name="ok" type="b" direction="out"/></method>
@@ -554,8 +554,8 @@ This XML is the canonical contract. Daemons serve it from `org.freedesktop.DBus.
     <property name="RelayClosed"         type="b" access="read"/>
     <property name="DspRunning"          type="b" access="read"/>
     <property name="DspVersion"          type="s" access="read"/>
-    <property name="VoltageRms"          type="u" access="read"/>
-    <property name="PowerWatts"          type="u" access="read"/>
+    <property name="VoltageRms"          type="d" access="read"/>
+    <property name="PowerWatts"          type="d" access="read"/>
     <property name="AlarmRaw"            type="u" access="read"/>
     <property name="AlarmStatus"         type="s" access="read"/>
     <property name="DimmerAvailable"     type="b" access="read"/>
@@ -712,5 +712,5 @@ gdbus call --system --dest org.mixpad.Config \
 
 ### Open Questions
 1. **Default `Mode`**: `"switch"` is the safe default for unknown loads. Should a freshly provisioned device default to `"dimmer"` instead?
-2. **Telemetry precision**: `VoltageRms`/`PowerWatts` are integers. Do you want fixed-point (e.g. deci-volts, deci-watts) for the MQTT/Home Assistant energy dashboard?
+2. **Telemetry precision**: answered. Both registers are fixed point with 24 fractional bits and the fraction is real, so `VoltageRms` and `PowerWatts` are `d` (volts to 10 mV, watts to the milliwatt). The estimated current in the web API is power divided by voltage, so it follows. See `docs/reverse_engineering/dimmer_subsystem.md` (register table) for the measurements.
 3. **Boot latency**: is the ~15–25 s gap before `PowerOnBehavior` acceptable, or should `mixpad_dimmerd` move to an early `S45` init script?

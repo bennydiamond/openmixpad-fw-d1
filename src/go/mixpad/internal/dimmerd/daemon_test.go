@@ -473,15 +473,18 @@ func TestVoltageHysteresis(t *testing.T) {
 	r := newRig(t, nil)
 	r.hw.Volts = 120
 	r.d.PollNow()
-	r.hw.Volts = 121 // < 2V change: not published
+	r.hw.Volts = 120.13 // < 0.2 V change: mains jitter, not published
 	r.d.PollNow()
 	if v := r.d.snapshot().Volts; v != 120 {
-		t.Fatalf("1V jitter must not be published, got %d", v)
+		t.Fatalf("0.13 V jitter must not be published, got %v", v)
 	}
-	r.hw.Volts = 123
+	r.hw.Volts = 120.46 // the next real step in a measured series (119.59, 120.07, 120.46)
 	r.d.PollNow()
-	if v := r.d.snapshot().Volts; v != 123 {
-		t.Fatalf("3V change must be published, got %d", v)
+	if v := r.d.snapshot().Volts; v != 120.46 {
+		t.Fatalf("0.46 V change must be published, got %v", v)
+	}
+	if got := r.d.Snapshot()["VoltageRms"].Value(); got != float64(120.46) {
+		t.Fatalf("D-Bus VoltageRms = %v (%T), want the float 120.46", got, got)
 	}
 }
 
@@ -494,17 +497,17 @@ func TestStaggeredRuntimePolling(t *testing.T) {
 	// Slot 1: idle
 	r.d.PollTick()
 	if s := r.d.snapshot(); s.Watts != 0 {
-		t.Fatalf("slot 1 must not read power, got %d", s.Watts)
+		t.Fatalf("slot 1 must not read power, got %v", s.Watts)
 	}
 	// Slot 2: ReadPower (0x3090)
 	r.d.PollTick()
 	if s := r.d.snapshot(); s.Watts != 45 {
-		t.Fatalf("slot 2 must read power, got %d", s.Watts)
+		t.Fatalf("slot 2 must read power, got %v", s.Watts)
 	}
 	// Slot 3: ReadVoltage (0x3078)
 	r.d.PollTick()
 	if s := r.d.snapshot(); s.Volts != 122 {
-		t.Fatalf("slot 3 must read voltage, got %d", s.Volts)
+		t.Fatalf("slot 3 must read voltage, got %v", s.Volts)
 	}
 	// Slot 4: ReadAlarm (0x3916)
 	r.d.PollTick()
@@ -556,4 +559,37 @@ func dimmerOn(t *testing.T, r *rig, brightness uint32) {
 	mustOK(t, r.d.exec(func() error {
 		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeMs": v(uint32(0)), "Brightness": v(brightness), "State": v(true)})
 	}))
+}
+
+// A load under 1 W used to read as 0 W (the register was shifted right by 24 and the fraction thrown away). The
+// values are from a 10 W bulb on the development device at 4% and 10% brightness.
+func TestPowerIsPublishedWithItsFraction(t *testing.T) {
+	r := newRig(t, nil)
+	r.hw.Watts = 0.958
+	r.d.PollNow()
+	if got := r.d.snapshot().Watts; got != 0.958 {
+		t.Fatalf("got %v W, want 0.958", got)
+	}
+	if got := r.d.Snapshot()["PowerWatts"].Value(); got != float64(0.958) {
+		t.Fatalf("D-Bus PowerWatts = %v (%T), want the float 0.958", got, got)
+	}
+
+	// The reading wanders by about 0.01 W from sample to sample: that is not republished.
+	r.hw.Watts = 0.966
+	r.d.PollNow()
+	if got := r.d.snapshot().Watts; got != 0.958 {
+		t.Fatalf("an 8 mW wobble was published: %v", got)
+	}
+	// A real change is.
+	r.hw.Watts = 1.281
+	r.d.PollNow()
+	if got := r.d.snapshot().Watts; got != 1.281 {
+		t.Fatalf("1.281 W not published: %v", got)
+	}
+	// The light going off is exactly 0, however small the last move was.
+	r.hw.Watts = 0
+	r.d.PollNow()
+	if got := r.d.snapshot().Watts; got != 0 {
+		t.Fatalf("off should be 0, got %v", got)
+	}
 }

@@ -299,8 +299,8 @@ const introspectXML = `<interface name="org.mixpad.DimmerCoordinator">
 <property name="RelayClosed" type="b" access="read"/>
 <property name="DspRunning" type="b" access="read"/>
 <property name="DspVersion" type="s" access="read"/>
-<property name="VoltageRms" type="u" access="read"/>
-<property name="PowerWatts" type="u" access="read"/>
+<property name="VoltageRms" type="d" access="read"/>
+<property name="PowerWatts" type="d" access="read"/>
 <property name="AlarmRaw" type="u" access="read"/>
 <property name="AlarmStatus" type="s" access="read"/>
 <property name="DimmerAvailable" type="b" access="read"/>

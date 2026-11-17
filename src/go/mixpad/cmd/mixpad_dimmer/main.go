@@ -251,8 +251,8 @@ func runDBus(conn *dbus.Conn, busName string, objPath dbus.ObjectPath, cmd strin
 		fmt.Printf("DSP Microcode Version: %s\n", getStr(props, "DspVersion"))
 		fmt.Printf("Physical Relay       : %s\n", relayState(props, "RelayClosed"))
 		fmt.Printf("Active Conduction    : %d / 1024 steps\n", getU(props, "RawConductionStep"))
-		fmt.Printf("AC Line Voltage      : ~%d V RMS\n", getU(props, "VoltageRms"))
-		fmt.Printf("Active Real Power    : ~%d W\n", getU(props, "PowerWatts"))
+		fmt.Printf("AC Line Voltage      : %.2f V RMS\n", getF(props, "VoltageRms"))
+		fmt.Printf("Active Real Power    : %.2f W\n", getF(props, "PowerWatts"))
 		fmt.Printf("Hardware Alarm       : %s (0x%04X)\n", getStr(props, "AlarmStatus"), getU(props, "AlarmRaw"))
 		fmt.Println("==================================================")
 
@@ -272,6 +272,15 @@ func getU(m map[string]dbus.Variant, k string) uint32 {
 	if v, ok := m[k]; ok {
 		if u, ok := v.Value().(uint32); ok {
 			return u
+		}
+	}
+	return 0
+}
+
+func getF(m map[string]dbus.Variant, k string) float64 {
+	if v, ok := m[k]; ok {
+		if f, ok := v.Value().(float64); ok {
+			return f
 		}
 	}
 	return 0
@@ -334,8 +343,8 @@ func runDirect(cmd string, args []string, portPath string, gpio int) {
 		fmt.Printf("DSP Running   : %v (version %s)\n", tel.DspRunning, tel.DspVersion)
 		fmt.Printf("Relay Closed  : %v\n", tel.RelayClosed)
 		fmt.Printf("Raw Step      : %d / 1024\n", tel.Step)
-		fmt.Printf("Voltage       : ~%d V RMS\n", tel.VoltageRMS)
-		fmt.Printf("Power         : ~%d W\n", tel.PowerWatts)
+		fmt.Printf("Voltage       : %.2f V RMS\n", tel.VoltageRMS)
+		fmt.Printf("Power         : %.2f W\n", tel.PowerWatts)
 		fmt.Printf("Alarm Status  : %s (0x%04X)\n", tel.AlarmStatus(), tel.AlarmRaw)
 
 	default:

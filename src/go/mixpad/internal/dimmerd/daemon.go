@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -59,8 +60,8 @@ type state struct {
 	RelayClosed bool
 	DspRunning  bool
 	DspVersion  string
-	Volts       uint32
-	Watts       uint32
+	Volts       float64 // to 10 mV
+	Watts       float64 // to the milliwatt: a bulb dimmed to 4% draws under 1 W
 	AlarmRaw    uint32
 	AlarmStatus string
 }
@@ -97,8 +98,8 @@ type Daemon struct {
 	failures    int
 	backoff     time.Duration
 	nextRecover time.Time
-	pubVolts    uint32
-	pubWatts    uint32
+	pubVolts    float64
+	pubWatts    float64
 	savedRT     bool // runtime state already on flash
 	saveT       *time.Timer
 }
@@ -431,10 +432,7 @@ func (d *Daemon) poll() {
 			return
 		}
 		d.failures = 0
-		if absDiff(watts, d.pubWatts) >= 1 {
-			d.pubWatts = watts
-			d.mutate(func(s *state) { s.Watts = d.pubWatts })
-		}
+		d.publishPower(watts)
 	case 3:
 		volts, err := d.o.HW.ReadVoltage()
 		if err != nil {
@@ -442,13 +440,13 @@ func (d *Daemon) poll() {
 			return
 		}
 		d.failures = 0
-		if absDiff(volts, d.pubVolts) >= 2 || d.pubVolts == 0 {
+		if math.Abs(volts-d.pubVolts) >= voltageHysteresis || d.pubVolts == 0 {
 			d.pubVolts = volts
 			d.mutate(func(s *state) { s.Volts = d.pubVolts })
 		}
 		if volts > 239 {
-			d.logf("hardware alarm: overvoltage (%d V > 239 V): emergency shutdown and chip reset", volts)
-			d.o.OnFault(volts, "overvoltage")
+			d.logf("hardware alarm: overvoltage (%.2f V > 239 V): emergency shutdown and chip reset", volts)
+			d.o.OnFault(uint32(volts), "overvoltage")
 			d.emergencyOffAndReset()
 		}
 	case 4:
@@ -532,16 +530,39 @@ func (d *Daemon) pollOnce() {
 	d.mutate(func(s *state) {
 		s.DspRunning, s.DspVersion = true, tel.DspVersion
 		s.RelayClosed, s.RawStep = tel.RelayClosed, uint32(tel.Step)
-		if absDiff(tel.VoltageRMS, d.pubVolts) >= 2 || d.pubVolts == 0 {
+		if math.Abs(tel.VoltageRMS-d.pubVolts) >= voltageHysteresis || d.pubVolts == 0 {
 			d.pubVolts = tel.VoltageRMS
 		}
-		if absDiff(tel.PowerWatts, d.pubWatts) >= 1 {
+		if powerMoved(tel.PowerWatts, d.pubWatts) {
 			d.pubWatts = tel.PowerWatts
 		}
 		s.Volts, s.Watts = d.pubVolts, d.pubWatts
 	})
 	d.curStep, d.relay = tel.Step, tel.RelayClosed
 	d.handleAlarm(tel.AlarmRaw)
+}
+
+// voltageHysteresis is how far the line voltage (in volts) may move before it is published again. It was 2 V when
+// the reading was whole volts; the mains moves by a few tenths of a volt from one sample to the next.
+const voltageHysteresis = 0.2
+
+// powerHysteresis is how far the power (in watts) may move before it is published again: the reading of a bulb
+// wanders by about 0.01 W from one sample to the next, and every publish is a D-Bus signal.
+const powerHysteresis = 0.02
+
+// powerMoved says whether a new reading is worth publishing: it moved enough, or the load appeared or disappeared
+// (so "off" is always exactly 0).
+func powerMoved(now, published float64) bool {
+	return math.Abs(now-published) >= powerHysteresis || (now == 0) != (published == 0)
+}
+
+// publishPower publishes a new power reading when it moved enough.
+func (d *Daemon) publishPower(watts float64) {
+	if !powerMoved(watts, d.pubWatts) {
+		return
+	}
+	d.pubWatts = watts
+	d.mutate(func(s *state) { s.Watts = d.pubWatts })
 }
 
 func absDiff(a, b uint32) uint32 {

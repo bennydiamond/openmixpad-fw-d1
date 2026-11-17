@@ -310,22 +310,22 @@ func (c *Chip) Apply(step uint16, relayOn bool) error {
 	return nil
 }
 
-// ReadVoltage reads only register 0x3078 (6 bytes LE, >>24 = V RMS).
-func (c *Chip) ReadVoltage() (uint32, error) {
+// ReadVoltage reads only register 0x3078: 6 bytes LE, fixed point with 24 fractional bits (see Volts).
+func (c *Chip) ReadVoltage() (float64, error) {
 	vb, err := c.read(regVoltage, 6)
 	if err != nil {
 		return 0, err
 	}
-	return uint32(le48(vb) >> 24), nil
+	return Volts(le48(vb)), nil
 }
 
-// ReadPower reads only register 0x3090 (6 bytes LE, >>24 = W).
-func (c *Chip) ReadPower() (uint32, error) {
+// ReadPower reads only register 0x3090: 6 bytes LE, fixed point with 24 fractional bits (see Watts).
+func (c *Chip) ReadPower() (float64, error) {
 	pb, err := c.read(regPower, 6)
 	if err != nil {
 		return 0, err
 	}
-	return uint32(le48(pb) >> 24), nil
+	return Watts(le48(pb)), nil
 }
 
 // ReadAlarm reads only register 0x3916 (2 bytes).

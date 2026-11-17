@@ -680,7 +680,7 @@ func TestEnergyAndDisplayAndStorageMetrics(t *testing.T) {
 	}
 	dim := map[string]any{
 		"VoltageRms":  uint32(120),
-		"PowerWatts":  uint32(60),
+		"PowerWatts":  float64(60),
 		"RelayClosed": true,
 	}
 	pm := normalizePowerMeter(dim, energy)

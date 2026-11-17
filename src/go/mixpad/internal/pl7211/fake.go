@@ -12,8 +12,8 @@ type Fake struct {
 	Running     bool // DSP running + microcode present
 	Step        uint16
 	Relay       bool
-	Volts       uint32
-	Watts       uint32
+	Volts       float64
+	Watts       float64
 	Alarm       uint16
 	FailReads   int // next N Telemetry calls fail
 	FailInit    bool
@@ -70,7 +70,7 @@ func (f *Fake) SetStep(step uint16) error {
 	return nil
 }
 
-func (f *Fake) ReadPower() (uint32, error) {
+func (f *Fake) ReadPower() (float64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.FailReads > 0 {
@@ -80,7 +80,7 @@ func (f *Fake) ReadPower() (uint32, error) {
 	return f.Watts, nil
 }
 
-func (f *Fake) ReadVoltage() (uint32, error) {
+func (f *Fake) ReadVoltage() (float64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.FailReads > 0 {

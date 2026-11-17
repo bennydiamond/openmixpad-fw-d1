@@ -9,7 +9,7 @@ func TestTelemetryNormalization(t *testing.T) {
 	// 1. Test normalizePowerMeter
 	dim := map[string]any{
 		"VoltageRms":        uint32(120),
-		"PowerWatts":        uint32(42),
+		"PowerWatts":        float64(42),
 		"RawConductionStep": uint32(768),
 		"RelayClosed":       true,
 		"AlarmRaw":          uint32(0),

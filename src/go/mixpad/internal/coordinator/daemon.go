@@ -102,8 +102,8 @@ func defaultDimmerProperties() map[string]dbus.Variant {
 		"RelayClosed":         dbus.MakeVariant(false),
 		"DspRunning":          dbus.MakeVariant(false),
 		"DspVersion":          dbus.MakeVariant(""),
-		"VoltageRms":          dbus.MakeVariant(uint32(0)),
-		"PowerWatts":          dbus.MakeVariant(uint32(0)),
+		"VoltageRms":          dbus.MakeVariant(float64(0)),
+		"PowerWatts":          dbus.MakeVariant(float64(0)),
 		"AlarmRaw":            dbus.MakeVariant(uint32(0)),
 		"AlarmStatus":         dbus.MakeVariant("unknown"),
 	}

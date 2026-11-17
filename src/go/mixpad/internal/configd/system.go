@@ -18,7 +18,6 @@ const (
 	syslogEnvPath       = "/tmp/syslogd.env"
 	syslogAppliedPath   = "/tmp/syslogd.applied"
 	hostnameTmpPath     = "/tmp/hostname"
-	syslogNameTmpPath   = "/tmp/syslog_hostname"
 	s01LoggingScript    = "/etc/init.d/S01logging"
 	backlightBrightPath = "/sys/class/backlight/backlight/brightness"
 	backlightPowerPath  = "/sys/class/backlight/backlight/bl_power"
@@ -70,28 +69,18 @@ func (d *Daemon) applySystemTimeSettings() {
 	}
 }
 
-// Identity works out the two names the device goes by from its configuration:
-//
-//   - hostname: the system hostname, derived from the device name (system.device_name, or OpenMixPad- and the last
-//     three bytes of the Wi-Fi MAC when none is set), the sole owner of it;
-//   - syslogName: what syslog writes as the host of each line: syslog.hostname when the user gave a specific one,
-//     otherwise the hostname.
-func Identity(all map[string]map[string]string, mac string) (hostname, syslogName string) {
-	hostname = devname.HostnameOf(all["system"]["device_name"], mac)
-	syslogName = strings.TrimSpace(all["syslog"]["hostname"])
-	if syslogName == "" {
-		syslogName = hostname
-	}
-	return hostname, syslogName
+// HostnameFor is the system hostname for a configuration: derived from the device name (system.device_name, or
+// OpenMixPad- and the last three bytes of the Wi-Fi MAC when none is set), which is its sole owner. BusyBox's syslogd
+// writes the system hostname as the host of every line (it has no option for another name), so syslog carries it too.
+func HostnameFor(all map[string]map[string]string, mac string) string {
+	return devname.HostnameOf(all["system"]["device_name"], mac)
 }
 
-// applyIdentityAndLogging sets the system hostname and restarts syslogd when the names or its arguments changed.
-// BusyBox's syslogd takes the host name it writes in each line from the system hostname, once, when it starts, and
-// has no option to override it; S01logging gives it a specific syslog name by setting the hostname for the moment
-// it starts (from /tmp/syslog_hostname) and putting the real one back (from /tmp/hostname).
+// applyIdentityAndLogging sets the system hostname (from /tmp/hostname, S01logging puts it back at every start) and
+// restarts syslogd when the hostname or its arguments changed, so that it writes the new name.
 func (d *Daemon) applyIdentityAndLogging() {
 	all := d.GetAllNamespaces()
-	hostname, syslogName := Identity(all, devname.WifiMAC())
+	hostname := HostnameFor(all, devname.WifiMAC())
 
 	if cur, err := os.Hostname(); err != nil || cur != hostname {
 		if err := syscall.Sethostname([]byte(hostname)); err != nil {
@@ -101,13 +90,12 @@ func (d *Daemon) applyIdentityAndLogging() {
 		}
 	}
 	_ = os.WriteFile(hostnameTmpPath, []byte(hostname+"\n"), 0644)
-	_ = os.WriteFile(syslogNameTmpPath, []byte(syslogName+"\n"), 0644)
 
 	args := BuildSyslogdArgs(all["syslog"])
 	envContent := fmt.Sprintf("SYSLOGD_ARGS=%q\n", args)
 	_ = os.WriteFile(syslogEnvPath, []byte(envContent), 0644)
 
-	signature := fmt.Sprintf("hostname=%s\nsyslog_name=%s\nargs=%s\n", hostname, syslogName, args)
+	signature := fmt.Sprintf("hostname=%s\nargs=%s\n", hostname, args)
 	if prev, err := os.ReadFile(syslogAppliedPath); err == nil && string(prev) == signature {
 		return
 	}
@@ -117,7 +105,7 @@ func (d *Daemon) applyIdentityAndLogging() {
 		if err := exec.Command(s01LoggingScript, "restart").Run(); err != nil {
 			d.o.Log.Printf("warning: restart syslogd failed: %v", err)
 		} else {
-			d.o.Log.Printf("notice: syslogd updated (%s, hostname=%s, syslog name=%s)", args, hostname, syslogName)
+			d.o.Log.Printf("notice: syslogd updated (%s, hostname=%s)", args, hostname)
 		}
 	}
 }

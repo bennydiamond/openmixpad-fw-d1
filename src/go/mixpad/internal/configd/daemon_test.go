@@ -474,52 +474,58 @@ func TestHomeAssistantSensorDeltas(t *testing.T) {
 	}
 }
 
-// The hostname comes from the device name (system.device_name); syslog writes the same name as the host of each line
-// unless the user gave it a specific one.
-func TestIdentity(t *testing.T) {
+// The hostname comes from the device name (system.device_name), and syslog writes it as the host of every line.
+func TestHostnameFollowsTheDeviceName(t *testing.T) {
 	const mac = "00:11:22:12:34:56"
-	cases := []struct {
-		name                   string
-		system, syslog         string
-		wantHost, wantSyslogAs string
-	}{
-		{"nothing set: both are the default name", "", "", "OpenMixPad-123456", "OpenMixPad-123456"},
-		{"a device name sets the hostname and, by default, the syslog name", "Salle à manger", "", "Salle-a-manger", "Salle-a-manger"},
-		{"a specific syslog name only changes what syslog writes", "Cuisine", "cuisine-logs", "Cuisine", "cuisine-logs"},
-		{"a blank syslog name is not a name", "Cuisine", "   ", "Cuisine", "Cuisine"},
-		{"a device name with nothing usable in it uses the default hostname", "リビング", "", "OpenMixPad-123456", "OpenMixPad-123456"},
-	}
-	for _, c := range cases {
+	for _, c := range []struct{ name, deviceName, want string }{
+		{"nothing set: the default name", "", "OpenMixPad-123456"},
+		{"a device name", "Salle à manger", "Salle-a-manger"},
+		{"a blank name is not a name", "   ", "OpenMixPad-123456"},
+		{"a name with nothing usable in it uses the default hostname", "リビング", "OpenMixPad-123456"},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			host, syslogAs := Identity(map[string]map[string]string{
-				"system": {"device_name": c.system},
-				"syslog": {"hostname": c.syslog},
-			}, mac)
-			if host != c.wantHost || syslogAs != c.wantSyslogAs {
-				t.Fatalf("Identity = (%q, %q), want (%q, %q)", host, syslogAs, c.wantHost, c.wantSyslogAs)
+			got := HostnameFor(map[string]map[string]string{"system": {"device_name": c.deviceName}}, mac)
+			if got != c.want {
+				t.Fatalf("HostnameFor = %q, want %q", got, c.want)
 			}
 		})
 	}
 }
 
-func TestSyslogNameSetting(t *testing.T) {
-	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
-	sys, err := d.GetNamespace("syslog")
+// A syslog name of its own was a setting for a while: a file that still has it must load, and the key must be gone.
+func TestAnOldSyslogFileWithAHostnameStillLoads(t *testing.T) {
+	dir := t.TempDir()
+	d := New(Options{ConfDir: dir, SaveDelay: 20 * time.Millisecond})
+	if err := d.Set("syslog", map[string]string{"server": "10.0.0.9"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Flush()
+
+	path := filepath.Join(dir, "syslog.json")
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name, ok := sys["hostname"]; !ok || name != "" {
-		t.Fatalf("syslog.hostname should exist and default to empty, got %q (present: %v)", name, ok)
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
 	}
-	for _, ok := range []string{"cuisine", "Salle-1", "a", strings.Repeat("a", 63), ""} {
-		if err := d.Set("syslog", map[string]string{"hostname": ok}); err != nil {
-			t.Errorf("%q refused: %v", ok, err)
-		}
+	doc["data"].(map[string]any)["hostname"] = "old-syslog-name"
+	raw, _ = json.Marshal(doc)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []string{"-lead", "trail-", "has space", "under_score", "dot.ted", "é", strings.Repeat("a", 64)} {
-		if err := d.Set("syslog", map[string]string{"hostname": bad}); err == nil {
-			t.Errorf("%q was accepted", bad)
-		}
+
+	d2 := New(Options{ConfDir: dir, SaveDelay: 20 * time.Millisecond})
+	sys, err := d2.GetNamespace("syslog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sys["server"] != "10.0.0.9" {
+		t.Fatalf("the other settings were lost: %v", sys)
+	}
+	if _, ok := sys["hostname"]; ok {
+		t.Fatalf("syslog.hostname is back: %v", sys)
 	}
 }
 

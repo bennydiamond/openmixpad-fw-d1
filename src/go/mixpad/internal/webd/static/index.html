@@ -1747,18 +1747,11 @@
         <div>
           <div class="card-title">Remote rsyslog / Alloy Forwarding</div>
           <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>syslog.json</code>) • Applied live via <code>S01logging</code></div>
+          <div class="card-subtitle" style="margin-top:4px;">Every line carries the device&rsquo;s hostname, which comes from the device name set in System &amp; Time.</div>
         </div>
       </div>
 
       <div class="form-grid">
-        <div class="field">
-          <label>
-            <span class="label-text">Syslog name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The name that appears as the host of every line in syslog, locally and on the remote server. By default it is the device&rsquo;s hostname, which comes from the device name set in System &amp; Time (shown in the field). Enter a specific name here to have syslog use that instead; letters, digits and hyphens, up to 63 characters. Leave it empty for the default.</span></span></span>
-            <span class="hint">empty: the hostname</span>
-          </label>
-          <input type="text" id="cfg_syslog_hostname" maxlength="63" placeholder="hostname" autocomplete="off" />
-        </div>
-
         <div class="field">
           <label>Max Log Severity <span class="hint">filters VERBOSE/DEBUG</span></label>
           <select id="cfg_syslog_max_severity">
@@ -2180,7 +2173,7 @@
       <div class="form-grid">
         <div class="field">
           <label>
-            <span class="label-text">Device name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The name of this device. Home Assistant builds its device name and its entity ids from it, and the device&rsquo;s hostname comes from it too (letters and digits are kept, accents lose their accent and anything else becomes a hyphen, so &ldquo;Salle &agrave; manger&rdquo; gives the hostname Salle-a-manger). Leave it empty to use the name shown in the field, OpenMixPad- and the last three bytes of the Wi-Fi MAC address. It is not the light&rsquo;s name, which is the one the LCD shows (Dimmer &amp; Curve).</span></span></span>
+            <span class="label-text">Device name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The name of this device. Home Assistant builds its device name and its entity ids from it, and the device&rsquo;s hostname comes from it too (letters and digits are kept, accents lose their accent and anything else becomes a hyphen, so &ldquo;Salle &agrave; manger&rdquo; gives the hostname Salle-a-manger), and syslog writes that hostname on every line. Leave it empty to use the name shown in the field, OpenMixPad- and the last three bytes of the Wi-Fi MAC address. It is not the light&rsquo;s name, which is the one the LCD shows (Dimmer &amp; Curve).</span></span></span>
             <span class="hint">up to 64 characters</span>
           </label>
           <input type="text" id="cfg_sys_device_name" maxlength="64" placeholder="OpenMixPad-XXXXXX" autocomplete="off" />
@@ -3104,7 +3097,6 @@
       onIPModeChange();
     }
     if (cfg.syslog) {
-      setVal('cfg_syslog_hostname', cfg.syslog.hostname || '');
       setVal('cfg_syslog_max_severity', cfg.syslog.max_severity);
       setVal('cfg_syslog_server', cfg.syslog.server);
       setVal('cfg_syslog_port', cfg.syslog.port);
@@ -3119,9 +3111,6 @@
     if (!sys) return;
     appState.system = sys;
     if (sys.hostname) document.getElementById('hdrHostname').textContent = sys.hostname;
-    // The default of the syslog name is the hostname, which the device derives from its device name.
-    const syslogNameEl = document.getElementById('cfg_syslog_hostname');
-    if (syslogNameEl && sys.hostname) syslogNameEl.placeholder = sys.hostname;
     const netParts = [];
     if (sys.ssid) netParts.push(sys.ssid);
     if (sys.ip_addr) netParts.push(sys.ip_addr);
@@ -3913,7 +3902,6 @@
   async function saveHostAndSyslog() {
     try {
       await apiPost('/api/config/syslog', {
-        hostname: document.getElementById('cfg_syslog_hostname').value.trim(),
         enabled: document.getElementById('cfg_syslog_enabled').checked ? 'true' : 'false',
         server: document.getElementById('cfg_syslog_server').value.trim(),
         port: String(document.getElementById('cfg_syslog_port').value),

@@ -36,9 +36,11 @@ Two things to know when deploying by hand:
 - **Restarting `mixpad_configd` and `mixpad_dimmerd` together is safe, but deploy `configd` first when you can.**
   `mixpad_dimmerd` reads its saved settings from `configd` over D-Bus when it starts. It waits up to 5 s for `configd`
   to appear on the bus; if it still does not answer it comes up as a switch that is off and a lit lamp goes straight to
-  off (`dbus_daemons_and_ipc.md`, startup): safe, but the saved state is not restored. (What `configd` then does with
-  the settings `dimmerd` publishes after such a fallback has not been checked on hardware.) (Before this
-  wait existed, `scripts/deploy.sh mixpad_configd mixpad_dimmerd` could send a lit lamp to 100%.) To avoid even that,
+  off (`dbus_daemons_and_ipc.md`, startup): safe, but the lamp stays off. Checked on hardware: once `configd` answers
+  again it saves that state, so the saved `state` becomes `off` (every other saved setting is kept). Switch the lamp
+  on again afterwards. The D-Bus service starts only after dimmerd has read its settings; before, it published
+  placeholder defaults that `configd` saved over the user's settings.
+  (Before this wait existed, `scripts/deploy.sh mixpad_configd mixpad_dimmerd` could send a lit lamp to 100%.) To avoid even that,
   deploy `configd`, check it is up (`dbus-send --system --print-reply --dest=org.mixpad.Config /org/mixpad/Config
   org.freedesktop.DBus.Peer.Ping` on the device), then deploy `dimmerd`. At boot `configd` starts first.
 - **`/etc/init.d/S01logging` is not part of an update package or of `scripts/deploy.sh`.** It lives in the overlay

@@ -768,3 +768,51 @@ func TestNoBusMeansNoWait(t *testing.T) {
 		t.Fatal("a daemon with no bus waited for configd")
 	}
 }
+
+// The bus service must not start before startup has read the saved settings: until then the daemon is on placeholder
+// defaults, and a service that registers early publishes them (and configd saves them over the user's settings).
+func TestReadyIsClosedOnlyAfterStartupHasReadTheSettings(t *testing.T) {
+	release := make(chan struct{})
+	asked := make(chan struct{}, 1)
+	hw := pl7211.NewFake()
+	hw.Step, hw.Relay = 600, true
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "started")
+	_ = os.WriteFile(marker, []byte("1\n"), 0644)
+	d := New(Options{HW: hw, Bus: "test", MarkerPath: marker, PollEvery: time.Hour, SaveDelay: time.Hour,
+		ConfigWait: 5 * time.Second, ConfigPoll: time.Millisecond,
+		FetchConfig: func(string) (map[string]string, bool) {
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
+			<-release // configd is slow to answer
+			return map[string]string{"mode": "dimmer", "state": "on", "brightness": "60", "fade_ms": "0", "curve": "scurve"}, true
+		}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { d.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	<-asked
+	select {
+	case <-d.Ready():
+		t.Fatal("Ready was closed before the settings had been read")
+	case <-time.After(100 * time.Millisecond):
+	}
+	// What is published now is only a placeholder: Snapshot is what the bus would show.
+	if got := d.Snapshot()["Mode"].Value(); got != "switch" {
+		t.Fatalf("placeholder expected before startup finishes, got mode %v", got)
+	}
+
+	close(release)
+	select {
+	case <-d.Ready():
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ready was never closed")
+	}
+	snap := d.Snapshot()
+	if snap["Mode"].Value() != "dimmer" || snap["Curve"].Value() != "scurve" || snap["Brightness"].Value() != uint32(60) {
+		t.Fatalf("once ready, the daemon shows the saved settings, got %v %v %v", snap["Mode"].Value(), snap["Curve"].Value(), snap["Brightness"].Value())
+	}
+}

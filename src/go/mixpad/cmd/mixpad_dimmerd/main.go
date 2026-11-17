@@ -64,7 +64,15 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
-	go svc.Run(ctx)
+	// The bus service starts only once the daemon knows its real settings (see dimmerd.Daemon.Ready): registered earlier it
+	// would publish the placeholder defaults, and configd would save them over the user's settings.
+	go func() {
+		select {
+		case <-d.Ready():
+			svc.Run(ctx)
+		case <-ctx.Done():
+		}
+	}()
 	d.Run(ctx) // returns on shutdown after flushing config
 	fmt.Fprintln(os.Stderr, "mixpad_dimmerd: stopped")
 }

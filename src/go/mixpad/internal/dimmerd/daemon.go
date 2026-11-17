@@ -113,7 +113,10 @@ type Daemon struct {
 	savedRT     bool // runtime state already on flash
 	// configFallback: configd never answered at startup, so the daemon runs on defaults (a switch that is off).
 	configFallback bool
-	saveT          *time.Timer
+	// ready is closed once startup has finished: until then the daemon's state is the placeholder New sets, not what
+	// the saved settings say, and must not be shown on the bus (see Ready).
+	ready chan struct{}
+	saveT *time.Timer
 }
 
 type fade struct {
@@ -154,13 +157,20 @@ func New(o Options) *Daemon {
 	if o.OnFault == nil {
 		o.OnFault = func(uint32, string) {}
 	}
-	d := &Daemon{o: o, cmds: make(chan func(), 16), quit: make(chan struct{}), backoff: 2 * time.Second, savedRT: true}
+	d := &Daemon{o: o, cmds: make(chan func(), 16), quit: make(chan struct{}), backoff: 2 * time.Second, savedRT: true,
+		ready: make(chan struct{})}
 	d.st.Settings = DefaultSettings()
 	d.st.Brightness = 100
 	d.st.AlarmStatus = "ok"
 	d.st.DspVersion = ""
 	return d
 }
+
+// Ready is closed when startup has finished. The D-Bus service must not start before that: New leaves the daemon on
+// placeholder defaults (switch mode, brightness 100) until startup has read the saved settings, and a service that
+// registers earlier publishes them, and configd saves whatever dimmerd publishes, so the user's settings were
+// overwritten by the defaults whenever the service won the race (a restart that took a little longer than usual).
+func (d *Daemon) Ready() <-chan struct{} { return d.ready }
 
 // do runs fn on the actor goroutine and waits for it.
 func (d *Daemon) do(fn func()) error {
@@ -195,6 +205,7 @@ func (d *Daemon) snapshot() state {
 func (d *Daemon) Run(ctx context.Context) {
 	defer close(d.quit)
 	d.startup()
+	close(d.ready)
 	poll := time.NewTicker(d.o.PollEvery)
 	defer poll.Stop()
 	for {

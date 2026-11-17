@@ -682,6 +682,8 @@ Which Home Assistant instance the device is associated with: `instance_id` (empt
 All MixPad services emit syslog records under facility `daemon` (`LOG_DAEMON`) with distinct `app-name` tags (`mixpad_configd`, `mixpad_dimmerd`, `mixpad_dimmer_coordinator`, `mixpad_buttond`, `mixpad_drm_view`, `mixpad_portal`, `mixpad_ble_improv`, `mixpad_wifi_failover`, `mixpad_power_key`, `mixpad_system_init`, `mixpad_user_services`).
 
 ### Boot-Order Behavior (`S01logging` vs. `S21mountall.sh` OverlayFS & `S98_lunch_init`)
+
+*How our `S01logging` differs from stock, and why only provisioning installs it: [`provisioning_and_hardening.md`](provisioning_and_hardening.md) section 7.1.*
 > [!IMPORTANT]
 > **Why `mixpad_configd` Explicitly Restarts `/etc/init.d/S01logging` at `S98`**:
 > 1. **At `S01` (`rcS` $\rightarrow$ `/etc/init.d/S01logging start`)**: Neither `/overlay`, `/userdata`, nor `/oem` is mounted yet (`S21mountall.sh` mounts them later at step `S21`). Therefore, `S01` executes the **stock** SquashFS `/rom/etc/init.d/S01logging`, which has an unquoted `SYSLOGD_ARGS=-n -s 5120 -b 2` bug on line 6. Because `-n` is dropped by that bug, the early `syslogd` forks into the background with default arguments and leaves a stale parent PID in `/var/run/syslogd.pid`.

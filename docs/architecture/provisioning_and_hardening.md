@@ -333,7 +333,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 
 | Target Path on Device | Repo Source Path | Purpose |
 | :--- | :--- | :--- |
-| **`/etc/init.d/S01logging`** *(via `/overlay`)* | [`services/S01logging`](../../services/S01logging) | BusyBox `syslogd` + `klogd` init script sourcing `/tmp/syslogd.env` and `/tmp/hostname` written by `mixpad_configd`. Fixes stock unquoted `SYSLOGD_ARGS` bug and cleans up the early pre-overlay (`S01`) `syslogd` via `killall syslogd klogd` when `mixpad_configd` restarts logging at `S98` (after `S21mountall.sh` mounts `/overlay`). |
+| **`/etc/init.d/S01logging`** *(via `/overlay`)* | [`services/S01logging`](../../services/S01logging) | BusyBox `syslogd` + `klogd` init script sourcing `/tmp/syslogd.env` and `/tmp/hostname` written by `mixpad_configd`. Fixes stock unquoted `SYSLOGD_ARGS` bug and cleans up the early pre-overlay (`S01`) `syslogd` via `killall syslogd klogd` when `mixpad_configd` restarts logging at `S98` (after `S21mountall.sh` mounts `/overlay`). Installed by provisioning only, not by updates: see 7.1. |
 | **`/etc/dbus-1/system.d/org.mixpad.conf`** *(via `/overlay`)* | [`services/dbus/org.mixpad.conf`](../../services/dbus/org.mixpad.conf) | Authorizes `org.mixpad.Config`, `org.mixpad.Dimmer`, `org.mixpad.DimmerCoordinator`, and `org.mixpad.Button` ownership, daemon-to-daemon calls/signals, and local consumer access. Install through the merged `/etc` path and reload D-Bus policy. |
 | **`/etc/dhcpcd.conf`** *(via `/overlay`)* | Generated in Step 4.1 | Forces `clientid` (hardware MAC Option 61) instead of ephemeral `duid` to prevent DHCP lease hopping. |
 | **`/etc/dhcpcd.duid`** *(via `/overlay`)* | Symlink $\rightarrow$ `/userdata/cfg/dhcpcd.duid` | Prevents `S41dhcpcd` from symlinking `/etc/dhcpcd.duid` to volatile `/tmp/dhcpcd.duid`. |
@@ -385,6 +385,25 @@ To ensure a fresh device can never lose remote access mid-provisioning even if p
 8. **Purge Stock Orvibo Bloatware, Lock Partitions (`ro`), and Reboot**:
    - Execute the cleanup commands across `/oem`, `/userdata`, and `/orb_data` (Step 4.7).
    - Run `sync && mount -o remount,ro /overlay && mount -o remount,ro /oem && reboot`.
+
+### 7.1 `S01logging`: changed from stock, and carried only by provisioning
+
+`services/S01logging` replaces the stock `/rom/etc/init.d/S01logging` (installed through the overlay, step 4 above). Stock is not good enough, and, unlike nearly everything else we install, **nothing but this procedure puts our version on a device.**
+
+What differs from stock, and what goes wrong without it:
+
+| Difference | Why it is needed |
+| :--- | :--- |
+| Reads `/tmp/syslogd.env` (the `SYSLOGD_ARGS` that `mixpad_configd` builds from the web console's rsyslog tab). | Without it the remote server, the maximum severity, the local size and the rotation can be saved but are never applied: stock only ever starts `syslogd` with its own fixed arguments. |
+| `SYSLOGD_ARGS="-n -s 5120 -b 2 -l 7"`, quoted. | Stock has `SYSLOGD_ARGS=-n -s 5120 -b 2`, which the shell runs as a command called `-s` (`sh: -s: not found`) and leaves `SYSLOGD_ARGS` empty, so stock starts `syslogd` with **no arguments**: it daemonizes, and rotates at BusyBox's default 200 KB. |
+| `killall syslogd klogd` in `stop`. | Because stock's `syslogd` daemonizes, the pidfile `start-stop-daemon` writes names the wrong process; stopping by pidfile leaves the old `syslogd` running and a restart gives two (and the temporary one started at `S01`, before the overlay is mounted, would never be cleaned up). |
+| `sleep 0.2` between stop and start on `restart`. | A small delay so the new `syslogd` does not start while the old one is still releasing its socket. |
+| `hostname "$(cat /tmp/hostname)"` on every run. | Redundant now: `mixpad_configd` sets the hostname itself (from the device name) before it restarts logging. Harmless; it may be dropped. |
+| No `cat /etc/os-release` on `start`. | Cosmetic: stock prints the OS banner at boot. |
+
+**The gap.** The script lives in the overlay (`/overlay/upper/etc/init.d`), and the update packages (`deploy/package.json`), `scripts/deploy.sh` and `deploy/dev-push.sh` write only to `/oem` and `/userdata`. So an update package or a dev deploy never replaces it, and a change to `services/S01logging` reaches a device only when this procedure is run again, or when the file is copied by hand through the overlay (`skills/mixpad-os/SKILL.md`, rule 5). A device with the stock script still boots and logs, but loses the web console's rsyslog settings and ends up with two `syslogd` processes after a restart; a device with an *older* copy of ours keeps working with whatever that copy did.
+
+**What the initial deploy script must do** (it is where this file is meant to be installed): copy `services/S01logging` to `/etc/init.d/S01logging` through the merged path with `chmod 755` (step 4), and, since it is the one overlay file an update cannot repair, check afterwards that the installed file is identical to the repository's (`cmp`), that exactly one `syslogd` is running after `/etc/init.d/S01logging restart`, and that its arguments are the ones in `/tmp/syslogd.env`.
 
 ---
 

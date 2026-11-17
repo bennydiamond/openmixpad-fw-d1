@@ -41,7 +41,8 @@ Two things to know when deploying by hand:
   Either daemon on its own is safe, and at boot `configd` starts first. (Making `dimmerd` wait for `configd` is a
   known improvement that has not been made.)
 - **`/etc/init.d/S01logging` is not part of an update package or of `scripts/deploy.sh`.** It lives in the overlay
-  and is installed once, by provisioning (`provisioning_and_hardening.md`); a change to `services/S01logging` has to
+  and is installed once, by provisioning (the initial deploy script, `provisioning_and_hardening.md` section 7.1, which also
+  says how it differs from stock and what breaks without it); until then a change to `services/S01logging` has to
   be copied to the device by hand through the overlay (`skills/mixpad-os/SKILL.md`, rule 5).
 
 ---

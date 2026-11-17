@@ -375,29 +375,46 @@ func TestDeviceNameSetting(t *testing.T) {
 	}
 }
 
-// How long the Home Assistant integration holds back a small sensor change before reporting it anyway.
-func TestHomeAssistantSensorRefreshSetting(t *testing.T) {
+// The minimum and maximum number of seconds between two reports of each sensor to Home Assistant.
+func TestHomeAssistantSensorIntervals(t *testing.T) {
 	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
 
 	ha, err := d.GetNamespace("homeassistant")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ha["sensor_refresh_sec"] != "30" {
-		t.Fatalf("default = %q, want 30", ha["sensor_refresh_sec"])
-	}
-	for _, ok := range []string{"5", "60", "3600"} {
-		if err := d.Set("homeassistant", map[string]string{"sensor_refresh_sec": ok}); err != nil {
-			t.Errorf("%s refused: %v", ok, err)
+	for _, sn := range []string{"power", "voltage", "current", "energy", "illuminance", "wifi_signal", "soc_temperature"} {
+		if ha[sn+"_min_sec"] == "" || ha[sn+"_max_sec"] == "" {
+			t.Errorf("%s has no default interval: %v", sn, ha)
 		}
 	}
-	for _, bad := range []string{"4", "3601", "0", "-5", "1.5", "", "soon"} {
-		if err := d.Set("homeassistant", map[string]string{"sensor_refresh_sec": bad}); err == nil {
-			t.Errorf("%q accepted", bad)
+	if ha["power_min_sec"] != "10" || ha["power_max_sec"] != "30" {
+		t.Fatalf("power defaults = %s..%s, want 10..30 (the dimmer measures it every 10 s)", ha["power_min_sec"], ha["power_max_sec"])
+	}
+
+	// Both ends are set together, as the web console does.
+	if err := d.Set("homeassistant", map[string]string{"power_min_sec": "0", "power_max_sec": "5"}); err != nil {
+		t.Fatalf("0..5 refused: %v", err)
+	}
+	if err := d.Set("homeassistant", map[string]string{"power_min_sec": "3600", "power_max_sec": "3600"}); err != nil {
+		t.Fatalf("3600..3600 refused: %v", err)
+	}
+	for name, bad := range map[string]map[string]string{
+		"max below 5":              {"power_max_sec": "4", "power_min_sec": "0"},
+		"max above 3600":           {"power_max_sec": "3601"},
+		"min above 3600":           {"power_min_sec": "3601", "power_max_sec": "3600"},
+		"negative":                 {"voltage_min_sec": "-1"},
+		"not a number":             {"voltage_max_sec": "soon"},
+		"min above its max":        {"current_min_sec": "40", "current_max_sec": "30"},
+		"max below its min":        {"energy_min_sec": "20", "energy_max_sec": "10"},
+		"min above the stored max": {"illuminance_min_sec": "31"}, // its max is still 30
+	} {
+		if err := d.Set("homeassistant", bad); err == nil {
+			t.Errorf("%s: %v was accepted", name, bad)
 		}
 	}
 	ha, _ = d.GetNamespace("homeassistant")
-	if ha["sensor_refresh_sec"] != "3600" {
-		t.Fatalf("a refused value changed the setting: %q", ha["sensor_refresh_sec"])
+	if ha["power_min_sec"] != "3600" || ha["current_min_sec"] != "10" || ha["illuminance_min_sec"] != "5" {
+		t.Fatalf("a refused change altered the settings: %v", ha)
 	}
 }

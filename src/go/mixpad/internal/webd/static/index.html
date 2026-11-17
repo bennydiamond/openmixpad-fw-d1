@@ -2119,7 +2119,7 @@
       </div>
     </div>
 
-    <!-- Home Assistant: how often the integration reports sensors that move a little -->
+    <!-- Home Assistant: how often the integration reports each sensor -->
     <div class="tab-panel" id="tab-homeassistant">
       <div class="card-header">
         <div>
@@ -2128,19 +2128,31 @@
         </div>
       </div>
 
-      <div class="form-grid">
-        <div class="field">
-          <label>Sensor refresh interval <span class="hint">seconds, 5 to 3600</span></label>
-          <input type="number" id="cfg_ha_sensor_refresh_sec" min="5" max="3600" step="1" value="30" />
-        </div>
+      <div class="card-subtitle" style="margin-bottom:10px;">
+        <b>How often each sensor is sent to Home Assistant.</b>
+        A sensor is never sent more often than its <b>minimum</b> interval and, once its value has changed, at least once per <b>maximum</b> interval.
+        A change bigger than the sensor&rsquo;s <b>margin</b> (it grows with the value: for power, 1% of it but at least 0.02&nbsp;W) is sent straight away,
+        as soon as the minimum interval allows. A smaller change is held back and sent when the maximum interval has passed since the last time
+        the sensor was sent, whether that send was small or big, so a reading that jitters by a hundredth is neither lost nor sent every few seconds.
+        A value that has not changed is not sent again. A minimum of 0 means no limit.
       </div>
-      <div class="card-subtitle" style="margin-top:8px;">
-        Power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature are sent to Home Assistant at once when they change
-        by more than a margin that grows with their value (for example 1% of the power, at least 0.02&nbsp;W). A smaller change is held back and
-        sent when this interval has passed, so a reading that jitters by a hundredth is neither lost nor sent every few seconds.
+      <div class="card-subtitle" style="margin-bottom:12px;">
+        <b>Limits of the hardware:</b> the dimmer measures power and voltage only once every <b>10&nbsp;s</b> (current is calculated from them), and the
+        device reports its sensors every <b>5&nbsp;s</b>, so a sensor cannot update faster than that, whatever the minimum is set to.
+        The minimum cannot be set above the maximum, or the maximum below the minimum.
+      </div>
+
+      <div class="component-table-wrap">
+        <table class="component-table">
+          <thead>
+            <tr><th>Sensor</th><th>Sent straight away beyond</th><th>Minimum (s)</th><th>Maximum (s)</th><th>Measured</th></tr>
+          </thead>
+          <tbody id="haSensorsBody"></tbody>
+        </table>
       </div>
 
       <div class="actions-bar">
+        <button class="btn btn-secondary" onclick="resetNamespace('homeassistant')">Reset Home Assistant Defaults</button>
         <button class="btn btn-primary" onclick="saveHomeAssistantSettings()">Save</button>
       </div>
     </div>
@@ -3064,7 +3076,11 @@
       setVal('cfg_sys_device_name', cfg.system.device_name || '');
     }
     if (cfg.homeassistant) {
-      setVal('cfg_ha_sensor_refresh_sec', cfg.homeassistant.sensor_refresh_sec || '30');
+      renderHaSensorTable();
+      for (const sn of HA_SENSORS) {
+        setVal(`cfg_ha_${sn.name}_min_sec`, cfg.homeassistant[`${sn.name}_min_sec`] ?? '0');
+        setVal(`cfg_ha_${sn.name}_max_sec`, cfg.homeassistant[`${sn.name}_max_sec`] ?? '30');
+      }
     }
     if (cfg.network) {
       setVal('cfg_net_hostname', cfg.network.hostname);
@@ -3744,9 +3760,55 @@
     }
   }
 
+  // The sensors the Home Assistant integration reports on a schedule (names as in homeassistant.json), the margin
+  // beyond which it reports a change straight away, and how often the device measures them.
+  const HA_SENSORS = [
+    { name: 'power', label: 'Power', margin: '1% (at least 0.02 W)', measured: 'every 10 s' },
+    { name: 'voltage', label: 'Voltage', margin: '0.5% (at least 0.2 V)', measured: 'every 10 s' },
+    { name: 'current', label: 'Current', margin: '2% (at least 5 mA)', measured: 'every 10 s (from power and voltage)' },
+    { name: 'energy', label: 'Energy (today and total)', margin: '0.001 kWh', measured: 'every 10 s (from power)' },
+    { name: 'illuminance', label: 'Illuminance', margin: '10% (at least 1 lx)', measured: 'every 5 s' },
+    { name: 'wifi_signal', label: 'Wi-Fi signal', margin: '3 dB', measured: 'every 5 s' },
+    { name: 'soc_temperature', label: 'Processor temperature', margin: '1 \u00b0C', measured: 'every 5 s' },
+  ];
+
+  function renderHaSensorTable() {
+    const body = document.getElementById('haSensorsBody');
+    if (!body || body.children.length) return;
+    body.innerHTML = HA_SENSORS.map(sn => `
+      <tr>
+        <td>${sn.label}</td>
+        <td>${sn.margin}</td>
+        <td><input type="number" id="cfg_ha_${sn.name}_min_sec" min="0" max="3600" step="1" style="width:84px;" onchange="haKeepMinBelowMax('${sn.name}', 'min')" /></td>
+        <td><input type="number" id="cfg_ha_${sn.name}_max_sec" min="5" max="3600" step="1" style="width:84px;" onchange="haKeepMinBelowMax('${sn.name}', 'max')" /></td>
+        <td>${sn.measured}</td>
+      </tr>`).join('');
+  }
+
+  // The minimum may not be set above the maximum, nor the maximum below the minimum: the field just edited gives way
+  // to the other one (checked when the edit is finished, not on every keystroke, or typing "30" would stop at "3").
+  function haKeepMinBelowMax(name, edited) {
+    const lo = document.getElementById(`cfg_ha_${name}_min_sec`);
+    const hi = document.getElementById(`cfg_ha_${name}_max_sec`);
+    if (Number(lo.value) > Number(hi.value)) {
+      if (edited === 'min') lo.value = hi.value; else hi.value = lo.value;
+      showToast(`${name.replace('_', ' ')}: the minimum interval cannot exceed the maximum`, true);
+    }
+  }
+
   async function saveHomeAssistantSettings() {
-    const value = document.getElementById('cfg_ha_sensor_refresh_sec').value.trim();
-    await saveNamespace('homeassistant', { sensor_refresh_sec: value }, 'Home Assistant settings');
+    const values = {};
+    for (const sn of HA_SENSORS) {
+      const lo = document.getElementById(`cfg_ha_${sn.name}_min_sec`).value.trim();
+      const hi = document.getElementById(`cfg_ha_${sn.name}_max_sec`).value.trim();
+      if (Number(lo) > Number(hi)) {
+        showToast(`${sn.label}: the minimum interval cannot exceed the maximum`, true);
+        return;
+      }
+      values[`${sn.name}_min_sec`] = lo;
+      values[`${sn.name}_max_sec`] = hi;
+    }
+    await saveNamespace('homeassistant', values, 'Home Assistant settings');
   }
 
   async function resetNamespace(ns) {

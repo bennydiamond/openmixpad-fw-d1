@@ -649,7 +649,7 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 
 ### `homeassistant` Namespace
 
-- `sensor_refresh_sec` (`"30"`, `5..3600`): how long the Home Assistant integration holds back a *small* change in a sensor before it reports it anyway. Edited in the web console (the Home Assistant pill) and read by the integration, which applies it to power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature (rule and margins in [`web_api_and_ha_integration.md`](web_api_and_ha_integration.md)). Nothing on the device itself reads it.
+How often the Home Assistant integration reports each sensor. For each of `power`, `voltage`, `current`, `energy` (both energy sensors), `illuminance`, `wifi_signal` and `soc_temperature` there are two keys, `<sensor>_min_sec` (`0..3600`, 0 is no limit) and `<sensor>_max_sec` (`5..3600`), and the minimum may not exceed the maximum (a write that would break that is refused as a whole, so the web console sends both ends together). Defaults: power, voltage and current `10`/`30`; energy `10`/`60`; illuminance `5`/`30`; Wi-Fi signal `30`/`300`; processor temperature `10`/`60`. Edited under the Home Assistant pill of the web console and read live by the integration; nothing on the device itself reads them. The rule they feed, and the margins, are in [`web_api_and_ha_integration.md`](web_api_and_ha_integration.md).
 
 ### `display` & `system` Namespaces (Night Mode & Clock)
 - **`display.json`** (scheduled Night Mode evaluated every 500 ms against `system.timezone` local time in [`system.go`](../../src/go/mixpad/internal/configd/system.go)):

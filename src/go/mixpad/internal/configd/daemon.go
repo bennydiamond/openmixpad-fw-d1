@@ -139,15 +139,9 @@ var namespaces = map[string]NamespaceSpec{
 		Validate: validateNetwork,
 	},
 	"homeassistant": {
-		File: "homeassistant.json",
-		Keys: []string{"sensor_refresh_sec"},
-		Defaults: func() map[string]string {
-			return map[string]string{
-				// How long the Home Assistant integration holds back a small change in a sensor before it
-				// reports it anyway (bigger changes go through at once).
-				"sensor_refresh_sec": "30",
-			}
-		},
+		File:     "homeassistant.json",
+		Keys:     haKeys(),
+		Defaults: haDefaults,
 		Validate: validateHomeAssistant,
 	},
 	"mqtt": {
@@ -326,9 +320,52 @@ func validateSystem(m map[string]string) error {
 	return nil
 }
 
+// haSensors are the sensors the Home Assistant integration reports on a schedule, with the default minimum and
+// maximum number of seconds between two reports of one. "energy" covers both energy sensors. The integration reads
+// these from the device (see custom_components/mixpad_d1/reporting.py); nothing on the device itself does.
+var haSensors = []struct{ name, min, max string }{
+	{"power", "10", "30"}, // the dimmer measures power and voltage only every 10 s, so less than that does nothing
+	{"voltage", "10", "30"},
+	{"current", "10", "30"}, // derived from power and voltage
+	{"energy", "10", "60"},
+	{"illuminance", "5", "30"},
+	{"wifi_signal", "30", "300"},
+	{"soc_temperature", "10", "60"},
+}
+
+func haKeys() []string {
+	keys := make([]string, 0, 2*len(haSensors))
+	for _, sn := range haSensors {
+		keys = append(keys, sn.name+"_min_sec", sn.name+"_max_sec")
+	}
+	return keys
+}
+
+func haDefaults() map[string]string {
+	m := make(map[string]string, 2*len(haSensors))
+	for _, sn := range haSensors {
+		m[sn.name+"_min_sec"], m[sn.name+"_max_sec"] = sn.min, sn.max
+	}
+	return m
+}
+
+// validateHomeAssistant: each sensor's minimum interval is 0..3600 s (0 is no limit), its maximum is 5..3600 s (the
+// device sends its sensors every 5 s), and the minimum may not exceed the maximum.
 func validateHomeAssistant(m map[string]string) error {
-	_, err := checkRange(m["sensor_refresh_sec"], 5, 3600, "homeassistant.sensor_refresh_sec")
-	return err
+	for _, sn := range haSensors {
+		lo, err := checkRange(m[sn.name+"_min_sec"], 0, 3600, "homeassistant."+sn.name+"_min_sec")
+		if err != nil {
+			return err
+		}
+		hi, err := checkRange(m[sn.name+"_max_sec"], 5, 3600, "homeassistant."+sn.name+"_max_sec")
+		if err != nil {
+			return err
+		}
+		if lo > hi {
+			return invalid("homeassistant.%s: the minimum interval (%d s) must not exceed the maximum (%d s)", sn.name, lo, hi)
+		}
+	}
+	return nil
 }
 
 // validateDeviceName accepts the empty string (the device then names itself) or 1..64 printable characters.

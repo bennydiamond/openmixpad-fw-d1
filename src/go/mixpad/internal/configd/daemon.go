@@ -138,6 +138,18 @@ var namespaces = map[string]NamespaceSpec{
 		},
 		Validate: validateNetwork,
 	},
+	"homeassistant": {
+		File: "homeassistant.json",
+		Keys: []string{"sensor_refresh_sec"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				// How long the Home Assistant integration holds back a small change in a sensor before it
+				// reports it anyway (bigger changes go through at once).
+				"sensor_refresh_sec": "30",
+			}
+		},
+		Validate: validateHomeAssistant,
+	},
 	"mqtt": {
 		File: "mqtt.json",
 		Keys: []string{"enabled", "broker", "username", "topic_prefix"},
@@ -169,7 +181,7 @@ var namespaces = map[string]NamespaceSpec{
 }
 
 // NamespaceOrder returns the ordered list of supported namespaces.
-var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "mqtt", "syslog"}
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "mqtt", "syslog"}
 
 func validateDimmer(m map[string]string) error {
 	if v, ok := m["name"]; ok && v != "" {
@@ -312,6 +324,11 @@ func validateSystem(m map[string]string) error {
 		return invalid("system.ntp_servers must contain at least one server when ntp_enabled is true")
 	}
 	return nil
+}
+
+func validateHomeAssistant(m map[string]string) error {
+	_, err := checkRange(m["sensor_refresh_sec"], 5, 3600, "homeassistant.sensor_refresh_sec")
+	return err
 }
 
 // validateDeviceName accepts the empty string (the device then names itself) or 1..64 printable characters.

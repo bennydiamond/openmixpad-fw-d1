@@ -143,7 +143,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 2. **Periodic Telemetry & Brownout Watchdog Loop (Every 2 Seconds)**:
    - Reads `0x3802` (DSP running check), `0x3804` (Relay state), `0x3916` (2-byte Alarm register), `0x3078` (6-byte RMS Voltage), and `0x3090` (6-byte Active Watts).
    - **Automatic Brownout Recovery**: Because the PL7211 stores its microcode in volatile SRAM, a brief AC mains glitch can reset the PL7211 MCU while the RK3326 SoC stays up. If the 2-second poll ever observes `0x3802 != 0x80`, `mixpad_dimmerd` automatically re-runs the DSP upload sequence and restores the active relay + conduction step within `< 400ms`.
-   - Whenever `VoltageRms` changes by $\ge 0.2\text{V}$, `PowerWatts` changes by $\ge 0.02\text{W}$ (or becomes or stops being 0), or `AlarmStatus` changes, `mixpad_dimmerd` emits `PropertiesChanged` and `StateChanged`.
+   - Whenever `VoltageRms` or `PowerWatts` changes (published as soon as they are read, with no deadband and no rate limit; they are read once every 10 s, which is the poll schedule's doing, and which changes are sent on to Home Assistant is the integration's reporting rule) or `AlarmStatus` changes, `mixpad_dimmerd` emits `PropertiesChanged` and `StateChanged`.
 
 ---
 
@@ -166,8 +166,8 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 | **`RelayClosed`** | `b` | Read-Only | `false` | Physical air-gap relay state from register `0x3804` (`true` = `0x56` closed, `false` = `0x16` open). |
 | **`DspRunning`** | `b` | Read-Only | `true` | `true` when PL7211 DSP core register `0x3802 == 0x80`. |
 | **`DspVersion`** | `s` | Read-Only | `"2024-03-05:0x2A"` | Microcode version read back from SRAM register `0x2FFC`. |
-| **`VoltageRms`** | `d` | Read-Only | `120` | Live AC mains RMS voltage in Volts, to 10 mV, from register `0x3078` (`raw / 2^24`). Republished when it moves by 0.2 V. Sampled every 10 s. |
-| **`PowerWatts`** | `d` | Read-Only | `0` | Live load active power in Watts, to the milliwatt, from register `0x3090` (`raw / 2^24`). Republished when it moves by 0.02 W or when it becomes or stops being 0. Sampled every 10 s (the stock firmware's staggered schedule). Both used to be whole numbers (`u`): a bulb dimmed to 4% read 0 W. |
+| **`VoltageRms`** | `d` | Read-Only | `120` | Live AC mains RMS voltage in Volts, to 10 mV, from register `0x3078` (`raw / 2^24`). Sampled every 10 s; published whenever it changes. |
+| **`PowerWatts`** | `d` | Read-Only | `0` | Live load active power in Watts, to the milliwatt, from register `0x3090` (`raw / 2^24`). Sampled every 10 s (the stock firmware's staggered schedule); published whenever it changes. Both used to be whole numbers (`u`): a bulb dimmed to 4% read 0 W. |
 | **`AlarmRaw`** | `u` | Read-Only | `0` | Raw 16-bit fault register value from `0x3916`. |
 | **`AlarmStatus`** | `s` | Read-Only | `"ok"` | Decoded hardware alarm state: `"ok"`, `"power_fault"` (byte 0 bit 1), `"overtemp"` (byte 1 bit 6), or `"power_fault,overtemp"`. |
 
@@ -645,7 +645,11 @@ Error names: `org.mixpad.Error.InvalidArgument`, `org.mixpad.Error.HardwareUnava
 
 ## 11. Central Configuration, Night Mode & Syslog Management (`mixpad_configd`)
 
-`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `system.json`, `network.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. Go persistence paths take an exclusive `flock()` on the stable sidecar `<file>.lock` with a 500 ms acquisition limit; the kernel releases locks when processes exit. The same sidecar protocol protects Wi-Fi credential writes and the energy store. Wi-Fi provisioning requests network updates through configd while it is available and otherwise uses the network lock for atomic fallback writes. Read-only consumers rely on atomic replacement and read a single snapshot.
+`mixpad_configd` (`org.mixpad.Config` at `/org/mixpad/Config`) manages versioned JSON namespace files in `/userdata/cfg/` (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `system.json`, `network.json`, `homeassistant.json`, `mqtt.json`, `syslog.json`). Each document records `format`, `schema_version`, `owner`, and `namespace`; writes use atomic replacement, `.json.bak` copy-on-write rotation, parent-directory `fsync()`, and backup recovery. Go persistence paths take an exclusive `flock()` on the stable sidecar `<file>.lock` with a 500 ms acquisition limit; the kernel releases locks when processes exit. The same sidecar protocol protects Wi-Fi credential writes and the energy store. Wi-Fi provisioning requests network updates through configd while it is available and otherwise uses the network lock for atomic fallback writes. Read-only consumers rely on atomic replacement and read a single snapshot.
+
+### `homeassistant` Namespace
+
+- `sensor_refresh_sec` (`"30"`, `5..3600`): how long the Home Assistant integration holds back a *small* change in a sensor before it reports it anyway. Edited in the web console (the Home Assistant pill) and read by the integration, which applies it to power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature (rule and margins in [`web_api_and_ha_integration.md`](web_api_and_ha_integration.md)). Nothing on the device itself reads it.
 
 ### `display` & `system` Namespaces (Night Mode & Clock)
 - **`display.json`** (scheduled Night Mode evaluated every 500 ms against `system.timezone` local time in [`system.go`](../../src/go/mixpad/internal/configd/system.go)):

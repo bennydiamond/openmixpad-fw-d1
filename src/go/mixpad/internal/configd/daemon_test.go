@@ -374,3 +374,30 @@ func TestDeviceNameSetting(t *testing.T) {
 		t.Fatalf("a refused name changed the setting: %q", sys["device_name"])
 	}
 }
+
+// How long the Home Assistant integration holds back a small sensor change before reporting it anyway.
+func TestHomeAssistantSensorRefreshSetting(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
+
+	ha, err := d.GetNamespace("homeassistant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ha["sensor_refresh_sec"] != "30" {
+		t.Fatalf("default = %q, want 30", ha["sensor_refresh_sec"])
+	}
+	for _, ok := range []string{"5", "60", "3600"} {
+		if err := d.Set("homeassistant", map[string]string{"sensor_refresh_sec": ok}); err != nil {
+			t.Errorf("%s refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"4", "3601", "0", "-5", "1.5", "", "soon"} {
+		if err := d.Set("homeassistant", map[string]string{"sensor_refresh_sec": bad}); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	ha, _ = d.GetNamespace("homeassistant")
+	if ha["sensor_refresh_sec"] != "3600" {
+		t.Fatalf("a refused value changed the setting: %q", ha["sensor_refresh_sec"])
+	}
+}

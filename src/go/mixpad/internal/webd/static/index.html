@@ -1193,6 +1193,7 @@
       <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill" id="pillUpdate" onclick="switchTab('update')" style="cursor:pointer;" title="Click to check for software updates"><span class="dot"></span><span id="pillUpdateText">Software Update</span></div>
+      <div class="pill" id="pillHA" onclick="switchTab('homeassistant')" style="cursor:pointer;" title="Click to configure what is sent to Home Assistant"><span class="dot"></span><span id="pillHAText">Home Assistant</span></div>
       <div class="pill" id="pillTime" onclick="switchTab('system')" style="cursor:pointer;" title="Click to configure Date, Time, Timezone &amp; System Reboot"><span class="dot"></span><span id="pillTimeText">--:--</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
     </div>
@@ -2118,6 +2119,32 @@
       </div>
     </div>
 
+    <!-- Home Assistant: how often the integration reports sensors that move a little -->
+    <div class="tab-panel" id="tab-homeassistant">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Home Assistant</div>
+          <div class="card-subtitle">Read by the <code>mixpad_d1</code> integration &bull; stored in <code>/userdata/cfg/homeassistant.json</code></div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>Sensor refresh interval <span class="hint">seconds, 5 to 3600</span></label>
+          <input type="number" id="cfg_ha_sensor_refresh_sec" min="5" max="3600" step="1" value="30" />
+        </div>
+      </div>
+      <div class="card-subtitle" style="margin-top:8px;">
+        Power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature are sent to Home Assistant at once when they change
+        by more than a margin that grows with their value (for example 1% of the power, at least 0.02&nbsp;W). A smaller change is held back and
+        sent when this interval has passed, so a reading that jitters by a hundredth is neither lost nor sent every few seconds.
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn btn-primary" onclick="saveHomeAssistantSettings()">Save</button>
+      </div>
+    </div>
+
     <!-- TAB 10: System Date, Time, Timezone & Reboot -->
     <div class="tab-panel" id="tab-system">
       <div class="card-header">
@@ -2333,7 +2360,7 @@
   }
 
   function switchTab(name) {
-    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen', 'thermal', 'system', 'update'];
+    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'screen', 'thermal', 'system', 'update', 'homeassistant'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });
@@ -3036,6 +3063,9 @@
       setVal('cfg_sys_ntp_servers', cfg.system.ntp_servers || '');
       setVal('cfg_sys_device_name', cfg.system.device_name || '');
     }
+    if (cfg.homeassistant) {
+      setVal('cfg_ha_sensor_refresh_sec', cfg.homeassistant.sensor_refresh_sec || '30');
+    }
     if (cfg.network) {
       setVal('cfg_net_hostname', cfg.network.hostname);
       if (cfg.network.hostname) {
@@ -3712,6 +3742,11 @@
     } catch (e) {
       showToast(e.message, true);
     }
+  }
+
+  async function saveHomeAssistantSettings() {
+    const value = document.getElementById('cfg_ha_sensor_refresh_sec').value.trim();
+    await saveNamespace('homeassistant', { sensor_refresh_sec: value }, 'Home Assistant settings');
   }
 
   async function resetNamespace(ns) {

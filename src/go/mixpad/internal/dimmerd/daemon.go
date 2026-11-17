@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"sync"
 	"time"
@@ -440,7 +439,7 @@ func (d *Daemon) poll() {
 			return
 		}
 		d.failures = 0
-		if math.Abs(volts-d.pubVolts) >= voltageHysteresis || d.pubVolts == 0 {
+		if volts != d.pubVolts {
 			d.pubVolts = volts
 			d.mutate(func(s *state) { s.Volts = d.pubVolts })
 		}
@@ -530,35 +529,23 @@ func (d *Daemon) pollOnce() {
 	d.mutate(func(s *state) {
 		s.DspRunning, s.DspVersion = true, tel.DspVersion
 		s.RelayClosed, s.RawStep = tel.RelayClosed, uint32(tel.Step)
-		if math.Abs(tel.VoltageRMS-d.pubVolts) >= voltageHysteresis || d.pubVolts == 0 {
+		if tel.VoltageRMS != d.pubVolts {
 			d.pubVolts = tel.VoltageRMS
 		}
-		if powerMoved(tel.PowerWatts, d.pubWatts) {
-			d.pubWatts = tel.PowerWatts
-		}
+		d.pubWatts = tel.PowerWatts
 		s.Volts, s.Watts = d.pubVolts, d.pubWatts
 	})
 	d.curStep, d.relay = tel.Step, tel.RelayClosed
 	d.handleAlarm(tel.AlarmRaw)
 }
 
-// voltageHysteresis is how far the line voltage (in volts) may move before it is published again. It was 2 V when
-// the reading was whole volts; the mains moves by a few tenths of a volt from one sample to the next.
-const voltageHysteresis = 0.2
-
-// powerHysteresis is how far the power (in watts) may move before it is published again: the reading of a bulb
-// wanders by about 0.01 W from one sample to the next, and every publish is a D-Bus signal.
-const powerHysteresis = 0.02
-
-// powerMoved says whether a new reading is worth publishing: it moved enough, or the load appeared or disappeared
-// (so "off" is always exactly 0).
-func powerMoved(now, published float64) bool {
-	return math.Abs(now-published) >= powerHysteresis || (now == 0) != (published == 0)
-}
-
-// publishPower publishes a new power reading when it moved enough.
+// publishPower publishes a new power reading when it changed at all. Publishing is deliberately neither filtered nor
+// rate limited here, so that anything inside the device that wants the values fast gets them as soon as they are read
+// (how often they are read is the poll schedule's business). Deciding which small changes are worth sending on to
+// Home Assistant is the integration's job: a proportional deadband with a refresh interval the user sets. A deadband
+// here as well would swallow the small changes that should still arrive eventually.
 func (d *Daemon) publishPower(watts float64) {
-	if !powerMoved(watts, d.pubWatts) {
+	if watts == d.pubWatts {
 		return
 	}
 	d.pubWatts = watts

@@ -469,20 +469,17 @@ func TestHardwareFaultSignalOnAlarm(t *testing.T) {
 	}
 }
 
-func TestVoltageHysteresis(t *testing.T) {
+func TestVoltageIsPublishedWhenItChanges(t *testing.T) {
 	r := newRig(t, nil)
 	r.hw.Volts = 120
 	r.d.PollNow()
-	r.hw.Volts = 120.13 // < 0.2 V change: mains jitter, not published
+	r.hw.Volts = 120.13 // no deadband here: which changes reach Home Assistant is the integration's call
 	r.d.PollNow()
-	if v := r.d.snapshot().Volts; v != 120 {
-		t.Fatalf("0.13 V jitter must not be published, got %v", v)
+	if v := r.d.snapshot().Volts; v != 120.13 {
+		t.Fatalf("a 0.13 V change must be published, got %v", v)
 	}
-	r.hw.Volts = 120.46 // the next real step in a measured series (119.59, 120.07, 120.46)
+	r.hw.Volts = 120.46
 	r.d.PollNow()
-	if v := r.d.snapshot().Volts; v != 120.46 {
-		t.Fatalf("0.46 V change must be published, got %v", v)
-	}
 	if got := r.d.Snapshot()["VoltageRms"].Value(); got != float64(120.46) {
 		t.Fatalf("D-Bus VoltageRms = %v (%T), want the float 120.46", got, got)
 	}
@@ -574,13 +571,12 @@ func TestPowerIsPublishedWithItsFraction(t *testing.T) {
 		t.Fatalf("D-Bus PowerWatts = %v (%T), want the float 0.958", got, got)
 	}
 
-	// The reading wanders by about 0.01 W from sample to sample: that is not republished.
+	// A small change is published too: there is no deadband in this daemon.
 	r.hw.Watts = 0.966
 	r.d.PollNow()
-	if got := r.d.snapshot().Watts; got != 0.958 {
-		t.Fatalf("an 8 mW wobble was published: %v", got)
+	if got := r.d.snapshot().Watts; got != 0.966 {
+		t.Fatalf("an 8 mW change was not published: %v", got)
 	}
-	// A real change is.
 	r.hw.Watts = 1.281
 	r.d.PollNow()
 	if got := r.d.snapshot().Watts; got != 1.281 {

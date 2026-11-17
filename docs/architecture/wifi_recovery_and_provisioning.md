@@ -97,7 +97,7 @@ The daemon [`mixpad_portal.c`](../../src/daemons/mixpad_portal/mixpad_portal.c) 
    - Updates `/userdata/cfg/network.json`:
      - If **Static IP** is chosen: sets `dhcp=false` and saves `ip_address`, `netmask`, `gateway`, and `dns`.
      - If **DHCP** is chosen (or defaulted): resets `dhcp=true` and clears static IP fields.
-     - Preserves the existing `hostname` setting.
+     - Does not write a hostname: the hostname comes from the device name (`system.json`).
    - Plays confirmation audio chime and invokes `/oem/wifi_failover.sh sta`, which executes `/oem/apply_network.sh` to configure the network.
 
 ### 4.2 BLE Improv Daemon (`mixpad_ble_improv.c`)

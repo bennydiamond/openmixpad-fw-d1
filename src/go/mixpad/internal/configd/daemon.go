@@ -125,10 +125,10 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"network": {
 		File: "network.json",
-		Keys: []string{"hostname", "wifi_ssid", "dhcp", "ip_address", "netmask", "gateway", "dns"},
+		// No hostname here: the device's hostname comes from its device name (system.device_name).
+		Keys: []string{"wifi_ssid", "dhcp", "ip_address", "netmask", "gateway", "dns"},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"hostname":   "mixpad-d1",
 				"wifi_ssid":  "",
 				"dhcp":       "true",
 				"ip_address": "",
@@ -160,9 +160,10 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"syslog": {
 		File: "syslog.json",
-		Keys: []string{"enabled", "server", "port", "max_severity", "local_size_kb", "local_rotate"},
+		Keys: []string{"hostname", "enabled", "server", "port", "max_severity", "local_size_kb", "local_rotate"},
 		Defaults: func() map[string]string {
 			return map[string]string{
+				"hostname":      "", // empty: syslog uses the device's hostname, which comes from its device name
 				"enabled":       "false",
 				"server":        "",
 				"port":          "514",
@@ -407,19 +408,23 @@ func validateDeviceName(name string) error {
 	return nil
 }
 
-func validateNetwork(m map[string]string) error {
-	h := strings.TrimSpace(m["hostname"])
+// validateHostLabel checks an RFC 1123 hostname label: 1..63 letters, digits and interior hyphens.
+func validateHostLabel(h, field string) error {
 	if len(h) == 0 || len(h) > 63 {
-		return invalid("network.hostname must be 1..63 characters")
+		return invalid("%s must be 1..63 characters", field)
 	}
 	for i := 0; i < len(h); i++ {
 		c := h[i]
 		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 		isDash := c == '-' && i > 0 && i < len(h)-1
 		if !isAlphaNum && !isDash {
-			return invalid("network.hostname %q must contain only letters, digits, and interior hyphens", h)
+			return invalid("%s %q must contain only letters, digits, and interior hyphens", field, h)
 		}
 	}
+	return nil
+}
+
+func validateNetwork(m map[string]string) error {
 	if m["dhcp"] != "true" && m["dhcp"] != "false" {
 		return invalid("network.dhcp must be true|false")
 	}
@@ -455,6 +460,12 @@ func validateMQTT(m map[string]string) error {
 }
 
 func validateSyslog(m map[string]string) error {
+	// A specific name for syslog is optional: empty means the device's own hostname.
+	if h := strings.TrimSpace(m["hostname"]); h != "" {
+		if err := validateHostLabel(h, "syslog.hostname"); err != nil {
+			return err
+		}
+	}
 	if m["enabled"] != "true" && m["enabled"] != "false" {
 		return invalid("syslog.enabled must be true|false")
 	}
@@ -711,6 +722,7 @@ func (d *Daemon) setInternal(ns string, values map[string]string, emitSignal boo
 		case "system":
 			d.applySystemTimeSettings()
 			d.SyncDisplayBacklight()
+			d.applyIdentityAndLogging() // the hostname comes from the device name
 		case "syslog", "network":
 			d.applySystemSettings()
 		}

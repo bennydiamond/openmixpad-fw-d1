@@ -1290,7 +1290,7 @@
       <button class="tab-btn" onclick="switchTab('button')">Button Timing</button>
       <button class="tab-btn" onclick="switchTab('display')">LCD &amp; Night Mode</button>
       <button class="tab-btn" onclick="switchTab('wifi')">Wi-Fi Network</button>
-      <button class="tab-btn" onclick="switchTab('syslog')">Hostname &amp; rsyslog</button>
+      <button class="tab-btn" onclick="switchTab('syslog')">rsyslog</button>
       <button class="tab-btn" onclick="switchTab('logs')">Live Syslog</button>
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
       <button class="tab-btn" onclick="switchTab('screen')">LCD UI Editor</button>
@@ -1338,7 +1338,7 @@
       <div class="form-grid">
         <div class="field">
           <label>
-            <span class="label-text">Light / Entity Name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Friendly display name shown at the top of the MixPad LCD dimmer screen and Home Assistant.</span></span></span>
+            <span class="label-text">Light / Entity Name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Name of the light, shown at the top of the MixPad LCD dimmer screen. The device&rsquo;s own name (used by Home Assistant and for the hostname) is set in System &amp; Time.</span></span></span>
             <span class="hint">1..40 chars</span>
           </label>
           <input type="text" id="cfg_dimmer_name" maxlength="40" placeholder="Living Room" value="Living Room" />
@@ -1741,19 +1741,22 @@
       </div>
     </div>
 
-    <!-- TAB 5: Network Hostname & Remote Syslog (rsyslog) -->
+    <!-- TAB 5: Remote Syslog (rsyslog) -->
     <div class="tab-panel" id="tab-syslog">
       <div class="card-header">
         <div>
-          <div class="card-title">System Hostname &amp; Remote rsyslog / Alloy Forwarding</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>network.json</code> &amp; <code>syslog.json</code>) • Applied live via <code>S01logging</code></div>
+          <div class="card-title">Remote rsyslog / Alloy Forwarding</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>syslog.json</code>) • Applied live via <code>S01logging</code></div>
         </div>
       </div>
 
       <div class="form-grid">
         <div class="field">
-          <label>Device Hostname <span class="hint">RFC-1123 (syslog host tag)</span></label>
-          <input type="text" id="cfg_net_hostname" placeholder="mixpad-d1" />
+          <label>
+            <span class="label-text">Syslog name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The name that appears as the host of every line in syslog, locally and on the remote server. By default it is the device&rsquo;s hostname, which comes from the device name set in System &amp; Time (shown in the field). Enter a specific name here to have syslog use that instead; letters, digits and hyphens, up to 63 characters. Leave it empty for the default.</span></span></span>
+            <span class="hint">empty: the hostname</span>
+          </label>
+          <input type="text" id="cfg_syslog_hostname" maxlength="63" placeholder="hostname" autocomplete="off" />
         </div>
 
         <div class="field">
@@ -2176,19 +2179,27 @@
 
       <div class="form-grid">
         <div class="field">
-          <label>Device name <span class="hint">names this device and its entities in Home Assistant; leave empty for the default shown</span></label>
+          <label>
+            <span class="label-text">Device name <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The name of this device. Home Assistant builds its device name and its entity ids from it, and the device&rsquo;s hostname comes from it too (letters and digits are kept, accents lose their accent and anything else becomes a hyphen, so &ldquo;Salle &agrave; manger&rdquo; gives the hostname Salle-a-manger). Leave it empty to use the name shown in the field, OpenMixPad- and the last three bytes of the Wi-Fi MAC address. It is not the light&rsquo;s name, which is the one the LCD shows (Dimmer &amp; Curve).</span></span></span>
+            <span class="hint">up to 64 characters</span>
+          </label>
           <input type="text" id="cfg_sys_device_name" maxlength="64" placeholder="OpenMixPad-XXXXXX" autocomplete="off" />
         </div>
 
         <div class="field">
-          <label>Timezone <span class="hint">IANA zone (used by Night Mode &amp; logs)</span></label>
+          <label>
+            <span class="label-text">Timezone <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">IANA time zone of the device. It sets the local time shown on the LCD and in logs, and when Night Mode starts and ends.</span></span></span>
+          </label>
           <select id="cfg_sys_timezone">
             <option value="Etc/GMT+5">Etc/GMT+5</option>
           </select>
         </div>
 
         <div class="field">
-          <label>NTP Servers <span class="hint">space-separated hosts/IPs</span></label>
+          <label>
+            <span class="label-text">NTP Servers <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The time servers the device synchronizes its clock with, as host names or IP addresses separated by spaces. Used only while Automatic Network Time (NTP) is on.</span></span></span>
+            <span class="hint">space-separated</span>
+          </label>
           <input type="text" id="cfg_sys_ntp_servers" placeholder="0.pool.ntp.org 1.pool.ntp.org" />
         </div>
       </div>
@@ -3086,10 +3097,6 @@
       }
     }
     if (cfg.network) {
-      setVal('cfg_net_hostname', cfg.network.hostname);
-      if (cfg.network.hostname) {
-        document.getElementById('hdrHostname').textContent = cfg.network.hostname;
-      }
       setVal('cfg_net_dhcp', cfg.network.dhcp || 'true');
       setVal('cfg_net_ip_address', cfg.network.ip_address || '');
       setVal('cfg_net_netmask', cfg.network.netmask || '255.255.255.0');
@@ -3098,6 +3105,7 @@
       onIPModeChange();
     }
     if (cfg.syslog) {
+      setVal('cfg_syslog_hostname', cfg.syslog.hostname || '');
       setVal('cfg_syslog_max_severity', cfg.syslog.max_severity);
       setVal('cfg_syslog_server', cfg.syslog.server);
       setVal('cfg_syslog_port', cfg.syslog.port);
@@ -3112,6 +3120,9 @@
     if (!sys) return;
     appState.system = sys;
     if (sys.hostname) document.getElementById('hdrHostname').textContent = sys.hostname;
+    // The default of the syslog name is the hostname, which the device derives from its device name.
+    const syslogNameEl = document.getElementById('cfg_syslog_hostname');
+    if (syslogNameEl && sys.hostname) syslogNameEl.placeholder = sys.hostname;
     const netParts = [];
     if (sys.ssid) netParts.push(sys.ssid);
     if (sys.ip_addr) netParts.push(sys.ip_addr);
@@ -3905,10 +3916,8 @@
 
   async function saveHostAndSyslog() {
     try {
-      await apiPost('/api/config/network', {
-        hostname: document.getElementById('cfg_net_hostname').value.trim()
-      });
       await apiPost('/api/config/syslog', {
+        hostname: document.getElementById('cfg_syslog_hostname').value.trim(),
         enabled: document.getElementById('cfg_syslog_enabled').checked ? 'true' : 'false',
         server: document.getElementById('cfg_syslog_server').value.trim(),
         port: String(document.getElementById('cfg_syslog_port').value),
@@ -3916,7 +3925,7 @@
         local_size_kb: String(document.getElementById('cfg_syslog_local_size_kb').value),
         local_rotate: String(document.getElementById('cfg_syslog_local_rotate').value)
       });
-      showToast('Hostname & rsyslog configuration applied');
+      showToast('rsyslog configuration applied');
     } catch (e) {
       showToast(e.message, true);
     }

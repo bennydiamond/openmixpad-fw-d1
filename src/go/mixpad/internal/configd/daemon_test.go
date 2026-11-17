@@ -1,6 +1,7 @@
 package configd
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -465,5 +466,98 @@ func TestHomeAssistantSensorDeltas(t *testing.T) {
 	ha, _ = d.GetNamespace("homeassistant")
 	if ha["power_delta"] != "0" || ha["voltage_delta_pct"] != "100" {
 		t.Fatalf("a refused change altered the settings: %v", ha)
+	}
+}
+
+// The hostname comes from the device name (system.device_name); syslog writes the same name as the host of each line
+// unless the user gave it a specific one.
+func TestIdentity(t *testing.T) {
+	const mac = "00:11:22:12:34:56"
+	cases := []struct {
+		name                   string
+		system, syslog         string
+		wantHost, wantSyslogAs string
+	}{
+		{"nothing set: both are the default name", "", "", "OpenMixPad-123456", "OpenMixPad-123456"},
+		{"a device name sets the hostname and, by default, the syslog name", "Salle à manger", "", "Salle-a-manger", "Salle-a-manger"},
+		{"a specific syslog name only changes what syslog writes", "Cuisine", "cuisine-logs", "Cuisine", "cuisine-logs"},
+		{"a blank syslog name is not a name", "Cuisine", "   ", "Cuisine", "Cuisine"},
+		{"a device name with nothing usable in it uses the default hostname", "リビング", "", "OpenMixPad-123456", "OpenMixPad-123456"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			host, syslogAs := Identity(map[string]map[string]string{
+				"system": {"device_name": c.system},
+				"syslog": {"hostname": c.syslog},
+			}, mac)
+			if host != c.wantHost || syslogAs != c.wantSyslogAs {
+				t.Fatalf("Identity = (%q, %q), want (%q, %q)", host, syslogAs, c.wantHost, c.wantSyslogAs)
+			}
+		})
+	}
+}
+
+func TestSyslogNameSetting(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
+	sys, err := d.GetNamespace("syslog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, ok := sys["hostname"]; !ok || name != "" {
+		t.Fatalf("syslog.hostname should exist and default to empty, got %q (present: %v)", name, ok)
+	}
+	for _, ok := range []string{"cuisine", "Salle-1", "a", strings.Repeat("a", 63), ""} {
+		if err := d.Set("syslog", map[string]string{"hostname": ok}); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"-lead", "trail-", "has space", "under_score", "dot.ted", "é", strings.Repeat("a", 64)} {
+		if err := d.Set("syslog", map[string]string{"hostname": bad}); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+// Devices already in service have a hostname in network.json. It is no longer a setting: reading the file must not
+// fail, must keep the other settings, and must not bring the key back.
+func TestAnOldNetworkFileWithAHostnameStillLoads(t *testing.T) {
+	dir := t.TempDir()
+	d := New(Options{ConfDir: dir, SaveDelay: 20 * time.Millisecond})
+	if err := d.Set("network", map[string]string{"dns": "9.9.9.9"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Flush()
+
+	path := filepath.Join(dir, "network.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["data"].(map[string]any)["hostname"] = "old-name"
+	raw, _ = json.Marshal(doc)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	d2 := New(Options{ConfDir: dir, SaveDelay: 20 * time.Millisecond})
+	net, err := d2.GetNamespace("network")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if net["dns"] != "9.9.9.9" {
+		t.Fatalf("the other settings were lost: %v", net)
+	}
+	if _, ok := net["hostname"]; ok {
+		t.Fatalf("network.hostname is back: %v", net)
+	}
+	if err := d2.Set("network", map[string]string{"hostname": "x"}); err == nil {
+		// Unknown keys are refused or ignored; either way the namespace must not hold one.
+		if again, _ := d2.GetNamespace("network"); again["hostname"] != "" {
+			t.Fatalf("a hostname was stored in network: %v", again)
+		}
 	}
 }

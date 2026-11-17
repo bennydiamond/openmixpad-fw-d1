@@ -14,6 +14,7 @@ import (
 
 	"mixpad/internal/configd"
 	"mixpad/internal/coordinator"
+	"mixpad/internal/devname"
 	"mixpad/internal/sysreboot"
 	"mixpad/internal/systime"
 	"mixpad/internal/uid"
@@ -408,11 +409,6 @@ func (m *Manager) Reboot() error {
 }
 
 // GetTime returns current system clock, timezone, NTP status, and installed timezones.
-func macAddr() string {
-	mac, _ := collectSystemMetrics()["mac_addr"].(string)
-	return mac
-}
-
 func (m *Manager) GetTime() map[string]any {
 	tz := systime.DetectTimezone("", "")
 	ntpEnabled := true
@@ -438,7 +434,7 @@ func (m *Manager) GetTime() map[string]any {
 
 	return map[string]any{
 		// What the device calls itself when no name is set: the System & Time tab shows it as the placeholder.
-		"default_device_name": DefaultDeviceName(macAddr()),
+		"default_device_name": devname.Default(devname.WifiMAC()),
 		"iso":                 now.Format(time.RFC3339),
 		"date":                now.Format("2006-01-02"),
 		"time":                now.Format("15:04:05"),

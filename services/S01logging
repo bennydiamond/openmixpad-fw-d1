@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # /etc/init.d/S01logging - BusyBox syslogd + klogd launcher with dynamic
-# mixpad_configd runtime configuration (/tmp/syslogd.env and /tmp/hostname).
+# mixpad_configd runtime configuration (/tmp/syslogd.env, /tmp/hostname and /tmp/syslog_hostname).
 #
 
 SYSLOGD_ARGS="-n -s 5120 -b 2 -l 7"
@@ -15,8 +15,22 @@ fi
 
 start() {
 	printf "Starting logging: "
+	# BusyBox 1.27's syslogd takes the host name it writes in each line from the system host name, once, when it
+	# starts, and has no option to override it. A specific syslog name (from the web console; mixpad_configd writes
+	# the name syslog is to use to /tmp/syslog_hostname, the device's own hostname when none was given) is passed to
+	# it by setting the host name for the moment it starts and putting the real one back afterwards.
+	real_hostname="$(hostname)"
+	syslog_name=""
+	[ -s /tmp/syslog_hostname ] && syslog_name="$(cat /tmp/syslog_hostname)"
+	if [ -n "$syslog_name" ] && [ "$syslog_name" != "$real_hostname" ]; then
+		hostname "$syslog_name" 2>/dev/null
+	fi
 	start-stop-daemon -b -S -q -m -p /var/run/syslogd.pid --exec /sbin/syslogd -- $SYSLOGD_ARGS
 	start-stop-daemon -b -S -q -m -p /var/run/klogd.pid --exec /sbin/klogd -- $KLOGD_ARGS
+	if [ -n "$syslog_name" ] && [ "$syslog_name" != "$real_hostname" ]; then
+		sleep 1 # syslogd has read the name by now
+		hostname "$real_hostname" 2>/dev/null
+	fi
 	echo "OK"
 }
 

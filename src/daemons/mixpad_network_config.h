@@ -198,47 +198,19 @@ static void mixpad_write_json_string(FILE *f, const char *value) {
     fputc('"', f);
 }
 
-static void mixpad_read_hostname(char *hostname, size_t size) {
-    FILE *f = fopen(MIXPAD_NETWORK_JSON, "r");
-    if (!f) return;
-    char line[512];
-    while (fgets(line, sizeof(line), f)) {
-        char *key = strstr(line, "\"hostname\"");
-        if (!key) continue;
-        char *p = strchr(key + strlen("\"hostname\""), ':');
-        if (!p) continue;
-        p++;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p != '"') continue;
-        p++;
-        size_t n = 0;
-        while (*p && *p != '"' && n + 1 < size) {
-            if (*p == '\\' && p[1]) p++;
-            hostname[n++] = *p++;
-        }
-        hostname[n] = '\0';
-        break;
-    }
-    fclose(f);
-}
-
 static int mixpad_fallback_network_update(const char *ssid, int is_static,
                                           const char *ip, const char *netmask,
                                           const char *gateway, const char *dns) {
     int lock_fd = mixpad_acquire_file_lock(MIXPAD_NETWORK_JSON);
     if (lock_fd < 0) return -1;
 
-    char hostname[64] = "mixpad-d1";
-    mixpad_read_hostname(hostname, sizeof(hostname));
     const char *tmp_path = MIXPAD_NETWORK_JSON ".tmp";
     FILE *f = fopen(tmp_path, "w");
     int ok = f != NULL;
     if (ok) {
         fprintf(f, "{\n  \"format\": \"org.mixpad.config\",\n  \"schema_version\": 1,\n"
                    "  \"owner\": \"mixpad_configd\",\n  \"namespace\": \"network\",\n  \"data\": {\n"
-                   "    \"hostname\": ");
-        mixpad_write_json_string(f, hostname);
-        fprintf(f, ",\n    \"wifi_ssid\": ");
+                   "    \"wifi_ssid\": ");
         mixpad_write_json_string(f, ssid);
         fprintf(f, ",\n    \"dhcp\": \"%s\",\n    \"ip_address\": ",
                 is_static ? "false" : "true");

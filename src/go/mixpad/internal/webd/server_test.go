@@ -1078,7 +1078,8 @@ func TestInfoCarriesTheDeviceName(t *testing.T) {
 	}
 }
 
-// The header's pills, in order: the SoC temperature and the RAM pills sit side by side, and the Home Assistant pill and
+// The header's pills, in order: the SoC temperature and the RAM pills sit side by side (there is no pill for the last
+// button gesture, nor for the update or the time), and the Home Assistant pill and
 // tab, with its association box and the button that removes the association, are there.
 func TestConsoleHeaderAndHomeAssistantTab(t *testing.T) {
 	s := newTestServer(t, Options{Device: newMockDevice()})
@@ -1087,7 +1088,7 @@ func TestConsoleHeaderAndHomeAssistantTab(t *testing.T) {
 	body := rr.Body.String()
 
 	var order []string
-	for _, id := range []string{"pillSSE", "pillDSP", "pillScreen", "pillWiFi", "pillButton", "pillHA", "pillThermal", "pillMem"} {
+	for _, id := range []string{"pillSSE", "pillDSP", "pillScreen", "pillWiFi", "pillHA", "pillThermal", "pillMem"} {
 		i := strings.Index(body, `id="`+id+`"`)
 		if i < 0 {
 			t.Fatalf("the header has no %s", id)
@@ -1102,8 +1103,11 @@ func TestConsoleHeaderAndHomeAssistantTab(t *testing.T) {
 			t.Fatalf("the Home Assistant tab lacks %s", id)
 		}
 	}
-	// The page reads the button's gesture and press as the device sends them.
+	if strings.Contains(body, `id="pillButton"`) {
+		t.Fatal("the header still has the last-gesture pill")
+	}
+	// The dimmer card's last-gesture tile reads the gesture and press as the device sends them.
 	if !strings.Contains(body, "appState.button.last_gesture") || !strings.Contains(body, "appState.button.pressed") {
-		t.Fatal("the button pill does not read last_gesture and pressed")
+		t.Fatal("the last-gesture tile does not read last_gesture and pressed")
 	}
 }

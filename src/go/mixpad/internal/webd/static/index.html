@@ -1190,7 +1190,6 @@
       <div class="pill live" id="pillDSP"><span class="dot"></span><span id="pillDSPText">PL7211 Ready</span></div>
       <div class="pill live" id="pillScreen" onclick="switchTab('screen')" style="cursor:pointer;" title="Click to view Live LCD Mirror &amp; UI Editor"><span class="dot"></span><span id="pillScreenText">LCD Mirror</span></div>
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
-      <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
       <div class="pill" id="pillHA" onclick="switchTab('homeassistant')" style="cursor:pointer;" title="Not associated with a Home Assistant: click to configure"><span class="dot"></span><span id="pillHAText">Home Assistant</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
@@ -3009,19 +3008,6 @@
     const last = !gesture || gesture === 'none' ? 'idle' : gesture;
     const micMuted = !!(appState.button.mic_hardware_muted !== undefined ? appState.button.mic_hardware_muted : b.mic_hardware_muted);
     document.getElementById('valLastGesture').textContent = pressed ? 'PRESSED' : last;
-    const pill = document.getElementById('pillButton');
-    if (pill) {
-      if (micMuted) {
-        pill.className = 'pill err';
-        document.getElementById('pillButtonText').textContent = 'Mic Muted (Privacy)';
-      } else if (pressed) {
-        pill.className = 'pill warn';
-        document.getElementById('pillButtonText').textContent = 'Button Pressed';
-      } else {
-        pill.className = 'pill';
-        document.getElementById('pillButtonText').textContent = `Last: ${last}`;
-      }
-    }
     const rampEl = document.getElementById('valRampDir');
     if (rampEl) {
       rampEl.textContent = micMuted ? 'Mic: Muted (Hardware)' : 'Mic: Active';

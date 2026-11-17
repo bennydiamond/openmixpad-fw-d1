@@ -177,10 +177,12 @@ async def main(host: str) -> int:
             states["dimmer"]["state"] == ("on" if dimmer["State"] else "off"),
             f"HA {states['dimmer']['state']}, device {dimmer['state']}",
         )
+        # Home Assistant holds back small changes (reporting.py), so it may trail the device by the jitter.
+        ha_v, dev_v = float(states["voltage"]["state"]), float(sensors["power_meter"]["voltage_v"])
         check(
-            "voltage matches",
-            float(states["voltage"]["state"]) == float(sensors["power_meter"]["voltage_v"]),
-            f"HA {states['voltage']['state']} V",
+            "voltage matches (within the reporting deadband)",
+            abs(ha_v - dev_v) <= 1.5,
+            f"HA {ha_v} V, device {dev_v} V",
         )
         check(
             "illuminance is a number",

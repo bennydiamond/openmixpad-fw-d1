@@ -89,6 +89,8 @@ type Server struct {
 	checkedRelease *updatepkg.ReleaseMetadata
 	updateRunning  bool
 
+	ha haTracker // the Home Assistant integration's connections (ha.go)
+
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
 	sseActive atomic.Int64
@@ -225,6 +227,8 @@ func (s *Server) registerRoutes() {
 
 	// Device discovery & unified state/sensor endpoints (Home Assistant ready)
 	s.mux.HandleFunc("/api/info", s.handleInfo)
+	s.mux.HandleFunc("/api/ha", s.handleHA)
+	s.mux.HandleFunc("/api/ha/dissociate", s.handleHADissociate)
 	s.mux.HandleFunc("/api/device", s.handleInfo)
 	s.mux.HandleFunc("/api/state", s.handleState)
 	s.mux.HandleFunc("/api/sensors", s.handleSensors)
@@ -597,6 +601,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sys := s.dev.GetInfo()
+	haID, haName := s.haLink()
 	deviceID, _ := sys["device_id"].(string)
 	if deviceID == "" {
 		h, _ := sys["hostname"].(string)
@@ -606,16 +611,18 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		deviceID = h
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"device_id":    deviceID,
-		"hostname":     sys["hostname"],
-		"device_name":  sys["device_name"],
-		"manufacturer": "Orvibo",
-		"model":        "MixPad D1",
-		"hw_platform":  "Rockchip PX30/RK3326 (aarch64)",
-		"sw_version":   device.SoftwareVersion(s.o.UpdateRoot),
-		"mac_addr":     sys["mac_addr"],
-		"ip_addr":      sys["ip_addr"],
-		"ssid":         sys["ssid"],
+		"device_id":        deviceID,
+		"hostname":         sys["hostname"],
+		"device_name":      sys["device_name"],
+		"ha_instance_id":   haID,
+		"ha_instance_name": haName,
+		"manufacturer":     "Orvibo",
+		"model":            "MixPad D1",
+		"hw_platform":      "Rockchip PX30/RK3326 (aarch64)",
+		"sw_version":       device.SoftwareVersion(s.o.UpdateRoot),
+		"mac_addr":         sys["mac_addr"],
+		"ip_addr":          sys["ip_addr"],
+		"ssid":             sys["ssid"],
 		"capabilities": []string{
 			"dimmer",
 			"power_meter",
@@ -650,7 +657,11 @@ func (s *Server) collectState() map[string]any {
 	if s.dev == nil {
 		return map[string]any{}
 	}
-	return s.dev.GetState()
+	st := s.dev.GetState()
+	if st != nil {
+		st["ha"] = s.haStatus()
+	}
+	return st
 }
 
 func (s *Server) collectSensors() map[string]any {

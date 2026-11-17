@@ -9,8 +9,9 @@ type mockDevice struct {
 	mu           sync.Mutex
 	subscribers  map[chan device.Event]struct{}
 	rebootCalled bool
-	lastDimmer   device.DimmerControl // what SetDimmer last received
-	lastWS       device.WSCommand     // what ExecuteWSCommand last received
+	cfg          map[string]map[string]string // settings written through SetConfigNamespace
+	lastDimmer   device.DimmerControl         // what SetDimmer last received
+	lastWS       device.WSCommand             // what ExecuteWSCommand last received
 }
 
 func newMockDevice() *mockDevice {
@@ -140,6 +141,16 @@ func (m *mockDevice) GetConfig() map[string]map[string]string {
 }
 
 func (m *mockDevice) GetConfigNamespace(ns string) (map[string]string, bool) {
+	m.mu.Lock()
+	if written, ok := m.cfg[ns]; ok {
+		out := make(map[string]string, len(written))
+		for k, v := range written {
+			out[k] = v
+		}
+		m.mu.Unlock()
+		return out, true
+	}
+	m.mu.Unlock()
 	cfgs := m.GetConfig()
 	val, ok := cfgs[ns]
 	return val, ok
@@ -165,6 +176,17 @@ func (m *mockDevice) SetConfigKey(namespace, key, value string) error {
 }
 
 func (m *mockDevice) SetConfigNamespace(namespace string, settings map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cfg == nil {
+		m.cfg = make(map[string]map[string]string)
+	}
+	if m.cfg[namespace] == nil {
+		m.cfg[namespace] = make(map[string]string)
+	}
+	for k, v := range settings {
+		m.cfg[namespace][k] = v
+	}
 	return nil
 }
 

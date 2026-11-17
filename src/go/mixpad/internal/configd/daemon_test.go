@@ -572,3 +572,60 @@ func TestAnOldNetworkFileWithAHostnameStillLoads(t *testing.T) {
 		}
 	}
 }
+
+// Which Home Assistant instance the device is associated with: empty (none) or an id, with a name.
+func TestHALinkSetting(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
+	link, err := d.GetNamespace("ha_link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link["instance_id"] != "" || link["instance_name"] != "" || len(link) != 2 {
+		t.Fatalf("a new device is not associated: %v", link)
+	}
+
+	if err := d.Set("ha_link", map[string]string{"instance_id": "0123456789abcdef0123456789ABCDEF", "instance_name": "Maison ✓"}); err != nil {
+		t.Fatalf("a real instance id and a name with an accent were refused: %v", err)
+	}
+	if err := d.Set("ha_link", map[string]string{"instance_id": "", "instance_name": ""}); err != nil {
+		t.Fatalf("clearing the association was refused: %v", err)
+	}
+	for name, bad := range map[string]map[string]string{
+		"a space in the id":       {"instance_id": "has space", "instance_name": "x"},
+		"a slash in the id":       {"instance_id": "a/b", "instance_name": "x"},
+		"an id that is too long":  {"instance_id": strings.Repeat("a", 65), "instance_name": "x"},
+		"a name that is too long": {"instance_id": "abc", "instance_name": strings.Repeat("n", 65)},
+		"a control character":     {"instance_id": "abc", "instance_name": "a\nb"},
+		"a name without an id":    {"instance_id": "", "instance_name": "Maison"},
+	} {
+		if err := d.Set("ha_link", bad); err == nil {
+			t.Errorf("%s: %v was accepted", name, bad)
+		}
+	}
+	link, _ = d.GetNamespace("ha_link")
+	if link["instance_id"] != "" {
+		t.Fatalf("a refused change altered the link: %v", link)
+	}
+}
+
+// Resetting the Home Assistant update settings must not drop the association: they are different namespaces.
+func TestResettingTheIntervalsKeepsTheAssociation(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
+	if err := d.Set("ha_link", map[string]string{"instance_id": "abc123", "instance_name": "Maison"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Set("homeassistant", map[string]string{"power_min_sec": "20", "power_max_sec": "40"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ResetNamespace("homeassistant"); err != nil {
+		t.Fatal(err)
+	}
+	link, _ := d.GetNamespace("ha_link")
+	if link["instance_id"] != "abc123" || link["instance_name"] != "Maison" {
+		t.Fatalf("the association was lost: %v", link)
+	}
+	ha, _ := d.GetNamespace("homeassistant")
+	if ha["power_min_sec"] != "10" {
+		t.Fatalf("the intervals were not reset: %v", ha)
+	}
+}

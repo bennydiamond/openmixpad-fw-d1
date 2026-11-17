@@ -499,8 +499,14 @@ func TestGzipAndETagAndDiskWebRoot(t *testing.T) {
 	if !strings.Contains(string(body), "MixPad D1") {
 		t.Fatalf("unexpected index body")
 	}
-	if !strings.Contains(string(body), `id="tab-update"`) || !strings.Contains(string(body), `id="pillUpdate"`) {
-		t.Fatal("software update page or header pill is missing")
+	if !strings.Contains(string(body), `id="tab-update"`) || !strings.Contains(string(body), `onclick="switchTab('update')">Software Update</button>`) {
+		t.Fatal("software update page or its tab button is missing")
+	}
+	// The header no longer has a pill for it, nor one for the time (both have their own tab).
+	for _, gone := range []string{`id="pillUpdate"`, `id="pillTime"`} {
+		if strings.Contains(string(body), gone) {
+			t.Fatalf("the header still has %s", gone)
+		}
 	}
 
 	// 2. Conditional 304 Not Modified via ETag
@@ -862,8 +868,8 @@ func TestSystemRebootEndpoint(t *testing.T) {
 	if rrUI.Code != http.StatusOK || !strings.Contains(body, "rebootDevice()") {
 		t.Fatalf("expected index.html to contain rebootDevice() control")
 	}
-	if !strings.Contains(body, `id="pillTime"`) || !strings.Contains(body, `id="tab-system"`) {
-		t.Fatalf("expected index.html to contain pillTime and tab-system")
+	if !strings.Contains(body, `id="tab-system"`) || !strings.Contains(body, `onclick="switchTab('system')">System &amp; Time</button>`) {
+		t.Fatalf("expected index.html to contain the System & Time tab and its button")
 	}
 	for _, id := range []string{
 		`id="cfg_disp_night_brightness"`,
@@ -1069,5 +1075,35 @@ func TestInfoCarriesTheDeviceName(t *testing.T) {
 	}
 	if info["device_name"] != "OpenMixPad-123456" {
 		t.Fatalf("device_name = %v", info["device_name"])
+	}
+}
+
+// The header's pills, in order: the SoC temperature and the RAM pills sit side by side, and the Home Assistant pill and
+// tab, with its association box and the button that removes the association, are there.
+func TestConsoleHeaderAndHomeAssistantTab(t *testing.T) {
+	s := newTestServer(t, Options{Device: newMockDevice()})
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := rr.Body.String()
+
+	var order []string
+	for _, id := range []string{"pillSSE", "pillDSP", "pillScreen", "pillWiFi", "pillButton", "pillHA", "pillThermal", "pillMem"} {
+		i := strings.Index(body, `id="`+id+`"`)
+		if i < 0 {
+			t.Fatalf("the header has no %s", id)
+		}
+		order = append(order, id)
+		if len(order) > 1 && i < strings.Index(body, `id="`+order[len(order)-2]+`"`) {
+			t.Fatalf("%s comes before %s", id, order[len(order)-2])
+		}
+	}
+	for _, id := range []string{`id="tab-homeassistant"`, `id="haLinkState"`, `id="btnHaDissociate"`, `onclick="switchTab('homeassistant')">Home Assistant</button>`} {
+		if !strings.Contains(body, id) {
+			t.Fatalf("the Home Assistant tab lacks %s", id)
+		}
+	}
+	// The page reads the button's gesture and press as the device sends them.
+	if !strings.Contains(body, "appState.button.last_gesture") || !strings.Contains(body, "appState.button.pressed") {
+		t.Fatal("the button pill does not read last_gesture and pressed")
 	}
 }

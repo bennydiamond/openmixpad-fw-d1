@@ -145,6 +145,17 @@ var namespaces = map[string]NamespaceSpec{
 		Defaults: haDefaults,
 		Validate: validateHomeAssistant,
 	},
+	// Which Home Assistant instance this device is associated with. It is written by the integration when it enrols
+	// the device (and cleared when the device is removed from Home Assistant or the user removes the association in the
+	// web console), and kept apart from the update intervals above so that resetting those never drops the link.
+	"ha_link": {
+		File: "ha_link.json",
+		Keys: []string{"instance_id", "instance_name"},
+		Defaults: func() map[string]string {
+			return map[string]string{"instance_id": "", "instance_name": ""}
+		},
+		Validate: validateHALink,
+	},
 	"mqtt": {
 		File: "mqtt.json",
 		Keys: []string{"enabled", "broker", "username", "topic_prefix"},
@@ -176,7 +187,7 @@ var namespaces = map[string]NamespaceSpec{
 }
 
 // NamespaceOrder returns the ordered list of supported namespaces.
-var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "mqtt", "syslog"}
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "mqtt", "syslog"}
 
 func validateDimmer(m map[string]string) error {
 	if v, ok := m["name"]; ok && v != "" {
@@ -383,6 +394,36 @@ func validateHomeAssistant(m map[string]string) error {
 		if err := checkDecimal(m[sn.name+"_delta"], 100000, "homeassistant."+sn.name+"_delta"); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateHALink: the instance id is empty (not associated) or 1..64 letters, digits, dots, hyphens and underscores
+// (Home Assistant's installation id is a 32 digit hex string), and the instance name is at most 64 printable characters.
+func validateHALink(m map[string]string) error {
+	id := m["instance_id"]
+	if id != "" {
+		if len(id) > 64 {
+			return invalid("ha_link.instance_id must be at most 64 characters")
+		}
+		for _, r := range id {
+			ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.'
+			if !ok {
+				return invalid("ha_link.instance_id %q may only contain letters, digits, dots, hyphens and underscores", id)
+			}
+		}
+	}
+	name := m["instance_name"]
+	if utf8.RuneCountInString(name) > 64 {
+		return invalid("ha_link.instance_name must be at most 64 characters")
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return invalid("ha_link.instance_name must not contain control characters")
+		}
+	}
+	if id == "" && name != "" {
+		return invalid("ha_link.instance_name needs an instance_id")
 	}
 	return nil
 }

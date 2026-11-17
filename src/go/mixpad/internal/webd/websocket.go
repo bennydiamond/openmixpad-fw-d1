@@ -38,7 +38,14 @@ type wsConn struct {
 	conn net.Conn
 	rw   *bufio.ReadWriter
 	wmu  sync.Mutex
+
+	// readTimeout is how long a read waits for the peer; zero means wsDefaultReadTimeout. A Home Assistant
+	// connection gets a shorter one (haReadTimeout) once it has said hello.
+	readTimeout time.Duration
 }
+
+// wsDefaultReadTimeout is how long a connection may be silent before the device drops it (the web console reconnects).
+const wsDefaultReadTimeout = 90 * time.Second
 
 func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	if !headerContainsToken(r.Header, "Connection", "upgrade") ||
@@ -143,7 +150,11 @@ func (c *wsConn) readMessage() (byte, []byte, error) {
 	var msgOp byte
 
 	for {
-		_ = c.conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+		timeout := c.readTimeout
+		if timeout == 0 {
+			timeout = wsDefaultReadTimeout
+		}
+		_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
 		var b2 [2]byte
 		if _, err := io.ReadFull(c.rw, b2[:]); err != nil {
 			return 0, nil, err
@@ -236,6 +247,8 @@ type wsCommand struct {
 	Command          string            `json:"command,omitempty"` // Screen orchestrator command
 	AutoBrightness   *bool             `json:"auto_brightness,omitempty"`
 	NightModeEnabled *bool             `json:"night_mode_enabled,omitempty"`
+	InstanceID       string            `json:"instance_id,omitempty"`   // ha.hello, ha.associate: the Home Assistant instance
+	InstanceName     string            `json:"instance_name,omitempty"` // ha.associate
 }
 
 // handleWebSocket upgrades GET /api/ws to a full-duplex WebSocket connection.
@@ -261,6 +274,11 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.Close()
+	defer func() {
+		if s.ha.drop(ws) {
+			s.broadcastHA() // the integration is gone: the console's pill turns red
+		}
+	}()
 
 	ch := make(chan sseEvent, 32)
 	s.mu.Lock()
@@ -327,6 +345,11 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Reader loop: processes incoming RPC commands from Home Assistant or Web UI
 	for {
+		// A Home Assistant connection must keep talking (the integration pings every 5 s); silence means its host
+		// went away without closing the connection. A browser's connection keeps the longer default.
+		if s.ha.isHA(ws) {
+			ws.readTimeout = haReadTimeout
+		}
 		_, payload, err := ws.readMessage()
 		if err != nil {
 			close(done)
@@ -341,7 +364,15 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			})
 			continue
 		}
-		res, cmdErr := s.executeWSCommand(cmd)
+		var (
+			res    any
+			cmdErr error
+		)
+		if strings.HasPrefix(cmd.Cmd, "ha.") {
+			res, cmdErr = s.handleHACommand(ws, cmd)
+		} else {
+			res, cmdErr = s.executeWSCommand(cmd)
+		}
 		reply := map[string]any{
 			"type": "result",
 			"ok":   cmdErr == nil,

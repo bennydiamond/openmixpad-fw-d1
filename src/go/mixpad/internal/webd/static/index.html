@@ -1191,10 +1191,8 @@
       <div class="pill live" id="pillScreen" onclick="switchTab('screen')" style="cursor:pointer;" title="Click to view Live LCD Mirror &amp; UI Editor"><span class="dot"></span><span id="pillScreenText">LCD Mirror</span></div>
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillButton"><span class="dot"></span><span id="pillButtonText">Button Idle</span></div>
+      <div class="pill" id="pillHA" onclick="switchTab('homeassistant')" style="cursor:pointer;" title="Not associated with a Home Assistant: click to configure"><span class="dot"></span><span id="pillHAText">Home Assistant</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
-      <div class="pill" id="pillUpdate" onclick="switchTab('update')" style="cursor:pointer;" title="Click to check for software updates"><span class="dot"></span><span id="pillUpdateText">Software Update</span></div>
-      <div class="pill" id="pillHA" onclick="switchTab('homeassistant')" style="cursor:pointer;" title="Click to configure what is sent to Home Assistant"><span class="dot"></span><span id="pillHAText">Home Assistant</span></div>
-      <div class="pill" id="pillTime" onclick="switchTab('system')" style="cursor:pointer;" title="Click to configure Date, Time, Timezone &amp; System Reboot"><span class="dot"></span><span id="pillTimeText">--:--</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
     </div>
   </div>
@@ -2125,6 +2123,20 @@
         </div>
       </div>
 
+      <div class="metric-box" style="margin-bottom:16px;">
+        <div class="metric-label">Association</div>
+        <div class="metric-value" id="haLinkState" style="font-size:18px;">Not associated</div>
+        <div class="metric-sub" id="haLinkDetail">No Home Assistant has enrolled this device.</div>
+        <div class="card-subtitle" style="margin-top:8px;">
+          A device is associated with one Home Assistant: the one whose OpenMixPad integration enrolled it. The pill in the header is
+          grey when there is none, green while that Home Assistant is connected and red when it is associated but not connected.
+          Removing the association here removes the device from Home Assistant too, when it is connected; deleting the device in Home Assistant removes it here.
+        </div>
+        <div class="actions-bar" style="margin-top:10px;">
+          <button class="btn btn-secondary" id="btnHaDissociate" onclick="removeHAAssociation()" disabled>Remove association</button>
+        </div>
+      </div>
+
       <div class="card-subtitle" style="margin-bottom:10px;">
         <b>How often each sensor is sent to Home Assistant.</b>
         A sensor is never sent more often than its <b>minimum interval</b> and, once its value has changed, at least once per <b>maximum interval</b>.
@@ -2393,6 +2405,7 @@
     if (name === 'screen') { startScreenPolling(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
     if (name === 'system') loadSystemTime();
+    if (name === 'homeassistant') loadHAStatus();
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
 
@@ -2990,8 +3003,10 @@
   function updateButtonUI(b) {
     if (!b) return;
     appState.button = Object.assign(appState.button, b);
-    const pressed = !!appState.button.Pressed;
-    const last = appState.button.LastGesture || 'idle';
+    // The device sends last_gesture and pressed; LastGesture and Pressed are the older spelling.
+    const pressed = !!(appState.button.pressed ?? appState.button.Pressed);
+    const gesture = appState.button.last_gesture || appState.button.LastGesture;
+    const last = !gesture || gesture === 'none' ? 'idle' : gesture;
     const micMuted = !!(appState.button.mic_hardware_muted !== undefined ? appState.button.mic_hardware_muted : b.mic_hardware_muted);
     document.getElementById('valLastGesture').textContent = pressed ? 'PRESSED' : last;
     const pill = document.getElementById('pillButton');
@@ -3122,9 +3137,6 @@
       document.getElementById('pillMem').textContent = `RAM ${sys.mem_avail_mb}/${sys.mem_total_mb} MB free`;
     }
     if (sys.time_hhmm) {
-      const tzShort = sys.timezone ? ` (${sys.timezone})` : '';
-      const pillEl = document.getElementById('pillTimeText');
-      if (pillEl) pillEl.textContent = `${sys.time_hhmm}${tzShort}`;
       const clkEl = document.getElementById('sysClockDisplay');
       if (clkEl && sys.date && sys.time) clkEl.textContent = `${sys.date} ${sys.time}`;
       const metaEl = document.getElementById('sysClockMeta');
@@ -3244,11 +3256,6 @@
     document.getElementById('btnCancelCheck').disabled = !available;
   }
 
-  function setUpdatePill(label, state = '') {
-    const pill = document.getElementById('pillUpdate');
-    pill.className = state ? `pill ${state}` : 'pill';
-    document.getElementById('pillUpdateText').textContent = label;
-  }
 
   async function loadUpdateStatus() {
     try {
@@ -3266,13 +3273,11 @@
       if (checked) {
         document.getElementById('updateCheckResult').textContent =
           `Update ${data.pending_check_version} is available (installed: ${data.current_version || 'unknown'}).`;
-        setUpdatePill('Update Available', 'warn');
       }
       if (data.pending_upload_version) {
         document.getElementById('updateUploadResult').textContent = data.pending_upload_available
           ? `Uploaded package ${data.pending_upload_version} is staged for review.`
           : `Uploaded package ${data.pending_upload_version} is already installed.`;
-        if (data.pending_upload_available) setUpdatePill('Update Ready', 'warn');
       }
     } catch (e) {
       document.getElementById('updateCurrentVersion').textContent = 'Unavailable';
@@ -3348,17 +3353,14 @@
       const data = await apiPost('/api/update/check', { url });
       if (!data.available) {
         result.textContent = `Version ${data.version} is already installed.`;
-        setUpdatePill('Software Up to Date', 'live');
         return;
       }
       setCheckAvailable(true);
       result.textContent = data.current_known
         ? `Update ${data.version} is available (installed: ${data.current_version}).`
         : `Release ${data.version} is available. Current version is not tracked yet; installing will establish the baseline.`;
-      setUpdatePill('Update Available', 'warn');
     } catch (e) {
       result.textContent = e.message || 'Update check failed.';
-      setUpdatePill('Update Check Failed', 'err');
     } finally {
       document.getElementById('btnCheckUpdate').disabled = false;
     }
@@ -3384,17 +3386,14 @@
       if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
       if (!data.available) {
         result.textContent = `Package ${data.version} is already installed.`;
-        setUpdatePill('Software Up to Date', 'live');
         return;
       }
       setUploadStaged(true);
       result.textContent = data.current_known
         ? `Package ${data.version} is verified and staged (installed: ${data.current_version}).`
         : `Package ${data.version} is verified and staged. Current version is not tracked yet.`;
-      setUpdatePill('Update Ready', 'warn');
     } catch (e) {
       result.textContent = e.message || 'Package upload failed.';
-      setUpdatePill('Update Upload Failed', 'err');
     } finally {
       button.disabled = false;
       loadUpdateStatus();
@@ -3448,7 +3447,6 @@
           updatePollTimer = null;
           const msg = st.error || st.last_error_log || 'Update failed; device is in Recovery Mode.';
           renderUpdateProgress(phase, st.progress || 0, st.step || 'Recovery Mode active', msg);
-          setUpdatePill('Recovery Mode', 'err');
           if (resultEl) resultEl.textContent = msg;
           return;
         }
@@ -3461,7 +3459,6 @@
               updatePollTimer = null;
               renderUpdateProgress('complete', 100, `Update ${targetVersion || ''} complete.`, '');
               if (resultEl) resultEl.textContent = `Update ${targetVersion || st.version || ''} installed.`;
-              setUpdatePill('Update Installed', 'live');
               setTimeout(() => location.reload(), 1200);
               return;
             }
@@ -3474,12 +3471,10 @@
 
         if (phase !== 'idle') {
           renderUpdateProgress(phase, st.progress || 10, st.step || 'Updating...', '');
-          setUpdatePill('Updating...', 'warn');
         } else if (sawRestarting) {
           clearInterval(updatePollTimer);
           updatePollTimer = null;
           renderUpdateProgress('complete', 100, 'Services restarted.', '');
-          setUpdatePill('Update Installed', 'live');
           setTimeout(() => location.reload(), 1000);
         }
       } catch (_) {
@@ -3501,7 +3496,6 @@
       if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
       setCheckAvailable(false);
       result.textContent = 'Update cancelled.';
-      setUpdatePill('Software Update');
     } catch (e) {
       result.textContent = e.message || 'Could not cancel the update.';
       loadUpdateStatus();
@@ -3520,7 +3514,6 @@
       setUploadStaged(false);
       document.getElementById('updatePackageFile').value = '';
       result.textContent = 'Uploaded package deleted. Update cancelled.';
-      setUpdatePill('Software Update');
     } catch (e) {
       result.textContent = e.message || 'Could not delete the uploaded package.';
       loadUpdateStatus();
@@ -3537,14 +3530,12 @@
     document.getElementById('btnCancelCheck').disabled = true;
     const result = document.getElementById(source === 'upload' ? 'updateUploadResult' : 'updateCheckResult');
     result.textContent = 'Starting recovery updater...';
-    setUpdatePill('Updating...', 'warn');
     try {
       const data = await apiPost('/api/update/install', { source });
       result.textContent = `Installing update ${data.version || ''}...`;
       startUpdateProgressMonitor(result, data.version || '');
     } catch (e) {
       result.textContent = e.message || 'Update request failed.';
-      setUpdatePill('Update Failed', 'err');
       loadUpdateStatus();
     }
   }
@@ -3672,10 +3663,6 @@
       const rtcLabel = st.rtc_available ? ' • RTC ready' : '';
       metaEl.textContent = `Timezone: ${st.timezone || '--'} (${st.zone_abbr || ''} ${st.offset || ''}) • NTP: ${ntpLabel}${rtcLabel}`;
     }
-    const pillEl = document.getElementById('pillTimeText');
-    if (pillEl && st.time_hhmm) {
-      pillEl.textContent = `${st.time_hhmm} (${st.timezone || ''})`;
-    }
     const dEl = document.getElementById('sys_manual_date');
     const tEl = document.getElementById('sys_manual_time');
     if (dEl && st.date && !dEl.value) dEl.value = st.date;
@@ -3761,6 +3748,82 @@
       showToast(`${label || ns} saved to /userdata/cfg/${ns === 'coordinator' ? 'dimmer_coordinator' : ns}.json`);
     } catch (e) {
       showToast(e.message, true);
+    }
+  }
+
+  // -- Home Assistant association ------------------------------------------------------------------------------
+  let haStatus = { associated: false, connected: false, instance_id: '', instance_name: '' };
+
+  // The pill: grey when the device is not associated, green when it is and that Home Assistant is connected, red when
+  // it is associated but not connected. The tab says the same in words.
+  function updateHAUI(st) {
+    if (!st) return;
+    haStatus = Object.assign(haStatus, st);
+    const who = haStatus.instance_name || haStatus.instance_id;
+    let title, state, detail;
+    if (!haStatus.associated) {
+      title = 'Not associated with a Home Assistant: click to configure';
+      state = 'Not associated';
+      detail = 'No Home Assistant has enrolled this device.';
+    } else if (haStatus.connected) {
+      title = `Associated with Home Assistant \u201c${who}\u201d and connected`;
+      state = `Associated with \u201c${who}\u201d: connected`;
+      detail = 'Home Assistant is connected now.';
+    } else {
+      title = `Associated with Home Assistant \u201c${who}\u201d but not connected`;
+      state = `Associated with \u201c${who}\u201d: not connected`;
+      detail = 'Home Assistant is not connected right now (switched off, or it cannot reach the device).';
+    }
+    const pill = document.getElementById('pillHA');
+    if (pill) {
+      pill.className = haStatus.associated ? (haStatus.connected ? 'pill live' : 'pill err') : 'pill';
+      pill.title = title;
+    }
+    const stateEl = document.getElementById('haLinkState');
+    if (stateEl) stateEl.textContent = state;
+    const detailEl = document.getElementById('haLinkDetail');
+    if (detailEl) detailEl.textContent = haStatus.associated && haStatus.instance_id ? `${detail} Instance id: ${haStatus.instance_id}` : detail;
+    const btn = document.getElementById('btnHaDissociate');
+    if (btn) btn.disabled = !haStatus.associated;
+  }
+
+  async function loadHAStatus() {
+    try {
+      const res = await fetch('/api/ha', { cache: 'no-store' });
+      updateHAUI(await res.json());
+    } catch (e) {
+      console.error('Home Assistant status failed:', e);
+    }
+  }
+
+  // Remove the association. With Home Assistant connected it is asked to delete the device, which ends the association on
+  // both sides. Without it, it cannot be told: the user is warned, and if they insist the association is removed here (and
+  // Home Assistant, if it still has the device, associates it again when it reconnects).
+  async function removeHAAssociation() {
+    if (!haStatus.associated) return;
+    const who = haStatus.instance_name || haStatus.instance_id;
+    const connected = haStatus.connected;
+    const question = connected
+      ? `Remove the association with Home Assistant \u201c${who}\u201d?\n\nThe device is also removed from Home Assistant.`
+      : `Home Assistant \u201c${who}\u201d is not connected, so it cannot be told to remove this device.\n\n` +
+        'If you remove the association here anyway and Home Assistant still has this device, it will associate it again when it reconnects.\n\n' +
+        'Remove the association anyway?';
+    if (!window.confirm(question)) return;
+    const btn = document.getElementById('btnHaDissociate');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch('/api/ha/dissociate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(connected ? {} : { force: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      showToast(data.via === 'home_assistant' ? 'Association removed, and the device removed from Home Assistant' : 'Association removed');
+    } catch (e) {
+      showToast(e.message, true);
+    } finally {
+      await loadHAStatus();
     }
   }
 
@@ -3992,6 +4055,7 @@
       if (data.system) updateSystemUI(data.system);
       if (data.sensors) updateSensorsUI(data.sensors);
       if (data.thermal) updateThermalUI(data.thermal);
+      if (data.ha) updateHAUI(data.ha);
     } catch (e) {
       console.error('Initial state fetch failed:', e);
     }
@@ -4045,6 +4109,10 @@
           if (data.system) updateSystemUI(data.system);
           if (data.sensors) updateSensorsUI(data.sensors);
           if (data.thermal) updateThermalUI(data.thermal);
+          if (data.ha) updateHAUI(data.ha);
+          break;
+        case 'ha':
+          updateHAUI(data);
           break;
         case 'sensors':
           updateSensorsUI(data);

@@ -1,0 +1,22 @@
+Required Notice: Copyright (C) 2026 bennydiamond (https://github.com/bennydiamond)
+
+Unless a file or directory says otherwise, this repository is licensed under the PolyForm Noncommercial
+License 1.0.0 (LICENSE.md, https://polyformproject.org/licenses/noncommercial/1.0.0). That covers the
+source code, scripts, documentation and assets written for this project, and the binaries built from them
+(build/arm64/, src/daemons/mixpad_portal/mixpad_portal). Commercial use needs a separate license from the
+copyright holder.
+
+The following are NOT covered by that license. They are not the licensor's work, and no rights in them are
+granted here:
+
+- sysroot/: third-party libraries, each under its own license, listed in sysroot/README.md.
+- integrations/home_assistant/: the Home Assistant integration, a separate repository
+  (https://github.com/bennydiamond/openmixpad-ha) licensed under GPL-3.0-or-later.
+- docs/reverse_engineering/pl7211_dsp_firmware.bin: firmware of the power-metering chip, the property of
+  its vendor, kept for interoperability research.
+- ota_analysis/app_oem_update.bin and ota_analysis/docker/app_oem_update.bin: Orvibo's stock update
+  package, the property of Orvibo, kept for interoperability research.
+- Anything else extracted from the stock firmware for interoperability research (for example the symbol and
+  string dumps under ember_host_8088_analysis/, device trees, and excerpts quoted in the reverse-engineering
+  notes) stays the property of its owners and under their terms. The analysis and notes written about
+  that material are covered by the license above.

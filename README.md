@@ -298,6 +298,11 @@ Detail lives in [`docs/`](docs/), not here.
 
 ## License
 
-No license has been chosen for this repository yet. Until one is added, the usual default applies: all
-rights reserved. `sysroot/` contains third-party libraries under their own licenses, listed in
-[`sysroot/README.md`](sysroot/README.md).
+Free for noncommercial use: personal, hobby, research and noncommercial organizations. The project's own
+work is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md); commercial use needs a
+separate license from the copyright holder. This is not an open-source license.
+
+[`NOTICE`](NOTICE) lists what that license does **not** cover: the third-party libraries in `sysroot/`
+(their licenses are in [`sysroot/README.md`](sysroot/README.md)), the vendor firmware kept for
+interoperability research, and the Home Assistant integration in `integrations/home_assistant`, which is its
+own repository under GPL-3.0-or-later.

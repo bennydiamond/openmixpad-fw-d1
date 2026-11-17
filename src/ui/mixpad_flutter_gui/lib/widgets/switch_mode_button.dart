@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'svg_icon.dart';
 
 /// The single big on/off button that replaces the power button + slider when the device is in
 /// switch mode.
@@ -15,12 +16,14 @@ class SwitchModeButton extends StatelessWidget {
   final bool isPowered;
   final VoidCallback onToggle;
   final String label;
+  final String iconSvgPath;
 
   const SwitchModeButton({
     Key? key,
     required this.isPowered,
     required this.onToggle,
     this.label = '',
+    this.iconSvgPath = '',
   }) : super(key: key);
 
   @override
@@ -50,8 +53,8 @@ class SwitchModeButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.power_settings_new,
+                  LightIcon(
+                    iconSvgPath: iconSvgPath,
                     color: isPowered ? Colors.black : Colors.white,
                     size: label.isEmpty ? height * 0.5 : height * 0.36,
                   ),

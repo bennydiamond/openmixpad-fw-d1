@@ -47,7 +47,7 @@ type NamespaceSpec struct {
 var namespaces = map[string]NamespaceSpec{
 	"dimmer": {
 		File:        "dimmer.json",
-		Keys:        []string{"name", "mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness"},
+		Keys:        []string{"name", "mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness", "icon", "icon_svg"},
 		RuntimeKeys: map[string]bool{"state": true, "brightness": true},
 		Defaults: func() map[string]string {
 			return map[string]string{
@@ -65,6 +65,8 @@ var namespaces = map[string]NamespaceSpec{
 				"min_on":             "10",
 				"state":              "off",
 				"brightness":         "100",
+				"icon":               "",
+				"icon_svg":           "",
 			}
 		},
 		Validate: validateDimmer,
@@ -247,6 +249,24 @@ func validateDimmer(m map[string]string) error {
 	}
 	if _, err := checkRange(m["brightness"], 1, 100, "dimmer.brightness"); err != nil {
 		return err
+	}
+	if err := checkPrintableMaxLen(m["icon"], 128, "dimmer.icon"); err != nil {
+		return err
+	}
+	if err := checkPrintableMaxLen(m["icon_svg"], 8192, "dimmer.icon_svg"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func checkPrintableMaxLen(v string, maxBytes int, key string) error {
+	if len(v) > maxBytes {
+		return invalid("%s must be at most %d characters", key, maxBytes)
+	}
+	for _, r := range v {
+		if unicode.IsControl(r) {
+			return invalid("%s must not contain control characters", key)
+		}
 	}
 	return nil
 }

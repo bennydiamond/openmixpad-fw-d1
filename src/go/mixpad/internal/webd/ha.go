@@ -230,6 +230,33 @@ func (s *Server) handleHADissociate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "via": "local"})
 }
 
+// POST /api/ha/request_icon asks the connected Home Assistant instance to re-push the light's icon.
+func (s *Server) handleHARequestIcon(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.dev == nil {
+		writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+		return
+	}
+	id, _ := s.haLink()
+	if id == "" {
+		writeError(w, http.StatusConflict, "device is not associated with Home Assistant")
+		return
+	}
+	conns := s.ha.connectionsOf(id)
+	if len(conns) == 0 {
+		writeError(w, http.StatusConflict, "Home Assistant is not connected")
+		return
+	}
+	for _, c := range conns {
+		_ = c.writeJSON(map[string]any{"type": "ha_request_icon", "data": map[string]any{}})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func orID(name, id string) string {
 	if name != "" {
 		return name

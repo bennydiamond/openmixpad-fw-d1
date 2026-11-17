@@ -114,6 +114,9 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 					if m, ok := values["mode"]; ok {
 						d.SetMode(m)
 					}
+					if svg, ok := values["icon_svg"]; ok {
+						d.SetIconSVG(svg)
+					}
 				})
 			}()
 

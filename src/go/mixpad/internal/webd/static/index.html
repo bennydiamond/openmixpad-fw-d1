@@ -2136,6 +2136,22 @@
         </div>
       </div>
 
+      <div class="metric-box" style="margin-bottom:16px;">
+        <div class="metric-label">Light Icon</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:4px;">
+          <svg id="haIconPreview" viewBox="0 0 24 24" width="24" height="24" style="display:none;fill:currentColor;flex-shrink:0;"></svg>
+          <div class="metric-value" id="haIconState" style="font-size:18px;">Default (power icon)</div>
+        </div>
+        <div class="card-subtitle" id="haIconDetail" style="margin-top:6px;">
+          When Home Assistant pushes a custom icon for this light (such as <code>mdi:sail-boat</code>), the touch screen shows it instead of the default power icon.
+          Deleting it here reverts the screen to the power icon until Home Assistant pushes a new one.
+        </div>
+        <div class="actions-bar" style="margin-top:10px;">
+          <button class="btn btn-secondary" id="btnHaRequestIcon" onclick="requestHAIcon()" disabled>Request icon</button>
+          <button class="btn btn-secondary" id="btnHaDeleteIcon" onclick="deleteHAIcon()" style="display:none;">Delete icon</button>
+        </div>
+      </div>
+
       <div class="card-subtitle" style="margin-bottom:10px;">
         <b>How often each sensor is sent to Home Assistant.</b>
         A sensor is never sent more often than its <b>minimum interval</b> and, once its value has changed, at least once per <b>maximum interval</b>.
@@ -3045,6 +3061,7 @@
       const mode = dm.mode || appState.dimmer?.Mode || appState.dimmer?.mode || 'dimmer';
       applyDimmerModeUI(mode);
       updateOperatingModeDisplay(mode);
+      updateHAIconUI(dm.icon || '', dm.icon_svg || '');
     }
     if (cfg.coordinator) {
       const listenVal = cfg.coordinator.listen_button !== 'false';
@@ -3771,6 +3788,72 @@
     if (detailEl) detailEl.textContent = haStatus.associated && haStatus.instance_id ? `${detail} Instance id: ${haStatus.instance_id}` : detail;
     const btn = document.getElementById('btnHaDissociate');
     if (btn) btn.disabled = !haStatus.associated;
+    const reqIconBtn = document.getElementById('btnHaRequestIcon');
+    if (reqIconBtn) reqIconBtn.disabled = !(haStatus.associated && haStatus.connected);
+  }
+
+  function updateHAIconUI(icon, iconSvg) {
+    const stateEl = document.getElementById('haIconState');
+    const previewEl = document.getElementById('haIconPreview');
+    const btn = document.getElementById('btnHaDeleteIcon');
+    const hasIcon = !!(iconSvg && iconSvg.trim());
+    if (stateEl) {
+      stateEl.textContent = hasIcon ? (icon || 'Custom SVG icon') : 'Default (power icon)';
+    }
+    if (previewEl) {
+      if (hasIcon) {
+        previewEl.innerHTML = '';
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', iconSvg.trim());
+        previewEl.appendChild(path);
+        previewEl.style.display = 'block';
+      } else {
+        previewEl.innerHTML = '';
+        previewEl.style.display = 'none';
+      }
+    }
+    if (btn) {
+      btn.style.display = hasIcon ? '' : 'none';
+      btn.disabled = !hasIcon;
+    }
+  }
+
+  async function requestHAIcon() {
+    const btn = document.getElementById('btnHaRequestIcon');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch('/api/ha/request_icon', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      showToast('Requested icon from Home Assistant');
+      setTimeout(async () => {
+        try {
+          const cfg = await fetch('/api/config', { cache: 'no-store' }).then(r => r.json());
+          populateConfigForms(cfg);
+        } catch (_) {}
+      }, 400);
+    } catch (e) {
+      showToast(e.message, true);
+    } finally {
+      if (btn) btn.disabled = !(haStatus.associated && haStatus.connected);
+    }
+  }
+
+  async function deleteHAIcon() {
+    const btn = document.getElementById('btnHaDeleteIcon');
+    if (btn) btn.disabled = true;
+    try {
+      await apiPost('/api/config/dimmer', { icon: '', icon_svg: '' });
+      if (appState.config && appState.config.dimmer) {
+        appState.config.dimmer.icon = '';
+        appState.config.dimmer.icon_svg = '';
+      }
+      updateHAIconUI('', '');
+      showToast('Light icon deleted; reverted to default power icon');
+    } catch (e) {
+      showToast(e.message, true);
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function loadHAStatus() {

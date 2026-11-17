@@ -194,4 +194,15 @@ func TestUIDaemonForwardsDimmerMode(t *testing.T) {
 	if m := read(bufio.NewScanner(late), late); m["mode"] != "dimmer" {
 		t.Fatalf("late client greeting = %v, want mode dimmer", m)
 	}
+
+	// Setting and clearing the icon SVG broadcasts to connected clients and greets new ones.
+	d.SetIconSVG("M3 13.5L11 2.03V13.5H3Z")
+	if m := read(sc, conn); m["icon_svg"] != "M3 13.5L11 2.03V13.5H3Z" {
+		t.Fatalf("icon_svg broadcast = %v", m)
+	}
+	d.SetIconSVG("M3 13.5L11 2.03V13.5H3Z") // repeated: no duplicate broadcast
+	d.SetIconSVG("")
+	if m := read(sc, conn); m["icon_svg"] != "" {
+		t.Fatalf("cleared icon_svg broadcast = %v", m)
+	}
 }

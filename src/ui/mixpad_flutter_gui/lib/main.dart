@@ -9,6 +9,7 @@ import 'services/ui_ipc_service.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
+import 'widgets/svg_icon.dart';
 
 void main() {
   runApp(const MixPadApp());
@@ -74,8 +75,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _absorbingWakeTap = false;
   Timer? _wakeAbsorbTimer;
 
-  // Custom Light / Room Entity Name
+  // Custom Light / Room Entity Name & Icon
   String _entityName = 'Living Room';
+  String _iconSvg = '';
   bool _isDimmerMode = true;
 
   // Touch tracking for edge and sheet dismiss gestures
@@ -138,10 +140,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         final data = document['data'] as Map<String, dynamic>;
         final name = data['name'] as String?;
         final mode = data['mode'] as String?;
-        if (mounted && (name?.isNotEmpty == true || mode != null)) {
+        final iconSvg = data['icon_svg'] as String?;
+        if (mounted && (name?.isNotEmpty == true || mode != null || iconSvg != null)) {
           setState(() {
             if (name?.isNotEmpty == true) _entityName = name!;
             if (mode != null) _isDimmerMode = mode != 'switch';
+            if (iconSvg != null) _iconSvg = iconSvg.trim();
           });
         }
       }
@@ -243,6 +247,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             _isDimmerMode = mode != 'switch';
             // The slider leaves the tree in switch mode; don't leave its drag flag stuck.
             if (!_isDimmerMode) _isUserDraggingSlider = false;
+          }
+          if (params.containsKey('icon_svg')) {
+            _iconSvg = params['icon_svg']?.toString().trim() ?? '';
           }
           return;
         }
@@ -779,8 +786,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                         top: 0,
                         bottom: 0,
                         child: Center(
-                          child: Icon(
-                            Icons.power_settings_new,
+                          child: LightIcon(
+                            iconSvgPath: _iconSvg,
                             size: 20.0,
                             color: _powerState ? Colors.black : Colors.white,
                           ),
@@ -886,6 +893,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         isPowered: _powerState,
         onToggle: _onPowerToggle,
         label: _entityName,
+        iconSvgPath: _iconSvg,
       ),
     );
   }

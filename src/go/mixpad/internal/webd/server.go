@@ -229,6 +229,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/info", s.handleInfo)
 	s.mux.HandleFunc("/api/ha", s.handleHA)
 	s.mux.HandleFunc("/api/ha/dissociate", s.handleHADissociate)
+	s.mux.HandleFunc("/api/ha/request_icon", s.handleHARequestIcon)
 	s.mux.HandleFunc("/api/device", s.handleInfo)
 	s.mux.HandleFunc("/api/state", s.handleState)
 	s.mux.HandleFunc("/api/sensors", s.handleSensors)

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mixpad_flutter_gui/main.dart';
 import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
+import 'package:mixpad_flutter_gui/widgets/svg_icon.dart';
 import 'package:mixpad_flutter_gui/widgets/switch_mode_button.dart';
 
 /// Colours of the dimmer page's power button, which the big switch button must match.
@@ -267,6 +268,46 @@ void main() {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
       expect(received.where((m) => m.containsKey('mode')), isEmpty);
       expect(find.byType(SwitchModeButton), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('shows custom SVG icon in both modes and reverts when cleared', (tester) async {
+      const boatSvg = 'M3 13.5L11 2.03V13.5H3Z';
+      await startApp(tester);
+      expect(find.byIcon(Icons.power_settings_new), findsOneWidget);
+
+      await push(tester, {
+        'cmd': 'set_entity_name',
+        'name': 'Boat',
+        'mode': 'dimmer',
+        'icon_svg': boatSvg,
+      });
+      expect(find.byIcon(Icons.power_settings_new), findsNothing);
+      expect(
+        find.descendant(of: find.byType(LightIcon), matching: find.byType(CustomPaint)),
+        findsOneWidget,
+      );
+
+      await push(tester, {
+        'cmd': 'set_entity_name',
+        'name': 'Boat',
+        'mode': 'switch',
+        'icon_svg': boatSvg,
+      });
+      expect(find.byType(SwitchModeButton), findsOneWidget);
+      expect(find.byIcon(Icons.power_settings_new), findsNothing);
+      expect(
+        find.descendant(of: find.byType(LightIcon), matching: find.byType(CustomPaint)),
+        findsOneWidget,
+      );
+
+      await push(tester, {
+        'cmd': 'set_entity_name',
+        'name': 'Boat',
+        'mode': 'switch',
+        'icon_svg': '',
+      });
+      expect(find.byIcon(Icons.power_settings_new), findsOneWidget);
       await finish(tester);
     });
   });

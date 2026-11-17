@@ -87,6 +87,7 @@ Immediately upon connection, the server sends a full `state` message, followed b
 | **`system`** | A change made through `/api/system/time`, or its NTP sync | The system info map (`device_name`, `hostname`, network, time). |
 | **`ha`** | The association with Home Assistant, or its connection, changed | `{"associated": true, "connected": false, "instance_id": "...", "instance_name": "Home"}`: what the console's Home Assistant pill shows (grey: not associated, green: associated and connected, red: associated, not connected). |
 | **`ha_dissociate`** | The user pressed *Remove association* in the console, with Home Assistant connected | `{}`, sent to the integration's connection only: it deletes the device from Home Assistant, which tells the device back (`POST /api/ha/dissociate`). |
+| **`ha_request_icon`** | The user pressed *Request icon* in the console, with Home Assistant connected | `{}`, sent to the integration's connection only: the integration re-pushes the light entity's current icon (or clears it if none is set). |
 
 **Button frames.** One physical action is several `button` frames, in this order (captured from a device; `last_duration_ms` is how long the button was down, 0 at `press`):
 
@@ -165,6 +166,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `POST /api/screen` | Send UI navigation command (`"home"`, `"settings"`, `"notifications"`, `"next"`, `"prev"`) or touch click (`{"command": "click", "x": 85, "y": 160}`) to `org.mixpad.UI`. |
 | `GET /api/ha` | The Home Assistant association: `{"associated", "instance_id", "instance_name", "connected"}`. `connected` is true while the integration of the associated instance has a WebSocket open (it said `ha.hello`, and keeps talking). Pushed as `ha` events, and in the first `state` frame. |
 | `POST /api/ha/dissociate` | Remove the association. `{"instance_id": "..."}`: Home Assistant says it has removed the device (cleared if it is the associated instance; 409 for another). `{}`: the user, in the web console; with Home Assistant connected it is asked (a `ha_dissociate` push) to delete the device and the call returns once the association is gone (504 if it never confirms). With Home Assistant not connected the removal is disregarded (409 with `needs_confirm`) unless `{"force": true}`, which clears it here. |
+| `POST /api/ha/request_icon` | Ask the connected Home Assistant instance (via a `ha_request_icon` push) to re-push the light entity's custom icon (`409` if not associated or not connected). |
 | `GET /api/system/time` | Current local time/date/timezone/UTC offset, `ntp_enabled`, `ntp_servers`, `ntpd_running`, `rtc_available`, and available `timezones`. |
 | `POST \| PUT /api/system/time` | Update `timezone`, `ntp_enabled`, `ntp_servers` (persisted via `org.mixpad.Config` `system` namespace) or set manual `datetime` / `date` + `time` and sync `/dev/rtc0` (`hwclock -w`). |
 | `POST /api/system/time/sync` | Trigger immediate one-shot NTP clock sync (`ntpd -q -n`) and write `/dev/rtc0`. |
@@ -340,7 +342,13 @@ A sensor that jitters by a hundredth of a watt would make Home Assistant record 
 
 There is no mode entity (the mode is changed on the device only), but the integration follows it. While the device is a switch the light is declared on/off only, so Home Assistant shows a toggle and not a slider that could only give 100%, and the settings that shape a dimmer (fade on, fade off, minimum level, dimming curve) are not provided at all and are removed from the entity registry if they were there. What happens after a power loss, the button timing and night mode mean the same for a switch and stay. When the mode changes while Home Assistant is running, the config entry reloads (a second of unavailability) and the entities follow the mode in both directions, with the same entity ids and the device's own values.
 
-### 4.7 Status
+### 4.7 Light icon
+
+When a custom `mdi:*` icon is set on the dimmer `light` entity in Home Assistant, the integration resolves its 24×24 SVG `d` path locally from Home Assistant's installed `hass_frontend` package (`hass_frontend/static/mdi/*.json`, requiring no internet access and automatically following Home Assistant's MDI version) and pushes `dimmer.icon` and `dimmer.icon_svg` over the WebSocket via `config.set`. Pushing happens on setup, on `entity_registry_updated` events for the entity, on reconnect, and when requested from the console.
+
+The device persists `icon` and `icon_svg` in `dimmer.json` so the LCD keeps the icon across reboots even while Home Assistant is offline, and `mixpad_uid` forwards `icon_svg` to the Flutter UI, which scales and renders it in both dimmer and switch modes (falling back to the default power icon when empty or invalid). In the web console's **Home Assistant** tab, **Request icon** triggers `POST /api/ha/request_icon` to pull the current icon from a connected Home Assistant, and **Delete icon** (shown only when a custom icon is set) clears `dimmer.icon` and `dimmer.icon_svg` back to the default power icon until Home Assistant reconnects or pushes a new one.
+
+### 4.8 Status
 
 - **Tested live** (the real device and a real Home Assistant, `scripts/ha.sh check` and by hand): the config flow, the entities and their states against the device's own API, the light, a number and a select, the sensor reporting rule with its settings changed live, switch mode and back, and the whole association life cycle (enrol, remove from either side, Home Assistant down, frozen and back, removal while it is away, re-association).
 - **Not yet seen live:** the button `event` entity firing from a physical press (the frames it reads were captured from the device, and the rule is tested), and long-run behaviour.

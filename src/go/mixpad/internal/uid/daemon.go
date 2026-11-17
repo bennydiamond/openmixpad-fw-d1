@@ -63,6 +63,7 @@ type Daemon struct {
 	clients map[net.Conn]*clientConn
 	busConn *dbus.Conn
 	mode    string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
+	iconSVG string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
 }
 
 // New constructs a Daemon.
@@ -185,17 +186,17 @@ func (d *Daemon) SetEntityName(name string) {
 	}
 	d.st.EntityName = name
 	mode := d.mode
+	iconSVG := d.iconSVG
 	d.mu.Unlock()
 
 	d.notifyChange()
-	d.broadcast(uiConfig(name, mode))
+	d.broadcast(uiConfig(name, mode, iconSVG))
 }
 
-// uiConfig is the message that tells a UI client the light name and, once known, the dimmer
-// operating mode ("dimmer" | "switch"). The UI follows the mode and never sets it: it is changed
-// from the web UI or the API, which write it to configd.
-func uiConfig(name, mode string) map[string]any {
-	msg := map[string]any{"cmd": "set_entity_name", "name": name}
+// uiConfig is the message that tells a UI client the light name, the dimmer operating mode
+// ("dimmer" | "switch"), and the HA-supplied icon SVG path ("" for default power icon).
+func uiConfig(name, mode, iconSVG string) map[string]any {
+	msg := map[string]any{"cmd": "set_entity_name", "name": name, "icon_svg": iconSVG}
 	if mode != "" {
 		msg["mode"] = mode
 	}
@@ -215,9 +216,26 @@ func (d *Daemon) SetMode(mode string) {
 	}
 	d.mode = mode
 	name := d.st.EntityName
+	iconSVG := d.iconSVG
 	d.mu.Unlock()
 
-	d.broadcast(uiConfig(name, mode))
+	d.broadcast(uiConfig(name, mode, iconSVG))
+}
+
+// SetIconSVG records the HA-supplied light icon SVG path (or "" for default) and tells every UI client.
+func (d *Daemon) SetIconSVG(svg string) {
+	svg = strings.TrimSpace(svg)
+	d.mu.Lock()
+	if d.iconSVG == svg {
+		d.mu.Unlock()
+		return
+	}
+	d.iconSVG = svg
+	name := d.st.EntityName
+	mode := d.mode
+	d.mu.Unlock()
+
+	d.broadcast(uiConfig(name, mode, svg))
 }
 
 func (d *Daemon) notifyChange() {
@@ -394,11 +412,12 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		d.st.ConnectedClients = int32(len(d.clients))
 		currName := d.st.EntityName
 		currMode := d.mode
+		currIcon := d.iconSVG
 		d.mu.Unlock()
 		d.notifyChange()
 
-		// Send initial config (name and, when known, mode) to the newly connected client
-		_ = client.enc.Encode(uiConfig(currName, currMode))
+		// Send initial config (name, mode, icon) to the newly connected client
+		_ = client.enc.Encode(uiConfig(currName, currMode, currIcon))
 		go func(c *clientConn) {
 			d.sendInitialDimmerState(c)
 			d.sendInitialDisplayState(c)

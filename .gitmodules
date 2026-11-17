@@ -1,0 +1,3 @@
+[submodule "openmixpad-ha"]
+	path = integrations/home_assistant
+	url = ../openmixpad-ha.git

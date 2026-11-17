@@ -90,7 +90,7 @@ Off the device the UI finds no `mixpad_uid`, dimmer CLI or `/userdata`. It retri
 
 ## Home Assistant image
 
-`Dockerfile.ha` (`python:3.14-slim-bookworm`) is for `custom_components/openmixpad`, the Home Assistant
+`Dockerfile.ha` (`python:3.14-slim-bookworm`) is for `integrations/home_assistant`, the Home Assistant
 integration. It is separate from the build image because Home Assistant needs a current Python and the
 build image's toolchain is old on purpose; nothing built here goes to the device. It carries
 `pytest-homeassistant-custom-component` and `ruff`, both pinned in the Dockerfile. The harness release decides
@@ -99,13 +99,13 @@ newer Home Assistant, bump the harness and check its `Requires-Python` against t
 
 The dependencies are baked in at image build, so tests and lint run without a network. The service in
 `compose.yaml` mounts only the repo (no Go, pub or sysroot) and runs as your uid; reach it from a script with
-`run_in ha <command>`. The repo's pytest configuration must set `asyncio_mode = auto`, which the harness's
+`run_in ha <command>`. The integration's pytest configuration must set `asyncio_mode = auto`, which the harness's
 `hass` fixtures need.
 
 `scripts/ha.sh` runs a real Home Assistant in a second container, the official `ghcr.io/home-assistant/home-assistant` image
 (`ha-dev` in `compose.yaml`), at the version the harness pins, so what the tests exercise is what runs. It listens on
 `localhost:8123`, keeps its configuration in the named volume `mixpad-ha-dev-config` (nothing lands in the repo) and
-mounts `custom_components/openmixpad` read-only, so code changes need `scripts/ha.sh restart`. The image is pulled the first
+mounts the integration's `custom_components/openmixpad` read-only, so code changes need `scripts/ha.sh restart`. The image is pulled the first
 time (about 2.4 GB). When the harness moves to a newer Home Assistant, change the version in `compose.yaml` to match.
 
 ## Known limits

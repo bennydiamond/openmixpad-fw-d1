@@ -1,4 +1,4 @@
-"""Tries custom_components/openmixpad end to end: a running Home Assistant (scripts/ha.sh up) and a real device.
+"""Tries integrations/home_assistant end to end: a running Home Assistant (scripts/ha.sh up) and a real device.
 
 Run it with `scripts/ha.sh check`. It onboards Home Assistant if that has not happened, adds the device through
 the real config flow, compares what Home Assistant shows with what the device's own API says, and exercises the

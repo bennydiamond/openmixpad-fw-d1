@@ -145,3 +145,11 @@ run_in() {
 
 # in_container <run.sh args...>: docker/run.sh inside the build container.
 in_container() { run_in build "$MIXPAD_ROOT/docker/run.sh" "$@"; }
+
+# The Home Assistant integration is its own repository (bennydiamond/openmixpad-ha), included as a git
+# submodule. need_ha_integration stops with the fix when it is not checked out.
+HA_INTEGRATION=integrations/home_assistant
+need_ha_integration() {
+	[ -f "$MIXPAD_ROOT/$HA_INTEGRATION/custom_components/openmixpad/manifest.json" ] ||
+		die "the Home Assistant integration ($HA_INTEGRATION) is not checked out: git submodule update --init"
+}

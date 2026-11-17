@@ -64,7 +64,7 @@ REA authors for the tooling.
 | Thermal watchdog, process priority tiers, SSH hardening | Working |
 | Update packages: SHA-256-checked archives, pushed over SSH, uploaded in the web console, or fetched from a release URL after you confirm; each component has its own version | Working |
 | Update failsafe: a permanent recovery suite (updater, emergency web interface, on-screen status) that lives on its own dedicated partition and is replaced in two slots, and an interrupted update puts the device into Recovery Mode on the next boot | Working |
-| Home Assistant integration (`custom_components/openmixpad`, see [`web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md) §4 for how to install it): the dimmer and screen lights, sensors with per-sensor update intervals, the button as an event, a subset of the settings, and an association between a device and its Home Assistant shown by a pill in the web console. Tried on a real device with a real Home Assistant (`scripts/ha.sh check`); no discovery or encryption yet | In progress |
+| Home Assistant integration (`integrations/home_assistant`, a submodule; see [`web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md) §4 for how to install it): the dimmer and screen lights, sensors with per-sensor update intervals, the button as an event, a subset of the settings, and an association between a device and its Home Assistant shown by a pill in the web console. Tried on a real device with a real Home Assistant (`scripts/ha.sh check`); no discovery or encryption yet | In progress |
 | Home Assistant entities on the touch screen, to control: other lights and dimmers (RGB lights and effects if they fit the small screen), covers, locks, thermostats, to-do lists | Planned |
 | Home Assistant values on the touch screen, to read only: sensors and binary sensors | Planned |
 | Speaker as a `media_player` (TTS, chimes, Music Assistant) | Planned |
@@ -130,7 +130,7 @@ Flutter all live in a container. To run what you build, you also need a MixPad D
 you can `ssh` into as root with a key.
 
 ```bash
-git clone https://github.com/bennydiamond/mixpad_rea && cd mixpad_rea
+git clone --recurse-submodules https://github.com/bennydiamond/mixpad_rea && cd mixpad_rea
 scripts/init.sh                  # gets the build images and the SDKs (a few minutes, ~1 GB)
 $EDITOR scripts/local.env        # your device's address and ssh key (see "Your device" below)
 
@@ -269,6 +269,8 @@ Things worth knowing before you start:
 | `src/ui/mixpad_flutter_gui/` | Flutter touch UI |
 | `services/` | Boot and runtime shell scripts installed on the device |
 | `deploy/` | Update package spec and SSH push tooling |
+| `integrations/home_assistant/` | The Home Assistant integration: a git submodule, its own repository ([`openmixpad-ha`](https://github.com/bennydiamond/openmixpad-ha)) |
+| `tests/ha_live/` | End-to-end check of the integration against a real device (`scripts/ha.sh check`) |
 | `scripts/`, `docker/`, `sysroot/` | The project's tooling, build container, and device libraries to link against |
 | `docs/` | Documentation (below) |
 | `tools/perf/` | UI performance tooling |

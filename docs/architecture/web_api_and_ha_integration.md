@@ -52,7 +52,7 @@ The daemon is internally decoupled into two distinct architectural layers:
 
 ## 2. Bi-Directional WebSocket API (`ws://<host>/api/ws`)
 
-For custom Home Assistant integrations (`custom_components/openmixpad`) and the dynamic Web Console, **WebSocket (`/api/ws`)** is the primary transport. A single persistent RFC 6455 connection provides both **zero-latency server push** and **id-correlated RPC commands**.
+For the Home Assistant integration (`integrations/home_assistant`) and the dynamic Web Console, **WebSocket (`/api/ws`)** is the primary transport. A single persistent RFC 6455 connection provides both **zero-latency server push** and **id-correlated RPC commands**.
 
 ### 2.1 Server $\rightarrow$ Client Push Frames (`wsOpText`)
 
@@ -290,13 +290,15 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 
 ---
 
-## 4. The Home Assistant Integration (`custom_components/openmixpad`)
+## 4. The Home Assistant Integration (`integrations/home_assistant`)
 
 A Home Assistant custom integration that gives the dimmer, its sensors and a subset of its settings to Home Assistant, and keeps a record on the device of which Home Assistant it belongs to. It talks to the device over the WebSocket of section 2 (`ws://<host>:<port>/api/ws`), so the device does not need a Home Assistant token and Home Assistant does not poll. It is built against Home Assistant 2026.10 (the version its tests pin; see `docker/README.md`).
 
+The integration is its own repository, [bennydiamond/openmixpad-ha](https://github.com/bennydiamond/openmixpad-ha), included here as a git submodule at `integrations/home_assistant` (clone with `--recurse-submodules`, or run `git submodule update --init`; `scripts/init.sh` does it when it is missing). Its code is under `custom_components/openmixpad` and its tests under `tests` in that repository; this document stays the owner of how it behaves. A change to the integration is committed in the submodule first, then the new submodule commit is committed here.
+
 ### 4.1 Installing and using it
 
-1. Copy the folder `custom_components/openmixpad` into the `custom_components` folder of the Home Assistant configuration, and restart Home Assistant.
+1. Copy the folder `custom_components/openmixpad` (from `integrations/home_assistant`, or from the integration's own repository) into the `custom_components` folder of the Home Assistant configuration, and restart Home Assistant.
 2. *Settings, Devices & services, Add integration, OpenMixPad.* Enter the device's **IP address** (there is no discovery yet), the **port** (8080, which is always open; 80 only while the device is on Wi-Fi) and a user name and password **only if** the device's web console asks for them (HTTP Basic). The connection is plain `ws://`.
 3. The device appears under the name set in its System & Time tab, with its entities, and the Home Assistant pill in the console's header turns green: the device is now associated with this Home Assistant (4.4).
 4. To take it out, delete the device or the integration in Home Assistant, or use *Remove association* in the console's Home Assistant tab; both end the association on both sides.
@@ -332,7 +334,7 @@ A device is associated with one Home Assistant, identified by its installation i
 
 ### 4.5 When a sensor is reported
 
-A sensor that jitters by a hundredth of a watt would make Home Assistant record a new state every few seconds. Each of power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature has a **minimum** and a **maximum** interval (`homeassistant.<sensor>_min_sec` and `_max_sec`, set per sensor under the Home Assistant pill of the web console and read live from the device; the minimum cannot exceed the maximum) and a **deadband** (the sensor's `_delta`, a minimum change in its own unit, or, for power, voltage, current and illuminance, a built-in percentage of the value when that is larger: the deadband is the larger of the two). A reading is reported (1) never sooner than the minimum interval after the last report, however big the change: it is held and goes out with the latest value once the minimum has passed; (2) at once, once the minimum has passed, when it is more than the deadband away from the value last reported; (3) otherwise, if it differs at all, once the maximum interval has passed since the last report (a moving window: it restarts at every report, small or big, so with a 30 s maximum a report at T and at T+10 followed by tiny changes is flushed at T+40); (4) never, if it equals the value already reported. The defaults are power 0.02 W or 1%, voltage 0.2 V or 0.5%, current 5 mA or 2%, energy 0.001 kWh, illuminance 1 lx or 10%, Wi-Fi signal 3 dB, processor temperature 1 degree; with a delta of 0 every change counts (for the sensors that have no built-in percentage). Reconnecting reports the current values at once. The device itself publishes every reading; the dimmer measures power and voltage only every 10 s (current and energy follow) and the sensors frame goes out every 5 s, so no sensor can update faster than that whatever its minimum. The policy is in `custom_components/openmixpad/reporting.py`.
+A sensor that jitters by a hundredth of a watt would make Home Assistant record a new state every few seconds. Each of power, voltage, current, energy, illuminance, Wi-Fi signal and processor temperature has a **minimum** and a **maximum** interval (`homeassistant.<sensor>_min_sec` and `_max_sec`, set per sensor under the Home Assistant pill of the web console and read live from the device; the minimum cannot exceed the maximum) and a **deadband** (the sensor's `_delta`, a minimum change in its own unit, or, for power, voltage, current and illuminance, a built-in percentage of the value when that is larger: the deadband is the larger of the two). A reading is reported (1) never sooner than the minimum interval after the last report, however big the change: it is held and goes out with the latest value once the minimum has passed; (2) at once, once the minimum has passed, when it is more than the deadband away from the value last reported; (3) otherwise, if it differs at all, once the maximum interval has passed since the last report (a moving window: it restarts at every report, small or big, so with a 30 s maximum a report at T and at T+10 followed by tiny changes is flushed at T+40); (4) never, if it equals the value already reported. The defaults are power 0.02 W or 1%, voltage 0.2 V or 0.5%, current 5 mA or 2%, energy 0.001 kWh, illuminance 1 lx or 10%, Wi-Fi signal 3 dB, processor temperature 1 degree; with a delta of 0 every change counts (for the sensors that have no built-in percentage). Reconnecting reports the current values at once. The device itself publishes every reading; the dimmer measures power and voltage only every 10 s (current and energy follow) and the sensors frame goes out every 5 s, so no sensor can update faster than that whatever its minimum. The policy is in `integrations/home_assistant/custom_components/openmixpad/reporting.py`.
 
 ### 4.6 Switch mode
 
@@ -359,7 +361,7 @@ flowchart LR
     end
 
     subgraph HA ["Home Assistant & Music Assistant"]
-        CUSTOM["custom_components/openmixpad<br/>(Unified HA Integration)"]
+        CUSTOM["integrations/home_assistant<br/>(Unified HA Integration)"]
         MA["Music Assistant"]
         WEBRTC["HA WebRTC / Intercom Card"]
     end

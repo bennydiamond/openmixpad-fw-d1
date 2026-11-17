@@ -2133,12 +2133,12 @@
 
       <div class="card-subtitle" style="margin-bottom:10px;">
         <b>How often each sensor is sent to Home Assistant.</b>
-        A sensor is never sent more often than its <b>minimum</b> interval and, once its value has changed, at least once per <b>maximum</b> interval.
-        A change is sent <b>straight away</b> (as soon as the minimum interval allows) when it is bigger than the larger of the sensor&rsquo;s
-        <b>minimum delta</b> (in the sensor&rsquo;s own unit) and a <b>percentage</b> of its value, so the threshold grows with the value: for power,
-        1% of it but at least 0.02&nbsp;W. A smaller change is held back and sent when the maximum interval has passed since the last time the sensor
+        A sensor is never sent more often than its <b>minimum interval</b> and, once its value has changed, at least once per <b>maximum interval</b>.
+        A change is sent <b>straight away</b> (as soon as the minimum interval allows) when it is bigger than the sensor&rsquo;s <b>minimum delta</b>.
+        For power, voltage, current and illuminance the threshold also grows with the value (1%, 0.5%, 2% and 10% of it), so it can be larger than the
+        minimum delta when the value is large. A smaller change is held back and sent when the maximum interval has passed since the last time the sensor
         was sent, whether that send was small or big, so a reading that jitters by a hundredth is neither lost nor sent every few seconds.
-        A value that has not changed is not sent again. A minimum interval of 0 means no limit, and a delta and percentage of 0 mean every change counts.
+        A value that has not changed is not sent again. A minimum interval of 0 means no limit, and a minimum delta of 0 means every change counts.
       </div>
       <div class="card-subtitle" style="margin-bottom:12px;">
         <b>Limits of the hardware:</b> the dimmer measures power and voltage only once every <b>10&nbsp;s</b> (current and energy are calculated from them), and the
@@ -2149,7 +2149,7 @@
       <div class="component-table-wrap">
         <table class="component-table">
           <thead>
-            <tr><th>Sensor</th><th>Minimum delta</th><th>or % of value</th><th>Minimum interval (s)</th><th>Maximum interval (s)</th><th>Measured</th></tr>
+            <tr><th>Sensor</th><th>Minimum delta</th><th>Minimum interval (s)</th><th>Maximum interval (s)</th><th>Measured</th></tr>
           </thead>
           <tbody id="haSensorsBody"></tbody>
         </table>
@@ -3093,7 +3093,6 @@
         setVal(`cfg_ha_${sn.name}_min_sec`, cfg.homeassistant[`${sn.name}_min_sec`] ?? '0');
         setVal(`cfg_ha_${sn.name}_max_sec`, cfg.homeassistant[`${sn.name}_max_sec`] ?? '30');
         setVal(`cfg_ha_${sn.name}_delta`, cfg.homeassistant[`${sn.name}_delta`] ?? '0');
-        setVal(`cfg_ha_${sn.name}_delta_pct`, cfg.homeassistant[`${sn.name}_delta_pct`] ?? '0');
       }
     }
     if (cfg.network) {
@@ -3792,8 +3791,7 @@
     body.innerHTML = HA_SENSORS.map(sn => `
       <tr>
         <td>${sn.label}</td>
-        <td><input type="number" id="cfg_ha_${sn.name}_delta" min="0" step="any" style="width:84px;" /> ${sn.unit}</td>
-        <td><input type="number" id="cfg_ha_${sn.name}_delta_pct" min="0" max="100" step="any" style="width:70px;" /> %</td>
+        <td style="white-space:nowrap;"><input type="number" id="cfg_ha_${sn.name}_delta" min="0" step="any" style="width:84px;" /> ${sn.unit}</td>
         <td><input type="number" id="cfg_ha_${sn.name}_min_sec" min="0" max="3600" step="1" style="width:84px;" onchange="haKeepMinBelowMax('${sn.name}', 'min')" /></td>
         <td><input type="number" id="cfg_ha_${sn.name}_max_sec" min="5" max="3600" step="1" style="width:84px;" onchange="haKeepMinBelowMax('${sn.name}', 'max')" /></td>
         <td>${sn.measured}</td>
@@ -3821,15 +3819,13 @@
         return;
       }
       const delta = document.getElementById(`cfg_ha_${sn.name}_delta`).value.trim();
-      const pct = document.getElementById(`cfg_ha_${sn.name}_delta_pct`).value.trim();
-      if (delta === '' || Number(delta) < 0 || pct === '' || Number(pct) < 0 || Number(pct) > 100) {
-        showToast(`${sn.label}: the minimum delta must be 0 or more and the percentage 0 to 100`, true);
+      if (delta === '' || Number(delta) < 0) {
+        showToast(`${sn.label}: the minimum delta must be 0 or more`, true);
         return;
       }
       values[`${sn.name}_min_sec`] = lo;
       values[`${sn.name}_max_sec`] = hi;
       values[`${sn.name}_delta`] = delta;
-      values[`${sn.name}_delta_pct`] = pct;
     }
     await saveNamespace('homeassistant', values, 'Home Assistant settings');
   }

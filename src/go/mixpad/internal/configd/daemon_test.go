@@ -420,8 +420,7 @@ func TestHomeAssistantSensorIntervals(t *testing.T) {
 	}
 }
 
-// The change that is reported to Home Assistant at once: the larger of a delta in the sensor's own unit and a share
-// of the value (the web console's "minimum delta" and "% of the value").
+// The change that is reported to Home Assistant at once is at least the sensor's minimum delta, in its own unit.
 func TestHomeAssistantSensorDeltas(t *testing.T) {
 	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
 
@@ -429,19 +428,28 @@ func TestHomeAssistantSensorDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for sn, want := range map[string][2]string{
-		"power": {"0.02", "1"}, "voltage": {"0.2", "0.5"}, "current": {"0.005", "2"}, "energy": {"0.001", "0"},
-		"illuminance": {"1", "10"}, "wifi_signal": {"3", "0"}, "soc_temperature": {"1", "0"},
+	for sn, want := range map[string]string{
+		"power": "0.02", "voltage": "0.2", "current": "0.005", "energy": "0.001",
+		"illuminance": "1", "wifi_signal": "3", "soc_temperature": "1",
 	} {
-		if ha[sn+"_delta"] != want[0] || ha[sn+"_delta_pct"] != want[1] {
-			t.Errorf("%s defaults = %s / %s%%, want %s / %s%%", sn, ha[sn+"_delta"], ha[sn+"_delta_pct"], want[0], want[1])
+		if ha[sn+"_delta"] != want {
+			t.Errorf("%s default delta = %s, want %s", sn, ha[sn+"_delta"], want)
 		}
+	}
+	// The percentage that used to be a setting is gone.
+	for key := range ha {
+		if strings.HasSuffix(key, "_delta_pct") {
+			t.Errorf("%s is still a setting", key)
+		}
+	}
+	if len(ha) != 21 {
+		t.Errorf("the namespace has %d keys, want 21 (7 sensors x min, max, delta)", len(ha))
 	}
 
 	for _, ok := range []map[string]string{
-		{"power_delta": "0.015", "power_delta_pct": "2.5"},
-		{"power_delta": "0", "power_delta_pct": "0"}, // every change counts
-		{"voltage_delta": "100000", "voltage_delta_pct": "100"},
+		{"power_delta": "0.015"},
+		{"power_delta": "0"}, // every change counts
+		{"voltage_delta": "100000"},
 		{"energy_delta": " 0.5 "},
 	} {
 		if err := d.Set("homeassistant", ok); err != nil {
@@ -449,22 +457,19 @@ func TestHomeAssistantSensorDeltas(t *testing.T) {
 		}
 	}
 	for name, bad := range map[string]map[string]string{
-		"negative delta":   {"power_delta": "-0.1"},
-		"not a number":     {"power_delta": "lots"},
-		"empty":            {"current_delta": ""},
-		"NaN":              {"power_delta": "NaN"},
-		"infinite":         {"power_delta": "Inf"},
-		"too big a delta":  {"power_delta": "100001"},
-		"percent over 100": {"power_delta_pct": "100.1"},
-		"negative percent": {"power_delta_pct": "-1"},
-		"percent word":     {"illuminance_delta_pct": "ten"},
+		"negative delta":  {"power_delta": "-0.1"},
+		"not a number":    {"power_delta": "lots"},
+		"empty":           {"current_delta": ""},
+		"NaN":             {"power_delta": "NaN"},
+		"infinite":        {"power_delta": "Inf"},
+		"too big a delta": {"power_delta": "100001"},
 	} {
 		if err := d.Set("homeassistant", bad); err == nil {
 			t.Errorf("%s: %v was accepted", name, bad)
 		}
 	}
 	ha, _ = d.GetNamespace("homeassistant")
-	if ha["power_delta"] != "0" || ha["voltage_delta_pct"] != "100" {
+	if ha["power_delta"] != "0" || ha["voltage_delta"] != "100000" {
 		t.Fatalf("a refused change altered the settings: %v", ha)
 	}
 }

@@ -408,6 +408,11 @@ func (m *Manager) Reboot() error {
 }
 
 // GetTime returns current system clock, timezone, NTP status, and installed timezones.
+func macAddr() string {
+	mac, _ := collectSystemMetrics()["mac_addr"].(string)
+	return mac
+}
+
 func (m *Manager) GetTime() map[string]any {
 	tz := systime.DetectTimezone("", "")
 	ntpEnabled := true
@@ -432,19 +437,21 @@ func (m *Manager) GetTime() map[string]any {
 	}
 
 	return map[string]any{
-		"iso":           now.Format(time.RFC3339),
-		"date":          now.Format("2006-01-02"),
-		"time":          now.Format("15:04:05"),
-		"time_hhmm":     now.Format("15:04"),
-		"timezone":      tz,
-		"offset":        now.Format("-07:00"),
-		"zone_abbr":     now.Format("MST"),
-		"unix":          now.Unix(),
-		"ntp_enabled":   ntpEnabled,
-		"ntp_servers":   ntpServers,
-		"ntpd_running":  systime.IsNTPRunning(),
-		"rtc_available": rtcErr == nil,
-		"timezones":     systime.ListTimezones(""),
+		// What the device calls itself when no name is set: the System & Time tab shows it as the placeholder.
+		"default_device_name": DefaultDeviceName(macAddr()),
+		"iso":                 now.Format(time.RFC3339),
+		"date":                now.Format("2006-01-02"),
+		"time":                now.Format("15:04:05"),
+		"time_hhmm":           now.Format("15:04"),
+		"timezone":            tz,
+		"offset":              now.Format("-07:00"),
+		"zone_abbr":           now.Format("MST"),
+		"unix":                now.Unix(),
+		"ntp_enabled":         ntpEnabled,
+		"ntp_servers":         ntpServers,
+		"ntpd_running":        systime.IsNTPRunning(),
+		"rtc_available":       rtcErr == nil,
+		"timezones":           systime.ListTimezones(""),
 	}
 }
 

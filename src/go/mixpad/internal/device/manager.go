@@ -310,6 +310,7 @@ func (m *Manager) GetState() map[string]any {
 	return map[string]any{
 		"device_id":    deviceID,
 		"hostname":     hostname,
+		"device_name":  m.DeviceName(),
 		"model":        "MixPad D1",
 		"manufacturer": "Orvibo",
 		"sw_version":   SoftwareVersion("/"),
@@ -336,7 +337,9 @@ func (m *Manager) GetState() map[string]any {
 
 // GetInfo returns system discovery and network telemetry.
 func (m *Manager) GetInfo() map[string]any {
-	return collectSystemMetrics()
+	info := collectSystemMetrics()
+	info["device_name"] = m.DeviceName()
+	return info
 }
 
 // GetDimmer returns the dimmer state map.

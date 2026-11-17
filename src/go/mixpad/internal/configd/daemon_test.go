@@ -3,6 +3,7 @@ package configd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -334,5 +335,42 @@ func TestReapplyDisplayBacklightRewritesHardware(t *testing.T) {
 	}
 	if len(events) != eventsBefore {
 		t.Fatalf("a reapply that changes no state should not emit DisplayPowerChanged, got %d new events", len(events)-eventsBefore)
+	}
+}
+
+// The device name (system.device_name) is what Home Assistant names the device and its entities after; it may be
+// empty (the device then names itself from its MAC), and otherwise must be a short printable string.
+func TestDeviceNameSetting(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
+
+	sys, err := d.GetNamespace("system")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, ok := sys["device_name"]; !ok || name != "" {
+		t.Fatalf("device_name should exist and default to empty, got %q (present: %v)", name, ok)
+	}
+
+	if err := d.Set("system", map[string]string{"device_name": "Cuisine"}); err != nil {
+		t.Fatalf("a plain name was refused: %v", err)
+	}
+	if err := d.Set("system", map[string]string{"device_name": "Salle à manger ✓"}); err != nil {
+		t.Fatalf("a name with accents was refused: %v", err)
+	}
+	if err := d.Set("system", map[string]string{"device_name": ""}); err != nil {
+		t.Fatalf("clearing the name was refused: %v", err)
+	}
+	for name, bad := range map[string]string{
+		"too long":      strings.Repeat("a", 65),
+		"control chars": "Kitchen\nBedroom",
+		"tab":           "Kit\tchen",
+	} {
+		if err := d.Set("system", map[string]string{"device_name": bad}); err == nil {
+			t.Errorf("%s: %q was accepted", name, bad)
+		}
+	}
+	sys, _ = d.GetNamespace("system")
+	if sys["device_name"] != "" {
+		t.Fatalf("a refused name changed the setting: %q", sys["device_name"])
 	}
 }

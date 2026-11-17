@@ -2136,6 +2136,11 @@
 
       <div class="form-grid">
         <div class="field">
+          <label>Device name <span class="hint">names this device and its entities in Home Assistant; leave empty for the default shown</span></label>
+          <input type="text" id="cfg_sys_device_name" maxlength="64" placeholder="OpenMixPad-XXXXXX" autocomplete="off" />
+        </div>
+
+        <div class="field">
           <label>Timezone <span class="hint">IANA zone (used by Night Mode &amp; logs)</span></label>
           <select id="cfg_sys_timezone">
             <option value="Etc/GMT+5">Etc/GMT+5</option>
@@ -2163,7 +2168,7 @@
 
       <div class="actions-bar">
         <button class="btn btn-secondary" onclick="syncNTPNow()">Sync NTP Now</button>
-        <button class="btn btn-primary" onclick="saveSystemTimeSettings()">Save Timezone &amp; NTP</button>
+        <button class="btn btn-primary" onclick="saveSystemTimeSettings()">Save Name, Timezone &amp; NTP</button>
       </div>
 
       <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
@@ -3029,6 +3034,7 @@
       setVal('cfg_sys_timezone', cfg.system.timezone || 'Etc/GMT+5');
       document.getElementById('cfg_sys_ntp_enabled').checked = cfg.system.ntp_enabled !== 'false';
       setVal('cfg_sys_ntp_servers', cfg.system.ntp_servers || '');
+      setVal('cfg_sys_device_name', cfg.system.device_name || '');
     }
     if (cfg.network) {
       setVal('cfg_net_hostname', cfg.network.hostname);
@@ -3604,6 +3610,9 @@
     const ntpChk = document.getElementById('cfg_sys_ntp_enabled');
     if (ntpChk && typeof st.ntp_enabled === 'boolean') ntpChk.checked = st.ntp_enabled;
     if (st.ntp_servers !== undefined) setVal('cfg_sys_ntp_servers', st.ntp_servers);
+    // The name the device uses while the field is empty, shown as the placeholder.
+    const devNameEl = document.getElementById('cfg_sys_device_name');
+    if (devNameEl && st.default_device_name) devNameEl.placeholder = st.default_device_name;
 
     const clkEl = document.getElementById('sysClockDisplay');
     if (clkEl && st.date && st.time) clkEl.textContent = `${st.date} ${st.time}`;
@@ -3643,7 +3652,8 @@
       };
       const res = await apiPost('/api/system/time', payload);
       if (res && res.time) renderSystemTimeState(res.time);
-      showToast('Timezone & NTP settings applied');
+      await apiPost('/api/config/system', { device_name: document.getElementById('cfg_sys_device_name').value.trim() });
+      showToast('Device name, timezone & NTP settings applied');
     } catch (e) {
       showToast(e.message, true);
     }

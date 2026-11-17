@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"mixpad/internal/logx"
 	"mixpad/internal/persistconf"
@@ -109,12 +111,13 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"system": {
 		File: "system.json",
-		Keys: []string{"timezone", "ntp_enabled", "ntp_servers"},
+		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name"},
 		Defaults: func() map[string]string {
 			return map[string]string{
 				"timezone":    systime.DetectTimezone("", ""),
 				"ntp_enabled": "true",
 				"ntp_servers": systime.DefaultNTPServers,
+				"device_name": "", // empty: the device names itself from its Wi-Fi MAC (device.EffectiveDeviceName)
 			}
 		},
 		Validate: validateSystem,
@@ -299,11 +302,31 @@ func validateSystem(m map[string]string) error {
 	if m["ntp_enabled"] != "true" && m["ntp_enabled"] != "false" {
 		return invalid("system.ntp_enabled must be true|false")
 	}
+	if err := validateDeviceName(m["device_name"]); err != nil {
+		return err
+	}
 	if err := systime.ValidateNTPServers(m["ntp_servers"]); err != nil {
 		return invalid("system.ntp_servers: %v", err)
 	}
 	if m["ntp_enabled"] == "true" && len(systime.ParseNTPServers(m["ntp_servers"])) == 0 {
 		return invalid("system.ntp_servers must contain at least one server when ntp_enabled is true")
+	}
+	return nil
+}
+
+// validateDeviceName accepts the empty string (the device then names itself) or 1..64 printable characters.
+func validateDeviceName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	if utf8.RuneCountInString(name) > 64 {
+		return invalid("system.device_name must be at most 64 characters")
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return invalid("system.device_name must not contain control characters")
+		}
 	}
 	return nil
 }

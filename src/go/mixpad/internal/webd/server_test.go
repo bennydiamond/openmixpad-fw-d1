@@ -1058,3 +1058,16 @@ func TestDimmerBrightness255ReachesTheDevice(t *testing.T) {
 		t.Fatalf("WebSocket: device received brightness_255 = %v, want 64", got)
 	}
 }
+
+func TestInfoCarriesTheDeviceName(t *testing.T) {
+	s := newTestServer(t, Options{Device: newMockDevice()})
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/info", nil))
+	var info map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info["device_name"] != "OpenMixPad-123456" {
+		t.Fatalf("device_name = %v", info["device_name"])
+	}
+}

@@ -608,6 +608,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"device_id":    deviceID,
 		"hostname":     sys["hostname"],
+		"device_name":  sys["device_name"],
 		"manufacturer": "Orvibo",
 		"model":        "MixPad D1",
 		"hw_platform":  "Rockchip PX30/RK3326 (aarch64)",

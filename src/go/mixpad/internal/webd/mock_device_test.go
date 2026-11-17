@@ -93,7 +93,9 @@ func (m *mockDevice) GetState() map[string]any {
 }
 
 func (m *mockDevice) GetInfo() map[string]any {
-	return collectSystemMetrics()
+	info := collectSystemMetrics()
+	info["device_name"] = "OpenMixPad-123456"
+	return info
 }
 
 func (m *mockDevice) GetDimmer() map[string]any {

@@ -589,3 +589,79 @@ func TestPowerIsPublishedWithItsFraction(t *testing.T) {
 		t.Fatalf("off should be 0, got %v", got)
 	}
 }
+
+// A switch drives a load that must not be ramped (a neon tube, a ballast): in switch mode the light goes from 0 to
+// 100% and back in one step, whatever the fade times say. This device has its fade-out at 2.5 s, so a fade would be easy
+// to see; the control below proves the test would notice one.
+func TestSwitchModeNeverFades(t *testing.T) {
+	r := newRig(t, nil) // a fresh device is a switch
+	mustOK(t, r.d.exec(func() error {
+		r.d.mutate(func(s *state) { s.FadeOnMs, s.FadeOutMs, s.FadeMs = 2500, 2500, 2500 })
+		return nil
+	}))
+	fading := func() bool {
+		var f bool
+		mustOK(t, r.d.exec(func() error { f = r.d.fade != nil; return nil }))
+		return f
+	}
+
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(true) }))
+	if step, relay := r.hw.State(); step != 1024 || !relay || fading() {
+		t.Fatalf("switch ON must be 1024 at once with no fade, got step=%d relay=%v fading=%v", step, relay, fading())
+	}
+	mustOK(t, r.d.exec(func() error { return r.d.opSetOn(false) }))
+	if step, relay := r.hw.State(); step != 0 || relay || fading() {
+		t.Fatalf("switch OFF must be 0 and open at once with no fade, got step=%d relay=%v fading=%v", step, relay, fading())
+	}
+	time.Sleep(120 * time.Millisecond) // a fade would be writing intermediate steps by now
+	if r.hw.StepWrites != 0 {
+		t.Fatalf("a switch wrote %d intermediate steps; it must go from 0 to 1024 and back in one latch", r.hw.StepWrites)
+	}
+
+	// Every other way to change the output is crisp too.
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(40) })) // any level means full
+	if step, _ := r.hw.State(); step != 1024 || fading() {
+		t.Fatalf("switch SetBrightness must be 1024 at once, got %d fading=%v", step, fading())
+	}
+	_, err := r.d.opStepSync(-10)
+	mustOK(t, err)
+	if step, relay := r.hw.State(); step != 0 || relay || fading() {
+		t.Fatalf("switch step down must be off at once, got step=%d relay=%v fading=%v", step, relay, fading())
+	}
+	time.Sleep(60 * time.Millisecond)
+	if r.hw.StepWrites != 0 {
+		t.Fatalf("intermediate steps were written: %d", r.hw.StepWrites)
+	}
+
+	// Control: the same fade times do ramp a dimmer, so the checks above can fail.
+	mustOK(t, r.d.exec(func() error { return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer")}) }))
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(100) }))
+	time.Sleep(60 * time.Millisecond)
+	if !fading() && r.hw.StepWrites == 0 {
+		t.Fatal("control: a dimmer with a 2.5 s fade must ramp, but nothing faded; this test cannot see a fade")
+	}
+}
+
+// A fade that is under way when the device is switched to switch mode ends there and then, at full.
+func TestSwitchingToSwitchModeCutsAFadeShort(t *testing.T) {
+	r := newRig(t, nil)
+	mustOK(t, r.d.exec(func() error {
+		return r.d.opApply(map[string]dbus.Variant{"Mode": v("dimmer"), "FadeOutMs": v(uint32(2500)), "FadeOnMs": v(uint32(2500))})
+	}))
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(100) }))
+	time.Sleep(200 * time.Millisecond)
+	mustOK(t, r.d.exec(func() error { return r.d.opSetBrightness(10) })) // a long fade down is now under way
+	var fading bool
+	mustOK(t, r.d.exec(func() error { fading = r.d.fade != nil; return nil }))
+	if !fading {
+		t.Skip("no fade was under way to cut short")
+	}
+	mustOK(t, r.d.exec(func() error { return r.d.opApply(map[string]dbus.Variant{"Mode": v("switch")}) }))
+	if step, relay := r.hw.State(); step != 1024 || !relay {
+		t.Fatalf("switching to switch mode must latch full at once, got step=%d relay=%v", step, relay)
+	}
+	mustOK(t, r.d.exec(func() error { fading = r.d.fade != nil; return nil }))
+	if fading {
+		t.Fatal("a fade was still running after the switch to switch mode")
+	}
+}

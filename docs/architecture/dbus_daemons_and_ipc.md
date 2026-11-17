@@ -193,7 +193,7 @@ where Min = `MinBrightnessStep` and Max = `MaxBrightnessStep`, using integer ari
 | `4` | `"high_thresh"` | `CURVE_4_Data` — high-threshold anti-flicker LED | Drivers that flicker below a high conduction floor |
 | `5` | `"scurve"` | `CURVE_5_Data` — smooth start/stop | Smooth transitions at both ends |
 
-*(In `"switch"` mode, `State == true` always latches `RawConductionStep = 1024`, and `State == false` latches `RawConductionStep = 0`.)*
+*(In `"switch"` mode, `State == true` always latches `RawConductionStep = 1024`, and `State == false` latches `RawConductionStep = 0`. **Switch mode never fades**, whatever `FadeOnMs`/`FadeOutMs` say: the output goes from 0 to 1024 and back in one latch, because the load may be a neon tube or a ballast that must not be ramped, and a mode change to `"switch"` while a fade is running cuts the fade and latches full at once. Only `applyFaded` starts a fade, and it does so only in dimmer mode. Measured on the development device with a 2500 ms fade-out set: dimmer mode 100% to off took 2.6 s; switch mode on to off took 0.03 s and off to on 0.04 s, which is the round trip of the measurement.)*
 
 ---
 

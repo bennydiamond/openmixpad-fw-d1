@@ -67,13 +67,48 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('642'), findsOneWidget);
-    expect(find.text('ppm'), findsOneWidget);
+    expect(find.text('642 ppm'), findsOneWidget);
     expect(find.text('Good'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
-    expect(find.text('12.4'), findsOneWidget);
-    expect(find.text('mm'), findsOneWidget);
+    expect(find.text('12.4 mm'), findsOneWidget);
     expect(find.byType(LightIcon), findsNWidgets(3));
+  });
+
+  testWidgets('overflowing sensor names and values use forward-scrolling marquee', (tester) async {
+    final page = PageConfig(
+      id: 'page_long',
+      title: 'Long',
+      layout: SlotLayout.widgets,
+      slots: [
+        SlotConfig(
+          entityId: 'sensor.next_backup',
+          widgetType: 'sensor',
+          size: WidgetSize.small,
+          title: 'Backup Manager Next Scheduled Run',
+        ),
+      ],
+    );
+
+    final entities = <String, HaEntityState>{
+      'sensor.next_backup': const HaEntityState(
+        entityId: 'sensor.next_backup',
+        name: 'Backup Manager Next Scheduled Run',
+        state: '2026-11-19T04:00:00+00:00',
+      ),
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TileSlotPage(pageConfig: page, haEntities: entities),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Backup Manager Next Scheduled Run'), findsOneWidget);
+    expect(find.text('2026-11-19T04:00:00+00:00'), findsOneWidget);
+    expect(find.byType(ClipRect), findsAtLeastNWidgets(2));
   });
 }
 

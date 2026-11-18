@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import 'marquee_text.dart';
 import 'svg_icon.dart';
 
 class TileSlotPage extends StatelessWidget {
@@ -147,11 +148,9 @@ class TileSlotPage extends StatelessWidget {
           Icon(icon, color: accentColor, size: iconSize),
           if (title.isNotEmpty) ...[
             const SizedBox(height: 3),
-            Text(
-              title,
+            MarqueeText(
+              text: title,
               textAlign: TextAlign.center,
-              maxLines: slot.size == WidgetSize.small ? 1 : 2,
-              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 12,
@@ -218,10 +217,8 @@ class TileSlotPage extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: MarqueeText(
+                    text: title,
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 11,
@@ -232,34 +229,13 @@ class TileSlotPage extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 4),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: Text(
-                    pres.primaryValue,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                if (pres.unit.isNotEmpty) ...[
-                  const SizedBox(width: 3),
-                  Text(
-                    pres.unit,
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ],
+            MarqueeText(
+              text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
+              style: TextStyle(
+                color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             if (pres.chip != null) ...[
               const SizedBox(height: 2),
@@ -302,11 +278,9 @@ class TileSlotPage extends StatelessWidget {
             fallbackIcon: fallbackIcon,
           ),
           SizedBox(height: isLarge ? 8 : 5),
-          Text(
-            title,
+          MarqueeText(
+            text: title,
             textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: Colors.white70,
               fontSize: isLarge ? 14 : 12,
@@ -314,35 +288,14 @@ class TileSlotPage extends StatelessWidget {
             ),
           ),
           SizedBox(height: isLarge ? 8 : 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(
-                  pres.primaryValue,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
-                    fontSize: valueFont,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              if (pres.unit.isNotEmpty) ...[
-                const SizedBox(width: 4),
-                Text(
-                  pres.unit,
-                  style: TextStyle(
-                    color: Colors.white60,
-                    fontSize: isLarge ? 14 : 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ],
+          MarqueeText(
+            text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
+              fontSize: valueFont,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           if (pres.chip != null || pres.details.isNotEmpty) ...[
             SizedBox(height: isLarge ? 10 : 6),

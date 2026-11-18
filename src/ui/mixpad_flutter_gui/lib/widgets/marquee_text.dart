@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+
+/// Scrolls [text] forward across its available width and resets to the initial
+/// position when [active] is true and [text] overflows horizontally.
+class MarqueeText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final bool active;
+  final TextAlign textAlign;
+
+  const MarqueeText({
+    super.key,
+    required this.text,
+    required this.style,
+    this.active = true,
+    this.textAlign = TextAlign.start,
+  });
+
+  @override
+  State<MarqueeText> createState() => _MarqueeTextState();
+}
+
+class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStateMixin {
+  AnimationController? _ctrl;
+  double _overflow = 0;
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  void _syncAnimation(double overflow) {
+    final shouldAnimate = widget.active && overflow > 1.0;
+    if (!shouldAnimate) {
+      if (_ctrl != null && _ctrl!.isAnimating) {
+        _ctrl!.stop();
+        _ctrl!.value = 0;
+      }
+      _overflow = 0;
+      return;
+    }
+    final int targetMs = (2400 + overflow * 28).round().clamp(2600, 7500);
+    _overflow = overflow;
+    _ctrl ??= AnimationController(vsync: this, duration: Duration(milliseconds: targetMs));
+    if (_ctrl!.duration?.inMilliseconds != targetMs) {
+      _ctrl!.duration = Duration(milliseconds: targetMs);
+    }
+    if (!_ctrl!.isAnimating) {
+      _ctrl!.repeat();
+    }
+  }
+
+  double _offsetProgress(double t) {
+    // 0.00..0.18: pause at start; 0.18..0.82: scroll forward; 0.82..0.98: pause at end; 0.98..1.00: reset to 0.
+    if (t < 0.18) return 0.0;
+    if (t < 0.82) return (t - 0.18) / (0.82 - 0.18);
+    if (t < 0.98) return 1.0;
+    return 0.0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.hasBoundedWidth || constraints.maxWidth <= 0) {
+          return Text(
+            widget.text,
+            style: widget.style,
+            textAlign: widget.textAlign,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+        }
+        final tp = TextPainter(
+          text: TextSpan(text: widget.text, style: widget.style),
+          maxLines: 1,
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final rawOverflow = tp.width - constraints.maxWidth;
+        final overflow = rawOverflow > 1.0 ? (rawOverflow + 12.0) : 0.0;
+        _syncAnimation(overflow);
+
+        if (!widget.active || overflow <= 1.0 || _ctrl == null) {
+          return SizedBox(
+            width: double.infinity,
+            child: Text(
+              widget.text,
+              style: widget.style,
+              textAlign: widget.textAlign,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          );
+        }
+
+        return ClipRect(
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox(
+            width: constraints.maxWidth,
+            height: tp.height,
+            child: OverflowBox(
+              minWidth: 0,
+              maxWidth: double.infinity,
+              alignment: Alignment.centerLeft,
+              child: AnimatedBuilder(
+                animation: _ctrl!,
+                builder: (context, child) {
+                  return Transform.translate(
+                    offset: Offset(-_offsetProgress(_ctrl!.value) * _overflow, 0),
+                    child: child,
+                  );
+                },
+                child: Text(
+                  widget.text,
+                  style: widget.style,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+

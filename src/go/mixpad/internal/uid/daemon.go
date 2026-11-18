@@ -19,6 +19,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"mixpad/internal/pl7211"
 	"mixpad/internal/sysreboot"
 )
 
@@ -70,6 +71,11 @@ type Daemon struct {
 	haAssociated   bool
 	haConnected    bool
 	haEntityStates string
+	dimmerCurve    int
+	dimmerMinStep  uint32
+	dimmerMaxStep  uint32
+	dimmerRawStep  uint32
+	dimmerHasRaw   bool
 	sysKnown       bool
 	wifiConnected  bool
 	wifiSSID       string
@@ -96,7 +102,10 @@ func New(opts Options) *Daemon {
 			ConnectedClients:  0,
 			EntityName:        "Living Room",
 		},
-		clients: make(map[net.Conn]*clientConn),
+		clients:       make(map[net.Conn]*clientConn),
+		dimmerCurve:   1,
+		dimmerMinStep: 1,
+		dimmerMaxStep: 1024,
 	}
 }
 
@@ -793,10 +802,47 @@ func (d *Daemon) sendInitialDisplayState(client *clientConn) {
 	}
 }
 
+func (d *Daemon) updateDimmerCacheLocked(props map[string]dbus.Variant) (rawChanged bool) {
+	if curveVar, ok := props["Curve"]; ok {
+		if s, ok := curveVar.Value().(string); ok {
+			if id, valid := pl7211.CurveID(s); valid {
+				d.dimmerCurve = id
+			}
+		}
+	}
+	if minVar, ok := props["MinBrightnessStep"]; ok {
+		if u, ok := minVar.Value().(uint32); ok && u >= 1 {
+			d.dimmerMinStep = u
+		}
+	}
+	if maxVar, ok := props["MaxBrightnessStep"]; ok {
+		if u, ok := maxVar.Value().(uint32); ok && u >= 1 {
+			d.dimmerMaxStep = u
+		}
+	}
+	if rawVar, ok := props["RawConductionStep"]; ok {
+		if u, ok := rawVar.Value().(uint32); ok {
+			d.dimmerRawStep = u
+			d.dimmerHasRaw = true
+			rawChanged = true
+		}
+	}
+	return rawChanged
+}
+
 // HandleDimmerProperties extracts dimmer state changes and broadcasts them to UI clients.
 func (d *Daemon) HandleDimmerProperties(props map[string]dbus.Variant) {
 	msg := map[string]any{"cmd": "dimmer_state"}
 	hasData := false
+
+	d.mu.Lock()
+	rawChanged := d.updateDimmerCacheLocked(props)
+	if rawChanged {
+		hasData = true
+	}
+	curve, minStep, maxStep, rawStep, hasRaw := d.dimmerCurve, d.dimmerMinStep, d.dimmerMaxStep, d.dimmerRawStep, d.dimmerHasRaw
+	d.mu.Unlock()
+
 	if stateVar, ok := props["State"]; ok {
 		if b, ok := stateVar.Value().(bool); ok {
 			msg["state"] = b
@@ -808,6 +854,10 @@ func (d *Daemon) HandleDimmerProperties(props map[string]dbus.Variant) {
 			msg["brightness"] = u
 			hasData = true
 		}
+	}
+	if rawChanged || (hasData && hasRaw) {
+		msg["actual_level"] = pl7211.UnmapCurve(curve, uint16(rawStep), uint16(minStep), uint16(maxStep))
+		msg["raw_step"] = rawStep
 	}
 	if hasData {
 		d.broadcast(msg)
@@ -825,6 +875,13 @@ func (d *Daemon) sendInitialDimmerState(client *clientConn) {
 	var props map[string]dbus.Variant
 	if err := obj.Call("org.freedesktop.DBus.Properties.GetAll", 0, "org.mixpad.DimmerCoordinator").Store(&props); err == nil {
 		msg := map[string]any{"cmd": "dimmer_state"}
+		d.mu.Lock()
+		d.updateDimmerCacheLocked(props)
+		if d.dimmerHasRaw {
+			msg["actual_level"] = pl7211.UnmapCurve(d.dimmerCurve, uint16(d.dimmerRawStep), uint16(d.dimmerMinStep), uint16(d.dimmerMaxStep))
+			msg["raw_step"] = d.dimmerRawStep
+		}
+		d.mu.Unlock()
 		if stateVar, ok := props["State"]; ok {
 			if b, ok := stateVar.Value().(bool); ok {
 				msg["state"] = b

@@ -9,6 +9,7 @@ import 'services/ui_ipc_service.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
+import 'widgets/marquee_text.dart';
 import 'widgets/svg_icon.dart';
 
 void main() {
@@ -50,6 +51,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _powerState = false;
   double _brightness = 0.50; // 0.0 to 1.0
   final ValueNotifier<double> _brightnessNotifier = ValueNotifier<double>(0.50);
+  final ValueNotifier<double> _actualBrightnessNotifier = ValueNotifier<double>(0.0);
   bool _isUserDraggingSlider = false;
   DateTime _lastUserTouchTime = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -291,6 +293,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
       // Isolate dimmer state changes from root tree rebuilds during active touch
       if (target == 'dimmer_state' || cmd == 'dimmer_state') {
+        final actualLevel = (params['actual_level'] as num?)?.toDouble();
+        if (actualLevel != null && !_isUserDraggingSlider) {
+          _actualBrightnessNotifier.value = actualLevel.clamp(0.0, 1.0);
+        }
+
         final msSinceTouch = DateTime.now().difference(_lastUserTouchTime).inMilliseconds;
         final isRecentTouch = _isUserDraggingSlider || msSinceTouch < 2000;
         if (isRecentTouch) {
@@ -312,6 +319,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             _brightness = b;
             _brightnessNotifier.value = b;
           }
+        }
+        if (actualLevel == null) {
+          _actualBrightnessNotifier.value = _powerState ? _brightness : 0.0;
         }
         if (needsState) {
           setState(() {});
@@ -1038,19 +1048,20 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       onTap: _openDimmerPopup,
       onLongPress: _onPowerToggle,
       child: ValueListenableBuilder<double>(
-        valueListenable: _brightnessNotifier,
-        builder: (context, bright, _) {
-          final double fill = _powerState ? (0.08 + 0.92 * bright.clamp(0.0, 1.0)) : 0.0;
-          final bool lightFg = !_powerState || fill < 0.48;
+        valueListenable: _actualBrightnessNotifier,
+        builder: (context, actual, _) {
+          final bool visuallyOn = actual > 0.0;
+          final double fill = visuallyOn ? (0.08 + 0.92 * actual.clamp(0.0, 1.0)) : 0.0;
+          final bool lightFg = !visuallyOn || fill < 0.48;
           final Color fg = lightFg ? Colors.white : Colors.black;
-          final Color subFg = _powerState
+          final Color subFg = visuallyOn
               ? (lightFg ? const Color(0xFFFFB340) : Colors.black87)
               : Colors.white54;
-          final String label = _powerState ? '${(bright * 100).round()}%' : 'OFF';
+          final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : 'OFF';
 
           return CustomPaint(
             painter: _CompactDimmerBackdropPainter(
-              isPowered: _powerState,
+              isPowered: visuallyOn,
               fillFraction: fill,
             ),
             child: Container(
@@ -1407,7 +1418,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   children: [
                     const Text('Wi-Fi: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
                     Expanded(
-                      child: _MarqueeText(
+                      child: MarqueeText(
                         text: wifiText,
                         active: _showSettings,
                         style: TextStyle(
@@ -1809,93 +1820,5 @@ class _CompactDimmerBackdropPainter extends CustomPainter {
   @override
   bool shouldRepaint(_CompactDimmerBackdropPainter oldDelegate) {
     return oldDelegate.isPowered != isPowered || oldDelegate.fillFraction != fillFraction;
-  }
-}
-
-/// Scrolls [text] back and forth only when [active] is true and [text] overflows its box.
-class _MarqueeText extends StatefulWidget {
-  final String text;
-  final TextStyle style;
-  final bool active;
-
-  const _MarqueeText({
-    required this.text,
-    required this.style,
-    required this.active,
-  });
-
-  @override
-  State<_MarqueeText> createState() => _MarqueeTextState();
-}
-
-class _MarqueeTextState extends State<_MarqueeText> with SingleTickerProviderStateMixin {
-  AnimationController? _ctrl;
-  double _overflow = 0;
-
-  @override
-  void dispose() {
-    _ctrl?.dispose();
-    super.dispose();
-  }
-
-  void _syncAnimation(double overflow) {
-    final shouldAnimate = widget.active && overflow > 1.0;
-    if (!shouldAnimate) {
-      if (_ctrl != null && _ctrl!.isAnimating) {
-        _ctrl!.stop();
-        _ctrl!.value = 0;
-      }
-      _overflow = 0;
-      return;
-    }
-    _overflow = overflow;
-    _ctrl ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 2800));
-    if (!_ctrl!.isAnimating) {
-      _ctrl!.repeat(reverse: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final tp = TextPainter(
-          text: TextSpan(text: widget.text, style: widget.style),
-          maxLines: 1,
-          textDirection: TextDirection.ltr,
-        )..layout();
-        final overflow = (tp.width - constraints.maxWidth).clamp(0.0, double.infinity);
-        _syncAnimation(overflow);
-
-        if (!widget.active || overflow <= 1.0 || _ctrl == null) {
-          return Text(
-            widget.text,
-            style: widget.style,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
-        }
-
-        return ClipRect(
-          clipBehavior: Clip.hardEdge,
-          child: AnimatedBuilder(
-            animation: _ctrl!,
-            builder: (context, child) {
-              return Transform.translate(
-                offset: Offset(-_ctrl!.value * _overflow, 0),
-                child: child,
-              );
-            },
-            child: Text(
-              widget.text,
-              style: widget.style,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.visible,
-            ),
-          ),
-        );
-      },
-    );
   }
 }

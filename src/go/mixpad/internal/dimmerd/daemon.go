@@ -123,6 +123,7 @@ type fade struct {
 	from, to uint16
 	start    time.Time
 	dur      time.Duration
+	lastEmit time.Time
 }
 
 var errStopped = errors.New("dimmer daemon stopped")
@@ -439,6 +440,9 @@ func (d *Daemon) fadeTick() {
 			}
 			d.relay = false
 		}
+		d.mutate(func(s *state) { s.RawStep = uint32(d.curStep); s.RelayClosed = d.relay })
+	} else if time.Since(f.lastEmit) >= 60*time.Millisecond {
+		f.lastEmit = time.Now()
 		d.mutate(func(s *state) { s.RawStep = uint32(d.curStep); s.RelayClosed = d.relay })
 	}
 }

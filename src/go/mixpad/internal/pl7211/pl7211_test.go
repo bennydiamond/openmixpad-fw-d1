@@ -60,6 +60,21 @@ func TestCurveID(t *testing.T) {
 	}
 }
 
+func TestUnmapCurveRoundTrip(t *testing.T) {
+	for c := 0; c < len(CurveNames); c++ {
+		if got := UnmapCurve(c, 0, 100, 1024); got != 0 {
+			t.Fatalf("curve %d step 0: got %v want 0", c, got)
+		}
+		for _, pct := range []int{10, 25, 50, 75, 100} {
+			step := MapCurve(c, pct, 100, 1024)
+			gotPct := int(UnmapCurve(c, step, 100, 1024)*100 + 0.5)
+			if gotPct < pct-1 || gotPct > pct+1 {
+				t.Fatalf("curve %d pct %d (step %d): round-trip got %d%%", c, pct, step, gotPct)
+			}
+		}
+	}
+}
+
 func TestDecodeAlarm(t *testing.T) {
 	cases := map[uint16]string{0: "ok", 0x0002: "power_fault", 0x4000: "overtemp", 0x4002: "power_fault,overtemp"}
 	for raw, want := range cases {

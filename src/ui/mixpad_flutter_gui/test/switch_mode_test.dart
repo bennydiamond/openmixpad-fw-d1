@@ -509,6 +509,14 @@ void main() {
       expect(received.length, greaterThan(beforeCmds));
       expect(received.last['state'], isFalse);
 
+      // Live dimmer actual_level updates (e.g. during fade-out) drive the compact tile immediately
+      await push(tester, {'cmd': 'dimmer_state', 'state': false, 'brightness': 80, 'actual_level': 0.50});
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
+      await push(tester, {'cmd': 'dimmer_state', 'state': false, 'brightness': 80, 'actual_level': 0.0});
+      await tester.pumpAndSettle();
+      expect(find.text('OFF'), findsOneWidget);
+
       await finish(tester);
     });
   });

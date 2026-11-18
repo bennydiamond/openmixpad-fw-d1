@@ -62,3 +62,50 @@ func MapCurve(curve int, brightnessPct int, minStep, maxStep uint16) uint16 {
 	}
 	return uint16(step)
 }
+
+// UnmapCurve inverts MapCurve, returning the normalized brightness level (0.0..1.0)
+// corresponding to a PL7211 conduction step under the given curve and [minStep..maxStep] window.
+func UnmapCurve(curve int, step, minStep, maxStep uint16) float64 {
+	if step == 0 {
+		return 0
+	}
+	if minStep < 1 {
+		minStep = 1
+	}
+	if maxStep > 1024 {
+		maxStep = 1024
+	}
+	if minStep > maxStep {
+		minStep = maxStep
+	}
+	if step <= minStep {
+		return 0.01
+	}
+	if step >= maxStep {
+		return 1.0
+	}
+	var prev uint16
+	for pct := 1; pct <= 100; pct++ {
+		s := MapCurve(curve, pct, minStep, maxStep)
+		if s == step {
+			last := pct
+			for last < 100 && MapCurve(curve, last+1, minStep, maxStep) == step {
+				last++
+			}
+			return (float64(pct+last) / 2.0) / 100.0
+		}
+		if s > step {
+			if pct == 1 {
+				return 0.01
+			}
+			span := float64(s - prev)
+			frac := 0.0
+			if span > 0 {
+				frac = float64(step-prev) / span
+			}
+			return (float64(pct-1) + frac) / 100.0
+		}
+		prev = s
+	}
+	return 1.0
+}

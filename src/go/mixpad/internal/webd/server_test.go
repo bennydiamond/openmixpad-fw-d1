@@ -1111,3 +1111,34 @@ func TestConsoleHeaderAndHomeAssistantTab(t *testing.T) {
 		t.Fatal("the last-gesture tile does not read last_gesture and pressed")
 	}
 }
+
+func TestDimmerCurvesEndpoint(t *testing.T) {
+	srv := newTestServer(t, Options{Device: newMockDevice()})
+	req := httptest.NewRequest(http.MethodGet, "/api/dimmer/curves", nil)
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/dimmer/curves status = %d", rr.Code)
+	}
+	var payload struct {
+		Curves []struct {
+			ID     int       `json:"id"`
+			Name   string    `json:"name"`
+			Points []float64 `json:"points"`
+		} `json:"curves"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Curves) != 8 {
+		t.Fatalf("curves len = %d, want 8", len(payload.Curves))
+	}
+	for _, c := range payload.Curves {
+		if len(c.Points) != 100 {
+			t.Fatalf("curve %s points len = %d, want 100", c.Name, len(c.Points))
+		}
+		if c.Points[99] != 1.0 {
+			t.Fatalf("curve %s 100%% point = %v, want 1.0", c.Name, c.Points[99])
+		}
+	}
+}

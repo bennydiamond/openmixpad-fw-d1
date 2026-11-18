@@ -3224,53 +3224,62 @@
     }
   }
 
-  // Compute PL7211 conduction curve for interactive SVG preview
+  // Dimming curve descriptions & live LUT points fetched from /api/dimmer/curves (pl7211.MapCurve)
   const CURVE_INFO = {
     led_cutin: {
       desc: 'LED Cut-In: Leading-edge LUT for standard dimmable LEDs with a sluggish low end.',
-      lut: [0.0, 0.0382, 0.0735, 0.1117, 0.1499, 0.1852, 0.2234, 0.2617, 0.2999, 0.3352, 0.3734, 0.4116, 0.4469, 0.4851, 0.5233, 0.5616, 0.5968, 0.6351, 0.6727, 0.6898, 1.0],
     },
     logarithmic: {
       desc: 'Logarithmic (Default): Stock general-purpose curve keeping low-to-mid brightness gentle for typical LEDs.',
-      lut: [0.0, 0.032, 0.0615, 0.0934, 0.1254, 0.1549, 0.1869, 0.2188, 0.2508, 0.2803, 0.3123, 0.3442, 0.3737, 0.4057, 0.4376, 0.4696, 0.4991, 0.5311, 0.563, 0.5925, 1.0],
     },
     linear: {
       desc: 'Linear: 1:1 proportional conduction step; best for LED drivers with built-in dimming curves or calibration.',
-      lut: [0.0, 0.0512, 0.0984, 0.1496, 0.2008, 0.248, 0.2992, 0.3504, 0.4016, 0.4488, 0.5, 0.5512, 0.5984, 0.6496, 0.7008, 0.752, 0.7992, 0.8504, 0.9016, 0.9488, 1.0],
     },
     incandescent: {
       desc: 'Incandescent: Steep low-end curve tuned for halogen and incandescent filament bulbs.',
-      lut: [0.0, 0.0008, 0.0023, 0.0054, 0.0111, 0.0191, 0.0315, 0.0485, 0.071, 0.0973, 0.1325, 0.1753, 0.2224, 0.2822, 0.352, 0.4326, 0.5171, 0.6205, 0.7368, 0.8565, 1.0],
     },
     high_thresh: {
       desc: 'High Threshold: Anti-flicker curve for LED drivers that need a higher conduction floor.',
-      lut: [0.0, 0.0126, 0.0254, 0.0438, 0.0666, 0.0916, 0.1227, 0.1581, 0.1975, 0.2375, 0.2847, 0.3358, 0.3864, 0.445, 0.5073, 0.5735, 0.6379, 0.7113, 0.7883, 0.8627, 1.0],
     },
     scurve: {
       desc: 'S-Curve: Stock smooth-transition LUT for balanced low-to-mid dimming with full top-end boost.',
-      lut: [0.0, 0.0382, 0.0735, 0.1117, 0.1499, 0.1851, 0.2233, 0.2615, 0.2997, 0.335, 0.3732, 0.4114, 0.4466, 0.4848, 0.523, 0.5612, 0.5965, 0.6347, 0.6729, 0.7081, 1.0],
     },
     square: {
       desc: 'Square (t²): Smooth perceptual dimming across 1%–100% for most standard dimmable LEDs.',
-      lut: [0.0, 0.0026, 0.0097, 0.0224, 0.0403, 0.0615, 0.0895, 0.1228, 0.1613, 0.2014, 0.25, 0.3038, 0.3581, 0.422, 0.4911, 0.5655, 0.6387, 0.7232, 0.8128, 0.9003, 1.0],
     },
     exponential: {
       desc: 'Exponential: Gives extra low-end push for LEDs that barely respond at low percentages.',
-      lut: [0.0, 0.0139, 0.0283, 0.0457, 0.0653, 0.0856, 0.1102, 0.1379, 0.169, 0.2012, 0.2403, 0.2842, 0.3296, 0.3848, 0.4468, 0.5165, 0.5887, 0.6762, 0.7747, 0.8765, 1.0],
     },
   };
+  const CURVE_LUTS = {};
+
+  async function loadDimmerCurves() {
+    try {
+      const res = await fetch('/api/dimmer/curves');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.curves)) {
+        data.curves.forEach(c => {
+          if (c && c.name && Array.isArray(c.points)) {
+            CURVE_LUTS[c.name] = c.points;
+          }
+        });
+        drawCurvePreview();
+      }
+    } catch (_) {}
+  }
 
   function computeStep(pct, minStep, maxStep, curve) {
     if (pct <= 0) return 0;
     if (pct >= 100) return maxStep;
-    const info = CURVE_INFO[curve] || CURVE_INFO.logarithmic;
-    const pos = ((pct - 1) / 99.0) * (info.lut.length - 1);
-    const lo = Math.floor(pos);
-    const hi = Math.min(info.lut.length - 1, lo + 1);
-    const frac = pos - lo;
-    const y = info.lut[lo] + frac * (info.lut[hi] - info.lut[lo]);
+    const pts = CURVE_LUTS[curve] || CURVE_LUTS.logarithmic;
+    const y = (pts && pts.length === 100)
+      ? pts[Math.max(0, Math.min(99, Math.round(pct) - 1))]
+      : (pct - 1) / 99.0;
     return Math.round(minStep + y * (maxStep - minStep));
   }
+
+  loadDimmerCurves();
 
   function drawCurvePreview() {
     const svg = document.getElementById('curveSvg');

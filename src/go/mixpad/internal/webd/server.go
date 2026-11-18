@@ -36,6 +36,7 @@ import (
 
 	"mixpad/internal/device"
 	"mixpad/internal/logx"
+	"mixpad/internal/pl7211"
 	"mixpad/internal/updatepkg"
 )
 
@@ -246,6 +247,7 @@ func (s *Server) registerRoutes() {
 	// Entity control & status endpoints
 	s.mux.HandleFunc("/api/dimmer", s.handleDimmer)
 	s.mux.HandleFunc("/api/dimmer/action", s.handleDimmerAction)
+	s.mux.HandleFunc("/api/dimmer/curves", s.handleDimmerCurves)
 	s.mux.HandleFunc("/api/display", s.handleDisplay)
 	s.mux.HandleFunc("/api/button", s.handleButton)
 	s.mux.HandleFunc("/api/screen", s.handleScreen)
@@ -824,6 +826,34 @@ func (s *Server) applyDimmerControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dimmer": res})
+}
+
+// GET /api/dimmer/curves returns the normalized 1..100% transfer points from pl7211.MapCurve.
+func (s *Server) handleDimmerCurves(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	type curvePayload struct {
+		ID     int       `json:"id"`
+		Name   string    `json:"name"`
+		Points []float64 `json:"points"`
+	}
+	curves := make([]curvePayload, 0, len(pl7211.CurveNames))
+	for id, name := range pl7211.CurveNames {
+		pts := make([]float64, 100)
+		for pct := 1; pct <= 100; pct++ {
+			// MapCurve clamps maxStep to 1024, so use 1..1024 and normalize.
+			step := pl7211.MapCurve(id, pct, 1, 1024)
+			pts[pct-1] = float64(step-1) / 1023.0
+		}
+		curves = append(curves, curvePayload{
+			ID:     id,
+			Name:   name,
+			Points: pts,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"curves": curves})
 }
 
 func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {

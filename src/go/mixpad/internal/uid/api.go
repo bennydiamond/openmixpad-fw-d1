@@ -35,6 +35,11 @@ const introspectXML = `<interface name="org.mixpad.UI">
 		<arg name="entities_json" type="s" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
 	</method>
+	<method name="SetMediaState">
+		<arg name="volume_pct" type="u" direction="in"/>
+		<arg name="muted" type="b" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
 	<method name="SetPage">
 		<arg name="page" type="u" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
@@ -51,6 +56,11 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<signal name="Clicked">
 		<arg name="x" type="i"/>
 		<arg name="y" type="i"/>
+	</signal>
+	<signal name="MediaVolumeRequested">
+		<arg name="action" type="s"/>
+		<arg name="volume_pct" type="u"/>
+		<arg name="muted" type="b"/>
 	</signal>
 	<property name="CurrentPage" type="u" access="readwrite"/>
 	<property name="NotificationsOpen" type="b" access="read"/>
@@ -86,6 +96,11 @@ func (a *API) SetHAStatus(associated, connected bool) (bool, *dbus.Error) {
 
 func (a *API) SetEntityStates(entitiesJSON string) (bool, *dbus.Error) {
 	a.d.SetEntityStates(entitiesJSON)
+	return true, nil
+}
+
+func (a *API) SetMediaState(volumePct uint32, muted bool) (bool, *dbus.Error) {
+	a.d.SetMediaState(volumePct, muted)
 	return true, nil
 }
 

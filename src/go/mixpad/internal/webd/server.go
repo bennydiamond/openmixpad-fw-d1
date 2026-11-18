@@ -22,6 +22,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -36,6 +37,7 @@ import (
 
 	"mixpad/internal/device"
 	"mixpad/internal/logx"
+	"mixpad/internal/media"
 	"mixpad/internal/pl7211"
 	"mixpad/internal/updatepkg"
 )
@@ -68,6 +70,8 @@ type Options struct {
 	UpdateStatusPath string        // Optional override for /tmp/mixpad_update_status.json
 	LogPath          string        // Path to syslog file
 	ScreenSock       string        // Path to mixpad_drm_view UNIX socket
+	MediaStatePath   string        // Optional override for /userdata/cfg/media.json
+	MediaBackend     media.Backend // Optional override for ALSA/ffmpeg backend (tests)
 	Log              *log.Logger   // Logger instance
 }
 
@@ -93,6 +97,7 @@ type Server struct {
 	ha           haTracker // the Home Assistant integration's connections (ha.go)
 	haEntitiesMu sync.RWMutex
 	haEntities   map[string]HAEntityInfo
+	media        *media.Manager
 
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
@@ -165,6 +170,24 @@ func New(ctx context.Context, o Options) (*Server, error) {
 		clients:   make(map[chan sseEvent]struct{}),
 		startedAt: time.Now(),
 	}
+	mediaStatePath := o.MediaStatePath
+	if mediaStatePath == "" && o.UpdateRoot != "/" {
+		mediaStatePath = filepath.Join(o.UpdateRoot, "userdata", "cfg", "media.json")
+	}
+	s.media = media.New(media.Options{
+		StatePath: mediaStatePath,
+		Backend:   o.MediaBackend,
+		OnChange: func(st media.Status) {
+			s.broadcast("media", st)
+			if s.dev != nil {
+				s.dev.SetMediaState(uint32(math.Round(st.VolumeLevel*100)), st.IsVolumeMuted)
+			}
+		},
+	})
+	if dev != nil {
+		initMedia := s.media.State()
+		dev.SetMediaState(uint32(math.Round(initMedia.VolumeLevel*100)), initMedia.IsVolumeMuted)
+	}
 	s.registerRoutes()
 	s.handler = s.buildMiddlewareChain(s.mux)
 
@@ -219,6 +242,22 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 				if !ok {
 					return
 				}
+				if ev.Type == "ui_media" {
+					if m, ok := ev.Data.(map[string]any); ok && s.media != nil {
+						action, _ := m["action"].(string)
+						switch action {
+						case "volume_set":
+							if v, ok := m["volume_pct"].(uint32); ok {
+								_, _ = s.media.SetVolume(float64(v) / 100.0)
+							}
+						case "volume_mute":
+							if muted, ok := m["muted"].(bool); ok {
+								_, _ = s.media.SetMuted(muted)
+							}
+						}
+					}
+					continue
+				}
 				s.broadcast(ev.Type, ev.Data)
 			}
 		}
@@ -249,6 +288,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/dimmer/action", s.handleDimmerAction)
 	s.mux.HandleFunc("/api/dimmer/curves", s.handleDimmerCurves)
 	s.mux.HandleFunc("/api/display", s.handleDisplay)
+	s.mux.HandleFunc("/api/media", s.handleMedia)
 	s.mux.HandleFunc("/api/button", s.handleButton)
 	s.mux.HandleFunc("/api/screen", s.handleScreen)
 	s.mux.HandleFunc("/api/screen/shot", s.handleScreenShot)
@@ -670,6 +710,9 @@ func (s *Server) collectState() map[string]any {
 	st := s.dev.GetState()
 	if st != nil {
 		st["ha"] = s.haStatus()
+		if s.media != nil {
+			st["media"] = s.media.State()
+		}
 	}
 	return st
 }
@@ -854,6 +897,72 @@ func (s *Server) handleDimmerCurves(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"curves": curves})
+}
+
+func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
+	if s.media == nil {
+		writeError(w, http.StatusServiceUnavailable, "media player unavailable")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		writeJSON(w, http.StatusOK, s.media.State())
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		var cmd wsCommand
+		if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		res, err := s.executeMediaCommand(cmd)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "media": res})
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST, PUT, PATCH, OPTIONS")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
+	if s.media == nil {
+		return nil, errors.New("media player unavailable")
+	}
+	switch strings.ToLower(strings.TrimSpace(cmd.Action)) {
+	case "play_media":
+		return s.media.PlayMedia(cmd.MediaContentID, cmd.MediaContentType, cmd.MediaTitle)
+	case "stop":
+		return s.media.Stop(), nil
+	case "pause":
+		return s.media.Pause()
+	case "resume", "play":
+		return s.media.Resume()
+	case "volume_set":
+		if cmd.VolumeLevel == nil {
+			return nil, errors.New("volume_level is required")
+		}
+		return s.media.SetVolume(*cmd.VolumeLevel)
+	case "volume_mute":
+		if cmd.IsVolumeMuted == nil {
+			return nil, errors.New("is_volume_muted is required")
+		}
+		return s.media.SetMuted(*cmd.IsVolumeMuted)
+	case "volume_up":
+		return s.media.StepVolume(0.05)
+	case "volume_down":
+		return s.media.StepVolume(-0.05)
+	case "":
+		if cmd.VolumeLevel != nil {
+			return s.media.SetVolume(*cmd.VolumeLevel)
+		}
+		if cmd.IsVolumeMuted != nil {
+			return s.media.SetMuted(*cmd.IsVolumeMuted)
+		}
+		return s.media.State(), nil
+	default:
+		return nil, fmt.Errorf("unknown media action %q", cmd.Action)
+	}
 }
 
 func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {

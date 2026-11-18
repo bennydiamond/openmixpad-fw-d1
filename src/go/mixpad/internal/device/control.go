@@ -419,6 +419,15 @@ func (m *Manager) SetHAEntityStates(entitiesJSON string) {
 	_ = obj.Call(uid.Iface+".SetEntityStates", 0, entitiesJSON).Err
 }
 
+// SetMediaState forwards the speaker volume/mute state to org.mixpad.UI.
+func (m *Manager) SetMediaState(volumePct uint32, muted bool) {
+	if m.conn == nil {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".SetMediaState", 0, volumePct, muted).Err
+}
+
 // Reboot commits daemon/filesystem state and executes a graceful system reboot.
 func (m *Manager) Reboot() error {
 	m.o.Log.Printf("notice: system reboot requested via API")

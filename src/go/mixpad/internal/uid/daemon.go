@@ -76,6 +76,9 @@ type Daemon struct {
 	dimmerMaxStep  uint32
 	dimmerRawStep  uint32
 	dimmerHasRaw   bool
+	mediaVolumePct uint32
+	mediaMuted     bool
+	mediaKnown     bool
 	sysKnown       bool
 	wifiConnected  bool
 	wifiSSID       string
@@ -102,10 +105,11 @@ func New(opts Options) *Daemon {
 			ConnectedClients:  0,
 			EntityName:        "Living Room",
 		},
-		clients:       make(map[net.Conn]*clientConn),
-		dimmerCurve:   1,
-		dimmerMinStep: 1,
-		dimmerMaxStep: 1024,
+		clients:        make(map[net.Conn]*clientConn),
+		dimmerCurve:    1,
+		dimmerMinStep:  1,
+		dimmerMaxStep:  1024,
+		mediaVolumePct: 80,
 	}
 }
 
@@ -322,6 +326,36 @@ func (d *Daemon) SetEntityStates(entitiesJSON string) {
 	d.mu.Unlock()
 
 	d.broadcast(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(trimmed)})
+}
+
+// SetMediaState updates the cached speaker volume/mute state and broadcasts it to UI clients.
+func (d *Daemon) SetMediaState(volumePct uint32, muted bool) {
+	if volumePct > 100 {
+		volumePct = 100
+	}
+	d.mu.Lock()
+	if d.mediaKnown && d.mediaVolumePct == volumePct && d.mediaMuted == muted {
+		d.mu.Unlock()
+		return
+	}
+	d.mediaVolumePct = volumePct
+	d.mediaMuted = muted
+	d.mediaKnown = true
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{"cmd": "media_state", "volume_pct": volumePct, "muted": muted})
+}
+
+func (d *Daemon) requestMediaChange(action string, volumePct uint32, muted bool) {
+	if volumePct > 100 {
+		volumePct = 100
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn != nil {
+		_ = conn.Emit(Path, Iface+".MediaVolumeRequested", action, volumePct, muted)
+	}
 }
 
 // SetDisplayBrightness writes display.brightness to org.mixpad.Config.
@@ -560,6 +594,9 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		currHAAssoc := d.haAssociated
 		currHAConn := d.haConnected
 		currEntityStates := d.haEntityStates
+		mediaKnown := d.mediaKnown
+		mediaVol := d.mediaVolumePct
+		mediaMuted := d.mediaMuted
 		sysKnown := d.sysKnown
 		wConn := d.wifiConnected
 		wSSID := d.wifiSSID
@@ -582,6 +619,9 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		if currEntityStates != "" {
 			_ = client.enc.Encode(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(currEntityStates)})
+		}
+		if mediaKnown {
+			_ = client.enc.Encode(map[string]any{"cmd": "media_state", "volume_pct": mediaVol, "muted": mediaMuted})
 		}
 		if sysKnown {
 			_ = client.enc.Encode(map[string]any{
@@ -632,6 +672,8 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				Notifications *bool   `json:"notifications"`
 				Settings      *bool   `json:"settings"`
 				Brightness    *uint32 `json:"brightness"`
+				VolumePct     *uint32 `json:"volume_pct"`
+				Muted         *bool   `json:"muted"`
 				State         *bool   `json:"state"`
 			}
 			if err := json.Unmarshal([]byte(line), &msg); err == nil {
@@ -668,6 +710,18 @@ func (d *Daemon) handleClient(conn net.Conn) {
 					go func(b uint32) {
 						_ = d.SetDisplayBrightness(b)
 					}(*msg.Brightness)
+					continue
+				}
+				if cmd == "media_volume" && msg.VolumePct != nil {
+					go func(v uint32) {
+						d.requestMediaChange("volume_set", v, false)
+					}(*msg.VolumePct)
+					continue
+				}
+				if cmd == "media_mute" && msg.Muted != nil {
+					go func(m bool) {
+						d.requestMediaChange("volume_mute", 0, m)
+					}(*msg.Muted)
 					continue
 				}
 				if cmd == "navigate" && msg.Target != "" {

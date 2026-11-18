@@ -83,9 +83,10 @@ void main() {
     expect(find.textContaining('RSSI:'), findsOneWidget);
     expect(find.textContaining('SoC:'), findsOneWidget);
     expect(find.text('Disconnected'), findsOneWidget);
-    expect(find.text('Backlight'), findsOneWidget);
+    expect(find.text('LCD'), findsOneWidget);
+    expect(find.byKey(const Key('quick_volume_btn')), findsOneWidget);
 
-    await tester.tap(find.text('Backlight'));
+    await tester.tap(find.text('LCD'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('backlight_level_text')), findsOneWidget);
@@ -106,12 +107,51 @@ void main() {
     expect(find.byKey(const Key('backlight_off_btn')), findsNothing);
 
     // Backlight popup auto-closes after 6 seconds untouched
-    await tester.tap(find.text('Backlight'));
+    await tester.tap(find.text('LCD'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('backlight_off_btn')), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('backlight_off_btn')), findsNothing);
+
+    // Speaker Volume popup opens from Quick Settings, adjusts volume/mute, and auto-closes after 6s
+    await tester.tap(find.byKey(const Key('quick_volume_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('volume_popup')), findsOneWidget);
+    expect(find.byKey(const Key('volume_level_text')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('volume_up_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('85%'), findsNWidgets(2)); // Quick button + popup
+
+    await tester.tap(find.byKey(const Key('volume_down_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('80%'), findsNWidgets(2));
+
+    await tester.tap(find.byKey(const Key('volume_mute_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('MUTED'), findsOneWidget);
+
+    // Pressing a volume arrow while muted should unmute
+    await tester.tap(find.byKey(const Key('volume_up_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('MUTED'), findsNothing);
+    expect(find.text('85%'), findsNWidgets(2));
+
+    // Mute again, let popup auto-close, then verify mute icon appears in Notifications drawer
+    await tester.tap(find.byKey(const Key('volume_mute_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('MUTED'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('volume_popup')), findsNothing);
+
+    await tester.dragFrom(const Offset(240, 200), const Offset(0, 200));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(240, 20), const Offset(0, 220));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notif_mute_status_icon')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,11 +21,25 @@ import (
 	"testing"
 	"time"
 
+	"mixpad/internal/media"
 	"mixpad/internal/updatepkg"
 )
 
+type nopMediaBackend struct{}
+
+func (nopMediaBackend) SetVolumePct(int) error { return nil }
+func (nopMediaBackend) StartStream(ctx context.Context, _ string) (func() error, func(bool) error, func(), error) {
+	return func() error { <-ctx.Done(); return ctx.Err() }, func(bool) error { return nil }, func() {}, nil
+}
+
 func newTestServer(t *testing.T, o Options) *Server {
 	t.Helper()
+	if o.MediaBackend == nil {
+		o.MediaBackend = nopMediaBackend{}
+	}
+	if o.MediaStatePath == "" {
+		o.MediaStatePath = filepath.Join(t.TempDir(), "media.json")
+	}
 	if o.Log == nil {
 		o.Log = log.New(io.Discard, "", 0)
 	}
@@ -52,6 +67,11 @@ func newTestServer(t *testing.T, o Options) *Server {
 		clients:   make(map[chan sseEvent]struct{}),
 		startedAt: time.Now(),
 	}
+	s.media = media.New(media.Options{
+		StatePath: o.MediaStatePath,
+		Backend:   o.MediaBackend,
+		OnChange:  func(st media.Status) { s.broadcast("media", st) },
+	})
 	s.registerRoutes()
 	s.handler = s.buildMiddlewareChain(s.mux)
 	return s
@@ -1140,5 +1160,44 @@ func TestDimmerCurvesEndpoint(t *testing.T) {
 		if c.Points[99] != 1.0 {
 			t.Fatalf("curve %s 100%% point = %v, want 1.0", c.Name, c.Points[99])
 		}
+	}
+}
+
+func TestMediaEndpoints(t *testing.T) {
+	srv := newTestServer(t, Options{Device: newMockDevice()})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"volume_set","volume_level":0.35}`))
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/media volume_set = %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"volume_mute","is_volume_muted":true}`))
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/media volume_mute = %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"play_media","media_content_id":"http://127.0.0.1/tts.mp3","media_content_type":"music"}`))
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/media play_media = %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/media", nil)
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"state":"playing"`) || !strings.Contains(rr.Body.String(), `"is_volume_muted":true`) {
+		t.Fatalf("GET /api/media = %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"stop"}`))
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"state":"idle"`) {
+		t.Fatalf("POST /api/media stop = %d %s", rr.Code, rr.Body.String())
 	}
 }

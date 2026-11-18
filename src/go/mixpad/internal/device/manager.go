@@ -19,6 +19,7 @@ import (
 	"mixpad/internal/coordinator"
 	"mixpad/internal/dimmerd"
 	"mixpad/internal/energyd"
+	"mixpad/internal/uid"
 )
 
 // Manager implements the Device interface, aggregating D-Bus daemons, hardware sensors,
@@ -129,6 +130,7 @@ func (m *Manager) subscribeSignals(ctx context.Context) error {
 		"type='signal',sender='org.mixpad.Button',interface='org.mixpad.Button',member='StateChanged'",
 		"type='signal',sender='" + energyd.BusName + "',interface='" + energyd.Iface + "',member='StateChanged'",
 		"type='signal',sender='" + configd.BusName + "',interface='" + configd.Iface + "',member='NamespaceChanged'",
+		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaVolumeRequested'",
 	}
 
 	for _, rule := range rules {
@@ -191,6 +193,21 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 				Data: map[string]any{
 					"alarm_raw":    alarmRaw,
 					"alarm_status": alarmStatus,
+				},
+			})
+		}
+
+	case uid.Path:
+		if sig.Name == uid.Iface+".MediaVolumeRequested" && len(sig.Body) >= 3 {
+			action, _ := sig.Body[0].(string)
+			volPct, _ := sig.Body[1].(uint32)
+			muted, _ := sig.Body[2].(bool)
+			m.broadcast(Event{
+				Type: "ui_media",
+				Data: map[string]any{
+					"action":     action,
+					"volume_pct": volPct,
+					"muted":      muted,
 				},
 			})
 		}

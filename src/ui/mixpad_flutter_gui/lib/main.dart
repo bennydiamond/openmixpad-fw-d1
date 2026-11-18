@@ -75,14 +75,17 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _showSettings = false;
   bool _showNotifications = false;
   bool _showBacklightPopup = false;
+  bool _showVolumePopup = false;
   bool _showDimmerPopup = false;
   bool _confirmReboot = false;
   bool _rebooting = false;
 
-  // Home Assistant, Wi-Fi, Thermal & Backlight State
+  // Home Assistant, Wi-Fi, Thermal, Backlight & Media Volume State
   bool _haAssociated = false;
   bool _haConnected = false;
   int _displayBrightnessPct = 80;
+  int _mediaVolumePct = 80;
+  bool _mediaMuted = false;
   bool _wifiConnected = false;
   String _wifiSsid = '';
   int _wifiRssi = -100;
@@ -95,6 +98,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   Timer? _wakeAbsorbTimer;
   Timer? _dimmerPopupTimer;
   Timer? _backlightPopupTimer;
+  Timer? _volumePopupTimer;
   Offset? _dimmerPopupSwipeStart;
   bool _dimmerPopupEdgeSwipe = false;
 
@@ -340,6 +344,17 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               _absorbingWakeTap = false;
               _wakeAbsorbTimer?.cancel();
             }
+          });
+        }
+        return;
+      }
+      if (target == 'media_state' || cmd == 'media_state') {
+        final pct = (params['volume_pct'] as num?)?.toInt();
+        final muted = params['muted'] as bool?;
+        if ((pct != null && pct != _mediaVolumePct) || (muted != null && muted != _mediaMuted)) {
+          setState(() {
+            if (pct != null) _mediaVolumePct = pct.clamp(0, 100);
+            if (muted != null) _mediaMuted = muted;
           });
         }
         return;
@@ -1040,6 +1055,24 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _backlightPopupTimer = Timer(const Duration(seconds: 6), _closeBacklightPopup);
   }
 
+  void _openVolumePopup() {
+    setState(() => _showVolumePopup = true);
+    _resetVolumePopupTimer();
+  }
+
+  void _closeVolumePopup() {
+    _volumePopupTimer?.cancel();
+    _volumePopupTimer = null;
+    if (_showVolumePopup && mounted) {
+      setState(() => _showVolumePopup = false);
+    }
+  }
+
+  void _resetVolumePopupTimer() {
+    _volumePopupTimer?.cancel();
+    _volumePopupTimer = Timer(const Duration(seconds: 6), _closeVolumePopup);
+  }
+
   Widget _buildCompactDimmerTile(SlotConfig slot) {
     final double iconSize = slot.size == WidgetSize.medium ? 26.0 : 20.0;
     return GestureDetector(
@@ -1239,8 +1272,6 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     );
   }
 
-
-
   void _closeNotifications() {
     if (!_showNotifications) return;
     setState(() => _showNotifications = false);
@@ -1248,11 +1279,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _closeQuickSettings() {
-    if (!_showSettings && !_showBacklightPopup) return;
+    if (!_showSettings && !_showBacklightPopup && !_showVolumePopup) return;
+    _backlightPopupTimer?.cancel();
+    _volumePopupTimer?.cancel();
     setState(() {
       _showSettings = false;
-      _confirmReboot = false;
       _showBacklightPopup = false;
+      _showVolumePopup = false;
+      _confirmReboot = false;
     });
     _reportUiState();
   }
@@ -1328,28 +1362,42 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Notifications',
-                      style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.home_rounded,
-                      key: const Key('notif_ha_status_icon'),
-                      color: _haStatusColor(),
-                      size: 15,
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      _wifiSignalIcon(),
-                      key: const Key('notif_wifi_status_icon'),
-                      color: _wifiRssiColor(),
-                      size: 15,
-                    ),
-                  ],
+                Expanded(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Flexible(
+                        child: Text(
+                          'Notifications',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.home_rounded,
+                        key: const Key('notif_ha_status_icon'),
+                        color: _haStatusColor(),
+                        size: 15,
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        _wifiSignalIcon(),
+                        key: const Key('notif_wifi_status_icon'),
+                        color: _wifiRssiColor(),
+                        size: 15,
+                      ),
+                      if (_mediaMuted) ...[
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.volume_off,
+                          key: Key('notif_mute_status_icon'),
+                          color: Color(0xFFFCA5A5),
+                          size: 15,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
                 GestureDetector(
                   onTap: _closeNotifications,
@@ -1461,31 +1509,72 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                GestureDetector(
-                  onTap: _openBacklightPopup,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white10,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white24, width: 1),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            Icon(Icons.brightness_6_outlined, color: Color(0xFFFF9500), size: 15),
-                            SizedBox(width: 6),
-                            Text('Backlight', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
-                          ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: _openBacklightPopup,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white10,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white24, width: 1),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: const [
+                                  Icon(Icons.brightness_6_outlined, color: Color(0xFFFF9500), size: 13),
+                                  SizedBox(width: 3),
+                                  Text('LCD', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                              Text('$level/8', style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+                            ],
+                          ),
                         ),
-                        Text('$level/8', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: GestureDetector(
+                        key: const Key('quick_volume_btn'),
+                        onTap: _openVolumePopup,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white10,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white24, width: 1),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _mediaMuted ? Icons.volume_off : Icons.volume_up,
+                                    color: _mediaMuted ? const Color(0xFFFCA5A5) : const Color(0xFF38BDF8),
+                                    size: 13,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  const Text('Vol', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                              Text(
+                                _mediaMuted ? 'Mute' : '$_mediaVolumePct%',
+                                style: const TextStyle(color: Colors.white70, fontSize: 10.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const Spacer(),
             if (_rebooting)
@@ -1718,6 +1807,158 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ),
             ),
           ),
+          ),
+        ),
+      if (_showVolumePopup)
+        Positioned.fill(
+          key: const Key('volume_popup'),
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _resetVolumePopupTimer(),
+            child: GestureDetector(
+              onTap: _closeVolumePopup,
+              child: Container(
+                color: const Color(0xCC000000),
+                alignment: Alignment.center,
+                child: GestureDetector(
+                  onTap: () {},
+                  child: Container(
+                    width: double.infinity,
+                    height: double.infinity,
+                    margin: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1C1C1E),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white24, width: 1),
+                    ),
+                    child: Column(
+                      children: [
+                        const Text(
+                          'Speaker Volume',
+                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _mediaMuted ? 'MUTED' : '$_mediaVolumePct%',
+                          key: const Key('volume_level_text'),
+                          style: TextStyle(
+                            color: _mediaMuted ? const Color(0xFFFCA5A5) : const Color(0xFF38BDF8),
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Expanded(
+                          child: GestureDetector(
+                            key: const Key('volume_up_btn'),
+                            onTap: (_mediaMuted || _mediaVolumePct < 100)
+                                ? () {
+                                    final next = (_mediaVolumePct + 5).clamp(0, 100);
+                                    final wasMuted = _mediaMuted;
+                                    setState(() {
+                                      _mediaVolumePct = next;
+                                      _mediaMuted = false;
+                                    });
+                                    if (wasMuted) {
+                                      UiIpcService.instance.sendMediaMute(false);
+                                    }
+                                    UiIpcService.instance.sendMediaVolume(next);
+                                  }
+                                : null,
+                            child: Container(
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: (_mediaMuted || _mediaVolumePct < 100) ? Colors.white12 : Colors.white10,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: (_mediaMuted || _mediaVolumePct < 100) ? Colors.white24 : Colors.white10),
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.keyboard_arrow_up,
+                                  color: (_mediaMuted || _mediaVolumePct < 100) ? Colors.white : Colors.white24,
+                                  size: 42,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Expanded(
+                          child: GestureDetector(
+                            key: const Key('volume_down_btn'),
+                            onTap: (_mediaMuted || _mediaVolumePct > 0)
+                                ? () {
+                                    final next = (_mediaVolumePct - 5).clamp(0, 100);
+                                    final wasMuted = _mediaMuted;
+                                    setState(() {
+                                      _mediaVolumePct = next;
+                                      _mediaMuted = false;
+                                    });
+                                    if (wasMuted) {
+                                      UiIpcService.instance.sendMediaMute(false);
+                                    }
+                                    UiIpcService.instance.sendMediaVolume(next);
+                                  }
+                                : null,
+                            child: Container(
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: (_mediaMuted || _mediaVolumePct > 0) ? Colors.white12 : Colors.white10,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: (_mediaMuted || _mediaVolumePct > 0) ? Colors.white24 : Colors.white10),
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.keyboard_arrow_down,
+                                  color: (_mediaMuted || _mediaVolumePct > 0) ? Colors.white : Colors.white24,
+                                  size: 42,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        GestureDetector(
+                          key: const Key('volume_mute_btn'),
+                          onTap: () {
+                            final nextMute = !_mediaMuted;
+                            setState(() => _mediaMuted = nextMute);
+                            UiIpcService.instance.sendMediaMute(nextMute);
+                          },
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: _mediaMuted ? const Color(0x2E38BDF8) : const Color(0x2EEF4444),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _mediaMuted ? const Color(0x8838BDF8) : const Color(0x88EF4444),
+                                width: 1,
+                              ),
+                            ),
+                            child: Text(
+                              _mediaMuted ? 'Unmute' : 'Mute',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: _mediaMuted ? const Color(0xFF7DD3FC) : const Color(0xFFFCA5A5),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextButton(
+                          onPressed: _closeVolumePopup,
+                          child: const Text('Done', style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ],

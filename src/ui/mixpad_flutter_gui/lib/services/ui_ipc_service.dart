@@ -108,6 +108,30 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendMediaVolume(int pct) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'media_volume',
+          'volume_pct': pct.clamp(0, 100),
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendMediaMute(bool muted) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'media_mute',
+          'muted': muted,
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
     if (!_running) return;
 

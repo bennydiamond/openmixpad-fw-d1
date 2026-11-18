@@ -250,6 +250,11 @@ type wsCommand struct {
 	InstanceID       string            `json:"instance_id,omitempty"`   // ha.hello, ha.associate: the Home Assistant instance
 	InstanceName     string            `json:"instance_name,omitempty"` // ha.associate
 	Entities         []HAEntityInfo    `json:"entities,omitempty"`      // ha.entities, ha.entity_states
+	VolumeLevel      *float64          `json:"volume_level,omitempty"`
+	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`
+	MediaContentID   string            `json:"media_content_id,omitempty"`
+	MediaContentType string            `json:"media_content_type,omitempty"`
+	MediaTitle       string            `json:"media_title,omitempty"`
 }
 
 // handleWebSocket upgrades GET /api/ws to a full-duplex WebSocket connection.
@@ -371,6 +376,8 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		)
 		if strings.HasPrefix(cmd.Cmd, "ha.") {
 			res, cmdErr = s.handleHACommand(ws, cmd)
+		} else if cmd.Cmd == "media" {
+			res, cmdErr = s.executeMediaCommand(cmd)
 		} else {
 			res, cmdErr = s.executeWSCommand(cmd)
 		}

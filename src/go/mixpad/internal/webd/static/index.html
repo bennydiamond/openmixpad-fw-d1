@@ -1225,6 +1225,7 @@
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillHA" onclick="switchTab('homeassistant')" style="cursor:pointer;" title="Not associated with a Home Assistant: click to configure"><span class="dot"></span><span id="pillHAText">Home Assistant</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
+      <div class="pill err" id="pillMute" style="display:none; cursor:pointer;" onclick="toggleMediaMute()" title="Speaker is muted — click to unmute"><span class="dot"></span><span>Muted</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
     </div>
   </div>
@@ -1272,6 +1273,21 @@
           <button class="preset-chip" onclick="setBrightness(50)">50%</button>
           <button class="preset-chip" onclick="setBrightness(75)">75%</button>
           <button class="preset-chip" onclick="setBrightness(100)">100%</button>
+        </div>
+      </div>
+
+      <div class="slider-block" id="mainVolumeBlock" style="border-top:1px solid var(--border); padding-top:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:12px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Speaker Volume</span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="lblMediaVolumePct" style="font-size:12px; font-weight:700; color:var(--accent);">50%</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnMediaMute" onclick="toggleMediaMute()" style="padding:3px 9px; font-size:11px;">Mute</button>
+          </div>
+        </div>
+        <div class="slider-row">
+          <button class="step-btn" onclick="stepMediaVolume(-5)" title="Volume -5%">−</button>
+          <input type="range" min="0" max="100" value="50" class="bright-slider" id="sliderMediaVolume" />
+          <button class="step-btn" onclick="stepMediaVolume(5)" title="Volume +5%">+</button>
         </div>
       </div>
 
@@ -4860,7 +4876,10 @@
 
   const slider = document.getElementById('sliderBrightness');
   slider.addEventListener('pointerdown', () => { sliderDragging = true; });
-  window.addEventListener('pointerup', () => { sliderDragging = false; });
+  window.addEventListener('pointerup', () => {
+    sliderDragging = false;
+    mediaSliderDragging = false;
+  });
   slider.addEventListener('input', () => {
     const v = Number(slider.value);
     document.getElementById('lblBrightnessPct').textContent = v + '%';
@@ -4869,6 +4888,86 @@
       sendDimmerAction({ action: 'brightness', value: v });
     }, 65);
   });
+
+  let mediaState = { volume_level: 0.5, is_volume_muted: false };
+  let mediaSliderDragging = false;
+  let mediaSliderDebounce = null;
+
+  function updateMediaUI(m) {
+    if (!m) return;
+    if (m.volume_level !== undefined) mediaState.volume_level = Number(m.volume_level);
+    if (m.is_volume_muted !== undefined) mediaState.is_volume_muted = !!m.is_volume_muted;
+
+    const pct = Math.max(0, Math.min(100, Math.round((mediaState.volume_level || 0) * 100)));
+    const muted = !!mediaState.is_volume_muted;
+
+    const pillMute = document.getElementById('pillMute');
+    if (pillMute) pillMute.style.display = muted ? '' : 'none';
+
+    const volSlider = document.getElementById('sliderMediaVolume');
+    if (volSlider && !mediaSliderDragging) volSlider.value = pct;
+
+    const lbl = document.getElementById('lblMediaVolumePct');
+    if (lbl) {
+      lbl.textContent = muted ? 'MUTED' : (pct + '%');
+      lbl.style.color = muted ? '#fca5a5' : 'var(--accent)';
+    }
+
+    const muteBtn = document.getElementById('btnMediaMute');
+    if (muteBtn) {
+      muteBtn.textContent = muted ? 'Unmute' : 'Mute';
+      muteBtn.style.borderColor = muted ? 'rgba(56, 189, 248, 0.55)' : '';
+      muteBtn.style.color = muted ? '#7dd3fc' : '';
+    }
+  }
+
+  async function sendMediaAction(payload) {
+    if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+      wsClient.send(JSON.stringify({ id: String(++wsReqId), cmd: 'media', ...payload }));
+      return;
+    }
+    try {
+      const res = await fetch('/api/media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Media command failed');
+      if (data.media) updateMediaUI(data.media);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function stepMediaVolume(delta) {
+    const cur = Math.round((mediaState.volume_level || 0) * 100);
+    const next = Math.max(0, Math.min(100, cur + delta));
+    const volSlider = document.getElementById('sliderMediaVolume');
+    if (volSlider) volSlider.value = next;
+    updateMediaUI({ volume_level: next / 100, is_volume_muted: mediaState.is_volume_muted });
+    sendMediaAction({ action: 'volume_set', volume_level: next / 100 });
+  }
+
+  function toggleMediaMute() {
+    const nextMute = !mediaState.is_volume_muted;
+    updateMediaUI({ is_volume_muted: nextMute });
+    sendMediaAction({ action: 'volume_mute', is_volume_muted: nextMute });
+  }
+
+  const volSlider = document.getElementById('sliderMediaVolume');
+  if (volSlider) {
+    volSlider.addEventListener('pointerdown', () => { mediaSliderDragging = true; });
+    volSlider.addEventListener('input', () => {
+      const v = Number(volSlider.value);
+      const lbl = document.getElementById('lblMediaVolumePct');
+      if (lbl && !mediaState.is_volume_muted) lbl.textContent = v + '%';
+      clearTimeout(mediaSliderDebounce);
+      mediaSliderDebounce = setTimeout(() => {
+        sendMediaAction({ action: 'volume_set', volume_level: v / 100 });
+      }, 65);
+    });
+  }
 
   // Initial State Fetch + SSE Live Stream
   async function fetchFullState() {
@@ -4882,6 +4981,7 @@
       if (data.sensors) updateSensorsUI(data.sensors);
       if (data.thermal) updateThermalUI(data.thermal);
       if (data.ha) updateHAUI(data.ha);
+      if (data.media) updateMediaUI(data.media);
     } catch (e) {
       console.error('Initial state fetch failed:', e);
     }
@@ -4924,6 +5024,9 @@
         if (msg.result && (msg.result.State !== undefined || msg.result.brightness !== undefined)) {
           updateDimmerUI(msg.result);
         }
+        if (msg.result && msg.result.volume_level !== undefined) {
+          updateMediaUI(msg.result);
+        }
         return;
       }
       const data = msg.data || {};
@@ -4936,6 +5039,10 @@
           if (data.sensors) updateSensorsUI(data.sensors);
           if (data.thermal) updateThermalUI(data.thermal);
           if (data.ha) updateHAUI(data.ha);
+          if (data.media) updateMediaUI(data.media);
+          break;
+        case 'media':
+          updateMediaUI(data);
           break;
         case 'ha':
           updateHAUI(data);

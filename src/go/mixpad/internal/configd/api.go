@@ -74,10 +74,16 @@ func (a *API) Flush() (bool, *dbus.Error) {
 	return true, nil
 }
 
-// WakeDisplay temporarily wakes the LCD backlight out of Night Mode dimming.
+// WakeDisplay temporarily wakes the LCD backlight out of Night Mode dimming or manual sleep.
 func (a *API) WakeDisplay() (bool, *dbus.Error) {
 	_, pct := a.d.WakeDisplay("dbus")
 	return pct > 0, nil
+}
+
+// SleepDisplay turns the LCD backlight off until WakeDisplay is called.
+func (a *API) SleepDisplay() (bool, *dbus.Error) {
+	a.d.SleepDisplay()
+	return true, nil
 }
 
 // GetDisplayPowerState returns (asleep, brightnessPct, nightActive).
@@ -367,6 +373,9 @@ const introspectXML = `<interface name="org.mixpad.Config">
   <arg name="ok" type="b" direction="out"/>
 </method>
 <method name="WakeDisplay">
+  <arg name="ok" type="b" direction="out"/>
+</method>
+<method name="SleepDisplay">
   <arg name="ok" type="b" direction="out"/>
 </method>
 <method name="GetDisplayPowerState">

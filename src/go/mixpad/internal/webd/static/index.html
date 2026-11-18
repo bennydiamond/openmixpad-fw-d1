@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MixPad D1 — Control &amp; Configuration Console</title>
+<link rel="icon" type="image/svg+xml" href="/dark_icon.svg">
 <style>
   :root {
     --bg-base: #090d16;
@@ -73,15 +74,19 @@
   .brand-badge {
     width: 38px;
     height: 38px;
-    border-radius: 11px;
-    background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+    border-radius: 10px;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: 800;
-    font-size: 16px;
-    color: #fff;
-    box-shadow: 0 4px 16px rgba(37, 99, 235, 0.4);
+    flex-shrink: 0;
+  }
+
+  .brand-badge img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
   }
 
   .brand-title {
@@ -619,6 +624,34 @@
     visibility: visible;
     pointer-events: auto;
     transform: translateX(-50%) translateY(-2px);
+  }
+
+  .ui-editor input[type="text"],
+  .ui-editor select {
+    background: rgba(13, 17, 23, 0.72);
+    color: var(--text-primary);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+  }
+
+  .ui-editor input[type="text"]::placeholder {
+    color: var(--text-secondary);
+    opacity: 0.75;
+  }
+
+  .ui-editor input[type="text"]:focus,
+  .ui-editor select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .ui-page-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
   }
 
   .switch {
@@ -1174,7 +1207,7 @@
 <header>
   <div class="header-inner">
     <div class="brand">
-      <div class="brand-badge">D1</div>
+      <div class="brand-badge"><img src="/dark_icon.svg" alt="OpenMixPad" /></div>
       <div>
         <div class="brand-title" id="hdrHostname">mixpad-d1</div>
         <div class="brand-sub">
@@ -1344,15 +1377,18 @@
 
         <div class="field">
           <label>
-            <span class="label-text">Dimming Curve <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">5 hardware curves: Logarithmic (human eye linear), Linear, Square, S-Curve, Exponential.</span></span></span>
-            <span class="hint">5 curves</span>
+            <span class="label-text">Dimming Curve <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble" style="max-width:320px">8 dimming curves:<ul style="margin:4px 0 0 14px; padding:0; list-style:disc;"><li><b>Logarithmic</b>: Default general-purpose LED curve</li><li><b>Linear</b>: 1:1 proportional (smart-driver LEDs / calibration)</li><li><b>Square</b>: Quadratic (t²), smooth perceptual LED dimming</li><li><b>Exponential</b>: Fine control for sluggish low-end LEDs</li><li><b>S-Curve</b>: Smooth transitions at both ends</li><li><b>LED Cut-In</b>: Leading-edge LED with cut-in threshold</li><li><b>Incandescent</b>: Steep curve for halogen / filament bulbs</li><li><b>High Threshold</b>: Anti-flicker curve for high-floor drivers</li></ul></span></span></span>
+            <span class="hint">8 curves</span>
           </label>
           <select id="cfg_dimmer_curve" onchange="drawCurvePreview()">
-            <option value="logarithmic">Logarithmic (CIE Perceptual)</option>
-            <option value="linear">Linear</option>
+            <option value="logarithmic">Logarithmic (Default / General LED)</option>
+            <option value="linear">Linear (Proportional)</option>
             <option value="square">Square (Quadratic LED)</option>
+            <option value="exponential">Exponential (Sluggish Low-End LED)</option>
             <option value="scurve">S-Curve (Smooth Ends)</option>
-            <option value="exponential">Exponential</option>
+            <option value="led_cutin">LED Cut-In (Leading-Edge LED)</option>
+            <option value="incandescent">Incandescent (Halogen / Filament)</option>
+            <option value="high_thresh">High Threshold (Anti-Flicker LED)</option>
           </select>
         </div>
 
@@ -1456,6 +1492,7 @@
           <span id="curvePointLabel">Current: --</span>
         </div>
         <svg class="curve-svg" id="curveSvg" viewBox="0 0 500 140" preserveAspectRatio="none"></svg>
+        <div id="curveDescription" style="font-size:12px; color:var(--text-secondary); margin-top:6px;"></div>
       </div>
 
       <div class="actions-bar">
@@ -1935,13 +1972,28 @@
         </div>
 
         <!-- Right: Screen Telemetry & UI Layout Inspection Info -->
-        <div style="display:flex; flex-direction:column; gap:16px;">
-          <div class="metric-card" style="padding:16px;">
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
-              <span style="font-weight:700; font-size:14px;">Screen Stream Telemetry</span>
-              <span class="pill live" id="screenStatusPill"><span class="dot"></span><span id="screenStatusText">Syncing</span></span>
+        <div class="ui-editor" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="metric-card" style="padding:14px 16px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-weight:700; font-size:14px;">Live Page &amp; Widget Editor</span>
+                <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble" style="max-width:280px">Page 0 is locked as the main dimmer/switch. Each page holds up to 3 vertical units (3 small, 1 small + 1 medium, or 1 large). Click any page row to expand and edit.</span></span>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" onclick="requestHAEntities()" title="Refresh sensor list from Home Assistant">&#8635; Sync HA</button>
+                <button class="btn btn-primary btn-sm" onclick="createUIPage()">+ New Page</button>
+                <button class="btn btn-secondary btn-sm" onclick="resetUIPages()">Reset Defaults</button>
+              </div>
             </div>
-            <div class="metrics-grid" style="grid-template-columns: repeat(2, 1fr); gap:12px;">
+            <div id="uiEditorList" style="display:flex; flex-direction:column; gap:8px;"></div>
+          </div>
+
+          <details class="metric-card" style="padding:12px 16px;">
+            <summary style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none;">
+              <span style="font-weight:700; font-size:13px; color:var(--text-secondary);">Screen Stream Telemetry</span>
+              <span class="pill live" id="screenStatusPill"><span class="dot"></span><span id="screenStatusText">Syncing</span></span>
+            </summary>
+            <div class="metrics-grid" style="grid-template-columns: repeat(2, 1fr); gap:12px; margin-top:12px;">
               <div class="metric-item">
                 <div class="metric-label">Native Resolution</div>
                 <div class="metric-value">170 × 320</div>
@@ -1963,7 +2015,7 @@
                 <div class="metric-sub" id="screenCaptureTime">Last: Just now</div>
               </div>
             </div>
-          </div>
+          </details>
 
           <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:12px; padding:16px; font-size:13px; line-height:1.6; color:var(--text-secondary);">
             <div style="font-weight:700; color:var(--text-primary); margin-bottom:6px; display:flex; align-items:center; gap:8px;">
@@ -2417,7 +2469,7 @@
     if (name === 'dimmer') drawCurvePreview();
     if (name === 'api') probeApiEndpoint('/api/sensors');
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
-    if (name === 'screen') { startScreenPolling(); } else { stopScreenPolling(); }
+    if (name === 'screen') { startScreenPolling(); loadHAEntities(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
     if (name === 'system') loadSystemTime();
     if (name === 'homeassistant') loadHAStatus();
@@ -3063,6 +3115,21 @@
       updateOperatingModeDisplay(mode);
       updateHAIconUI(dm.icon || '', dm.icon_svg || '');
     }
+    if (cfg.ui) {
+      if (typeof cfg.ui.pages === 'string') {
+        try {
+          uiEditorPages = JSON.parse(cfg.ui.pages) || [];
+        } catch (_) {
+          uiEditorPages = [];
+        }
+      }
+      if (typeof cfg.ui.main_page === 'string' && cfg.ui.main_page.trim()) {
+        try {
+          uiMainPage = JSON.parse(cfg.ui.main_page);
+        } catch (_) {}
+      }
+      renderUIEditor();
+    }
     if (cfg.coordinator) {
       const listenVal = cfg.coordinator.listen_button !== 'false';
       const rampVal = cfg.coordinator.hold_ramp_enabled !== 'false';
@@ -3158,27 +3225,50 @@
   }
 
   // Compute PL7211 conduction curve for interactive SVG preview
+  const CURVE_INFO = {
+    led_cutin: {
+      desc: 'LED Cut-In: Leading-edge LUT for standard dimmable LEDs with a sluggish low end.',
+      lut: [0.0, 0.0382, 0.0735, 0.1117, 0.1499, 0.1852, 0.2234, 0.2617, 0.2999, 0.3352, 0.3734, 0.4116, 0.4469, 0.4851, 0.5233, 0.5616, 0.5968, 0.6351, 0.6727, 0.6898, 1.0],
+    },
+    logarithmic: {
+      desc: 'Logarithmic (Default): Stock general-purpose curve keeping low-to-mid brightness gentle for typical LEDs.',
+      lut: [0.0, 0.032, 0.0615, 0.0934, 0.1254, 0.1549, 0.1869, 0.2188, 0.2508, 0.2803, 0.3123, 0.3442, 0.3737, 0.4057, 0.4376, 0.4696, 0.4991, 0.5311, 0.563, 0.5925, 1.0],
+    },
+    linear: {
+      desc: 'Linear: 1:1 proportional conduction step; best for LED drivers with built-in dimming curves or calibration.',
+      lut: [0.0, 0.0512, 0.0984, 0.1496, 0.2008, 0.248, 0.2992, 0.3504, 0.4016, 0.4488, 0.5, 0.5512, 0.5984, 0.6496, 0.7008, 0.752, 0.7992, 0.8504, 0.9016, 0.9488, 1.0],
+    },
+    incandescent: {
+      desc: 'Incandescent: Steep low-end curve tuned for halogen and incandescent filament bulbs.',
+      lut: [0.0, 0.0008, 0.0023, 0.0054, 0.0111, 0.0191, 0.0315, 0.0485, 0.071, 0.0973, 0.1325, 0.1753, 0.2224, 0.2822, 0.352, 0.4326, 0.5171, 0.6205, 0.7368, 0.8565, 1.0],
+    },
+    high_thresh: {
+      desc: 'High Threshold: Anti-flicker curve for LED drivers that need a higher conduction floor.',
+      lut: [0.0, 0.0126, 0.0254, 0.0438, 0.0666, 0.0916, 0.1227, 0.1581, 0.1975, 0.2375, 0.2847, 0.3358, 0.3864, 0.445, 0.5073, 0.5735, 0.6379, 0.7113, 0.7883, 0.8627, 1.0],
+    },
+    scurve: {
+      desc: 'S-Curve: Stock smooth-transition LUT for balanced low-to-mid dimming with full top-end boost.',
+      lut: [0.0, 0.0382, 0.0735, 0.1117, 0.1499, 0.1851, 0.2233, 0.2615, 0.2997, 0.335, 0.3732, 0.4114, 0.4466, 0.4848, 0.523, 0.5612, 0.5965, 0.6347, 0.6729, 0.7081, 1.0],
+    },
+    square: {
+      desc: 'Square (t²): Smooth perceptual dimming across 1%–100% for most standard dimmable LEDs.',
+      lut: [0.0, 0.0026, 0.0097, 0.0224, 0.0403, 0.0615, 0.0895, 0.1228, 0.1613, 0.2014, 0.25, 0.3038, 0.3581, 0.422, 0.4911, 0.5655, 0.6387, 0.7232, 0.8128, 0.9003, 1.0],
+    },
+    exponential: {
+      desc: 'Exponential: Gives extra low-end push for LEDs that barely respond at low percentages.',
+      lut: [0.0, 0.0139, 0.0283, 0.0457, 0.0653, 0.0856, 0.1102, 0.1379, 0.169, 0.2012, 0.2403, 0.2842, 0.3296, 0.3848, 0.4468, 0.5165, 0.5887, 0.6762, 0.7747, 0.8765, 1.0],
+    },
+  };
+
   function computeStep(pct, minStep, maxStep, curve) {
     if (pct <= 0) return 0;
     if (pct >= 100) return maxStep;
-    const t = (pct - 1) / 99.0;
-    let y = t;
-    switch (curve) {
-      case 'logarithmic':
-        y = Math.log10(1 + 9 * t);
-        break;
-      case 'square':
-        y = t * t;
-        break;
-      case 'scurve':
-        y = t * t * (3 - 2 * t);
-        break;
-      case 'exponential':
-        y = (Math.pow(10, t) - 1) / 9.0;
-        break;
-      default:
-        y = t;
-    }
+    const info = CURVE_INFO[curve] || CURVE_INFO.logarithmic;
+    const pos = ((pct - 1) / 99.0) * (info.lut.length - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(info.lut.length - 1, lo + 1);
+    const frac = pos - lo;
+    const y = info.lut[lo] + frac * (info.lut[hi] - info.lut[lo]);
     return Math.round(minStep + y * (maxStep - minStep));
   }
 
@@ -3209,6 +3299,12 @@
 
     document.getElementById('curvePointLabel').textContent =
       `${curBright}% → ${curStep} / 1024 steps`;
+    const descEl = document.getElementById('curveDescription');
+    if (descEl) {
+      descEl.textContent = mode === 'switch'
+        ? 'Switch mode: binary ON/OFF (0 or 1024 steps); transfer curve is bypassed.'
+        : ((CURVE_INFO[curve] || CURVE_INFO.logarithmic).desc);
+    }
 
     const areaPts = `${padX},${padY + plotH} ` + pts.join(' ') + ` ${padX + plotW},${padY + plotH}`;
 
@@ -3856,6 +3952,658 @@
     }
   }
 
+  let uiEditorPages = [];
+  let uiMainPage = {
+    id: 'page_0',
+    title: '',
+    layout: 'widgets',
+    justify: 'center',
+    slots: [{ entity_id: '', widget_type: 'main_switch', size: 'large', title: '', icon: '' }],
+  };
+
+  function uiWidgetWeight(size) {
+    if (size === 'large') return 3;
+    if (size === 'medium') return 2;
+    return 1;
+  }
+
+  function uiPageUsedUnits(page) {
+    return (page.slots || []).reduce((sum, s) => sum + uiWidgetWeight(s.size || 'small'), 0);
+  }
+
+  function uiJustifySelect(cur, onChangeExpr) {
+    const val = cur || 'top';
+    return `
+      <select style="padding:3px 6px; font-size:11px; width:auto; flex-shrink:0;" onchange="${onChangeExpr}" title="Vertical widget alignment">
+        <option value="top" ${val === 'top' ? 'selected' : ''}>Justify: Top</option>
+        <option value="center" ${val === 'center' ? 'selected' : ''}>Justify: Center</option>
+        <option value="bottom" ${val === 'bottom' ? 'selected' : ''}>Justify: Bottom</option>
+        <option value="split" ${val === 'split' ? 'selected' : ''}>Justify: Split</option>
+      </select>
+    `;
+  }
+
+  let uiExpandedPage = 'main';
+  let uiAddFormPage = null;
+  let haEntityCatalog = [];
+  let haEntityMap = {};
+
+  const UI_ACCENT_OPTIONS = [
+    { value: '', label: 'Accent: Auto', color: '#64748b' },
+    { value: 'amber', label: 'Amber', color: '#ff9500' },
+    { value: 'sky', label: 'Sky', color: '#38bdf8' },
+    { value: 'emerald', label: 'Emerald', color: '#34d399' },
+    { value: 'rose', label: 'Rose', color: '#fb7185' },
+    { value: 'violet', label: 'Violet', color: '#a78bfa' },
+    { value: 'cyan', label: 'Cyan', color: '#22d3ee' },
+  ];
+
+  function uiAccentColorHex(val) {
+    const found = UI_ACCENT_OPTIONS.find(o => o.value === (val || '').toLowerCase());
+    if (found) return found.color;
+    if (val && /^#[0-9a-fA-F]{6}$/.test(val)) return val;
+    return '#64748b';
+  }
+
+  function uiAccentSelect(cur, onChangeExpr, idAttr) {
+    const val = (cur || '').toLowerCase();
+    const dot = uiAccentColorHex(val);
+    const idPart = idAttr ? `id="${idAttr}"` : '';
+    const opts = UI_ACCENT_OPTIONS.map(o =>
+      `<option value="${o.value}" ${val === o.value ? 'selected' : ''}>${o.label}</option>`
+    ).join('');
+    return `
+      <span style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
+        <span style="width:8px; height:8px; border-radius:50%; background:${dot}; display:inline-block;"></span>
+        <select ${idPart} style="padding:3px 6px; font-size:11px; width:auto;" onchange="${onChangeExpr}" title="Widget color accent">
+          ${opts}
+        </select>
+      </span>
+    `;
+  }
+
+  function uiEntitySelect(cur, onChangeExpr, idAttr) {
+    const val = cur || '';
+    const idPart = idAttr ? `id="${idAttr}"` : '';
+    const hasCur = val && haEntityMap[val];
+    const opts = [
+      `<option value="">-- Select HA Sensor --</option>`,
+      ...(val && !hasCur ? [`<option value="${escapeHtml(val)}" selected>${escapeHtml(val)} (offline)</option>`] : []),
+      ...haEntityCatalog.map(e => {
+        const st = e.state ? ` — ${e.state}${e.unit ? ' ' + e.unit : ''}` : '';
+        return `<option value="${escapeHtml(e.entity_id)}" ${val === e.entity_id ? 'selected' : ''}>${escapeHtml((e.name || e.entity_id) + ' (' + e.entity_id + ')' + st)}</option>`;
+      }),
+    ].join('');
+    return `
+      <select ${idPart} style="padding:3px 6px; font-size:11px; flex:1 1 160px; min-width:120px; max-width:100%;" ${onChangeExpr ? `onchange="${onChangeExpr}"` : ''} title="Home Assistant entity">
+        ${opts}
+      </select>
+    `;
+  }
+
+  function uiEntityBadge(entityId) {
+    if (!entityId) return '';
+    const e = haEntityMap[entityId];
+    if (!e) return `<span style="font-size:10px; color:var(--text-secondary);">Waiting for HA</span>`;
+    const unit = e.unit ? ` ${escapeHtml(e.unit)}` : '';
+    const dc = e.device_class ? ` &bull; ${escapeHtml(e.device_class)}` : '';
+    return `<span style="font-size:10px; color:#34d399; font-weight:600;">${escapeHtml(e.state)}${unit}${dc}</span>`;
+  }
+
+  function setHAEntityCatalog(list) {
+    haEntityCatalog = Array.isArray(list) ? list : [];
+    const nextMap = {};
+    haEntityCatalog.forEach(e => {
+      if (e && e.entity_id) nextMap[e.entity_id] = e;
+    });
+    haEntityMap = nextMap;
+    renderUIEditor();
+  }
+
+  async function loadHAEntities() {
+    try {
+      const res = await fetch('/api/ha/entities');
+      if (!res.ok) return;
+      const data = await res.json();
+      setHAEntityCatalog(data.entities || []);
+    } catch (_) {}
+  }
+
+  async function requestHAEntities() {
+    try {
+      await apiPost('/api/ha/request_entities', {});
+      showToast('Requested sensor list from Home Assistant');
+      setTimeout(loadHAEntities, 600);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function toggleUIExpandedPage(key) {
+    uiExpandedPage = (uiExpandedPage === key) ? null : key;
+    uiAddFormPage = null;
+    renderUIEditor();
+  }
+
+  function toggleUIAddForm(key) {
+    uiAddFormPage = (uiAddFormPage === key) ? null : key;
+    renderUIEditor();
+  }
+
+  function renderUIEditor() {
+    const list = document.getElementById('uiEditorList');
+    if (!list) return;
+    if (typeof uiExpandedPage === 'number' && (uiExpandedPage < 0 || uiExpandedPage >= uiEditorPages.length)) {
+      uiExpandedPage = 'main';
+    }
+    const rows = [];
+
+    // Page 0 (Main Page: locked position, customizable in switch mode)
+    const mp = uiMainPage;
+    const mpSlots = mp.slots || [];
+    const mpUsed = uiPageUsedUnits(mp);
+    const mpRem = Math.max(0, 3 - mpUsed);
+    const mpOpen = uiExpandedPage === 'main';
+    const mpSummaryTitle = mp.title ? escapeHtml(mp.title) : '<span style="color:var(--text-secondary); font-weight:400;">Main Light</span>';
+
+    if (!mpOpen) {
+      rows.push(`
+        <div class="ui-page-summary" onclick="toggleUIExpandedPage('main')"
+          style="padding:9px 12px; border-radius:8px; background:rgba(255,149,0,0.06); border:1px solid rgba(255,149,0,0.35);">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+            <span style="font-size:11px; color:#ffb340;">&#9654;</span>
+            <span style="font-size:11px; font-weight:700; color:#ffb340; white-space:nowrap;">Page 0</span>
+            <span style="font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${mpSummaryTitle}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <span style="font-size:11px; color:var(--text-secondary);">${mpSlots.length}w &bull; ${mpUsed}/3u</span>
+            <span class="pill" style="font-size:10px; padding:2px 8px;">Locked</span>
+          </div>
+        </div>
+      `);
+    } else {
+      const mpWidgetRows = mpSlots.map((w, wIdx) => {
+        const isMain = w.widget_type === 'main_switch';
+        const wSize = w.size || 'small';
+        if (isMain) {
+          const otherUsed = mpUsed - uiWidgetWeight(wSize);
+          const maxAllowed = 3 - otherUsed;
+          return `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:6px 8px; border-radius:6px; background:rgba(255,149,0,0.10); border:1px solid rgba(255,149,0,0.35); flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:140px;">
+                <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:rgba(255,149,0,0.25); color:#ffb340;">Main Light</span>
+                <select style="padding:3px 6px; font-size:11px;" onchange="setMainSwitchSize(this.value)">
+                  <option value="small" ${wSize === 'small' ? 'selected' : ''}>Small (1u)</option>
+                  <option value="medium" ${maxAllowed < 2 ? 'disabled' : ''} ${wSize === 'medium' ? 'selected' : ''}>Medium (2u)</option>
+                  <option value="large" ${maxAllowed < 3 ? 'disabled' : ''} ${wSize === 'large' ? 'selected' : ''}>Large (3u)</option>
+                </select>
+                <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble" style="max-width:260px">Dimmer 3u shows the full slider; 1u/2u shows a compact tile (tap for slider popup, hold to toggle). Switch mode keeps the same layout.</span></span>
+              </div>
+              <div style="display:flex; align-items:center; gap:4px;">
+                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, -1)" ${wIdx === 0 ? 'disabled' : ''} title="Move widget up">&uarr;</button>
+                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, 1)" ${wIdx === mpSlots.length - 1 ? 'disabled' : ''} title="Move widget down">&darr;</button>
+              </div>
+            </div>
+          `;
+        }
+        const wType = w.widget_type === 'sensor' ? 'sensor' : 'control';
+        const badgeColor = wType === 'control' ? 'rgba(255,149,0,0.18); color:#ffb340;' : 'rgba(52,211,153,0.15); color:#34d399;';
+        const entityRow = wType === 'sensor' ? `
+          <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
+            ${uiEntitySelect(w.entity_id || '', `setMainWidgetEntity(${wIdx}, this.value)`)}
+            ${uiEntityBadge(w.entity_id || '')}
+          </div>
+        ` : '';
+        return `
+          <div style="display:flex; flex-direction:column; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07);">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:140px; flex-wrap:wrap;">
+                <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:${badgeColor}">${wType}</span>
+                <span style="font-size:10px; font-weight:600; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:rgba(255,255,255,0.08); color:var(--text-secondary);">${escapeHtml(wSize)}</span>
+                <input type="text" value="${escapeHtml(w.title || '')}" placeholder="Widget name" maxlength="40"
+                  style="padding:3px 6px; font-size:12px; font-weight:500; flex:1; min-width:90px;"
+                  onchange="renameMainWidget(${wIdx}, this.value)" />
+                ${uiAccentSelect(w.accent || '', `setMainWidgetAccent(${wIdx}, this.value)`)}
+              </div>
+              <div style="display:flex; align-items:center; gap:4px;">
+                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, -1)" ${wIdx === 0 ? 'disabled' : ''} title="Move widget up">&uarr;</button>
+                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, 1)" ${wIdx === mpSlots.length - 1 ? 'disabled' : ''} title="Move widget down">&darr;</button>
+                <button class="btn btn-secondary btn-sm" onclick="removeMainWidget(${wIdx})" title="Remove widget">&times;</button>
+              </div>
+            </div>
+            ${entityRow}
+          </div>
+        `;
+      }).join('');
+
+      const mpAddRow = mpRem > 0 ? (uiAddFormPage === 'main' ? `
+        <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.02); border:1px dashed rgba(255,255,255,0.12);">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <select id="uiMainAddType" style="padding:4px 6px; font-size:12px;">
+              <option value="control">Control</option>
+              <option value="sensor" selected>Sensor</option>
+            </select>
+            <select id="uiMainAddSize" style="padding:4px 6px; font-size:12px;">
+              <option value="small">Small (1u)</option>
+              <option value="medium" ${mpRem < 2 ? 'disabled' : ''}>Medium (2u)</option>
+              <option value="large" ${mpRem < 3 ? 'disabled' : ''}>Large (3u)</option>
+            </select>
+            <input type="text" id="uiMainAddTitle" placeholder="Widget name (optional)" maxlength="40"
+              style="padding:4px 8px; font-size:12px; flex:1; min-width:100px;" />
+            ${uiAccentSelect('', '', 'uiMainAddAccent')}
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            ${uiEntitySelect('', '', 'uiMainAddEntity')}
+            <button class="btn btn-primary btn-sm" onclick="addMainWidget()">Add</button>
+            <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm('main')">&times;</button>
+          </div>
+        </div>
+      ` : `
+        <div style="margin-top:2px;">
+          <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm('main')">+ Add Widget (${mpRem}u free)</button>
+        </div>
+      `) : '';
+
+      rows.push(`
+        <div style="padding:10px 12px; border-radius:8px; background:rgba(255,149,0,0.06); border:1px solid rgba(255,149,0,0.35);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px; flex:1 1 220px; min-width:0; flex-wrap:wrap;">
+              <span onclick="toggleUIExpandedPage('main')" style="cursor:pointer; font-size:11px; color:#ffb340;" title="Collapse">&#9660;</span>
+              <span onclick="toggleUIExpandedPage('main')" style="cursor:pointer; font-size:11px; font-weight:700; color:#ffb340; white-space:nowrap;">Page 0</span>
+              <input type="text" value="${escapeHtml(mp.title || '')}" placeholder="Page name" maxlength="40"
+                style="padding:4px 8px; font-size:13px; font-weight:600; flex:1 1 110px; min-width:90px; max-width:150px;"
+                onchange="renameMainPage(this.value)" />
+              <span style="font-size:11px; color:var(--text-secondary); white-space:nowrap;">${mpUsed}/3u</span>
+              ${uiJustifySelect(mp.justify || 'center', 'setMainPageJustify(this.value)')}
+            </div>
+            <span class="pill" style="font-size:10px; padding:2px 8px;">Locked</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:5px; margin-top:8px;">
+            ${mpWidgetRows}
+            ${mpAddRow}
+          </div>
+        </div>
+      `);
+    }
+
+    uiEditorPages.forEach((p, idx) => {
+      const isPerf = p.layout === 'test_slider';
+      const slots = p.slots || [];
+      const used = uiPageUsedUnits(p);
+      const remaining = Math.max(0, 3 - used);
+      const isOpen = uiExpandedPage === idx;
+
+      if (!isOpen) {
+        const titleLabel = p.title ? escapeHtml(p.title) : '<span style="color:var(--text-secondary); font-weight:400;">(unnamed)</span>';
+        const meta = isPerf ? 'Perf Test' : `${slots.length}w &bull; ${used}/3u`;
+        rows.push(`
+          <div class="ui-page-summary" onclick="toggleUIExpandedPage(${idx})"
+            style="padding:9px 12px; border-radius:8px; background:rgba(255,255,255,0.03); border:1px solid var(--border);">
+            <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+              <span style="font-size:11px; color:var(--text-secondary);">&#9654;</span>
+              <span style="font-size:11px; font-weight:700; color:var(--text-secondary); white-space:nowrap;">Page ${idx + 1}</span>
+              <span style="font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${titleLabel}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;" onclick="event.stopPropagation()">
+              <span style="font-size:11px; color:var(--text-secondary); margin-right:2px;">${meta}</span>
+              <button class="btn btn-secondary btn-sm" onclick="moveUIPage(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move up">&uarr;</button>
+              <button class="btn btn-secondary btn-sm" onclick="moveUIPage(${idx}, 1)" ${idx === uiEditorPages.length - 1 ? 'disabled' : ''} title="Move down">&darr;</button>
+              <button class="btn btn-secondary btn-sm" onclick="deleteUIPage(${idx})" title="Delete page">&times;</button>
+            </div>
+          </div>
+        `);
+        return;
+      }
+
+      let bodyHtml = '';
+      if (isPerf) {
+        bodyHtml = `<div style="font-size:11px; color:var(--text-secondary); padding-top:4px;">Built-in Perf Test Slider placeholder</div>`;
+      } else {
+        const widgetRows = slots.map((w, wIdx) => {
+          const wType = w.widget_type === 'sensor' ? 'sensor' : 'control';
+          const wSize = w.size || 'small';
+          const badgeColor = wType === 'control' ? 'rgba(255,149,0,0.18); color:#ffb340;' : 'rgba(52,211,153,0.15); color:#34d399;';
+          const entityRow = wType === 'sensor' ? `
+            <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
+              ${uiEntitySelect(w.entity_id || '', `setUIWidgetEntity(${idx}, ${wIdx}, this.value)`)}
+              ${uiEntityBadge(w.entity_id || '')}
+            </div>
+          ` : '';
+          return `
+            <div style="display:flex; flex-direction:column; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07);">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:140px; flex-wrap:wrap;">
+                  <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:${badgeColor}">${wType}</span>
+                  <span style="font-size:10px; font-weight:600; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:rgba(255,255,255,0.08); color:var(--text-secondary);">${escapeHtml(wSize)}</span>
+                  <input type="text" value="${escapeHtml(w.title || '')}" placeholder="Widget name" maxlength="40"
+                    style="padding:3px 6px; font-size:12px; font-weight:500; flex:1; min-width:90px;"
+                    onchange="renameUIWidget(${idx}, ${wIdx}, this.value)" />
+                  ${uiAccentSelect(w.accent || '', `setUIWidgetAccent(${idx}, ${wIdx}, this.value)`)}
+                </div>
+                <div style="display:flex; align-items:center; gap:4px;">
+                  <button class="btn btn-secondary btn-sm" onclick="moveUIWidget(${idx}, ${wIdx}, -1)" ${wIdx === 0 ? 'disabled' : ''} title="Move widget up">&uarr;</button>
+                  <button class="btn btn-secondary btn-sm" onclick="moveUIWidget(${idx}, ${wIdx}, 1)" ${wIdx === slots.length - 1 ? 'disabled' : ''} title="Move widget down">&darr;</button>
+                  <button class="btn btn-secondary btn-sm" onclick="removeUIWidget(${idx}, ${wIdx})" title="Remove widget">&times;</button>
+                </div>
+              </div>
+              ${entityRow}
+            </div>
+          `;
+        }).join('');
+
+        const addRow = remaining > 0 ? (uiAddFormPage === idx ? `
+          <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.02); border:1px dashed rgba(255,255,255,0.12);">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <select id="uiAddType_${idx}" style="padding:4px 6px; font-size:12px;">
+                <option value="control">Control</option>
+                <option value="sensor" selected>Sensor</option>
+              </select>
+              <select id="uiAddSize_${idx}" style="padding:4px 6px; font-size:12px;">
+                <option value="small">Small (1u)</option>
+                <option value="medium" ${remaining < 2 ? 'disabled' : ''}>Medium (2u)</option>
+                <option value="large" ${remaining < 3 ? 'disabled' : ''}>Large (3u)</option>
+              </select>
+              <input type="text" id="uiAddTitle_${idx}" placeholder="Widget name (optional)" maxlength="40"
+                style="padding:4px 8px; font-size:12px; flex:1; min-width:100px;" />
+              ${uiAccentSelect('', '', `uiAddAccent_${idx}`)}
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              ${uiEntitySelect('', '', `uiAddEntity_${idx}`)}
+              <button class="btn btn-primary btn-sm" onclick="addUIWidget(${idx})">Add</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm(${idx})">&times;</button>
+            </div>
+          </div>
+        ` : `
+          <div style="margin-top:2px;">
+            <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm(${idx})">+ Add Widget (${remaining}u free)</button>
+          </div>
+        `) : '';
+
+        bodyHtml = `
+          <div style="display:flex; flex-direction:column; gap:5px; margin-top:8px;">
+            ${widgetRows || '<div style="font-size:11px; color:var(--text-secondary);">No widgets yet (0/3u used).</div>'}
+            ${addRow}
+          </div>
+        `;
+      }
+
+      rows.push(`
+        <div style="padding:10px 12px; border-radius:8px; background:rgba(255,255,255,0.03); border:1px solid var(--border);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px; flex:1 1 220px; min-width:0; flex-wrap:wrap;">
+              <span onclick="toggleUIExpandedPage(${idx})" style="cursor:pointer; font-size:11px; color:var(--text-secondary);" title="Collapse">&#9660;</span>
+              <span onclick="toggleUIExpandedPage(${idx})" style="cursor:pointer; font-size:11px; font-weight:700; color:var(--text-secondary); white-space:nowrap;">Page ${idx + 1}</span>
+              <input type="text" value="${escapeHtml(p.title || '')}" placeholder="Page name" maxlength="40"
+                style="padding:4px 8px; font-size:13px; font-weight:600; flex:1 1 110px; min-width:90px; max-width:150px;"
+                onchange="renameUIPage(${idx}, this.value)" />
+              ${isPerf ? '' : `<span style="font-size:11px; color:var(--text-secondary); white-space:nowrap;">${used}/3u</span>`}
+              ${isPerf ? '' : uiJustifySelect(p.justify || 'top', `setUIPageJustify(${idx}, this.value)`)}
+            </div>
+            <div style="display:flex; align-items:center; gap:4px;">
+              <button class="btn btn-secondary btn-sm" onclick="moveUIPage(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move up">&uarr;</button>
+              <button class="btn btn-secondary btn-sm" onclick="moveUIPage(${idx}, 1)" ${idx === uiEditorPages.length - 1 ? 'disabled' : ''} title="Move down">&darr;</button>
+              <button class="btn btn-secondary btn-sm" onclick="deleteUIPage(${idx})" title="Delete page">Delete</button>
+            </div>
+          </div>
+          ${bodyHtml}
+        </div>
+      `);
+    });
+
+    if (uiEditorPages.length === 0) {
+      rows.push(`<div style="font-size:12px; color:var(--text-secondary); padding:8px 4px;">No extra pages. Only Page 0 is shown on the LCD.</div>`);
+    }
+    list.innerHTML = rows.join('');
+  }
+
+  async function saveMainPage(toastMsg) {
+    try {
+      const payload = JSON.stringify(uiMainPage);
+      await apiPost('/api/config/ui', { main_page: payload });
+      if (appState.config) {
+        appState.config.ui = Object.assign(appState.config.ui || {}, { main_page: payload });
+      }
+      renderUIEditor();
+      if (toastMsg) showToast(toastMsg);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function renameMainPage(newTitle) {
+    uiMainPage.title = (newTitle || '').trim().slice(0, 40);
+    saveMainPage(uiMainPage.title ? 'Page 0 renamed' : 'Page 0 name cleared');
+  }
+
+  function setMainPageJustify(justify) {
+    uiMainPage.justify = justify;
+    saveMainPage(`Page 0 justify: ${justify}`);
+  }
+
+  function setMainSwitchSize(size) {
+    const slot = (uiMainPage.slots || []).find(s => s.widget_type === 'main_switch');
+    if (!slot) return;
+    const otherUsed = uiPageUsedUnits(uiMainPage) - uiWidgetWeight(slot.size || 'small');
+    if (otherUsed + uiWidgetWeight(size) > 3) {
+      showToast('Not enough vertical space on Page 0 (max 3 units)', true);
+      renderUIEditor();
+      return;
+    }
+    slot.size = size;
+    saveMainPage(`Main switch size: ${size}`);
+  }
+
+  function addMainWidget() {
+    uiMainPage.slots = uiMainPage.slots || [];
+    const typeEl = document.getElementById('uiMainAddType');
+    const sizeEl = document.getElementById('uiMainAddSize');
+    const titleEl = document.getElementById('uiMainAddTitle');
+    const entityEl = document.getElementById('uiMainAddEntity');
+    const accentEl = document.getElementById('uiMainAddAccent');
+    const widgetType = typeEl ? typeEl.value : 'control';
+    const size = sizeEl ? sizeEl.value : 'small';
+    const title = titleEl ? titleEl.value.trim().slice(0, 40) : '';
+    const entityId = (widgetType === 'sensor' && entityEl) ? entityEl.value : '';
+    const accent = accentEl ? accentEl.value : '';
+    if (uiPageUsedUnits(uiMainPage) + uiWidgetWeight(size) > 3) {
+      showToast('Not enough vertical space left on Page 0 (max 3 units)', true);
+      return;
+    }
+    uiMainPage.slots.push({
+      entity_id: entityId,
+      widget_type: widgetType,
+      size: size,
+      title: title,
+      icon: '',
+      accent: accent,
+    });
+    uiAddFormPage = null;
+    saveMainPage('Widget added to Page 0');
+  }
+
+  function setMainWidgetEntity(widgetIdx, entityId) {
+    const slots = uiMainPage.slots;
+    if (!slots || !slots[widgetIdx]) return;
+    slots[widgetIdx].entity_id = (entityId || '').trim();
+    saveMainPage(entityId ? `Bound to ${entityId}` : 'Entity unbound');
+  }
+
+  function setMainWidgetAccent(widgetIdx, accent) {
+    const slots = uiMainPage.slots;
+    if (!slots || !slots[widgetIdx]) return;
+    slots[widgetIdx].accent = accent || '';
+    saveMainPage(accent ? `Accent: ${accent}` : 'Accent: Auto');
+  }
+
+  function moveMainWidget(widgetIdx, delta) {
+    const slots = uiMainPage.slots;
+    if (!slots) return;
+    const target = widgetIdx + delta;
+    if (target < 0 || target >= slots.length) return;
+    const item = slots.splice(widgetIdx, 1)[0];
+    slots.splice(target, 0, item);
+    saveMainPage('Page 0 widget order updated');
+  }
+
+  function renameMainWidget(widgetIdx, newTitle) {
+    const slots = uiMainPage.slots;
+    if (!slots || !slots[widgetIdx]) return;
+    slots[widgetIdx].title = (newTitle || '').trim().slice(0, 40);
+    saveMainPage(slots[widgetIdx].title ? 'Widget renamed' : 'Widget name cleared');
+  }
+
+  function removeMainWidget(widgetIdx) {
+    const slots = uiMainPage.slots;
+    if (!slots || !slots[widgetIdx] || slots[widgetIdx].widget_type === 'main_switch') return;
+    slots.splice(widgetIdx, 1);
+    saveMainPage('Widget removed from Page 0');
+  }
+
+  function setUIPageJustify(idx, justify) {
+    if (!uiEditorPages[idx]) return;
+    uiEditorPages[idx].justify = justify;
+    saveUIPages(`Page ${idx + 1} justify: ${justify}`);
+  }
+
+  async function saveUIPages(toastMsg) {
+    try {
+      await apiPost('/api/config/ui', { pages: JSON.stringify(uiEditorPages) });
+      if (appState.config) {
+        appState.config.ui = Object.assign(appState.config.ui || {}, { pages: JSON.stringify(uiEditorPages) });
+      }
+      renderUIEditor();
+      if (toastMsg) showToast(toastMsg);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function createUIPage() {
+    if (uiEditorPages.length >= 20) {
+      showToast('Maximum of 20 extra pages reached', true);
+      return;
+    }
+    const n = uiEditorPages.length + 1;
+    uiEditorPages.push({
+      id: `page_${Date.now()}`,
+      title: `Page ${n}`,
+      layout: 'widgets',
+      slots: [],
+    });
+    uiExpandedPage = uiEditorPages.length - 1;
+    uiAddFormPage = uiExpandedPage;
+    saveUIPages(`Created "Page ${n}"`);
+  }
+
+  function moveUIPage(idx, delta) {
+    const target = idx + delta;
+    if (target < 0 || target >= uiEditorPages.length) return;
+    const item = uiEditorPages.splice(idx, 1)[0];
+    uiEditorPages.splice(target, 0, item);
+    if (uiExpandedPage === idx) uiExpandedPage = target;
+    else if (uiExpandedPage === target) uiExpandedPage = idx;
+    saveUIPages('Page order updated');
+  }
+
+  function deleteUIPage(idx) {
+    const removed = uiEditorPages.splice(idx, 1)[0];
+    if (uiExpandedPage === idx) uiExpandedPage = 'main';
+    else if (typeof uiExpandedPage === 'number' && uiExpandedPage > idx) uiExpandedPage -= 1;
+    uiAddFormPage = null;
+    saveUIPages(`Deleted "${removed?.title || 'Page'}"`);
+  }
+
+  function renameUIPage(idx, newTitle) {
+    const trimmed = (newTitle || '').trim().slice(0, 40);
+    if (!uiEditorPages[idx]) return;
+    uiEditorPages[idx].title = trimmed;
+    saveUIPages(trimmed ? 'Page renamed' : 'Page name cleared');
+  }
+
+  function addUIWidget(pageIdx) {
+    const page = uiEditorPages[pageIdx];
+    if (!page) return;
+    page.slots = page.slots || [];
+    const typeEl = document.getElementById(`uiAddType_${pageIdx}`);
+    const sizeEl = document.getElementById(`uiAddSize_${pageIdx}`);
+    const titleEl = document.getElementById(`uiAddTitle_${pageIdx}`);
+    const entityEl = document.getElementById(`uiAddEntity_${pageIdx}`);
+    const accentEl = document.getElementById(`uiAddAccent_${pageIdx}`);
+    const widgetType = typeEl ? typeEl.value : 'control';
+    const size = sizeEl ? sizeEl.value : 'small';
+    const title = titleEl ? titleEl.value.trim().slice(0, 40) : '';
+    const entityId = (widgetType === 'sensor' && entityEl) ? entityEl.value : '';
+    const accent = accentEl ? accentEl.value : '';
+    const used = uiPageUsedUnits(page);
+    if (used + uiWidgetWeight(size) > 3) {
+      showToast('Not enough vertical space left on this page (max 3 units)', true);
+      return;
+    }
+    page.layout = 'widgets';
+    page.slots.push({
+      entity_id: entityId,
+      widget_type: widgetType,
+      size: size,
+      title: title,
+      icon: '',
+      accent: accent,
+    });
+    uiAddFormPage = null;
+    saveUIPages('Widget added');
+  }
+
+  function setUIWidgetEntity(pageIdx, widgetIdx, entityId) {
+    const page = uiEditorPages[pageIdx];
+    if (!page || !page.slots || !page.slots[widgetIdx]) return;
+    page.slots[widgetIdx].entity_id = (entityId || '').trim();
+    saveUIPages(entityId ? `Bound to ${entityId}` : 'Entity unbound');
+  }
+
+  function setUIWidgetAccent(pageIdx, widgetIdx, accent) {
+    const page = uiEditorPages[pageIdx];
+    if (!page || !page.slots || !page.slots[widgetIdx]) return;
+    page.slots[widgetIdx].accent = accent || '';
+    saveUIPages(accent ? `Accent: ${accent}` : 'Accent: Auto');
+  }
+
+  function renameUIWidget(pageIdx, widgetIdx, newTitle) {
+    const page = uiEditorPages[pageIdx];
+    if (!page || !page.slots || !page.slots[widgetIdx]) return;
+    const trimmed = (newTitle || '').trim().slice(0, 40);
+    page.slots[widgetIdx].title = trimmed;
+    saveUIPages(trimmed ? 'Widget renamed' : 'Widget name cleared');
+  }
+
+  function moveUIWidget(pageIdx, widgetIdx, delta) {
+    const page = uiEditorPages[pageIdx];
+    if (!page || !page.slots) return;
+    const target = widgetIdx + delta;
+    if (target < 0 || target >= page.slots.length) return;
+    const item = page.slots.splice(widgetIdx, 1)[0];
+    page.slots.splice(target, 0, item);
+    saveUIPages('Widget order updated');
+  }
+
+  function removeUIWidget(pageIdx, widgetIdx) {
+    const page = uiEditorPages[pageIdx];
+    if (!page || !page.slots) return;
+    page.slots.splice(widgetIdx, 1);
+    saveUIPages('Widget removed');
+  }
+
+  async function resetUIPages() {
+    try {
+      const res = await fetch('/api/config/ui/reset', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const cfg = await fetch('/api/config', { cache: 'no-store' }).then(r => r.json());
+      populateConfigForms(cfg);
+      showToast('Restored default placeholder pages');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
   async function loadHAStatus() {
     try {
       const res = await fetch('/api/ha', { cache: 'no-store' });
@@ -4182,6 +4930,12 @@
           break;
         case 'ha':
           updateHAUI(data);
+          break;
+        case 'ha_entities':
+        case 'ha_entity_states':
+          if (Array.isArray(data)) {
+            setHAEntityCatalog(data);
+          }
           break;
         case 'sensors':
           updateSensorsUI(data);

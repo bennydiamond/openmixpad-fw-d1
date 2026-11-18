@@ -4,6 +4,7 @@
 package configd
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -186,10 +187,162 @@ var namespaces = map[string]NamespaceSpec{
 		},
 		Validate: validateSyslog,
 	},
+	"ui": {
+		File: "ui.json",
+		Keys: []string{"pages", "main_page"},
+		Defaults: func() map[string]string {
+			return map[string]string{
+				"pages":     defaultUIPagesJSON,
+				"main_page": defaultMainPageJSON,
+			}
+		},
+		Validate: validateUI,
+	},
 }
 
 // NamespaceOrder returns the ordered list of supported namespaces.
-var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "mqtt", "syslog"}
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "mqtt", "syslog", "ui"}
+
+const defaultUIPagesJSON = `[{"id":"page_1","title":"Favorites","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"control","size":"medium","title":"Porch Light","icon":"lightbulb"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Thermostat","icon":"thermostat"}]},{"id":"page_2","title":"Sensors","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"control","size":"small","title":"Garage Door","icon":"garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Outdoor Temp","icon":"wb_sunny"},{"entity_id":"","widget_type":"control","size":"small","title":"Living Fan","icon":"mode_fan"}]},{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
+
+const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"","widget_type":"main_switch","size":"large","title":"","icon":""}]}`
+
+type uiSlotSpec struct {
+	EntityID   string `json:"entity_id"`
+	WidgetType string `json:"widget_type"`
+	Size       string `json:"size"`
+	Title      string `json:"title"`
+	Icon       string `json:"icon"`
+	Accent     string `json:"accent,omitempty"`
+}
+
+func isValidAccent(accent string) bool {
+	switch strings.ToLower(strings.TrimSpace(accent)) {
+	case "", "default", "amber", "sky", "emerald", "rose", "violet", "cyan":
+		return true
+	}
+	if len(accent) == 7 && accent[0] == '#' {
+		for i := 1; i < 7; i++ {
+			c := accent[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+type uiPageSpec struct {
+	ID      string       `json:"id"`
+	Title   string       `json:"title"`
+	Layout  string       `json:"layout"`
+	Justify string       `json:"justify"`
+	Slots   []uiSlotSpec `json:"slots"`
+}
+
+func uiSlotWeight(size string) (int, bool) {
+	switch size {
+	case "small":
+		return 1, true
+	case "medium":
+		return 2, true
+	case "large":
+		return 3, true
+	default:
+		return 0, false
+	}
+}
+
+func validateUIPage(p uiPageSpec, prefix string, requireMainSwitch bool) error {
+	if strings.TrimSpace(p.ID) == "" {
+		return invalid("%s.id must be non-empty", prefix)
+	}
+	if utf8.RuneCountInString(p.Title) > 40 {
+		return invalid("%s.title must be at most 40 characters", prefix)
+	}
+	switch p.Layout {
+	case "widgets", "full_1", "split_2", "stacked_3", "test_slider":
+	default:
+		return invalid("%s.layout %q is invalid", prefix, p.Layout)
+	}
+	switch p.Justify {
+	case "", "top", "center", "bottom", "split":
+	default:
+		return invalid("%s.justify %q is invalid", prefix, p.Justify)
+	}
+	if len(p.Slots) > 3 {
+		return invalid("%s.slots must have at most 3 widgets", prefix)
+	}
+	totalWeight := 0
+	mainCount := 0
+	for j, s := range p.Slots {
+		switch s.WidgetType {
+		case "sensor", "control", "switch", "light", "climate", "cover":
+		case "main_switch":
+			if !requireMainSwitch {
+				return invalid("%s.slots[%d].widget_type main_switch is only allowed on main_page", prefix, j)
+			}
+			mainCount++
+		default:
+			return invalid("%s.slots[%d].widget_type %q is invalid", prefix, j, s.WidgetType)
+		}
+		sz := s.Size
+		if sz == "" {
+			sz = "small"
+		}
+		w, ok := uiSlotWeight(sz)
+		if !ok {
+			return invalid("%s.slots[%d].size %q is invalid", prefix, j, s.Size)
+		}
+		totalWeight += w
+		if utf8.RuneCountInString(s.Title) > 40 {
+			return invalid("%s.slots[%d].title must be at most 40 characters", prefix, j)
+		}
+		if !isValidAccent(s.Accent) {
+			return invalid("%s.slots[%d].accent %q is invalid", prefix, j, s.Accent)
+		}
+	}
+	if totalWeight > 3 {
+		return invalid("%s widget sizes total %d units (max 3)", prefix, totalWeight)
+	}
+	if requireMainSwitch && mainCount != 1 {
+		return invalid("%s must contain exactly one main_switch widget", prefix)
+	}
+	return nil
+}
+
+func validateUI(m map[string]string) error {
+	raw := strings.TrimSpace(m["pages"])
+	if len(raw) > 32768 {
+		return invalid("ui.pages must be at most 32768 bytes")
+	}
+	var pages []uiPageSpec
+	if err := json.Unmarshal([]byte(raw), &pages); err != nil {
+		return invalid("ui.pages must be a valid JSON array: %v", err)
+	}
+	if len(pages) > 20 {
+		return invalid("ui.pages must have at most 20 pages")
+	}
+	for i, p := range pages {
+		if err := validateUIPage(p, fmt.Sprintf("ui.pages[%d]", i), false); err != nil {
+			return err
+		}
+	}
+	if mpRaw := strings.TrimSpace(m["main_page"]); mpRaw != "" {
+		if len(mpRaw) > 8192 {
+			return invalid("ui.main_page must be at most 8192 bytes")
+		}
+		var mp uiPageSpec
+		if err := json.Unmarshal([]byte(mpRaw), &mp); err != nil {
+			return invalid("ui.main_page must be a valid JSON object: %v", err)
+		}
+		if err := validateUIPage(mp, "ui.main_page", true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func validateDimmer(m map[string]string) error {
 	if v, ok := m["name"]; ok && v != "" {
@@ -567,6 +720,7 @@ type Daemon struct {
 
 	dispMu            sync.Mutex
 	wakeUntil         time.Time
+	manualDisplayOff  bool
 	lastAppliedPct    int
 	lastDisplayAsleep bool
 	lastNightActive   bool

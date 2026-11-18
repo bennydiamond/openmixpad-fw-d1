@@ -205,4 +205,10 @@ func TestUIDaemonForwardsDimmerMode(t *testing.T) {
 	if m := read(sc, conn); m["icon_svg"] != "" {
 		t.Fatalf("cleared icon_svg broadcast = %v", m)
 	}
+
+	// Layout updates broadcast as JSON array and are replayed to new clients.
+	d.SetLayoutPages(`[{"id":"p1","title":"Favs","layout":"split_2","slots":[]}]`)
+	if m := read(sc, conn); m["cmd"] != "set_layout" {
+		t.Fatalf("layout broadcast = %v", m)
+	}
 }

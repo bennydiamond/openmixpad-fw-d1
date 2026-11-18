@@ -1,7 +1,14 @@
 package uid
 
 import (
+	"encoding/json"
 	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
@@ -17,6 +24,15 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="Click">
 		<arg name="x" type="i" direction="in"/>
 		<arg name="y" type="i" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
+	<method name="SetHAStatus">
+		<arg name="associated" type="b" direction="in"/>
+		<arg name="connected" type="b" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
+	<method name="SetEntityStates">
+		<arg name="entities_json" type="s" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
 	</method>
 	<method name="SetPage">
@@ -63,6 +79,16 @@ func (a *API) Click(x, y int32) (bool, *dbus.Error) {
 	return true, nil
 }
 
+func (a *API) SetHAStatus(associated, connected bool) (bool, *dbus.Error) {
+	a.d.SetHAStatus(associated, connected)
+	return true, nil
+}
+
+func (a *API) SetEntityStates(entitiesJSON string) (bool, *dbus.Error) {
+	a.d.SetEntityStates(entitiesJSON)
+	return true, nil
+}
+
 func (a *API) SetPage(page uint32) (bool, *dbus.Error) {
 	if err := a.d.SetPage(page); err != nil {
 		return false, busutil.Err("InvalidArgument", "%v", err)
@@ -105,7 +131,7 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 		OnReady: func(conn *dbus.Conn) error {
 			d.SetConn(conn)
 
-			// Watch configd for dimmer entity name updates
+			// Watch configd for dimmer entity name, mode, and icon updates
 			go func() {
 				_ = configd.WatchNamespace(conn, "dimmer", logger, func(values map[string]string, fromSync bool) {
 					if n, ok := values["name"]; ok && n != "" {
@@ -116,6 +142,18 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 					}
 					if svg, ok := values["icon_svg"]; ok {
 						d.SetIconSVG(svg)
+					}
+				})
+			}()
+
+			// Watch configd for UI page layout updates
+			go func() {
+				_ = configd.WatchNamespace(conn, "ui", logger, func(values map[string]string, fromSync bool) {
+					if p, ok := values["pages"]; ok && p != "" {
+						d.SetLayoutPages(p)
+					}
+					if mp, ok := values["main_page"]; ok && mp != "" {
+						d.SetMainPage(mp)
 					}
 				})
 			}()
@@ -163,6 +201,25 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 					}
 				}
 			}()
+
+			// Periodically poll Wi-Fi, SoC temperature, and HA status for Quick Settings / Notification drawer.
+			go func() {
+				poll := func() {
+					wConn, wSSID, wRSSI, ip, socT := readSystemStatus()
+					d.SetSystemStatus(wConn, wSSID, wRSSI, ip, socT)
+					if assoc, conn, ok := readHAStatus(); ok {
+						d.SetHAStatus(assoc, conn)
+					}
+				}
+				poll()
+				ticker := time.NewTicker(5 * time.Second)
+				defer ticker.Stop()
+				for range ticker.C {
+					if d.ClientCount() > 0 {
+						poll()
+					}
+				}
+			}()
 			return nil
 		},
 		Log: logger,
@@ -186,6 +243,63 @@ func BusHooks(getSvc func() *busutil.Service) (onChange func(), onNavigated func
 	onClicked = func(x, y int32) {
 		if s := getSvc(); s != nil {
 			s.EmitSignal("Clicked", x, y)
+		}
+	}
+	return
+}
+
+var haHTTPClient = &http.Client{Timeout: 500 * time.Millisecond}
+
+func readHAStatus() (associated, connected, ok bool) {
+	resp, err := haHTTPClient.Get("http://127.0.0.1:8080/api/ha")
+	if err != nil {
+		return false, false, false
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Associated bool `json:"associated"`
+		Connected  bool `json:"connected"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return false, false, false
+	}
+	return body.Associated, body.Connected, true
+}
+
+func readSystemStatus() (wifiConnected bool, ssid string, rssi int, ip string, socTempC float64) {
+	rssi = -100
+	if raw, err := os.ReadFile("/sys/class/thermal/thermal_zone0/temp"); err == nil {
+		if mC, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+			socTempC = float64(mC) / 1000.0
+		}
+	}
+	if raw, err := os.ReadFile("/proc/net/wireless"); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.Contains(line, "wlan0:") {
+				fields := strings.Fields(line)
+				if len(fields) >= 4 {
+					val := strings.TrimSuffix(fields[3], ".")
+					if v, err := strconv.Atoi(val); err == nil {
+						rssi = v
+					}
+				}
+			}
+		}
+	}
+	if out, err := exec.Command("wpa_cli", "-i", "wlan0", "status").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			parts := strings.SplitN(strings.TrimSpace(line), "=", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			switch parts[0] {
+			case "wpa_state":
+				wifiConnected = parts[1] == "COMPLETED"
+			case "ssid":
+				ssid = parts[1]
+			case "ip_address":
+				ip = parts[1]
+			}
 		}
 	}
 	return

@@ -205,12 +205,16 @@ func parseNightSleepTimeout(displayCfg map[string]string, fallback time.Duration
 }
 
 func (d *Daemon) computeEffectiveDisplayLocked(now time.Time, displayCfg map[string]string) (pct int, nightActive bool, woken bool, asleep bool) {
+	nightEnabled := displayCfg["night_mode_enabled"] == "true"
+	inNight := nightEnabled && IsNightWindowActive(now, displayCfg["night_start"], displayCfg["night_end"])
+	if d.manualDisplayOff {
+		return 0, inNight, false, true
+	}
 	dayPct, err := strconv.Atoi(strings.TrimSpace(displayCfg["brightness"]))
 	if err != nil || dayPct < 0 || dayPct > 100 {
 		dayPct = 80
 	}
-	nightEnabled := displayCfg["night_mode_enabled"] == "true"
-	if !nightEnabled || !IsNightWindowActive(now, displayCfg["night_start"], displayCfg["night_end"]) {
+	if !inNight {
 		return dayPct, false, false, dayPct == 0
 	}
 
@@ -222,6 +226,15 @@ func (d *Daemon) computeEffectiveDisplayLocked(now time.Time, displayCfg map[str
 		return nightPct, true, true, false
 	}
 	return 0, true, false, true
+}
+
+// SleepDisplay turns the LCD backlight off until WakeDisplay is called (e.g. on touch).
+func (d *Daemon) SleepDisplay() {
+	d.dispMu.Lock()
+	d.manualDisplayOff = true
+	d.wakeUntil = time.Time{}
+	d.dispMu.Unlock()
+	d.SyncDisplayBacklight()
 }
 
 // ClearDisplayWake clears any active Night Mode temporary wake timeout.
@@ -280,6 +293,7 @@ func (d *Daemon) WakeDisplay(reason string) (bool, uint32) {
 	d.dispMu.Lock()
 	wasAsleep := d.lastDisplayAsleep
 	prevPct := d.lastAppliedPct
+	d.manualDisplayOff = false
 	if inNight && screenOff {
 		d.wakeUntil = now.Add(timeout)
 	}

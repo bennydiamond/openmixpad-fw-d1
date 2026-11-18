@@ -415,3 +415,77 @@ func TestHAStatusReportsLightIconAndSource(t *testing.T) {
 		t.Fatalf("after HA icon = (%v, %v), want (mdi:sail-boat, home_assistant)", st["light_icon"], st["light_icon_source"])
 	}
 }
+
+func TestHAEntityCatalogAndStates(t *testing.T) {
+	r := newHARig(t)
+	ha := r.dial()
+	defer ha.Close()
+
+	res := r.call(ha, map[string]any{"cmd": "ha.associate", "instance_id": "ha-1", "instance_name": "Home"})
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("associate failed: %v", res)
+	}
+
+	res = r.call(ha, map[string]any{
+		"cmd": "ha.entities",
+		"entities": []map[string]any{
+			{
+				"entity_id":    "sensor.living_co2",
+				"name":         "Living CO2",
+				"state":        "540",
+				"unit":         "ppm",
+				"device_class": "carbon_dioxide",
+				"icon":         "mdi:molecule-co2",
+				"icon_svg":     "M3 13.5L11 2.03V13.5H3Z",
+			},
+			{
+				"entity_id":    "binary_sensor.garage_door",
+				"name":         "Garage Door",
+				"state":        "off",
+				"device_class": "garage_door",
+			},
+		},
+	})
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("ha.entities failed: %v", res)
+	}
+
+	resp, err := http.Get(r.ts.URL + "/api/ha/entities")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/ha/entities status = %d", resp.StatusCode)
+	}
+	var payload struct {
+		Entities []HAEntityInfo `json:"entities"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Entities) != 2 {
+		t.Fatalf("entities len = %d, want 2", len(payload.Entities))
+	}
+
+	res = r.call(ha, map[string]any{
+		"cmd": "ha.entity_states",
+		"entities": []map[string]any{
+			{"entity_id": "binary_sensor.garage_door", "state": "on"},
+		},
+	})
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("ha.entity_states failed: %v", res)
+	}
+
+	list := r.s.listHAEntities()
+	var garage HAEntityInfo
+	for _, e := range list {
+		if e.EntityID == "binary_sensor.garage_door" {
+			garage = e
+		}
+	}
+	if garage.State != "on" || garage.Name != "Garage Door" || garage.DeviceClass != "garage_door" {
+		t.Fatalf("merged garage state = %+v", garage)
+	}
+}

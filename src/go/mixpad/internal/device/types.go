@@ -112,6 +112,8 @@ type Device interface {
 	ResetConfigNamespace(namespace string) error
 	SendScreenCommand(command string) error
 	SendScreenClick(x, y int32) error
+	SetHAStatus(associated, connected bool)
+	SetHAEntityStates(entitiesJSON string)
 	ExecuteWSCommand(cmd WSCommand) (any, error)
 	ConnectWiFi(ssid, password string) error
 	Reboot() error

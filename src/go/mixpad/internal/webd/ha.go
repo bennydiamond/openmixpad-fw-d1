@@ -5,12 +5,27 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"mixpad/internal/device"
 )
+
+// HAEntityInfo mirrors a Home Assistant entity snapshot pushed by the openmixpad integration.
+type HAEntityInfo struct {
+	EntityID    string         `json:"entity_id"`
+	Name        string         `json:"name,omitempty"`
+	State       string         `json:"state"`
+	Unit        string         `json:"unit,omitempty"`
+	DeviceClass string         `json:"device_class,omitempty"`
+	StateClass  string         `json:"state_class,omitempty"`
+	Icon        string         `json:"icon,omitempty"`
+	IconSVG     string         `json:"icon_svg,omitempty"`
+	Attributes  map[string]any `json:"attributes,omitempty"`
+	LastChanged string         `json:"last_changed,omitempty"`
+}
 
 // A device is associated with at most one Home Assistant instance. The integration enrols it (ha.associate), which
 // stores the instance's id and name in the ha_link config namespace; the association ends when the device is removed
@@ -99,7 +114,15 @@ func (s *Server) haStatus() map[string]any {
 	}
 }
 
-func (s *Server) broadcastHA() { s.broadcast("ha", s.haStatus()) }
+func (s *Server) broadcastHA() {
+	st := s.haStatus()
+	if s.dev != nil {
+		assoc, _ := st["associated"].(bool)
+		conn, _ := st["connected"].(bool)
+		s.dev.SetHAStatus(assoc, conn)
+	}
+	s.broadcast("ha", st)
+}
 
 func (s *Server) haClear() error {
 	if err := s.dev.SetConfigNamespace("ha_link", map[string]string{"instance_id": "", "instance_name": ""}); err != nil {
@@ -150,6 +173,14 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 
 	case "ha.status":
 		return s.haStatus(), nil
+
+	case "ha.entities":
+		s.replaceHAEntities(cmd.Entities)
+		return map[string]any{"count": len(cmd.Entities)}, nil
+
+	case "ha.entity_states":
+		s.mergeHAEntities(cmd.Entities)
+		return map[string]any{"count": len(cmd.Entities)}, nil
 	}
 	return nil, fmt.Errorf("unknown command %q", cmd.Cmd)
 }
@@ -262,6 +293,187 @@ func (s *Server) handleHARequestIcon(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, c := range conns {
 		_ = c.writeJSON(map[string]any{"type": "ha_request_icon", "data": map[string]any{}})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) replaceHAEntities(entities []HAEntityInfo) {
+	m := make(map[string]HAEntityInfo, len(entities))
+	for _, e := range entities {
+		id := strings.TrimSpace(e.EntityID)
+		if id == "" {
+			continue
+		}
+		e.EntityID = id
+		m[id] = e
+	}
+	s.haEntitiesMu.Lock()
+	s.haEntities = m
+	s.haEntitiesMu.Unlock()
+	s.broadcastHAEntities("ha_entities")
+	s.forwardSubscribedEntitiesToUI()
+}
+
+func (s *Server) mergeHAEntities(entities []HAEntityInfo) {
+	if len(entities) == 0 {
+		return
+	}
+	s.haEntitiesMu.Lock()
+	if s.haEntities == nil {
+		s.haEntities = make(map[string]HAEntityInfo, len(entities))
+	}
+	for _, e := range entities {
+		id := strings.TrimSpace(e.EntityID)
+		if id == "" {
+			continue
+		}
+		e.EntityID = id
+		if prev, ok := s.haEntities[id]; ok {
+			if e.Name == "" {
+				e.Name = prev.Name
+			}
+			if e.Unit == "" {
+				e.Unit = prev.Unit
+			}
+			if e.DeviceClass == "" {
+				e.DeviceClass = prev.DeviceClass
+			}
+			if e.StateClass == "" {
+				e.StateClass = prev.StateClass
+			}
+			if e.Icon == "" {
+				e.Icon = prev.Icon
+			}
+			if e.IconSVG == "" {
+				e.IconSVG = prev.IconSVG
+			}
+			if len(e.Attributes) == 0 && len(prev.Attributes) > 0 {
+				e.Attributes = prev.Attributes
+			}
+		}
+		s.haEntities[id] = e
+	}
+	s.haEntitiesMu.Unlock()
+	s.broadcastHAEntities("ha_entity_states")
+	s.forwardSubscribedEntitiesToUI()
+}
+
+func (s *Server) listHAEntities() []HAEntityInfo {
+	s.haEntitiesMu.RLock()
+	defer s.haEntitiesMu.RUnlock()
+	out := make([]HAEntityInfo, 0, len(s.haEntities))
+	for _, e := range s.haEntities {
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ni := strings.ToLower(orID(out[i].Name, out[i].EntityID))
+		nj := strings.ToLower(orID(out[j].Name, out[j].EntityID))
+		if ni != nj {
+			return ni < nj
+		}
+		return out[i].EntityID < out[j].EntityID
+	})
+	return out
+}
+
+func (s *Server) broadcastHAEntities(eventType string) {
+	s.broadcast(eventType, s.listHAEntities())
+}
+
+func (s *Server) forwardSubscribedEntitiesToUI() {
+	if s.dev == nil {
+		return
+	}
+	referenced := s.uiReferencedEntities()
+	s.haEntitiesMu.RLock()
+	out := make(map[string]HAEntityInfo, len(referenced))
+	for id := range referenced {
+		if e, ok := s.haEntities[id]; ok {
+			out[id] = e
+		}
+	}
+	s.haEntitiesMu.RUnlock()
+	if b, err := json.Marshal(out); err == nil {
+		s.dev.SetHAEntityStates(string(b))
+	}
+}
+
+func (s *Server) uiReferencedEntities() map[string]struct{} {
+	out := make(map[string]struct{})
+	if s.dev == nil {
+		return out
+	}
+	uiCfg, ok := s.dev.GetConfigNamespace("ui")
+	if !ok {
+		return out
+	}
+	type slotStub struct {
+		EntityID string `json:"entity_id"`
+	}
+	type pageStub struct {
+		Slots []slotStub `json:"slots"`
+	}
+	addSlots := func(slots []slotStub) {
+		for _, sl := range slots {
+			if id := strings.TrimSpace(sl.EntityID); id != "" {
+				out[id] = struct{}{}
+			}
+		}
+	}
+	if mpRaw := strings.TrimSpace(uiCfg["main_page"]); mpRaw != "" {
+		var mp pageStub
+		if json.Unmarshal([]byte(mpRaw), &mp) == nil {
+			addSlots(mp.Slots)
+		}
+	}
+	if pagesRaw := strings.TrimSpace(uiCfg["pages"]); pagesRaw != "" {
+		var pages []pageStub
+		if json.Unmarshal([]byte(pagesRaw), &pages) == nil {
+			for _, p := range pages {
+				addSlots(p.Slots)
+			}
+		}
+	}
+	return out
+}
+
+// GET /api/ha/entities returns the cached Home Assistant sensor/binary_sensor catalog.
+func (s *Server) handleHAEntities(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	st := s.haStatus()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"associated": st["associated"],
+		"connected":  st["connected"],
+		"entities":   s.listHAEntities(),
+	})
+}
+
+// POST /api/ha/request_entities asks the connected Home Assistant instance to push its sensor catalog.
+func (s *Server) handleHARequestEntities(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.dev == nil {
+		writeError(w, http.StatusServiceUnavailable, "device engine unavailable")
+		return
+	}
+	id, _ := s.haLink()
+	if id == "" {
+		writeError(w, http.StatusConflict, "device is not associated with Home Assistant")
+		return
+	}
+	conns := s.ha.connectionsOf(id)
+	if len(conns) == 0 {
+		writeError(w, http.StatusConflict, "Home Assistant is not connected")
+		return
+	}
+	for _, c := range conns {
+		_ = c.writeJSON(map[string]any{"type": "ha_request_entities", "data": map[string]any{}})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

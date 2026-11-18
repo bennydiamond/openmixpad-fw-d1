@@ -629,3 +629,52 @@ func TestResettingTheIntervalsKeepsTheAssociation(t *testing.T) {
 		t.Fatalf("the intervals were not reset: %v", ha)
 	}
 }
+
+func TestUIPagesValidation(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
+
+	// Valid combinations: 3 small, 1 small + 1 medium, 1 large
+	valid := `[{"id":"p1","title":"Three Small","layout":"widgets","slots":[{"widget_type":"sensor","size":"small","title":"A"},{"widget_type":"control","size":"small","title":"B"},{"widget_type":"sensor","size":"small","title":"C"}]},{"id":"p2","title":"Small + Med","layout":"widgets","slots":[{"widget_type":"control","size":"small","title":"D"},{"widget_type":"sensor","size":"medium","title":"E"}]},{"id":"p3","title":"Large","layout":"widgets","slots":[{"widget_type":"control","size":"large","title":"F"}]}]`
+	if err := d.Set("ui", map[string]string{"pages": valid}); err != nil {
+		t.Fatalf("valid ui.pages rejected: %v", err)
+	}
+
+	// Over capacity: medium + medium = 4 units > 3
+	overCap := `[{"id":"p1","title":"Too Big","layout":"widgets","slots":[{"widget_type":"sensor","size":"medium","title":"A"},{"widget_type":"control","size":"medium","title":"B"}]}]`
+	if err := d.Set("ui", map[string]string{"pages": overCap}); err == nil {
+		t.Fatal("expected over-capacity ui.pages to be rejected")
+	}
+
+	// Invalid widget_type
+	badType := `[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"bogus","size":"small","title":"A"}]}]`
+	if err := d.Set("ui", map[string]string{"pages": badType}); err == nil {
+		t.Fatal("expected invalid widget_type to be rejected")
+	}
+
+	// Invalid justify
+	badJustify := `[{"id":"p1","title":"Bad","layout":"widgets","justify":"diagonal","slots":[]}]`
+	if err := d.Set("ui", map[string]string{"pages": badJustify}); err == nil {
+		t.Fatal("expected invalid justify to be rejected")
+	}
+
+	// main_page requires exactly one main_switch widget
+	noMain := `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"widget_type":"sensor","size":"small","title":"T"}]}`
+	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": noMain}); err == nil {
+		t.Fatal("expected main_page without main_switch to be rejected")
+	}
+
+	goodMain := `{"id":"page_0","title":"","layout":"widgets","justify":"split","slots":[{"widget_type":"main_switch","size":"medium","title":""},{"widget_type":"sensor","size":"small","title":"Temp","accent":"sky"}]}`
+	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": goodMain}); err != nil {
+		t.Fatalf("valid main_page rejected: %v", err)
+	}
+
+	badAccent := `[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"sensor","size":"small","title":"A","accent":"neon_green"}]}]`
+	if err := d.Set("ui", map[string]string{"pages": badAccent}); err == nil {
+		t.Fatal("expected invalid accent to be rejected")
+	}
+
+	hexAccent := `[{"id":"p1","title":"Hex","layout":"widgets","slots":[{"widget_type":"sensor","size":"small","title":"A","accent":"#1E90FF"}]}]`
+	if err := d.Set("ui", map[string]string{"pages": hexAccent}); err != nil {
+		t.Fatalf("valid hex accent rejected: %v", err)
+	}
+}

@@ -249,6 +249,7 @@ type wsCommand struct {
 	NightModeEnabled *bool             `json:"night_mode_enabled,omitempty"`
 	InstanceID       string            `json:"instance_id,omitempty"`   // ha.hello, ha.associate: the Home Assistant instance
 	InstanceName     string            `json:"instance_name,omitempty"` // ha.associate
+	Entities         []HAEntityInfo    `json:"entities,omitempty"`      // ha.entities, ha.entity_states
 }
 
 // handleWebSocket upgrades GET /api/ws to a full-duplex WebSocket connection.

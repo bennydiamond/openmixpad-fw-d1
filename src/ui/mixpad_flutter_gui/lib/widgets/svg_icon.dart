@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 
 /// Displays the Home Assistant-supplied 24x24 SVG path [iconSvgPath] scaled to [size]
-/// in [color], falling back to [Icons.power_settings_new] when empty or invalid.
+/// in [color], falling back to [fallbackIcon] when empty or invalid.
 class LightIcon extends StatelessWidget {
   final String? iconSvgPath;
   final Color color;
   final double size;
+  final IconData fallbackIcon;
 
   const LightIcon({
     super.key,
     required this.iconSvgPath,
     required this.color,
     required this.size,
+    this.fallbackIcon = Icons.power_settings_new,
   });
 
   @override
@@ -21,7 +23,7 @@ class LightIcon extends StatelessWidget {
         : null;
     if (path == null) {
       return Icon(
-        Icons.power_settings_new,
+        fallbackIcon,
         color: color,
         size: size,
       );

@@ -63,6 +63,18 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendDisplayBrightness(int pct) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'display_brightness',
+          'brightness': pct,
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void sendReboot() {
     try {
       if (_socket != null) {
@@ -79,6 +91,17 @@ class UiIpcService {
       if (_socket != null) {
         final payload = jsonEncode({
           'cmd': 'wake_display',
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendSleepDisplay() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'sleep_display',
         }) + '\n';
         _socket!.write(payload);
       }

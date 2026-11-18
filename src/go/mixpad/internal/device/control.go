@@ -401,6 +401,24 @@ func (m *Manager) SendScreenClick(x, y int32) error {
 	return nil
 }
 
+// SetHAStatus forwards the Home Assistant association/connection state to org.mixpad.UI.
+func (m *Manager) SetHAStatus(associated, connected bool) {
+	if m.conn == nil {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".SetHAStatus", 0, associated, connected).Err
+}
+
+// SetHAEntityStates forwards the Home Assistant widget entity states JSON to org.mixpad.UI.
+func (m *Manager) SetHAEntityStates(entitiesJSON string) {
+	if m.conn == nil || entitiesJSON == "" {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".SetEntityStates", 0, entitiesJSON).Err
+}
+
 // Reboot commits daemon/filesystem state and executes a graceful system reboot.
 func (m *Manager) Reboot() error {
 	m.o.Log.Printf("notice: system reboot requested via API")

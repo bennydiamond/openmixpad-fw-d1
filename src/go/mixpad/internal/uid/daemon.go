@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,13 +58,24 @@ type clientConn struct {
 
 // Daemon is the UI navigation coordinator.
 type Daemon struct {
-	o       Options
-	mu      sync.RWMutex
-	st      State
-	clients map[net.Conn]*clientConn
-	busConn *dbus.Conn
-	mode    string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
-	iconSVG string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
+	o              Options
+	mu             sync.RWMutex
+	st             State
+	clients        map[net.Conn]*clientConn
+	busConn        *dbus.Conn
+	mode           string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
+	iconSVG        string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
+	layoutPages    string // JSON array of custom pages from configd ui.pages
+	mainPage       string // JSON object of Page 0 (switch mode) from configd ui.main_page
+	haAssociated   bool
+	haConnected    bool
+	haEntityStates string
+	sysKnown       bool
+	wifiConnected  bool
+	wifiSSID       string
+	wifiRSSI       int
+	deviceIP       string
+	socTempC       float64
 }
 
 // New constructs a Daemon.
@@ -236,6 +248,127 @@ func (d *Daemon) SetIconSVG(svg string) {
 	d.mu.Unlock()
 
 	d.broadcast(uiConfig(name, mode, svg))
+}
+
+// SetLayoutPages records the ui.pages JSON array and broadcasts it to every UI client.
+func (d *Daemon) SetLayoutPages(pagesJSON string) {
+	pagesJSON = strings.TrimSpace(pagesJSON)
+	if pagesJSON == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.layoutPages == pagesJSON {
+		d.mu.Unlock()
+		return
+	}
+	d.layoutPages = pagesJSON
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{"cmd": "set_layout", "pages": json.RawMessage(pagesJSON)})
+}
+
+// SetMainPage records the ui.main_page JSON object and broadcasts it to every UI client.
+func (d *Daemon) SetMainPage(mainPageJSON string) {
+	mainPageJSON = strings.TrimSpace(mainPageJSON)
+	if mainPageJSON == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.mainPage == mainPageJSON {
+		d.mu.Unlock()
+		return
+	}
+	d.mainPage = mainPageJSON
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{"cmd": "set_main_page", "main_page": json.RawMessage(mainPageJSON)})
+}
+
+// SetHAStatus updates the Home Assistant association/connection state and notifies all UI clients.
+func (d *Daemon) SetHAStatus(associated, connected bool) {
+	d.mu.Lock()
+	if d.haAssociated == associated && d.haConnected == connected {
+		d.mu.Unlock()
+		return
+	}
+	d.haAssociated = associated
+	d.haConnected = connected
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{"cmd": "ha_status", "associated": associated, "connected": connected})
+}
+
+// SetEntityStates stores the latest Home Assistant widget entity states JSON and broadcasts it to all UI clients.
+func (d *Daemon) SetEntityStates(entitiesJSON string) {
+	trimmed := strings.TrimSpace(entitiesJSON)
+	if trimmed == "" || !json.Valid([]byte(trimmed)) {
+		return
+	}
+	d.mu.Lock()
+	if d.haEntityStates == trimmed {
+		d.mu.Unlock()
+		return
+	}
+	d.haEntityStates = trimmed
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(trimmed)})
+}
+
+// SetDisplayBrightness writes display.brightness to org.mixpad.Config.
+func (d *Daemon) SetDisplayBrightness(pct uint32) error {
+	if pct > 100 {
+		pct = 100
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return fmt.Errorf("no bus connection")
+	}
+	obj := conn.Object("org.mixpad.Config", "/org/mixpad/Config")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	return obj.CallWithContext(ctx, "org.mixpad.Config.Set", 0, "display", map[string]string{
+		"brightness": strconv.Itoa(int(pct)),
+	}).Store()
+}
+
+// ClientCount returns the number of currently connected UI clients.
+func (d *Daemon) ClientCount() int {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return len(d.clients)
+}
+
+// SetSystemStatus updates Wi-Fi and SoC temperature telemetry and broadcasts changes to UI clients.
+func (d *Daemon) SetSystemStatus(wifiConnected bool, wifiSSID string, wifiRSSI int, ip string, socTempC float64) {
+	d.mu.Lock()
+	if d.sysKnown &&
+		d.wifiConnected == wifiConnected &&
+		d.wifiSSID == wifiSSID &&
+		d.wifiRSSI == wifiRSSI &&
+		d.deviceIP == ip &&
+		d.socTempC == socTempC {
+		d.mu.Unlock()
+		return
+	}
+	d.sysKnown = true
+	d.wifiConnected = wifiConnected
+	d.wifiSSID = wifiSSID
+	d.wifiRSSI = wifiRSSI
+	d.deviceIP = ip
+	d.socTempC = socTempC
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{
+		"cmd":            "system_status",
+		"wifi_connected": wifiConnected,
+		"wifi_ssid":      wifiSSID,
+		"wifi_rssi":      wifiRSSI,
+		"ip":             ip,
+		"soc_temp_c":     socTempC,
+	})
 }
 
 func (d *Daemon) notifyChange() {
@@ -413,11 +546,44 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		currName := d.st.EntityName
 		currMode := d.mode
 		currIcon := d.iconSVG
+		currLayout := d.layoutPages
+		currMainPage := d.mainPage
+		currHAAssoc := d.haAssociated
+		currHAConn := d.haConnected
+		currEntityStates := d.haEntityStates
+		sysKnown := d.sysKnown
+		wConn := d.wifiConnected
+		wSSID := d.wifiSSID
+		wRSSI := d.wifiRSSI
+		wIP := d.deviceIP
+		socT := d.socTempC
 		d.mu.Unlock()
 		d.notifyChange()
 
-		// Send initial config (name, mode, icon) to the newly connected client
+		// Send initial config (name, mode, icon, layout, and HA/system status when known) to the newly connected client
 		_ = client.enc.Encode(uiConfig(currName, currMode, currIcon))
+		if currLayout != "" {
+			_ = client.enc.Encode(map[string]any{"cmd": "set_layout", "pages": json.RawMessage(currLayout)})
+		}
+		if currMainPage != "" {
+			_ = client.enc.Encode(map[string]any{"cmd": "set_main_page", "main_page": json.RawMessage(currMainPage)})
+		}
+		if currHAAssoc || currHAConn {
+			_ = client.enc.Encode(map[string]any{"cmd": "ha_status", "associated": currHAAssoc, "connected": currHAConn})
+		}
+		if currEntityStates != "" {
+			_ = client.enc.Encode(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(currEntityStates)})
+		}
+		if sysKnown {
+			_ = client.enc.Encode(map[string]any{
+				"cmd":            "system_status",
+				"wifi_connected": wConn,
+				"wifi_ssid":      wSSID,
+				"wifi_rssi":      wRSSI,
+				"ip":             wIP,
+				"soc_temp_c":     socT,
+			})
+		}
 		go func(c *clientConn) {
 			d.sendInitialDimmerState(c)
 			d.sendInitialDisplayState(c)
@@ -489,6 +655,12 @@ func (d *Daemon) handleClient(conn net.Conn) {
 					}(*msg.State)
 					continue
 				}
+				if cmd == "display_brightness" && msg.Brightness != nil {
+					go func(b uint32) {
+						_ = d.SetDisplayBrightness(b)
+					}(*msg.Brightness)
+					continue
+				}
 				if cmd == "navigate" && msg.Target != "" {
 					cmd = msg.Target
 				}
@@ -506,6 +678,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 				if cmd == "wake_display" {
 					go func() { _ = d.WakeDisplay() }()
+					continue
+				}
+				if cmd == "sleep_display" {
+					go func() { _ = d.SleepDisplay() }()
 					continue
 				}
 				if cmd != "" {
@@ -564,7 +740,7 @@ func (d *Daemon) HandleDisplayPowerState(asleep bool, brightnessPct uint32, nigh
 	})
 }
 
-// WakeDisplay asks mixpad_configd to temporarily wake the LCD out of Night Mode.
+// WakeDisplay asks mixpad_configd to wake the LCD out of Night Mode or manual sleep.
 func (d *Daemon) WakeDisplay() error {
 	d.mu.RLock()
 	conn := d.busConn
@@ -574,6 +750,18 @@ func (d *Daemon) WakeDisplay() error {
 	}
 	var ok bool
 	return conn.Object("org.mixpad.Config", "/org/mixpad/Config").Call("org.mixpad.Config.WakeDisplay", 0).Store(&ok)
+}
+
+// SleepDisplay asks mixpad_configd to turn off the LCD backlight until touched.
+func (d *Daemon) SleepDisplay() error {
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return nil
+	}
+	var ok bool
+	return conn.Object("org.mixpad.Config", "/org/mixpad/Config").Call("org.mixpad.Config.SleepDisplay", 0).Store(&ok)
 }
 
 func (d *Daemon) sendInitialDisplayState(client *clientConn) {

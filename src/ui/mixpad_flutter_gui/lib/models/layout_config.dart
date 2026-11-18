@@ -1,69 +1,117 @@
-enum SlotLayout { full1, split2, stacked3 }
+enum SlotLayout { widgets, full1, split2, stacked3, testSlider }
+
+enum WidgetSize { small, medium, large }
+
+enum PageJustify { top, center, bottom, split }
 
 class SlotConfig {
   final String entityId;
-  final String widgetType; // 'dimmer', 'switch', 'climate', 'sensor', 'cover'
+  final String widgetType; // 'sensor' or 'control' (legacy types also mapped)
+  final WidgetSize size;
   final String title;
   final String icon;
+  final String accent;
 
   SlotConfig({
     required this.entityId,
     required this.widgetType,
+    this.size = WidgetSize.small,
     this.title = '',
     this.icon = '',
+    this.accent = '',
   });
 
+  int get weight {
+    switch (size) {
+      case WidgetSize.small:
+        return 1;
+      case WidgetSize.medium:
+        return 2;
+      case WidgetSize.large:
+        return 3;
+    }
+  }
+
+  bool get isControl => widgetType != 'sensor' && widgetType != 'empty';
+
   factory SlotConfig.fromJson(Map<String, dynamic> json) {
+    final sizeStr = json['size'] as String? ?? 'small';
+    WidgetSize size = WidgetSize.small;
+    if (sizeStr == 'medium') size = WidgetSize.medium;
+    if (sizeStr == 'large') size = WidgetSize.large;
+
     return SlotConfig(
       entityId: json['entity_id'] as String? ?? '',
-      widgetType: json['widget_type'] as String? ?? 'switch',
+      widgetType: json['widget_type'] as String? ?? 'sensor',
+      size: size,
       title: json['title'] as String? ?? '',
       icon: json['icon'] as String? ?? '',
+      accent: json['accent'] as String? ?? '',
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'entity_id': entityId,
-    'widget_type': widgetType,
-    'title': title,
-    'icon': icon,
-  };
+        'entity_id': entityId,
+        'widget_type': widgetType,
+        'size': size == WidgetSize.large ? 'large' : (size == WidgetSize.medium ? 'medium' : 'small'),
+        'title': title,
+        'icon': icon,
+        if (accent.isNotEmpty) 'accent': accent,
+      };
 }
 
 class PageConfig {
   final String id;
   final String title;
   final SlotLayout layout;
+  final PageJustify justify;
   final List<SlotConfig> slots;
 
   PageConfig({
     required this.id,
     required this.title,
     required this.layout,
+    this.justify = PageJustify.top,
     required this.slots,
   });
 
   factory PageConfig.fromJson(Map<String, dynamic> json) {
-    final layoutStr = json['layout'] as String? ?? 'split_2';
-    SlotLayout layout = SlotLayout.split2;
+    final layoutStr = json['layout'] as String? ?? 'widgets';
+    SlotLayout layout = SlotLayout.widgets;
     if (layoutStr == 'full_1') layout = SlotLayout.full1;
+    if (layoutStr == 'split_2') layout = SlotLayout.split2;
     if (layoutStr == 'stacked_3') layout = SlotLayout.stacked3;
+    if (layoutStr == 'test_slider') layout = SlotLayout.testSlider;
+
+    final justifyStr = json['justify'] as String? ?? 'top';
+    PageJustify justify = PageJustify.top;
+    if (justifyStr == 'center') justify = PageJustify.center;
+    if (justifyStr == 'bottom') justify = PageJustify.bottom;
+    if (justifyStr == 'split') justify = PageJustify.split;
 
     final rawSlots = json['slots'] as List<dynamic>? ?? [];
     return PageConfig(
       id: json['id'] as String? ?? 'page',
       title: json['title'] as String? ?? 'Page',
       layout: layout,
+      justify: justify,
       slots: rawSlots.map((s) => SlotConfig.fromJson(s as Map<String, dynamic>)).toList(),
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'title': title,
-    'layout': layout == SlotLayout.full1 ? 'full_1' : (layout == SlotLayout.stacked3 ? 'stacked_3' : 'split_2'),
-    'slots': slots.map((s) => s.toJson()).toList(),
-  };
+        'id': id,
+        'title': title,
+        'layout': layout == SlotLayout.full1
+            ? 'full_1'
+            : (layout == SlotLayout.stacked3
+                ? 'stacked_3'
+                : (layout == SlotLayout.split2
+                    ? 'split_2'
+                    : (layout == SlotLayout.testSlider ? 'test_slider' : 'widgets'))),
+        'justify': justify.name,
+        'slots': slots.map((s) => s.toJson()).toList(),
+      };
 }
 
 class UiLayout {
@@ -78,30 +126,89 @@ class UiLayout {
     );
   }
 
+  static PageConfig defaultMainPage() {
+    return PageConfig(
+      id: 'page_0',
+      title: '',
+      layout: SlotLayout.widgets,
+      justify: PageJustify.center,
+      slots: [
+        SlotConfig(entityId: '', widgetType: 'main_switch', size: WidgetSize.large),
+      ],
+    );
+  }
+
   static UiLayout defaultLayout() {
     return UiLayout(
       pages: [
         PageConfig(
           id: 'page_1',
           title: 'Favorites',
-          layout: SlotLayout.split2,
+          layout: SlotLayout.widgets,
           slots: [
-            SlotConfig(entityId: 'light.porch', widgetType: 'switch', title: 'Porch Light', icon: 'lightbulb'),
-            SlotConfig(entityId: 'climate.living_room', widgetType: 'climate', title: 'Thermostat', icon: 'thermostat'),
+            SlotConfig(entityId: '', widgetType: 'control', size: WidgetSize.medium, title: 'Porch Light', icon: 'lightbulb'),
+            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Thermostat', icon: 'thermostat'),
           ],
         ),
         PageConfig(
           id: 'page_2',
           title: 'Sensors',
-          layout: SlotLayout.stacked3,
+          layout: SlotLayout.widgets,
           slots: [
-            SlotConfig(entityId: 'cover.garage', widgetType: 'cover', title: 'Garage Door', icon: 'garage'),
-            SlotConfig(entityId: 'sensor.outdoor_temp', widgetType: 'sensor', title: 'Outdoor Temp', icon: 'wb_sunny'),
-            SlotConfig(entityId: 'fan.living_room', widgetType: 'switch', title: 'Living Fan', icon: 'mode_fan'),
+            SlotConfig(entityId: '', widgetType: 'control', size: WidgetSize.small, title: 'Garage Door', icon: 'garage'),
+            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Outdoor Temp', icon: 'wb_sunny'),
+            SlotConfig(entityId: '', widgetType: 'control', size: WidgetSize.small, title: 'Living Fan', icon: 'mode_fan'),
           ],
+        ),
+        PageConfig(
+          id: 'page_perf',
+          title: 'Perf Test',
+          layout: SlotLayout.testSlider,
+          slots: const [],
         ),
       ],
     );
   }
 }
 
+class HaEntityState {
+  final String entityId;
+  final String name;
+  final String state;
+  final String unit;
+  final String deviceClass;
+  final String stateClass;
+  final String icon;
+  final String iconSvg;
+  final Map<String, dynamic> attributes;
+  final String lastChanged;
+
+  const HaEntityState({
+    required this.entityId,
+    this.name = '',
+    this.state = '',
+    this.unit = '',
+    this.deviceClass = '',
+    this.stateClass = '',
+    this.icon = '',
+    this.iconSvg = '',
+    this.attributes = const {},
+    this.lastChanged = '',
+  });
+
+  factory HaEntityState.fromJson(Map<String, dynamic> json) {
+    final rawAttrs = json['attributes'];
+    return HaEntityState(
+      entityId: json['entity_id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      state: json['state']?.toString() ?? '',
+      unit: json['unit']?.toString() ?? '',
+      deviceClass: json['device_class']?.toString() ?? '',
+      stateClass: json['state_class']?.toString() ?? '',
+      icon: json['icon']?.toString() ?? '',
+      iconSvg: json['icon_svg']?.toString() ?? '',
+      attributes: rawAttrs is Map<String, dynamic> ? rawAttrs : const {},
+      lastChanged: json['last_changed']?.toString() ?? '',
+    );
+  }
+}

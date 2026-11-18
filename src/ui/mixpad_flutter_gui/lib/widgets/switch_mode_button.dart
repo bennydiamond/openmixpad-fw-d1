@@ -17,6 +17,7 @@ class SwitchModeButton extends StatelessWidget {
   final VoidCallback onToggle;
   final String label;
   final String iconSvgPath;
+  final bool fillParent;
 
   const SwitchModeButton({
     Key? key,
@@ -24,14 +25,15 @@ class SwitchModeButton extends StatelessWidget {
     required this.onToggle,
     this.label = '',
     this.iconSvgPath = '',
+    this.fillParent = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth * 0.9;
-        final height = constraints.maxHeight * 0.33;
+        final width = fillParent ? constraints.maxWidth : constraints.maxWidth * 0.9;
+        final height = fillParent ? constraints.maxHeight : constraints.maxHeight * 0.33;
 
         return Listener(
           behavior: HitTestBehavior.opaque,

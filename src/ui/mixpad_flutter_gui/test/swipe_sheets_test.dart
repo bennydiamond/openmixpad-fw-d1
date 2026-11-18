@@ -50,11 +50,68 @@ void main() {
     await tester.dragFrom(const Offset(130, 8), const Offset(0, 60));
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(find.text('Notifications')).dy, greaterThan(0));
+    expect(find.byKey(const Key('notif_ha_status_icon')), findsOneWidget);
+    expect(find.byKey(const Key('notif_wifi_status_icon')), findsOneWidget);
 
     // Swipe up anywhere on Notifications (y = 200 -> 120) to dismiss it.
     await tester.dragFrom(const Offset(130, 200), const Offset(0, -80));
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(find.text('Notifications')).dy, lessThan(0));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('Quick Settings shows HA text, omits Display line, and opens Up/Down/Off Backlight popup',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(260, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const MixPadApp());
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.dragFrom(const Offset(130, 312), const Offset(0, -50));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('ha_status_icon')), findsNothing);
+    expect(find.byKey(const Key('ha_status_text')), findsOneWidget);
+    expect(find.textContaining('Display:'), findsNothing);
+    expect(find.textContaining('RSSI:'), findsOneWidget);
+    expect(find.textContaining('SoC:'), findsOneWidget);
+    expect(find.text('Disconnected'), findsOneWidget);
+    expect(find.text('Backlight'), findsOneWidget);
+
+    await tester.tap(find.text('Backlight'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('backlight_level_text')), findsOneWidget);
+    expect(find.byKey(const Key('backlight_up_btn')), findsOneWidget);
+    expect(find.byKey(const Key('backlight_down_btn')), findsOneWidget);
+    expect(find.byKey(const Key('backlight_off_btn')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('backlight_up_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('88%'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('backlight_down_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('75%'), findsOneWidget);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('backlight_off_btn')), findsNothing);
+
+    // Backlight popup auto-closes after 6 seconds untouched
+    await tester.tap(find.text('Backlight'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('backlight_off_btn')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('backlight_off_btn')), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));

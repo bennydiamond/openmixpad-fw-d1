@@ -89,7 +89,9 @@ type Server struct {
 	checkedRelease *updatepkg.ReleaseMetadata
 	updateRunning  bool
 
-	ha haTracker // the Home Assistant integration's connections (ha.go)
+	ha           haTracker // the Home Assistant integration's connections (ha.go)
+	haEntitiesMu sync.RWMutex
+	haEntities   map[string]HAEntityInfo
 
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
@@ -172,6 +174,9 @@ func New(ctx context.Context, o Options) (*Server, error) {
 			logx.SetMaxSeverity(sev)
 		}
 	}
+	if id, _ := s.haLink(); id != "" {
+		dev.SetHAStatus(true, false)
+	}
 	return s, nil
 }
 
@@ -230,6 +235,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/ha", s.handleHA)
 	s.mux.HandleFunc("/api/ha/dissociate", s.handleHADissociate)
 	s.mux.HandleFunc("/api/ha/request_icon", s.handleHARequestIcon)
+	s.mux.HandleFunc("/api/ha/entities", s.handleHAEntities)
+	s.mux.HandleFunc("/api/ha/request_entities", s.handleHARequestEntities)
 	s.mux.HandleFunc("/api/device", s.handleInfo)
 	s.mux.HandleFunc("/api/state", s.handleState)
 	s.mux.HandleFunc("/api/sensors", s.handleSensors)
@@ -971,6 +978,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		if err := s.dev.SetConfigNamespace(ns, values); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		if ns == "ui" {
+			s.forwardSubscribedEntitiesToUI()
 		}
 		vals, _ := s.dev.GetConfigNamespace(ns)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "namespace": ns, "settings": vals})

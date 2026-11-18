@@ -8,6 +8,7 @@ import 'package:mixpad_flutter_gui/main.dart';
 import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
 import 'package:mixpad_flutter_gui/widgets/svg_icon.dart';
 import 'package:mixpad_flutter_gui/widgets/switch_mode_button.dart';
+import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 
 /// Colours of the dimmer page's power button, which the big switch button must match.
 const _onFill = Color(0xFFFF9500);
@@ -308,6 +309,206 @@ void main() {
         'icon_svg': '',
       });
       expect(find.byIcon(Icons.power_settings_new), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('page 0 is always main light, wraps infinitely like pacman, and follows live layout edits',
+        (tester) async {
+      await startApp(tester);
+      // Page 0 starts on Main Light (VerticalDimmerSlider visible)
+      expect(find.byType(VerticalDimmerSlider), findsOneWidget);
+
+      // Push a 2-page custom layout (Page 0 = Main Light, Page 1 = Alpha, Page 2 = Beta)
+      await push(tester, {
+        'cmd': 'set_layout',
+        'pages': [
+          {'id': 'a', 'title': 'Alpha', 'layout': 'full_1', 'slots': []},
+          {'id': 'b', 'title': 'Beta', 'layout': 'full_1', 'slots': []},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(VerticalDimmerSlider), findsOneWidget);
+
+      // Pacman wrap: prev from Page 0 lands smoothly on last page (Beta)
+      await push(tester, {'cmd': 'prev'});
+      await tester.pumpAndSettle();
+      expect(find.text('Beta'), findsOneWidget);
+
+      // Next from last page (Beta) wraps smoothly back to Page 0 (Main Light)
+      await push(tester, {'cmd': 'next'});
+      await tester.pumpAndSettle();
+      expect(find.byType(VerticalDimmerSlider), findsOneWidget);
+
+      // Next from Page 0 goes to Alpha
+      await push(tester, {'cmd': 'next'});
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+
+      // Delete all extra pages live -> snaps back to Page 0 with only 1 page
+      await push(tester, {'cmd': 'set_layout', 'pages': []});
+      await tester.pumpAndSettle();
+      expect(find.byType(VerticalDimmerSlider), findsOneWidget);
+      expect(find.byType(TileSlotPage), findsNothing);
+
+      // Push a page with sensor + control widgets in small + medium formats
+      await push(tester, {
+        'cmd': 'set_layout',
+        'pages': [
+          {
+            'id': 'w1',
+            'title': 'Room',
+            'layout': 'widgets',
+            'slots': [
+              {'widget_type': 'control', 'size': 'medium', 'title': 'Lamp'},
+              {'widget_type': 'sensor', 'size': 'small', 'title': 'Temp'},
+            ],
+          },
+        ],
+      });
+      await push(tester, {'cmd': 'next'});
+      await tester.pumpAndSettle();
+      expect(find.text('Room'), findsOneWidget);
+      expect(find.text('Lamp'), findsOneWidget);
+      expect(find.text('CONTROL'), findsOneWidget);
+      expect(find.text('Temp'), findsOneWidget);
+      expect(find.text('SENSOR'), findsOneWidget);
+
+      // Page with no name omits the header and gives full height to widgets
+      await push(tester, {
+        'cmd': 'set_layout',
+        'pages': [
+          {
+            'id': 'w2',
+            'title': '',
+            'layout': 'widgets',
+            'slots': [
+              {'widget_type': 'control', 'size': 'large', 'title': 'Full Card'},
+            ],
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Full Card'), findsOneWidget);
+      final cardHeight = tester.getSize(find.ancestor(
+        of: find.text('Full Card'),
+        matching: find.byType(Container),
+      ).first).height;
+      expect(cardHeight, greaterThan(300));
+
+      // Nameless widget does not render a default "Control"/"Sensor" title
+      await push(tester, {
+        'cmd': 'set_layout',
+        'pages': [
+          {
+            'id': 'w3',
+            'title': 'No Names',
+            'layout': 'widgets',
+            'slots': [
+              {'widget_type': 'control', 'size': 'large', 'title': ''},
+            ],
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('CONTROL'), findsOneWidget);
+      expect(find.text('Control'), findsNothing);
+
+      // justify: split with two 1u widgets puts 1st at top and 2nd at bottom
+      await push(tester, {
+        'cmd': 'set_layout',
+        'pages': [
+          {
+            'id': 'w4',
+            'title': '',
+            'layout': 'widgets',
+            'justify': 'split',
+            'slots': [
+              {'widget_type': 'control', 'size': 'small', 'title': 'TopOne'},
+              {'widget_type': 'sensor', 'size': 'small', 'title': 'BottomOne'},
+            ],
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      final topY = tester.getTopLeft(find.text('TopOne')).dy;
+      final botY = tester.getTopLeft(find.text('BottomOne')).dy;
+      expect(botY - topY, greaterThan(170));
+
+      // set_main_page in switch mode renders SwitchModeButton alongside extra widgets
+      await push(tester, {'cmd': 'home'});
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'switch'});
+      await push(tester, {
+        'cmd': 'set_main_page',
+        'main_page': {
+          'id': 'page_0',
+          'title': '',
+          'layout': 'widgets',
+          'justify': 'split',
+          'slots': [
+            {'widget_type': 'main_switch', 'size': 'small', 'title': ''},
+            {'widget_type': 'sensor', 'size': 'small', 'title': 'Hall Temp'},
+          ],
+        },
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(SwitchModeButton), findsOneWidget);
+      expect(find.text('Hall Temp'), findsOneWidget);
+
+      // Switching to dimmer mode keeps the same Page 0 layout and swaps to compact_dimmer_tile
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'dimmer'});
+      await push(tester, {'cmd': 'dimmer_state', 'state': false, 'brightness': 60});
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget);
+      expect(find.text('Hall Temp'), findsOneWidget);
+      expect(find.byType(VerticalDimmerSlider), findsNothing);
+
+      // Tap opens the full 3u dimmer popup; Close dismisses it
+      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsOneWidget);
+      expect(find.byType(VerticalDimmerSlider), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('dimmer_popup_close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsNothing);
+
+      // Swipe from side closes dimmer popup
+      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsOneWidget);
+      await tester.dragFrom(const Offset(10, 160), const Offset(60, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsNothing);
+
+      // Dimmer popup auto-closes after 6 seconds untouched
+      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsNothing);
+
+      // At 1% ON, compact dimmer tile still shows 1% and an active orange fill + border
+      await push(tester, {'cmd': 'dimmer_state', 'state': true, 'brightness': 1});
+      await tester.pumpAndSettle();
+      expect(find.text('1%'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('compact_dimmer_tile')),
+          matching: find.byType(CustomPaint),
+        ),
+        findsWidgets,
+      );
+
+      // Long press toggles power directly without opening the popup
+      final beforeCmds = received.length;
+      await tester.longPress(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsNothing);
+      expect(received.length, greaterThan(beforeCmds));
+      expect(received.last['state'], isFalse);
+
       await finish(tester);
     });
   });

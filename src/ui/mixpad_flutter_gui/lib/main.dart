@@ -40,8 +40,11 @@ class MixPadHomeScreen extends StatefulWidget {
 }
 
 class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
+  static const int _kLoopMultiplier = 1000;
+
   late PageController _pageController;
-  int _currentPage = 1;
+  int _currentPage = 0; // Logical page index: 0 is always Main Light (dimmer/switch)
+  int _virtualPage = 0;
 
   // Dimmer State
   bool _powerState = false;
@@ -57,6 +60,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   // Layout Configuration
   late UiLayout _layout;
+  late PageConfig _mainPage;
+  Map<String, HaEntityState> _haEntities = {};
 
   // Live Frame Diagnostics
   double _fps = 60.0;
@@ -67,13 +72,29 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Drawer / Overlay States
   bool _showSettings = false;
   bool _showNotifications = false;
+  bool _showBacklightPopup = false;
+  bool _showDimmerPopup = false;
   bool _confirmReboot = false;
   bool _rebooting = false;
+
+  // Home Assistant, Wi-Fi, Thermal & Backlight State
+  bool _haAssociated = false;
+  bool _haConnected = false;
+  int _displayBrightnessPct = 80;
+  bool _wifiConnected = false;
+  String _wifiSsid = '';
+  int _wifiRssi = -100;
+  String _deviceIp = '';
+  double? _socTempC;
 
   // Display Night Mode Sleep State
   bool _displayAsleep = false;
   bool _absorbingWakeTap = false;
   Timer? _wakeAbsorbTimer;
+  Timer? _dimmerPopupTimer;
+  Timer? _backlightPopupTimer;
+  Offset? _dimmerPopupSwipeStart;
+  bool _dimmerPopupEdgeSwipe = false;
 
   // Custom Light / Room Entity Name & Icon
   String _entityName = 'Living Room';
@@ -91,8 +112,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(initialPage: 1);
     _layout = UiLayout.defaultLayout();
+    _mainPage = UiLayout.defaultMainPage();
+    _virtualPage = _loopCenter(_totalPages);
+    _pageController = PageController(initialPage: _virtualPage);
     _loadInitialConfig();
     _initHardwareState();
     _buildGlowImages();
@@ -152,6 +175,80 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     } catch (error) {
       debugPrint('Could not load persisted dimmer settings: $error');
     }
+    try {
+      final uiFile = File('/userdata/cfg/ui.json');
+      if (await uiFile.exists()) {
+        final document = jsonDecode(await uiFile.readAsString()) as Map<String, dynamic>;
+        final data = document['data'] as Map<String, dynamic>;
+        final rawPages = data['pages'] as String?;
+        if (rawPages != null && rawPages.trim().isNotEmpty) {
+          final parsed = jsonDecode(rawPages) as List<dynamic>;
+          if (mounted) {
+            _applyLayout(UiLayout.fromJson({'pages': parsed}));
+          }
+        }
+        final rawMainPage = data['main_page'] as String?;
+        if (rawMainPage != null && rawMainPage.trim().isNotEmpty) {
+          final parsedMp = jsonDecode(rawMainPage) as Map<String, dynamic>;
+          if (mounted) {
+            setState(() => _mainPage = PageConfig.fromJson(parsedMp));
+          }
+        }
+      }
+    } catch (error) {
+      debugPrint('Could not load persisted UI layout: $error');
+    }
+    try {
+      final dispFile = File('/userdata/cfg/display.json');
+      if (await dispFile.exists()) {
+        final document = jsonDecode(await dispFile.readAsString()) as Map<String, dynamic>;
+        final data = document['data'] as Map<String, dynamic>;
+        final br = int.tryParse(data['brightness']?.toString() ?? '');
+        if (br != null && mounted) {
+          setState(() => _displayBrightnessPct = br.clamp(1, 100));
+        }
+      }
+    } catch (error) {
+      debugPrint('Could not load persisted display settings: $error');
+    }
+  }
+
+  int get _totalPages => 1 + _layout.pages.length;
+
+  int _loopCenter(int total) => total <= 1 ? 0 : _kLoopMultiplier * total;
+
+  int _logicalIndex(int virtualIndex) {
+    final total = _totalPages;
+    if (total <= 1) return 0;
+    return ((virtualIndex % total) + total) % total;
+  }
+
+  void _applyLayout(UiLayout next) {
+    setState(() {
+      _layout = next;
+      _currentPage = _currentPage.clamp(0, _totalPages - 1);
+      _virtualPage = _loopCenter(_totalPages) + _currentPage;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _pageController.hasClients) {
+        _pageController.jumpToPage(_virtualPage);
+      }
+    });
+  }
+
+  void _animateToLogicalPage(int target) {
+    final total = _totalPages;
+    if (total <= 1) return;
+    final clamped = target.clamp(0, total - 1);
+    if (clamped == _currentPage) return;
+    var delta = clamped - _currentPage;
+    if (delta > total / 2) delta -= total;
+    if (delta < -total / 2) delta += total;
+    _pageController.animateToPage(
+      _virtualPage + delta,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   Future<void> _initHardwareState() async {
@@ -224,13 +321,49 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
       if (target == 'display_state' || cmd == 'display_state') {
         final asleep = params['asleep'] == true;
-        if (_displayAsleep != asleep) {
+        final pct = (params['brightness_pct'] as num?)?.toInt();
+        if (_displayAsleep != asleep || (pct != null && pct > 0 && pct != _displayBrightnessPct)) {
           setState(() {
             _displayAsleep = asleep;
+            if (pct != null && pct > 0) _displayBrightnessPct = pct.clamp(1, 100);
             if (asleep) {
               _absorbingWakeTap = false;
               _wakeAbsorbTimer?.cancel();
             }
+          });
+        }
+        return;
+      }
+
+      if (target == 'ha_status' || cmd == 'ha_status') {
+        final assoc = params['associated'] == true;
+        final conn = params['connected'] == true;
+        if (assoc != _haAssociated || conn != _haConnected) {
+          setState(() {
+            _haAssociated = assoc;
+            _haConnected = conn;
+          });
+        }
+        return;
+      }
+
+      if (target == 'system_status' || cmd == 'system_status') {
+        final wConn = params['wifi_connected'] == true;
+        final wSsid = params['wifi_ssid']?.toString() ?? '';
+        final wRssi = (params['wifi_rssi'] as num?)?.toInt() ?? -100;
+        final ip = params['ip']?.toString() ?? '';
+        final socT = (params['soc_temp_c'] as num?)?.toDouble();
+        if (wConn != _wifiConnected ||
+            wSsid != _wifiSsid ||
+            wRssi != _wifiRssi ||
+            ip != _deviceIp ||
+            socT != _socTempC) {
+          setState(() {
+            _wifiConnected = wConn;
+            _wifiSsid = wSsid;
+            _wifiRssi = wRssi;
+            _deviceIp = ip;
+            _socTempC = socT;
           });
         }
         return;
@@ -245,11 +378,41 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           final mode = params['mode']?.toString();
           if (mode != null && mode.isNotEmpty) {
             _isDimmerMode = mode != 'switch';
-            // The slider leaves the tree in switch mode; don't leave its drag flag stuck.
-            if (!_isDimmerMode) _isUserDraggingSlider = false;
+            // The slider leaves the tree in switch mode; don't leave its drag flag or popup stuck.
+            if (!_isDimmerMode) {
+              _isUserDraggingSlider = false;
+              _showDimmerPopup = false;
+            }
           }
           if (params.containsKey('icon_svg')) {
             _iconSvg = params['icon_svg']?.toString().trim() ?? '';
+          }
+          return;
+        }
+        if (target == 'set_layout' || cmd == 'set_layout') {
+          final rawPages = params['pages'];
+          if (rawPages is List) {
+            _applyLayout(UiLayout.fromJson({'pages': rawPages}));
+          }
+          return;
+        }
+        if (target == 'set_main_page' || cmd == 'set_main_page') {
+          final rawMp = params['main_page'];
+          if (rawMp is Map<String, dynamic>) {
+            setState(() => _mainPage = PageConfig.fromJson(rawMp));
+          }
+          return;
+        }
+        if (target == 'ha_entity_states' || cmd == 'ha_entity_states') {
+          final rawEntities = params['entities'];
+          if (rawEntities is Map<String, dynamic>) {
+            final parsed = <String, HaEntityState>{};
+            rawEntities.forEach((k, v) {
+              if (v is Map<String, dynamic>) {
+                parsed[k] = HaEntityState.fromJson(v);
+              }
+            });
+            setState(() => _haEntities = parsed);
           }
           return;
         }
@@ -257,18 +420,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           case 'home':
             _showNotifications = false;
             _showSettings = false;
-            if (_currentPage != 1) {
-              _pageController.animateToPage(
-                1,
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-              );
-            }
+            _animateToLogicalPage(0);
             break;
           case 'next':
             _showNotifications = false;
             _showSettings = false;
-            if (_currentPage < 1 + _layout.pages.length) {
+            if (_totalPages > 1) {
               _pageController.nextPage(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
@@ -278,7 +435,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           case 'prev':
             _showNotifications = false;
             _showSettings = false;
-            if (_currentPage > 0) {
+            if (_totalPages > 1) {
               _pageController.previousPage(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
@@ -289,11 +446,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             final p = (params['page'] as num?)?.toInt() ?? 0;
             _showNotifications = false;
             _showSettings = false;
-            _pageController.animateToPage(
-              p,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-            );
+            _animateToLogicalPage(p);
             break;
           case 'notifications':
             _showNotifications = !_showNotifications;
@@ -353,6 +506,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   @override
   void dispose() {
     _wakeAbsorbTimer?.cancel();
+    _dimmerPopupTimer?.cancel();
+    _backlightPopupTimer?.cancel();
     _pageController.dispose();
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
@@ -443,41 +598,42 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               absorbing: _displayAsleep || _absorbingWakeTap,
               child: Stack(
                 children: [
-          // Master Horizontal PageView
+          // Master Horizontal PageView (Page 0 is always Main Light; extra pages wrap infinitely)
           PageView.builder(
             controller: _pageController,
             physics: _isUserDraggingSlider
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
-            onPageChanged: (idx) {
+            onPageChanged: (virtualIdx) {
+              final logical = _logicalIndex(virtualIdx);
               setState(() {
-                _currentPage = idx;
+                _virtualPage = virtualIdx;
+                _currentPage = logical;
                 _showSettings = false;
                 _showNotifications = false;
+                _showDimmerPopup = false;
               });
               _reportUiState();
             },
-            itemCount: 2 + _layout.pages.length,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return _buildTestSliderPage();
-              }
-              if (index == 1) {
+            itemCount: _totalPages <= 1 ? 1 : null,
+            itemBuilder: (context, virtualIndex) {
+              final logical = _logicalIndex(virtualIndex);
+              if (logical == 0) {
                 return _buildMainDimmerPage();
               }
-              // Page 2..N: return home on swipe up
+              final pageCfg = _layout.pages[logical - 1];
+              final Widget content = pageCfg.layout == SlotLayout.testSlider
+                  ? _buildTestSliderPage()
+                  : TileSlotPage(pageConfig: pageCfg, haEntities: _haEntities);
+              // Pages 1..N: return home (page 0) on swipe up
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onVerticalDragEnd: (details) {
                   if ((details.primaryVelocity ?? 0) < -250) {
-                    _pageController.animateToPage(
-                      1,
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeOutCubic,
-                    );
+                    _animateToLogicalPage(0);
                   }
                 },
-                child: TileSlotPage(pageConfig: _layout.pages[index - 2]),
+                child: content,
               );
             },
           ),
@@ -518,8 +674,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             ),
           ),
 
-          // Bottom Edge Swipe Detector for Quick Settings (Edge zone: 18px) - only on dimmer page
-          if (_currentPage == 1)
+          // Bottom Edge Swipe Detector for Quick Settings (Edge zone: 18px) - only on dimmer page (Page 0)
+          if (_currentPage == 0)
             Positioned(
               bottom: 0,
               left: 0,
@@ -576,6 +732,76 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             height: 320,
             child: _buildQuickSettingsSheet(),
           ),
+
+          // Full-screen 3u Dimmer Popup (when 1u/2u dimmer tile is tapped)
+          if (_showDimmerPopup)
+            Positioned.fill(
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (e) {
+                  _resetDimmerPopupTimer();
+                  _dimmerPopupSwipeStart = e.position;
+                  _dimmerPopupEdgeSwipe =
+                      e.position.dx < 24 || e.position.dx > 146 || e.position.dy < 24 || e.position.dy > 296;
+                },
+                onPointerMove: (e) {
+                  _resetDimmerPopupTimer();
+                  final start = _dimmerPopupSwipeStart;
+                  if (start == null) return;
+                  final dx = (e.position.dx - start.dx).abs();
+                  final dy = (e.position.dy - start.dy).abs();
+                  if (dx > 36 || (_dimmerPopupEdgeSwipe && (dx > 28 || dy > 28)) || (!_isUserDraggingSlider && dy > 36)) {
+                    _dimmerPopupSwipeStart = null;
+                    _closeDimmerPopup();
+                  }
+                },
+                onPointerUp: (_) {
+                  _dimmerPopupSwipeStart = null;
+                  _dimmerPopupEdgeSwipe = false;
+                },
+                onPointerCancel: (_) {
+                  _dimmerPopupSwipeStart = null;
+                  _dimmerPopupEdgeSwipe = false;
+                },
+                child: Container(
+                  key: const Key('dimmer_popup'),
+                  color: Colors.black,
+                  padding: const EdgeInsets.only(bottom: 8.0),
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            GestureDetector(
+                              key: const Key('dimmer_popup_close'),
+                              onTap: _closeDimmerPopup,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white12,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.close, color: Colors.white70, size: 14),
+                                    SizedBox(width: 3),
+                                    Text('Close', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(child: _buildDimmerModePage()),
+                    ],
+                  ),
+                ),
+              ),
+            ),
                 ],
               ),
             ),
@@ -732,14 +958,131 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   Widget _buildMainDimmerPage() {
-    return Container(
-      width: 170,
-      height: 320,
-      color: Colors.black,
-      padding: const EdgeInsets.only(bottom: 12.0),
-      child: _isDimmerMode
-          ? _buildDimmerModePage()
-          : _buildSwitchModePage(),
+    // Full-screen 3u dimmer with no page title keeps its zero-margin native layout.
+    if (_isDimmerMode &&
+        _mainPage.title.trim().isEmpty &&
+        _mainPage.slots.length == 1 &&
+        _mainPage.slots.first.size == WidgetSize.large) {
+      return Container(
+        width: 170,
+        height: 320,
+        color: Colors.black,
+        padding: const EdgeInsets.only(bottom: 12.0),
+        child: _buildDimmerModePage(),
+      );
+    }
+    return TileSlotPage(
+      pageConfig: _mainPage,
+      mainSwitchBuilder: _buildMainWidget,
+      haEntities: _haEntities,
+    );
+  }
+
+  Widget _buildMainWidget(SlotConfig slot) {
+    if (!_isDimmerMode) {
+      return SwitchModeButton(
+        isPowered: _powerState,
+        onToggle: _onPowerToggle,
+        label: _entityName,
+        iconSvgPath: _iconSvg,
+        fillParent: true,
+      );
+    }
+    if (slot.size == WidgetSize.large) {
+      return _buildDimmerModePage();
+    }
+    return _buildCompactDimmerTile(slot);
+  }
+
+  void _openDimmerPopup() {
+    setState(() => _showDimmerPopup = true);
+    _resetDimmerPopupTimer();
+  }
+
+  void _closeDimmerPopup() {
+    _dimmerPopupTimer?.cancel();
+    _dimmerPopupTimer = null;
+    if (_showDimmerPopup && mounted) {
+      setState(() => _showDimmerPopup = false);
+    }
+  }
+
+  void _resetDimmerPopupTimer() {
+    _dimmerPopupTimer?.cancel();
+    _dimmerPopupTimer = Timer(const Duration(seconds: 6), _closeDimmerPopup);
+  }
+
+  void _openBacklightPopup() {
+    setState(() => _showBacklightPopup = true);
+    _resetBacklightPopupTimer();
+  }
+
+  void _closeBacklightPopup() {
+    _backlightPopupTimer?.cancel();
+    _backlightPopupTimer = null;
+    if (_showBacklightPopup && mounted) {
+      setState(() => _showBacklightPopup = false);
+    }
+  }
+
+  void _resetBacklightPopupTimer() {
+    _backlightPopupTimer?.cancel();
+    _backlightPopupTimer = Timer(const Duration(seconds: 6), _closeBacklightPopup);
+  }
+
+  Widget _buildCompactDimmerTile(SlotConfig slot) {
+    final double iconSize = slot.size == WidgetSize.medium ? 26.0 : 20.0;
+    return GestureDetector(
+      key: const Key('compact_dimmer_tile'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _openDimmerPopup,
+      onLongPress: _onPowerToggle,
+      child: ValueListenableBuilder<double>(
+        valueListenable: _brightnessNotifier,
+        builder: (context, bright, _) {
+          final double fill = _powerState ? (0.08 + 0.92 * bright.clamp(0.0, 1.0)) : 0.0;
+          final bool lightFg = !_powerState || fill < 0.48;
+          final Color fg = lightFg ? Colors.white : Colors.black;
+          final Color subFg = _powerState
+              ? (lightFg ? const Color(0xFFFFB340) : Colors.black87)
+              : Colors.white54;
+          final String label = _powerState ? '${(bright * 100).round()}%' : 'OFF';
+
+          return CustomPaint(
+            painter: _CompactDimmerBackdropPainter(
+              isPowered: _powerState,
+              fillFraction: fill,
+            ),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  LightIcon(iconSvgPath: _iconSvg, color: fg, size: iconSize),
+                  const SizedBox(height: 3),
+                  Text(
+                    _entityName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: subFg,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -885,18 +1228,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     );
   }
 
-  /// Switch mode: the whole page is one big on/off button (no slider). The mode is set from the
-  /// web UI or the API only; this page just follows it.
-  Widget _buildSwitchModePage() {
-    return Center(
-      child: SwitchModeButton(
-        isPowered: _powerState,
-        onToggle: _onPowerToggle,
-        label: _entityName,
-        iconSvgPath: _iconSvg,
-      ),
-    );
-  }
+
 
   void _closeNotifications() {
     if (!_showNotifications) return;
@@ -905,10 +1237,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _closeQuickSettings() {
-    if (!_showSettings) return;
+    if (!_showSettings && !_showBacklightPopup) return;
     setState(() {
       _showSettings = false;
       _confirmReboot = false;
+      _showBacklightPopup = false;
     });
     _reportUiState();
   }
@@ -945,6 +1278,32 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     );
   }
 
+  Color _haStatusColor() => _haAssociated
+      ? (_haConnected ? const Color(0xFF18BCF2) : const Color(0xFFEF4444))
+      : Colors.white38;
+
+  Color _wifiRssiColor() {
+    if (!_wifiConnected) return Colors.white38;
+    if (_wifiRssi >= -60) return const Color(0xFF22C55E);
+    if (_wifiRssi >= -75) return const Color(0xFFFF9500);
+    return const Color(0xFFEF4444);
+  }
+
+  IconData _wifiSignalIcon() {
+    if (!_wifiConnected) return Icons.wifi_off;
+    if (_wifiRssi >= -60) return Icons.wifi;
+    if (_wifiRssi >= -75) return Icons.wifi_2_bar;
+    return Icons.wifi_1_bar;
+  }
+
+  Color _socTempColor() {
+    final t = _socTempC;
+    if (t == null) return Colors.white70;
+    if (t < 60.0) return const Color(0xFF22C55E);
+    if (t < 75.0) return const Color(0xFFFF9500);
+    return const Color(0xFFEF4444);
+  }
+
   Widget _buildNotificationShade() {
     return _wrapVerticalDismiss(
       active: _showNotifications,
@@ -958,9 +1317,28 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Notifications',
-                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Notifications',
+                      style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.home_rounded,
+                      key: const Key('notif_ha_status_icon'),
+                      color: _haStatusColor(),
+                      size: 15,
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _wifiSignalIcon(),
+                      key: const Key('notif_wifi_status_icon'),
+                      color: _wifiRssiColor(),
+                      size: 15,
+                    ),
+                  ],
                 ),
                 GestureDetector(
                   onTap: _closeNotifications,
@@ -984,37 +1362,121 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     );
   }
 
+  int _backlightLevel() => ((_displayBrightnessPct * 8) / 100.0).round().clamp(1, 8);
+
+  int _levelToPct(int level) => ((level.clamp(1, 8) * 100) / 8.0).round().clamp(1, 100);
+
   Widget _buildQuickSettingsSheet() {
+    final Color haColor = _haStatusColor();
+    final String haText = _haAssociated ? (_haConnected ? 'Connected' : 'Disconnected') : 'Not paired';
+    final int level = _backlightLevel();
+    final String wifiText = _wifiConnected ? (_wifiSsid.isNotEmpty ? _wifiSsid : 'Connected') : 'Disconnected';
+    final String ipText = _deviceIp.isNotEmpty ? _deviceIp : '--';
+    final String rssiText = _wifiConnected ? '$_wifiRssi dBm' : '--';
+    final String socText = _socTempC != null ? '${_socTempC!.toStringAsFixed(1)}°C' : '--';
+
     return _wrapVerticalDismiss(
       active: _showSettings,
       dismissDown: true,
       onDismiss: _closeQuickSettings,
-      child: Container(
-        color: const Color(0xF2121212),
-        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Stack(
+        children: [
+          Container(
+            color: const Color(0xF2121212),
+            padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Quick Settings',
-                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Quick Settings',
+                      style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                    GestureDetector(
+                      onTap: _closeQuickSettings,
+                      child: const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 22),
+                    ),
+                  ],
                 ),
+                const Divider(color: Colors.white24, height: 14),
+                Text('IP: $ipText', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Text('Wi-Fi: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Expanded(
+                      child: _MarqueeText(
+                        text: wifiText,
+                        active: _showSettings,
+                        style: TextStyle(
+                          color: _wifiConnected ? Colors.white : Colors.white38,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Text('RSSI: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(
+                      rssiText,
+                      style: TextStyle(color: _wifiRssiColor(), fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Text('SoC: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(
+                      socText,
+                      style: TextStyle(color: _socTempColor(), fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Text('HA: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(
+                      haText,
+                      key: const Key('ha_status_text'),
+                      style: TextStyle(color: haColor, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 GestureDetector(
-                  onTap: _closeQuickSettings,
-                  child: const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 22),
+                  onTap: _openBacklightPopup,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white10,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white24, width: 1),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.brightness_6_outlined, color: Color(0xFFFF9500), size: 15),
+                            SizedBox(width: 6),
+                            Text('Backlight', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                        Text('$level/8', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      ],
+                    ),
+                  ),
                 ),
-              ],
-            ),
-            const Divider(color: Colors.white24, height: 16),
-            const Text('IP: 192.168.1.231', style: TextStyle(color: Colors.white70, fontSize: 12)),
-            const SizedBox(height: 6),
-            const Text('Wi-Fi: Connected', style: TextStyle(color: Colors.white70, fontSize: 12)),
-            const SizedBox(height: 6),
-            const Text('Display: 170x320 60Hz', style: TextStyle(color: Colors.white70, fontSize: 12)),
-            const Spacer(),
+                const Spacer(),
             if (_rebooting)
               const Center(
                 child: Padding(
@@ -1117,6 +1579,138 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           ],
         ),
       ),
+      if (_showBacklightPopup)
+        Positioned.fill(
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _resetBacklightPopupTimer(),
+            child: GestureDetector(
+              onTap: _closeBacklightPopup,
+              child: Container(
+                color: const Color(0xCC000000),
+                alignment: Alignment.center,
+                child: GestureDetector(
+                  onTap: () {},
+                child: Container(
+                  width: double.infinity,
+                  height: double.infinity,
+                  margin: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1C1C1E),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white24, width: 1),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Backlight',
+                        style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$_displayBrightnessPct%',
+                        key: const Key('backlight_level_text'),
+                        style: const TextStyle(color: Color(0xFFFF9500), fontSize: 22, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: GestureDetector(
+                          key: const Key('backlight_up_btn'),
+                          onTap: level < 8
+                              ? () {
+                                  final pct = _levelToPct(level + 1);
+                                  setState(() => _displayBrightnessPct = pct);
+                                  UiIpcService.instance.sendDisplayBrightness(pct);
+                                }
+                              : null,
+                          child: Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: level < 8 ? Colors.white12 : Colors.white10,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: level < 8 ? Colors.white24 : Colors.white10),
+                            ),
+                            child: Center(
+                              child: Icon(
+                                Icons.keyboard_arrow_up,
+                                color: level < 8 ? Colors.white : Colors.white24,
+                                size: 42,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: GestureDetector(
+                          key: const Key('backlight_down_btn'),
+                          onTap: level > 1
+                              ? () {
+                                  final pct = _levelToPct(level - 1);
+                                  setState(() => _displayBrightnessPct = pct);
+                                  UiIpcService.instance.sendDisplayBrightness(pct);
+                                }
+                              : null,
+                          child: Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: level > 1 ? Colors.white12 : Colors.white10,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: level > 1 ? Colors.white24 : Colors.white10),
+                            ),
+                            child: Center(
+                              child: Icon(
+                                Icons.keyboard_arrow_down,
+                                color: level > 1 ? Colors.white : Colors.white24,
+                                size: 42,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      GestureDetector(
+                        key: const Key('backlight_off_btn'),
+                        onTap: () {
+                          UiIpcService.instance.sendSleepDisplay();
+                          setState(() {
+                            _showBacklightPopup = false;
+                            _showSettings = false;
+                            _displayAsleep = true;
+                          });
+                          _reportUiState();
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0x2EEF4444),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0x88EF4444), width: 1),
+                          ),
+                          child: const Text(
+                            'Turn Off',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      TextButton(
+                        onPressed: _closeBacklightPopup,
+                        child: const Text('Done', style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ),
+        ),
+      ],
+    ),
     );
   }
 }
@@ -1172,4 +1766,136 @@ class _PowerButtonGlowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PowerButtonGlowPainter oldDelegate) => oldDelegate.image != image;
+}
+
+/// Draws the compact dimmer tile's dark-grey backdrop, bottom-to-top orange brightness fill,
+/// and border (bright orange when ON even at 1% brightness).
+class _CompactDimmerBackdropPainter extends CustomPainter {
+  final bool isPowered;
+  final double fillFraction;
+
+  const _CompactDimmerBackdropPainter({
+    required this.isPowered,
+    required this.fillFraction,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(14.0));
+
+    canvas.drawRRect(rrect, Paint()..color = const Color(0xFF222226));
+
+    if (isPowered && fillFraction > 0) {
+      final fillHeight = (size.height * fillFraction.clamp(0.0, 1.0)).clamp(0.0, size.height);
+      canvas.save();
+      canvas.clipRRect(rrect, doAntiAlias: false);
+      canvas.drawRect(
+        Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
+        Paint()..color = const Color(0xFFFF9500),
+      );
+      canvas.restore();
+    }
+
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = isPowered ? const Color(0xFFFFB340) : const Color(0xFF38383F)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isPowered ? 2.0 : 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CompactDimmerBackdropPainter oldDelegate) {
+    return oldDelegate.isPowered != isPowered || oldDelegate.fillFraction != fillFraction;
+  }
+}
+
+/// Scrolls [text] back and forth only when [active] is true and [text] overflows its box.
+class _MarqueeText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final bool active;
+
+  const _MarqueeText({
+    required this.text,
+    required this.style,
+    required this.active,
+  });
+
+  @override
+  State<_MarqueeText> createState() => _MarqueeTextState();
+}
+
+class _MarqueeTextState extends State<_MarqueeText> with SingleTickerProviderStateMixin {
+  AnimationController? _ctrl;
+  double _overflow = 0;
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  void _syncAnimation(double overflow) {
+    final shouldAnimate = widget.active && overflow > 1.0;
+    if (!shouldAnimate) {
+      if (_ctrl != null && _ctrl!.isAnimating) {
+        _ctrl!.stop();
+        _ctrl!.value = 0;
+      }
+      _overflow = 0;
+      return;
+    }
+    _overflow = overflow;
+    _ctrl ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 2800));
+    if (!_ctrl!.isAnimating) {
+      _ctrl!.repeat(reverse: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tp = TextPainter(
+          text: TextSpan(text: widget.text, style: widget.style),
+          maxLines: 1,
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final overflow = (tp.width - constraints.maxWidth).clamp(0.0, double.infinity);
+        _syncAnimation(overflow);
+
+        if (!widget.active || overflow <= 1.0 || _ctrl == null) {
+          return Text(
+            widget.text,
+            style: widget.style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+        }
+
+        return ClipRect(
+          clipBehavior: Clip.hardEdge,
+          child: AnimatedBuilder(
+            animation: _ctrl!,
+            builder: (context, child) {
+              return Transform.translate(
+                offset: Offset(-_ctrl!.value * _overflow, 0),
+                child: child,
+              );
+            },
+            child: Text(
+              widget.text,
+              style: widget.style,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.visible,
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

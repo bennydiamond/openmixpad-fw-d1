@@ -23,7 +23,7 @@ import (
 // Settings are the persisted, user-configurable parameters.
 type Settings struct {
 	Mode             string // "switch" | "dimmer"
-	Curve            int    // 0..5
+	Curve            int    // 0..7
 	MinStep          uint16 // 1..1024
 	MaxStep          uint16 // 1..1024
 	FadeOnMs         uint32 // 0..5000: fade duration when turning ON or brightening

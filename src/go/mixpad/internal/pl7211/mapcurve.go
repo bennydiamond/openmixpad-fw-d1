@@ -1,7 +1,7 @@
 package pl7211
 
 // CurveNames lists the dimming curves by ID (index == curve ID).
-var CurveNames = [6]string{"led_cutin", "logarithmic", "linear", "incandescent", "high_thresh", "scurve"}
+var CurveNames = [8]string{"led_cutin", "logarithmic", "linear", "incandescent", "high_thresh", "scurve", "square", "exponential"}
 
 // CurveID resolves a curve name ("logarithmic") or numeric string ("1") to its ID.
 func CurveID(s string) (int, bool) {
@@ -10,7 +10,7 @@ func CurveID(s string) (int, bool) {
 			return i, true
 		}
 	}
-	if len(s) == 1 && s[0] >= '0' && s[0] <= '5' {
+	if len(s) == 1 && s[0] >= '0' && s[0] <= '7' {
 		return int(s[0] - '0'), true
 	}
 	return 0, false

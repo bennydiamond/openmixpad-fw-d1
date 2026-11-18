@@ -3,7 +3,7 @@ package pl7211
 import "testing"
 
 func TestMapCurveEndpointsAndMonotonic(t *testing.T) {
-	for c := 0; c < 6; c++ {
+	for c := 0; c < len(CurveNames); c++ {
 		if got := MapCurve(c, 0, 150, 1024); got != 0 {
 			t.Errorf("curve %d: 0%% must be 0, got %d", c, got)
 		}
@@ -48,6 +48,12 @@ func TestCurveID(t *testing.T) {
 	}
 	if id, ok := CurveID("3"); !ok || id != 3 {
 		t.Error("numeric curve id")
+	}
+	if id, ok := CurveID("square"); !ok || id != 6 {
+		t.Errorf("square -> %d,%v", id, ok)
+	}
+	if id, ok := CurveID("exponential"); !ok || id != 7 {
+		t.Errorf("exponential -> %d,%v", id, ok)
 	}
 	if _, ok := CurveID("9"); ok {
 		t.Error("9 must be invalid")

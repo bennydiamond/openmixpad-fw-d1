@@ -157,7 +157,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 | **`Brightness`** | `u` | R/W | `100` | Target brightness percentage (`1..100` in dimmer mode; strictly `0` or `100` in switch mode). In dimmer mode, retained while `State == false` so turning ON restores previous brightness. |
 | **`MinBrightnessStep`** | `u` | R/W | `150` | Minimum PL7211 conduction step (`1..1024`, where `1024` = 100%) mapped to `Brightness = 1%`. Prevents LED low-end flicker/dropout. |
 | **`MaxBrightnessStep`** | `u` | R/W | `1024` | Maximum PL7211 conduction step (`1..1024`) mapped to `Brightness = 100%`. High-end trim ceiling. |
-| **`Curve`** | `s` | R/W | `"logarithmic"` | Active dimming transfer curve: `"led_cutin"` (`0`), `"logarithmic"` (`1`), `"linear"` (`2`), `"incandescent"` (`3`), `"high_thresh"` (`4`), or `"scurve"` (`5`). |
+| **`Curve`** | `s` | R/W | `"logarithmic"` | Active dimming transfer curve: `"led_cutin"` (`0`), `"logarithmic"` (`1`), `"linear"` (`2`), `"incandescent"` (`3`), `"high_thresh"` (`4`), `"scurve"` (`5`), `"square"` (`6`), or `"exponential"` (`7`). |
 | **`FadeOnMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when turning ON or brightening in `"dimmer"` mode (`0` = instant step). Duration scales proportionally to brightness delta. |
 | **`FadeOutMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when turning OFF or dimming down in `"dimmer"` mode (`0` = instant step). Ramps down smoothly before opening the relay. Duration scales proportionally to brightness delta. |
 | **`FadeMs`** | `u` | R/W | `200` | Legacy transition ramp alias (`0..5000` ms). Writing updates both `FadeOnMs` and `FadeOutMs`. |
@@ -175,7 +175,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 ---
 
 ### 2.4 Dimming Curve Mapping (`Curve` → `RawConductionStep`)
-Curves are **not** analytic formulas: they are the six 257-entry `uint16_t` lookup tables recovered from the stock firmware ([`dimmer_curves.c`](../../src/lib/liborbdimmer/dimmer_curves.c), mirrored in [`curves.go`](../../src/go/mixpad_dimmer/curves.go)). The daemon reuses the existing `Dimmer_MapCurve()` algorithm, extended with a `MaxBrightnessStep` ceiling (the stock routine hard-codes the ceiling at `1024`):
+Curves are 257-entry `uint16_t` lookup tables: indices `0..5` are recovered from the stock firmware ([`dimmer_curves.c`](../../src/lib/liborbdimmer/dimmer_curves.c), mirrored in [`curves.go`](../../src/go/mixpad/internal/pl7211/curves.go)), and indices `6..7` add analytic quadratic (`square`) and `exponential` tables. The daemon reuses the existing `Dimmer_MapCurve()` algorithm, extended with a `MaxBrightnessStep` ceiling (the stock routine hard-codes the ceiling at `1024`):
 
 1. Convert percent to the table index: $b_{255} = \text{round}(B \times 255 / 100)$, with $B \in [1..100]$ (so $b_{255} \ge 3$).
 2. Look up $c = \text{curve}[b_{255}]$, $c_{min} = \text{curve}[1]$, $c_{max} = \text{curve}[255]$.
@@ -193,6 +193,8 @@ where Min = `MinBrightnessStep` and Max = `MaxBrightnessStep`, using integer ari
 | `3` | `"incandescent"` | `CURVE_3_Data` — exponential / square law | Halogen and incandescent filament loads |
 | `4` | `"high_thresh"` | `CURVE_4_Data` — high-threshold anti-flicker LED | Drivers that flicker below a high conduction floor |
 | `5` | `"scurve"` | `CURVE_5_Data` — smooth start/stop | Smooth transitions at both ends |
+| `6` | `"square"` | `CURVE_6_Data` — quadratic ($t^2$) | Standard dimmable LEDs needing even perceptual steps |
+| `7` | `"exponential"` | `CURVE_7_Data` — exponential ($(10^t - 1)/9$) | LEDs with a sluggish low-end response |
 
 *(In `"switch"` mode, `State == true` always latches `RawConductionStep = 1024`, and `State == false` latches `RawConductionStep = 0`. **Switch mode never fades**, whatever `FadeOnMs`/`FadeOutMs` say: the output goes from 0 to 1024 and back in one latch, because the load may be a neon tube or a ballast that must not be ramped, and a mode change to `"switch"` while a fade is running cuts the fade and latches full at once. Only `applyFaded` starts a fade, and it does so only in dimmer mode. Measured on the development device with a 2500 ms fade-out set: dimmer mode 100% to off took 2.6 s; switch mode on to off took 0.03 s and off to on 0.04 s, which is the round trip of the measurement.)*
 
@@ -208,7 +210,7 @@ where Min = `MinBrightnessStep` and Max = `MaxBrightnessStep`, using integer ari
 - **`StepBrightness(i delta_percent) -> (u new_brightness)`**: Adjusts `Brightness` by `delta_percent` (clamped to `1..100`), used for smooth button hold-to-dim ramping.
 - **`SetMode(s mode) -> (b ok)`**: Switches between `"switch"` and `"dimmer"` mode and persists to `/userdata/cfg/dimmer.json`.
 - **`SetRange(u min_step, u max_step) -> (b ok)`**: Updates `MinBrightnessStep` and `MaxBrightnessStep` (`1..1024`, `min_step <= max_step`) and immediately re-computes output step.
-- **`SetCurve(s curve) -> (b ok)`**: Selects active dimming curve by name (`"led_cutin"`, `"logarithmic"`, `"linear"`, `"incandescent"`, `"high_thresh"`, `"scurve"`) or index (`"0"`..`"5"`).
+- **`SetCurve(s curve) -> (b ok)`**: Selects active dimming curve by name (`"led_cutin"`, `"logarithmic"`, `"linear"`, `"incandescent"`, `"high_thresh"`, `"scurve"`, `"square"`, `"exponential"`) or index (`"0"`..`"7"`).
 - **`Configure(a{sv} settings) -> (b ok)`**: Batch-updates any writable properties (`Mode`, `Brightness`, `MinBrightnessStep`, `MaxBrightnessStep`, `Curve`, `FadeMs`, `PowerOnBehavior`, `DefaultOnBrightness`) atomically and saves to `/userdata/cfg/dimmer.json`.
 - **`GetState() -> (a{sv} state)`**: Returns the full dictionary of all properties directly to the caller.
 - **`EmitState() -> (b ok)`**: Forces `mixpad_dimmerd` to immediately broadcast `StateChanged(a{sv})` and `PropertiesChanged` to all bus listeners.

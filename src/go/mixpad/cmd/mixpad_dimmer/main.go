@@ -366,7 +366,7 @@ Commands:
   mixpad_dimmer toggle                Toggle light state
   mixpad_dimmer brightness <1-100>    Set brightness level
   mixpad_dimmer mode [switch|dimmer]  Get or set operating mode
-  mixpad_dimmer curve [0-5|name]      Get or set dimming transfer curve
+  mixpad_dimmer curve [0-7|name]      Get or set dimming transfer curve
   mixpad_dimmer fade [on_ms] [off_ms] Get or set soft fade transition durations (0-5000ms)
   mixpad_dimmer range <min> <max>     Set min/max conduction step (1-1024)
   mixpad_dimmer min-on [1-100]        Get or set min brightness when turning ON from OFF

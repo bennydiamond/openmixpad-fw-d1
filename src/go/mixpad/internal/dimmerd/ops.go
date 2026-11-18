@@ -220,7 +220,7 @@ func (d *Daemon) opApply(in map[string]dbus.Variant) error {
 			x, ok := v.Value().(string)
 			id, valid := pl7211.CurveID(x)
 			if !ok || !valid {
-				return invalid("unknown curve %v (use %v or 0..5)", v.Value(), pl7211.CurveNames)
+				return invalid("unknown curve %v (use %v or 0..7)", v.Value(), pl7211.CurveNames)
 			}
 			ns.Curve, cfgChanged, outChanged = id, true, true
 		case "FadeOnMs":

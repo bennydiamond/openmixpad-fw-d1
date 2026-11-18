@@ -68,6 +68,7 @@ Immediately upon connection, the server sends a full `state` message, followed b
     "sensors": { "...": "..." },
     "config": { "...": "..." },
     "system": { "...": "..." },
+    "media": { "state": "idle", "volume_level": 0.8, "is_volume_muted": false },
     "ha": { "associated": true, "connected": true, "instance_id": "...", "instance_name": "Home" }
   }
 }
@@ -86,6 +87,7 @@ Immediately upon connection, the server sends a full `state` message, followed b
 | **`thermal`** | A change made through `POST /api/thermal` (target temperature, manual override, governor) | The thermal status after the change (`soc_temp_c`, `tier`, `throttle_level`, ...); not sent periodically. |
 | **`system`** | A change made through `/api/system/time`, or its NTP sync | The system info map (`device_name`, `hostname`, network, time). |
 | **`ha`** | The association with Home Assistant, or its connection, changed | `{"associated": true, "connected": false, "instance_id": "...", "instance_name": "Home"}`: what the console's Home Assistant pill shows (grey: not associated, green: associated and connected, red: associated, not connected). |
+| **`media`** | Playback state, volume, or mute changed (`mixpad/internal/media`) | `{"state": "playing", "volume_level": 0.65, "is_volume_muted": false, "media_content_id": "...", "media_content_type": "audio/mpeg", "media_title": "..."}`. |
 | **`ha_dissociate`** | The user pressed *Remove association* in the console, with Home Assistant connected | `{}`, sent to the integration's connection only: it deletes the device from Home Assistant, which tells the device back (`POST /api/ha/dissociate`). |
 | **`ha_request_icon`** | The user pressed *Request icon* in the console, with Home Assistant connected | `{}`, sent to the integration's connection only: the integration re-pushes the light entity's current icon (or clears it if none is set). |
 
@@ -127,12 +129,17 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 // 4. Remote UI Navigation / Touch Injection (org.mixpad.UI)
 { "id": 8, "cmd": "screen", "command": "settings" }
 
-// 5. Home Assistant association (the integration; they need the connection they arrive on)
+// 5. Control Parallel Media Player (ALSA media PCM + Media mixer)
+{ "id": 12, "cmd": "media", "action": "volume_set", "volume_level": 0.65 }
+{ "id": 13, "cmd": "media", "action": "volume_mute", "is_volume_muted": true }
+{ "id": 14, "cmd": "media", "action": "play_media", "media_content_id": "http://.../chime.mp3", "media_content_type": "audio/mpeg" }
+
+// 6. Home Assistant association & entity feed (the integration; they need the connection they arrive on)
 { "id": 20, "cmd": "ha.hello", "instance_id": "<Home Assistant's installation id>" }                  // this connection is Home Assistant
 { "id": 21, "cmd": "ha.associate", "instance_id": "<id>", "instance_name": "Maison" }                  // enrol; refused if another instance has the device
 { "id": 22, "cmd": "ha.status" }
 
-// 6. Query Snapshots / Heartbeat
+// 7. Query Snapshots / Heartbeat
 { "id": 9, "cmd": "get_state" }
 { "id": 10, "cmd": "get_sensors" }
 { "id": 11, "cmd": "ping" }
@@ -157,9 +164,12 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/info` (or `/api/device`) | Device discovery manifest (`device_id`, `device_name`, `ha_instance_id`, `ha_instance_name`, `hostname`, `manufacturer`, `model`, `mac_addr`, `ip_addr`, `ssid`, `capabilities`, `endpoints`). |
 | `GET /api/sensors` | Normalized SI + raw hardware sensor readings (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `dimmer`, `mic_hardware_muted`, `system`). |
 | `GET /api/state` | Unified state snapshot across all domains (`device_id`, `model`, `sw_version`, `dimmer`, `display`, `button`, `thermal`, `energy`, `sensors`, `config`, `system`). |
-| `GET /api/dimmer` | Current dimmer light entity state (`state`, `brightness`, `icon`, `icon_source` `"home_assistant"` \| `"builtin"`, ...) + `power_meter` telemetry. |
+| `GET /api/dimmer` | Current dimmer light entity state (`state`, `brightness`, `output_brightness`, `icon`, `icon_source` `"home_assistant"` \| `"builtin"`, ...) + `power_meter` telemetry. |
+| `GET /api/dimmer/curves` | Returns the 8 dimming curve transfer tables directly from `pl7211` (single source of truth for the Web Console curve preview). |
 | `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness_pct":75}` or `brightness_255`, 0..255) or action payload. |
 | `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
+| `GET /api/media` | Current parallel ALSA media player status (`state`, `volume_level`, `is_volume_muted`, `media_content_id`, `media_content_type`, `media_title`). |
+| `POST /api/media` | Control speaker playback/volume/mute (`action`: `play_media`, `stop`, `pause`, `resume`, `volume_set`, `volume_mute`, `volume_up`, `volume_down`). Decodes via `ffmpeg` to raw `s16le` 48 kHz stereo piped to `aplay -D media`, with `amixer Media` + `Playback Path` mute persisted in `/userdata/cfg/media.json` and synced 3-way with `mixpad_uid`/LCD, Web UI, and Home Assistant. |
 | `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings + live `asleep`/`night_active`/`effective_brightness_pct`. |
 | `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), and `night_wake_on_button`. |
 | `GET /api/button` | Physical wall pushbutton state (`pressed`, `last_gesture`, `last_duration_ms`, `press_count`), gesture timing configuration, and `mic_hardware_muted` privacy latch state. |
@@ -314,6 +324,7 @@ Every entity id starts with the device name (4.3), for example `light.cuisine` a
 | Platform | Entities |
 | :--- | :--- |
 | `light` | The dimmer (on/off and brightness; on/off only while the device is in switch mode, 4.6) and the screen backlight (a config entity). |
+| `media_player` | Built-in speaker (`MediaPlayerDeviceClass.SPEAKER`): `PLAY_MEDIA`, `STOP`, `PAUSE`, `PLAY`, `VOLUME_SET`, `VOLUME_MUTE`, `VOLUME_STEP`, and `BROWSE_MEDIA` (resolving `media-source://` and TTS URLs). |
 | `sensor` | Voltage (V, to 10 mV), active power (W, to the milliwatt), current (A, calculated), energy today and total (kWh), illuminance (lx), processor temperature (diagnostic), conduction (diagnostic), and Wi-Fi signal (diagnostic, disabled by default). |
 | `binary_sensor` | Relay, fault (both diagnostic), microphone muted (diagnostic) and button pressed (disabled by default). |
 | `event` | The front button: `single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`, with `duration_ms`. The steps in between (`press`, `release`, `hold_tick`) are not events. |
@@ -352,7 +363,7 @@ The device persists `icon` and `icon_svg` in `dimmer.json` so the LCD keeps the 
 
 - **Tested live** (the real device and a real Home Assistant, `scripts/ha.sh check` and by hand): the config flow, the entities and their states against the device's own API, the light, a number and a select, the sensor reporting rule with its settings changed live, switch mode and back, and the whole association life cycle (enrol, remove from either side, Home Assistant down, frozen and back, removal while it is away, re-association).
 - **Not yet seen live:** the button `event` entity firing from a physical press (the frames it reads were captured from the device, and the rule is tested), and long-run behaviour.
-- **Not built:** discovery (zeroconf) and encrypted transport, the entity feed (section 5), media, camera and the BLE proxy.
+- **Not built:** discovery (zeroconf) and encrypted transport, camera/intercom, and the BLE proxy. (The LCD entity feed and `media_player` speaker playback/volume/mute are implemented.)
 
 
 ## 5. Future Roadmap: Multimedia, Voice Intercom & Bluetooth Proxy
@@ -382,14 +393,13 @@ flowchart LR
 
 ### Planned Feature Modules
 
-1. **Entity feed for the touch screen (Home Assistant values on the LCD)**:
-   - **Planned: entity feed for the touch screen.** The integration, not the device, talks to Home Assistant's API: it pushes the list of entities the user exposed (a domain and entity filter in its options flow, like the HomeKit bridge) with their name, icon, unit and rendered state over the same WebSocket, and the device keeps the last values so its pages still draw when Home Assistant is down. Pages hold up to three tiles (1+1+1, 2+1, 1+2 or 3); the web console edits the layout. The device needs a read deadline on this socket so it can tell when Home Assistant has gone.
+1. **Entity feed for the touch screen (Home Assistant values on the LCD) — Implemented**:
+   - The integration pushes the Home Assistant entity catalog and live state updates (`ha_entities` / `ha_entity_states`) over `/api/ws`; `mixpad_webd` persists the layout/values and `mixpad_uid` forwards them to the Flutter UI (Page 0 customization, HA sensor tiles with `MarqueeText` overflow scrolling, custom accents, and Web UI layout editor).
 
-2. **`media_player` Entity (Speaker Playback for TTS, Chimes & Music Assistant)**:
-   - Hardware: RK809 Class-D speaker amplifier (`amixer sset 'Playback Path' 'SPK_HP'`, ALSA `hw:0,0`).
-   - Implementation:
-     - **Direct HTTP Playback (`POST /api/media/play`)**: Accepts a media/TTS URL or audio upload from Home Assistant and streams it to ALSA.
-     - **Synchronized Multi-Room Audio**: Run `squeezelite` (`SlimProto`) or `wyoming-satellite` on the MixPad so Music Assistant and Home Assistant see it as a native, low-latency synchronized speaker player.
+2. **`media_player` Entity (Speaker Playback for TTS, Chimes & Music Assistant) — Implemented (Direct Playback)**:
+   - Hardware: RK809 speaker amplifier (`Playback Path` `SPK_HP` / `OFF`, ALSA `pcm.!media` -> `softvol_media` `"Media Playback Volume"`).
+   - Implemented: Parallel non-blocking playback (`POST /api/media` & WS `cmd: "media"`) decoding URLs/TTS via `ffmpeg` to raw `s16le` 48 kHz stereo piped to `aplay -D media`, with 3-way volume/mute sync across the LCD Quick Settings `Vol` popup (+ Notifications mute icon), Web Console main pane (+ conditional `Muted` header pill), and Home Assistant `media_player` (`PLAY_MEDIA`, `BROWSE_MEDIA`, `VOLUME_SET`, `VOLUME_MUTE`, `VOLUME_STEP`).
+   - **Planned (Multi-Room)**: Optional `squeezelite` (`SlimProto`) or `wyoming-satellite` integration for synchronized Music Assistant multi-room audio.
 
 3. **Microphone Source & Two-Way Video/Audio Intercom**:
    - Hardware: Dual PDM digital MEMS microphones (`hw:0,1`, channels 2 & 3 @ 16 kHz) + RK809 speaker + video/camera feed.

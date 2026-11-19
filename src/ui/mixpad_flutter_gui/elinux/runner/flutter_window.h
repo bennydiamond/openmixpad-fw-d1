@@ -6,9 +6,16 @@
 #define FLUTTER_WINDOW_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter_plugin_registrar.h>
+#include <flutter_texture_registrar.h>
 
+#include <cstdint>
 #include <memory>
+
+#include "video_shm.h"
 
 class FlutterWindow {
  public:
@@ -26,9 +33,21 @@ class FlutterWindow {
   void Run();
 
  private:
+  static const FlutterDesktopPixelBuffer* OnCopyPixelBuffer(
+      size_t width, size_t height, void* user_data);
+
+  void InitVideoTexture();
+
   flutter::FlutterViewController::ViewProperties view_properties_;
   flutter::DartProject project_;
   std::unique_ptr<flutter::FlutterViewController> flutter_view_controller_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      video_channel_;
+  FlutterDesktopTextureRegistrarRef texture_registrar_ = nullptr;
+  int64_t video_texture_id_ = -1;
+  mixpad_video_shm_t* video_shm_ = nullptr;
+  uint32_t last_video_seq_ = 0;
+  FlutterDesktopPixelBuffer pixel_buffer_ = {};
 };
 
 #endif  // FLUTTER_WINDOW_

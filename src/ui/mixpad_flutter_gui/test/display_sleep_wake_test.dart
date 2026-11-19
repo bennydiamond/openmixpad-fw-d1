@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mixpad_flutter_gui/main.dart';
@@ -75,5 +76,50 @@ void main() {
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
 
     expect(receivedCmds.any((m) => m['cmd'] == 'dimmer' && m['state'] == true), isTrue, reason: 'cmds=$receivedCmds');
+
+    final zoomCalls = <bool>[];
+    const videoChan = MethodChannel('org.mixpad/video');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(videoChan, (MethodCall call) async {
+      if (call.method == 'setZoom') {
+        zoomCalls.add(call.arguments == true);
+        return call.arguments == true;
+      }
+      if (call.method == 'getTextureId') {
+        return -1;
+      }
+      return null;
+    });
+
+    // Sending media_state with video_active=true pops up video_overlay at 1.0x full view.
+    await tester.runAsync(() async {
+      clientSock!.write('${jsonEncode({'cmd': 'media_state', 'video_active': true, 'volume_pct': 75, 'muted': false})}\n');
+      await clientSock!.flush();
+    });
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
+      await tester.pump();
+      if (find.byKey(const Key('video_overlay')).evaluate().isNotEmpty) break;
+    }
+    expect(find.byKey(const Key('video_overlay')), findsOneWidget);
+    expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
+
+    // Tapping on the video feed toggles to 30% zoomed in centered via hardware RGA source crop.
+    await tester.tapAt(const Offset(85, 160));
+    await tester.pump();
+    expect(find.byKey(const Key('video_viewport_zoomed')), findsOneWidget);
+    expect(zoomCalls.last, isTrue);
+
+    // Tapping again toggles back to full view (1.0x).
+    await tester.tapAt(const Offset(85, 160));
+    await tester.pump();
+    expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
+    expect(zoomCalls.last, isFalse);
+
+    // Tapping close button dismisses overlay and sends media_stop.
+    await tester.tap(find.byKey(const Key('video_close_btn')));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+    expect(find.byKey(const Key('video_overlay')), findsNothing);
+    expect(receivedCmds.any((m) => m['cmd'] == 'media_stop'), isTrue, reason: 'cmds=$receivedCmds');
   });
 }

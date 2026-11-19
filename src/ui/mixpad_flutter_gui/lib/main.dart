@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'models/layout_config.dart';
 import 'services/hardware_service.dart';
 import 'services/ui_ipc_service.dart';
@@ -86,6 +87,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   int _displayBrightnessPct = 80;
   int _mediaVolumePct = 80;
   bool _mediaMuted = false;
+  bool _videoActive = false;
+  bool _videoZoomed = false;
+  int? _videoTextureId;
+  static const MethodChannel _videoChannel = MethodChannel('org.mixpad/video');
   bool _wifiConnected = false;
   String _wifiSsid = '';
   int _wifiRssi = -100;
@@ -125,6 +130,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _loadInitialConfig();
     _initHardwareState();
     _buildGlowImages();
+    _initVideoTexture();
 
     WidgetsBinding.instance.addTimingsCallback((List<ui.FrameTiming> timings) {
       if (!mounted) return;
@@ -351,11 +357,32 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (target == 'media_state' || cmd == 'media_state') {
         final pct = (params['volume_pct'] as num?)?.toInt();
         final muted = params['muted'] as bool?;
-        if ((pct != null && pct != _mediaVolumePct) || (muted != null && muted != _mediaMuted)) {
+        final videoActive = params['video_active'] as bool?;
+        if ((pct != null && pct != _mediaVolumePct) ||
+            (muted != null && muted != _mediaMuted) ||
+            (videoActive != null && videoActive != _videoActive)) {
           setState(() {
             if (pct != null) _mediaVolumePct = pct.clamp(0, 100);
             if (muted != null) _mediaMuted = muted;
+            if (videoActive != null) {
+              _videoActive = videoActive;
+              _videoZoomed = false;
+              if (videoActive) {
+                _displayAsleep = false;
+                _absorbingWakeTap = false;
+                _showNotifications = false;
+                _showSettings = false;
+                _showVolumePopup = false;
+                _showBacklightPopup = false;
+              }
+            }
           });
+          if (videoActive != null) {
+            _setVideoZoom(false);
+          }
+          if (videoActive == true && _videoTextureId == null) {
+            _initVideoTexture();
+          }
         }
         return;
       }
@@ -533,6 +560,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _wakeAbsorbTimer?.cancel();
     _dimmerPopupTimer?.cancel();
     _backlightPopupTimer?.cancel();
+    _volumePopupTimer?.cancel();
     _pageController.dispose();
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
@@ -540,6 +568,23 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     HardwareService.instance.dispose();
     UiIpcService.instance.stop();
     super.dispose();
+  }
+
+  Future<void> _initVideoTexture() async {
+    try {
+      final texId = await _videoChannel.invokeMethod<int>('getTextureId');
+      if (mounted && texId != null && texId >= 0) {
+        setState(() {
+          _videoTextureId = texId;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setVideoZoom(bool zoomed) async {
+    try {
+      await _videoChannel.invokeMethod<bool>('setZoom', zoomed);
+    } catch (_) {}
   }
 
   void _onPowerToggle() {
@@ -834,6 +879,88 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               const Positioned.fill(
                 key: Key('display_sleep_veil'),
                 child: ColoredBox(color: Color(0xFF000000)),
+              ),
+            if (_videoActive)
+              Positioned.fill(
+                key: const Key('video_overlay'),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    final nextZoom = !_videoZoomed;
+                    setState(() => _videoZoomed = nextZoom);
+                    _setVideoZoom(nextZoom);
+                  },
+                  onHorizontalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0).abs() > 250) {
+                      setState(() {
+                        _videoActive = false;
+                        _videoZoomed = false;
+                      });
+                      _setVideoZoom(false);
+                      UiIpcService.instance.sendMediaStop();
+                    }
+                  },
+                  onVerticalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0).abs() > 250) {
+                      setState(() {
+                        _videoActive = false;
+                        _videoZoomed = false;
+                      });
+                      _setVideoZoom(false);
+                      UiIpcService.instance.sendMediaStop();
+                    }
+                  },
+                  child: Container(
+                    key: Key(_videoZoomed ? 'video_viewport_zoomed' : 'video_viewport_full'),
+                    color: Colors.black,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Center(
+                          child: _videoTextureId != null
+                              ? SizedBox.expand(
+                                  child: Texture(
+                                    textureId: _videoTextureId!,
+                                    filterQuality: FilterQuality.low,
+                                  ),
+                                )
+                              : const Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
+                                    SizedBox(height: 10),
+                                    Text('Connecting...', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                  ],
+                                ),
+                        ),
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: GestureDetector(
+                            key: const Key('video_close_btn'),
+                            onTap: () {
+                              setState(() {
+                                _videoActive = false;
+                                _videoZoomed = false;
+                              });
+                              _setVideoZoom(false);
+                              UiIpcService.instance.sendMediaStop();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xAA000000),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white38, width: 1),
+                              ),
+                              child: const Icon(Icons.close, color: Colors.white, size: 18),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
           ],
         ),

@@ -1,5 +1,10 @@
-// Package media provides non-blocking, parallel audio playback, volume, and mute
-// control on the MixPad D1 via ALSA (amixer 'Media' control and ffmpeg | aplay).
+// Package media provides non-blocking, parallel audio/video playback, volume, and mute
+// control on the MixPad D1.
+//
+// Owned by mixpad_uid (org.mixpad.UI). Media streams are decoded and rendered by
+// `/userdata/flutter_gui/mixpad_gui --play-media` (Rockchip MPP zero-copy
+// AV_PIX_FMT_DRM_PRIME + 2D RGA -> /tmp/mixpad_video.shm external texture + ALSA
+// master audio clock), keeping mixpad_webd completely out of the media data path.
 package media
 
 import (
@@ -10,8 +15,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // PlaybackState represents the current media player state.
@@ -23,21 +30,29 @@ const (
 	StatePaused  PlaybackState = "paused"
 )
 
-// Status is the JSON snapshot exposed to webd and Home Assistant.
+// Status is the JSON snapshot exposed to uid, webd, and Home Assistant.
 type Status struct {
 	State            PlaybackState `json:"state"`
 	VolumeLevel      float64       `json:"volume_level"`
 	IsVolumeMuted    bool          `json:"is_volume_muted"`
+	VideoActive      bool          `json:"video_active,omitempty"`
 	MediaContentID   string        `json:"media_content_id,omitempty"`
 	MediaContentType string        `json:"media_content_type,omitempty"`
 	MediaTitle       string        `json:"media_title,omitempty"`
 }
 
-// Backend abstracts OS audio commands so Manager can be unit-tested without hardware.
+// Backend abstracts OS audio/video commands so Manager can be unit-tested without hardware.
 type Backend interface {
 	SetVolumePct(pct int) error
 	StartStream(ctx context.Context, url string) (waitFn func() error, pauseFn func(paused bool) error, stopFn func(), err error)
 }
+
+// VideoBackend is optionally implemented by Backend to launch hardware-decoded video+audio streams.
+type VideoBackend interface {
+	StartVideoStream(ctx context.Context, url string, onFrame func(width, height int, rgba []byte)) (waitFn func() error, pauseFn func(paused bool) error, stopFn func(), err error)
+}
+
+const guiRunnerBin = "/userdata/flutter_gui/mixpad_gui"
 
 type alsaBackend struct{}
 
@@ -56,21 +71,40 @@ func (alsaBackend) SetVolumePct(pct int) error {
 	return exec.Command("amixer", "-q", "sset", "Media", fmt.Sprintf("%d%%", pct)).Run()
 }
 
-func (alsaBackend) StartStream(ctx context.Context, url string) (func() error, func(bool) error, func(), error) {
-	// Run `ffmpeg ... | aplay -q -D media ...` inside its own process group so stop/pause
-	// signals affect both processes cleanly without touching webd.
-	// -D media routes through softvol_media ("Media Playback Volume") in /etc/asound.conf,
-	// and raw s16le 48kHz stereo avoids streaming WAV header misparsing.
-	cmd := exec.Command("sh", "-c", `ffmpeg -nostdin -loglevel error -i "$1" -f s16le -acodec pcm_s16le -ac 2 -ar 48000 - | aplay -q -D media -t raw -f S16_LE -c 2 -r 48000 -`, "mixpad-media", url)
+func startRunnerMediaProcess(ctx context.Context, url string, audioOnly bool) (func() error, func(bool) error, func(), error) {
+	var cmd *exec.Cmd
+	useRunner := false
+	if st, err := os.Stat(guiRunnerBin); err == nil && !st.IsDir() {
+		useRunner = true
+		args := []string{"--play-media"}
+		if audioOnly {
+			args = append(args, "--audio-only")
+		}
+		args = append(args, url)
+		cmd = exec.Command(guiRunnerBin, args...)
+		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib")
+	} else {
+		cmd = exec.Command("sh", "-c", `ffmpeg -nostdin -loglevel error -i "$1" -f s16le -acodec pcm_s16le -ac 2 -ar 48000 - | aplay -q -D media -t raw -f S16_LE -c 2 -r 48000 -`, "mixpad-media", url)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, nil, nil, err
 	}
 	pgid := cmd.Process.Pid
 	stopFn := func() {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		time.AfterFunc(80*time.Millisecond, func() {
+			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		})
 	}
 	pauseFn := func(paused bool) error {
+		if useRunner {
+			sig := syscall.SIGUSR2
+			if paused {
+				sig = syscall.SIGUSR1
+			}
+			return syscall.Kill(-pgid, sig)
+		}
 		sig := syscall.SIGCONT
 		if paused {
 			sig = syscall.SIGSTOP
@@ -89,6 +123,14 @@ func (alsaBackend) StartStream(ctx context.Context, url string) (func() error, f
 		}
 	}
 	return waitFn, pauseFn, stopFn, nil
+}
+
+func (alsaBackend) StartStream(ctx context.Context, url string) (func() error, func(bool) error, func(), error) {
+	return startRunnerMediaProcess(ctx, url, true)
+}
+
+func (alsaBackend) StartVideoStream(ctx context.Context, url string, _ func(width, height int, rgba []byte)) (func() error, func(bool) error, func(), error) {
+	return startRunnerMediaProcess(ctx, url, false)
 }
 
 // Options configures a media Manager.
@@ -190,6 +232,24 @@ func (m *Manager) StepVolume(delta float64) (Status, error) {
 	return m.SetVolume(cur + delta)
 }
 
+// IsVideoStream reports whether url/contentType should be rendered on the LCD video overlay.
+func IsVideoStream(url, contentType string) bool {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if strings.HasPrefix(ct, "video/") || strings.Contains(ct, "mpegurl") {
+		return true
+	}
+	base := strings.ToLower(strings.SplitN(url, "?", 2)[0])
+	if strings.HasPrefix(base, "rtsp://") || strings.HasPrefix(base, "rtsps://") || strings.HasPrefix(base, "rtmp://") {
+		return true
+	}
+	for _, ext := range []string{".m3u8", ".mp4", ".mkv", ".webm", ".mov", ".ts"} {
+		if strings.HasSuffix(base, ext) {
+			return true
+		}
+	}
+	return false
+}
+
 // PlayMedia starts playing url in the background, replacing any active stream.
 func (m *Manager) PlayMedia(url, contentType, title string) (Status, error) {
 	if url == "" {
@@ -200,7 +260,19 @@ func (m *Manager) PlayMedia(url, contentType, title string) (Status, error) {
 	_ = m.applyMixerLocked()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	waitFn, pauseFn, stopFn, err := m.backend.StartStream(ctx, url)
+	isVideo := IsVideoStream(url, contentType)
+	var (
+		waitFn  func() error
+		pauseFn func(bool) error
+		stopFn  func()
+		err     error
+	)
+	if vb, ok := m.backend.(VideoBackend); ok && isVideo {
+		waitFn, pauseFn, stopFn, err = vb.StartVideoStream(ctx, url, nil)
+	} else {
+		isVideo = false
+		waitFn, pauseFn, stopFn, err = m.backend.StartStream(ctx, url)
+	}
 	if err != nil {
 		cancel()
 		m.mu.Unlock()
@@ -212,6 +284,7 @@ func (m *Manager) PlayMedia(url, contentType, title string) (Status, error) {
 	m.pauseFn = pauseFn
 	m.stopFn = stopFn
 	m.st.State = StatePlaying
+	m.st.VideoActive = isVideo
 	m.st.MediaContentID = url
 	m.st.MediaContentType = contentType
 	m.st.MediaTitle = title
@@ -231,6 +304,7 @@ func (m *Manager) PlayMedia(url, contentType, title string) (Status, error) {
 			m.pauseFn = nil
 			m.stopFn = nil
 			m.st.State = StateIdle
+			m.st.VideoActive = false
 			st := m.st
 			cb := m.o.OnChange
 			m.mu.Unlock()
@@ -303,6 +377,7 @@ func (m *Manager) Stop() Status {
 
 func (m *Manager) stopPlaybackLocked() {
 	m.playSeq++
+	m.st.VideoActive = false
 	if m.stopFn != nil {
 		m.stopFn()
 	}

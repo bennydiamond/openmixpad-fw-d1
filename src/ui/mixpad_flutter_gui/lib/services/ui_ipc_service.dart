@@ -132,6 +132,15 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendMediaStop() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_stop'}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
     if (!_running) return;
 

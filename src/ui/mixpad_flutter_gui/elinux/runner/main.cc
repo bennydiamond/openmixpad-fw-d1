@@ -11,8 +11,13 @@
 
 #include "flutter_embedder_options.h"
 #include "flutter_window.h"
+#include "video_shm.h"
 
 int main(int argc, char** argv) {
+  if (argc >= 2 && std::string(argv[1]) == "--play-media") {
+    return mixpad_media_player_main(argc - 1, argv + 1);
+  }
+
   FlutterEmbedderOptions options;
   if (!options.Parse(argc, argv)) {
     return 0;

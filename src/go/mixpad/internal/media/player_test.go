@@ -123,3 +123,41 @@ func TestPlayPauseResumeStop(t *testing.T) {
 		t.Fatal("expected OnChange callbacks")
 	}
 }
+
+type fakeVideoBackend struct {
+	fakeBackend
+	onFrame func(int, int, []byte)
+}
+
+func (f *fakeVideoBackend) StartVideoStream(ctx context.Context, url string, onFrame func(int, int, []byte)) (func() error, func(bool) error, func(), error) {
+	f.mu.Lock()
+	f.onFrame = onFrame
+	f.mu.Unlock()
+	return f.StartStream(ctx, url)
+}
+
+func TestVideoStreamDetectionAndState(t *testing.T) {
+	if !IsVideoStream("http://127.0.0.1:8123/api/hls/tok/master_playlist.m3u8", "application/vnd.apple.mpegurl") {
+		t.Fatalf("expected HLS stream to be detected as video")
+	}
+	if !IsVideoStream("rtsp://192.168.1.10/stream1", "") {
+		t.Fatalf("expected RTSP URL to be detected as video")
+	}
+	if IsVideoStream("http://127.0.0.1:8123/media/local/test_chime.mp3", "audio/mpeg") {
+		t.Fatalf("expected MP3 to not be detected as video")
+	}
+
+	fb := &fakeVideoBackend{}
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   fb,
+	})
+	st, err := m.PlayMedia("http://127.0.0.1:8123/api/hls/tok/master_playlist.m3u8", "application/vnd.apple.mpegurl", "Front Door")
+	if err != nil || st.State != StatePlaying || !st.VideoActive {
+		t.Fatalf("PlayMedia(video) = %+v, err=%v", st, err)
+	}
+	st = m.Stop()
+	if st.State != StateIdle || st.VideoActive {
+		t.Fatalf("Stop() = %+v", st)
+	}
+}

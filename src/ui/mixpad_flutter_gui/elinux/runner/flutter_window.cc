@@ -4,8 +4,16 @@
 
 #include "flutter_window.h"
 
+#include <fcntl.h>
+#include <flutter/plugin_registrar.h>
+#include <flutter/standard_method_codec.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <thread>
 
@@ -15,6 +23,92 @@ FlutterWindow::FlutterWindow(
     const flutter::FlutterViewController::ViewProperties view_properties,
     const flutter::DartProject project)
     : view_properties_(view_properties), project_(project) {}
+
+const FlutterDesktopPixelBuffer* FlutterWindow::OnCopyPixelBuffer(
+    size_t /*width*/, size_t /*height*/, void* user_data) {
+  auto* self = static_cast<FlutterWindow*>(user_data);
+  if (!self || !self->video_shm_) {
+    return nullptr;
+  }
+  uint32_t slot =
+      __atomic_load_n(&self->video_shm_->active_slot, __ATOMIC_ACQUIRE) & 1u;
+  self->pixel_buffer_.buffer = self->video_shm_->slots[slot];
+  self->pixel_buffer_.width = MIXPAD_VIDEO_W;
+  self->pixel_buffer_.height = MIXPAD_VIDEO_H;
+  self->pixel_buffer_.release_callback = nullptr;
+  self->pixel_buffer_.release_context = nullptr;
+  return &self->pixel_buffer_;
+}
+
+void FlutterWindow::InitVideoTexture() {
+  int fd = open(MIXPAD_VIDEO_SHM_PATH, O_CREAT | O_RDWR, 0666);
+  if (fd >= 0) {
+    (void)fchmod(fd, 0666);
+    if (ftruncate(fd, static_cast<off_t>(sizeof(mixpad_video_shm_t))) == 0) {
+      void* map = mmap(nullptr, sizeof(mixpad_video_shm_t),
+                       PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+      if (map != MAP_FAILED) {
+        video_shm_ = static_cast<mixpad_video_shm_t*>(map);
+        if (video_shm_->magic != MIXPAD_VIDEO_MAGIC) {
+          std::memset(video_shm_, 0, sizeof(mixpad_video_shm_t));
+          video_shm_->magic = MIXPAD_VIDEO_MAGIC;
+          video_shm_->width = MIXPAD_VIDEO_W;
+          video_shm_->height = MIXPAD_VIDEO_H;
+        }
+        last_video_seq_ =
+            __atomic_load_n(&video_shm_->frame_seq, __ATOMIC_ACQUIRE);
+      }
+    }
+    close(fd);
+  }
+
+  auto raw_registrar =
+      flutter_view_controller_->engine()->GetRegistrarForPlugin("MixpadVideo");
+  if (!raw_registrar) {
+    return;
+  }
+  texture_registrar_ = FlutterDesktopRegistrarGetTextureRegistrar(raw_registrar);
+  if (texture_registrar_) {
+    FlutterDesktopTextureInfo info = {};
+    info.type = kFlutterDesktopPixelBufferTexture;
+    info.pixel_buffer_config.callback = &FlutterWindow::OnCopyPixelBuffer;
+    info.pixel_buffer_config.user_data = this;
+    video_texture_id_ =
+        FlutterDesktopTextureRegistrarRegisterExternalTexture(
+            texture_registrar_, &info);
+  }
+
+  auto* cpp_registrar =
+      flutter::PluginRegistrarManager::GetInstance()
+          ->GetRegistrar<flutter::PluginRegistrar>(raw_registrar);
+  if (cpp_registrar) {
+    video_channel_ =
+        std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+            cpp_registrar->messenger(), "org.mixpad/video",
+            &flutter::StandardMethodCodec::GetInstance());
+    video_channel_->SetMethodCallHandler(
+        [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+               std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                   result) {
+          if (call.method_name() == "getTextureId") {
+            result->Success(flutter::EncodableValue(video_texture_id_));
+          } else if (call.method_name() == "setZoom") {
+            bool zoomed = false;
+            if (const auto* b =
+                    std::get_if<bool>(call.arguments())) {
+              zoomed = *b;
+            }
+            if (video_shm_) {
+              __atomic_store_n(&video_shm_->zoom_mode, zoomed ? 1u : 0u,
+                               __ATOMIC_RELEASE);
+            }
+            result->Success(flutter::EncodableValue(zoomed));
+          } else {
+            result->NotImplemented();
+          }
+        });
+  }
+}
 
 bool FlutterWindow::OnCreate() {
   flutter_view_controller_ = std::make_unique<flutter::FlutterViewController>(
@@ -28,11 +122,22 @@ bool FlutterWindow::OnCreate() {
 
   // Register Flutter plugins.
   RegisterPlugins(flutter_view_controller_->engine());
+  InitVideoTexture();
 
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  if (texture_registrar_ && video_texture_id_ >= 0) {
+    FlutterDesktopTextureRegistrarUnregisterExternalTexture(
+        texture_registrar_, video_texture_id_);
+    video_texture_id_ = -1;
+  }
+  video_channel_ = nullptr;
+  if (video_shm_) {
+    munmap(video_shm_, sizeof(mixpad_video_shm_t));
+    video_shm_ = nullptr;
+  }
   if (flutter_view_controller_) {
     flutter_view_controller_ = nullptr;
   }
@@ -43,14 +148,35 @@ void FlutterWindow::Run() {
   auto next_flutter_event_time =
       std::chrono::steady_clock::time_point::clock::now();
   while (flutter_view_controller_->view()->DispatchEvent()) {
-    // Wait until the next event.
+    // Wait until the next event (capped to 4 ms during active video playback
+    // and 16 ms when idle so input and external texture frames are never
+    // delayed by long Dart timers).
     {
       auto wait_duration =
           std::max(std::chrono::nanoseconds(0),
                    next_flutter_event_time -
                        std::chrono::steady_clock::time_point::clock::now());
-      std::this_thread::sleep_for(
-          std::chrono::duration_cast<std::chrono::milliseconds>(wait_duration));
+      bool video_playing =
+          video_shm_ &&
+          (__atomic_load_n(&video_shm_->playing, __ATOMIC_ACQUIRE) != 0);
+      auto max_wait = video_playing ? std::chrono::nanoseconds(4000000)
+                                    : std::chrono::nanoseconds(16000000);
+      wait_duration = std::min(wait_duration, max_wait);
+      if (wait_duration > std::chrono::nanoseconds(0)) {
+        std::this_thread::sleep_for(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                wait_duration));
+      }
+    }
+
+    if (video_shm_ && texture_registrar_ && video_texture_id_ >= 0) {
+      uint32_t seq =
+          __atomic_load_n(&video_shm_->frame_seq, __ATOMIC_ACQUIRE);
+      if (seq != last_video_seq_) {
+        last_video_seq_ = seq;
+        FlutterDesktopTextureRegistrarMarkExternalTextureFrameAvailable(
+            texture_registrar_, video_texture_id_);
+      }
     }
 
     // Processes any pending events in the Flutter engine, and returns the
@@ -72,8 +198,7 @@ void FlutterWindow::Run() {
                 std::chrono::milliseconds(
                     static_cast<int>(std::trunc(1000000.0 / frame_rate))));
       }
-      next_flutter_event_time =
-          std::max(next_flutter_event_time, next_event_time);
+      next_flutter_event_time = next_event_time;
     }
   }
 }

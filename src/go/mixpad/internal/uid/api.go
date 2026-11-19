@@ -38,7 +38,15 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="SetMediaState">
 		<arg name="volume_pct" type="u" direction="in"/>
 		<arg name="muted" type="b" direction="in"/>
+		<arg name="video_active" type="b" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
+	</method>
+	<method name="GetMediaStatus">
+		<arg name="status_json" type="s" direction="out"/>
+	</method>
+	<method name="MediaControl">
+		<arg name="cmd_json" type="s" direction="in"/>
+		<arg name="status_json" type="s" direction="out"/>
 	</method>
 	<method name="SetPage">
 		<arg name="page" type="u" direction="in"/>
@@ -61,6 +69,9 @@ const introspectXML = `<interface name="org.mixpad.UI">
 		<arg name="action" type="s"/>
 		<arg name="volume_pct" type="u"/>
 		<arg name="muted" type="b"/>
+	</signal>
+	<signal name="MediaStateChanged">
+		<arg name="status_json" type="s"/>
 	</signal>
 	<property name="CurrentPage" type="u" access="readwrite"/>
 	<property name="NotificationsOpen" type="b" access="read"/>
@@ -99,9 +110,21 @@ func (a *API) SetEntityStates(entitiesJSON string) (bool, *dbus.Error) {
 	return true, nil
 }
 
-func (a *API) SetMediaState(volumePct uint32, muted bool) (bool, *dbus.Error) {
-	a.d.SetMediaState(volumePct, muted)
+func (a *API) SetMediaState(volumePct uint32, muted, videoActive bool) (bool, *dbus.Error) {
+	a.d.SetMediaState(volumePct, muted, videoActive)
 	return true, nil
+}
+
+func (a *API) GetMediaStatus() (string, *dbus.Error) {
+	return a.d.GetMediaStatusJSON(), nil
+}
+
+func (a *API) MediaControl(cmdJSON string) (string, *dbus.Error) {
+	out, err := a.d.MediaControlJSON(cmdJSON)
+	if err != nil {
+		return "", busutil.Err("InvalidArgument", "%v", err)
+	}
+	return out, nil
 }
 
 func (a *API) SetPage(page uint32) (bool, *dbus.Error) {

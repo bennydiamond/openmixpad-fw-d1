@@ -1,6 +1,7 @@
 package webd
 
 import (
+	"errors"
 	"mixpad/internal/device"
 	"sync"
 )
@@ -202,9 +203,13 @@ func (m *mockDevice) SendScreenClick(x, y int32) error {
 	return nil
 }
 
-func (m *mockDevice) SetHAStatus(associated, connected bool)     {}
-func (m *mockDevice) SetHAEntityStates(entitiesJSON string)      {}
-func (m *mockDevice) SetMediaState(volumePct uint32, muted bool) {}
+func (m *mockDevice) SetHAStatus(associated, connected bool)                  {}
+func (m *mockDevice) SetHAEntityStates(entitiesJSON string)                   {}
+func (m *mockDevice) SetMediaState(volumePct uint32, muted, videoActive bool) {}
+func (m *mockDevice) GetMediaStatus() (map[string]any, error)                 { return nil, errors.New("mock") }
+func (m *mockDevice) MediaControl(cmdJSON string) (map[string]any, error) {
+	return nil, errors.New("mock")
+}
 
 func (m *mockDevice) Reboot() error {
 	m.mu.Lock()

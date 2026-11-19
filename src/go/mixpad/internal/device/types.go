@@ -114,7 +114,9 @@ type Device interface {
 	SendScreenClick(x, y int32) error
 	SetHAStatus(associated, connected bool)
 	SetHAEntityStates(entitiesJSON string)
-	SetMediaState(volumePct uint32, muted bool)
+	SetMediaState(volumePct uint32, muted, videoActive bool)
+	GetMediaStatus() (map[string]any, error)
+	MediaControl(cmdJSON string) (map[string]any, error)
 	ExecuteWSCommand(cmd WSCommand) (any, error)
 	ConnectWiFi(ssid, password string) error
 	Reboot() error

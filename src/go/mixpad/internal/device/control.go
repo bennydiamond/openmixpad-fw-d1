@@ -1,6 +1,7 @@
 package device
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -419,13 +420,47 @@ func (m *Manager) SetHAEntityStates(entitiesJSON string) {
 	_ = obj.Call(uid.Iface+".SetEntityStates", 0, entitiesJSON).Err
 }
 
-// SetMediaState forwards the speaker volume/mute state to org.mixpad.UI.
-func (m *Manager) SetMediaState(volumePct uint32, muted bool) {
+// SetMediaState forwards the speaker volume/mute/video state to org.mixpad.UI.
+func (m *Manager) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if m.conn == nil {
 		return
 	}
 	obj := m.conn.Object(uid.BusName, uid.Path)
-	_ = obj.Call(uid.Iface+".SetMediaState", 0, volumePct, muted).Err
+	_ = obj.Call(uid.Iface+".SetMediaState", 0, volumePct, muted, videoActive).Err
+}
+
+// GetMediaStatus queries the current media status from org.mixpad.UI.
+func (m *Manager) GetMediaStatus() (map[string]any, error) {
+	if m.conn == nil {
+		return nil, fmt.Errorf("no dbus connection")
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	var raw string
+	if err := obj.Call(uid.Iface+".GetMediaStatus", 0).Store(&raw); err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// MediaControl forwards a media control command JSON payload to org.mixpad.UI.
+func (m *Manager) MediaControl(cmdJSON string) (map[string]any, error) {
+	if m.conn == nil {
+		return nil, fmt.Errorf("no dbus connection")
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	var raw string
+	if err := obj.Call(uid.Iface+".MediaControl", 0, cmdJSON).Store(&raw); err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Reboot commits daemon/filesystem state and executes a graceful system reboot.

@@ -22,7 +22,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"math"
 	"net"
 	"net/http"
 	"os"
@@ -170,23 +169,29 @@ func New(ctx context.Context, o Options) (*Server, error) {
 		clients:   make(map[chan sseEvent]struct{}),
 		startedAt: time.Now(),
 	}
-	mediaStatePath := o.MediaStatePath
-	if mediaStatePath == "" && o.UpdateRoot != "/" {
-		mediaStatePath = filepath.Join(o.UpdateRoot, "userdata", "cfg", "media.json")
-	}
-	s.media = media.New(media.Options{
-		StatePath: mediaStatePath,
-		Backend:   o.MediaBackend,
-		OnChange: func(st media.Status) {
-			s.broadcast("media", st)
-			if s.dev != nil {
-				s.dev.SetMediaState(uint32(math.Round(st.VolumeLevel*100)), st.IsVolumeMuted)
-			}
-		},
-	})
-	if dev != nil {
-		initMedia := s.media.State()
-		dev.SetMediaState(uint32(math.Round(initMedia.VolumeLevel*100)), initMedia.IsVolumeMuted)
+	if dev == nil || o.MediaBackend != nil || o.MediaStatePath != "" {
+		mediaStatePath := o.MediaStatePath
+		if mediaStatePath == "" && o.UpdateRoot != "/" {
+			mediaStatePath = filepath.Join(o.UpdateRoot, "userdata", "cfg", "media.json")
+		}
+		s.media = media.New(media.Options{
+			StatePath: mediaStatePath,
+			Backend:   o.MediaBackend,
+			OnChange: func(st media.Status) {
+				s.broadcast("media", st)
+			},
+		})
+	} else if _, err := dev.GetMediaStatus(); err != nil {
+		mediaStatePath := ""
+		if o.UpdateRoot != "/" {
+			mediaStatePath = filepath.Join(o.UpdateRoot, "userdata", "cfg", "media.json")
+		}
+		s.media = media.New(media.Options{
+			StatePath: mediaStatePath,
+			OnChange: func(st media.Status) {
+				s.broadcast("media", st)
+			},
+		})
 	}
 	s.registerRoutes()
 	s.handler = s.buildMiddlewareChain(s.mux)
@@ -254,6 +259,8 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 							if muted, ok := m["muted"].(bool); ok {
 								_, _ = s.media.SetMuted(muted)
 							}
+						case "stop":
+							_ = s.media.Stop()
 						}
 					}
 					continue
@@ -710,7 +717,13 @@ func (s *Server) collectState() map[string]any {
 	st := s.dev.GetState()
 	if st != nil {
 		st["ha"] = s.haStatus()
-		if s.media != nil {
+		if s.dev != nil {
+			if stMap, err := s.dev.GetMediaStatus(); err == nil {
+				st["media"] = stMap
+			} else if s.media != nil {
+				st["media"] = s.media.State()
+			}
+		} else if s.media != nil {
 			st["media"] = s.media.State()
 		}
 	}
@@ -900,12 +913,18 @@ func (s *Server) handleDimmerCurves(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
-	if s.media == nil {
+	if s.media == nil && s.dev == nil {
 		writeError(w, http.StatusServiceUnavailable, "media player unavailable")
 		return
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
+		if s.dev != nil {
+			if stMap, err := s.dev.GetMediaStatus(); err == nil {
+				writeJSON(w, http.StatusOK, stMap)
+				return
+			}
+		}
 		writeJSON(w, http.StatusOK, s.media.State())
 	case http.MethodPost, http.MethodPut, http.MethodPatch:
 		var cmd wsCommand
@@ -926,6 +945,19 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
+	if s.dev != nil {
+		b, _ := json.Marshal(map[string]any{
+			"action":             cmd.Action,
+			"volume_level":       cmd.VolumeLevel,
+			"is_volume_muted":    cmd.IsVolumeMuted,
+			"media_content_id":   cmd.MediaContentID,
+			"media_content_type": cmd.MediaContentType,
+			"media_title":        cmd.MediaTitle,
+		})
+		if res, err := s.dev.MediaControl(string(b)); err == nil {
+			return res, nil
+		}
+	}
 	if s.media == nil {
 		return nil, errors.New("media player unavailable")
 	}

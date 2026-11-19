@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(runner LANGUAGES CXX)
+project(runner LANGUAGES C CXX)
 
 set(BINARY_NAME "mixpad_flutter_gui")
 

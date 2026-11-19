@@ -131,6 +131,7 @@ func (m *Manager) subscribeSignals(ctx context.Context) error {
 		"type='signal',sender='" + energyd.BusName + "',interface='" + energyd.Iface + "',member='StateChanged'",
 		"type='signal',sender='" + configd.BusName + "',interface='" + configd.Iface + "',member='NamespaceChanged'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaVolumeRequested'",
+		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaStateChanged'",
 	}
 
 	for _, rule := range rules {
@@ -198,7 +199,17 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 		}
 
 	case uid.Path:
-		if sig.Name == uid.Iface+".MediaVolumeRequested" && len(sig.Body) >= 3 {
+		if sig.Name == uid.Iface+".MediaStateChanged" && len(sig.Body) >= 1 {
+			if raw, ok := sig.Body[0].(string); ok && raw != "" {
+				var st map[string]any
+				if json.Unmarshal([]byte(raw), &st) == nil {
+					m.broadcast(Event{
+						Type: "media",
+						Data: st,
+					})
+				}
+			}
+		} else if sig.Name == uid.Iface+".MediaVolumeRequested" && len(sig.Body) >= 3 {
 			action, _ := sig.Body[0].(string)
 			volPct, _ := sig.Body[1].(uint32)
 			muted, _ := sig.Body[2].(bool)

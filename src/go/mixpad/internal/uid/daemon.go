@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"os"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"mixpad/internal/media"
 	"mixpad/internal/pl7211"
 	"mixpad/internal/sysreboot"
 )
@@ -42,14 +44,16 @@ type State struct {
 
 // Options configures the UI daemon.
 type Options struct {
-	TCPAddr      string // e.g. ":9090"
-	UnixPath     string // e.g. "/tmp/mixpad_ui.sock"
-	ListenButton bool
-	Log          *log.Logger
-	OnChange     func()
-	OnNavigated  func(command string)
-	OnClicked    func(x, y int32)
-	RebootFn     func() error
+	TCPAddr        string // e.g. ":9090"
+	UnixPath       string // e.g. "/tmp/mixpad_ui.sock"
+	ListenButton   bool
+	Log            *log.Logger
+	OnChange       func()
+	OnNavigated    func(command string)
+	OnClicked      func(x, y int32)
+	RebootFn       func() error
+	MediaStatePath string
+	MediaBackend   media.Backend
 }
 
 type clientConn struct {
@@ -59,32 +63,34 @@ type clientConn struct {
 
 // Daemon is the UI navigation coordinator.
 type Daemon struct {
-	o              Options
-	mu             sync.RWMutex
-	st             State
-	clients        map[net.Conn]*clientConn
-	busConn        *dbus.Conn
-	mode           string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
-	iconSVG        string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
-	layoutPages    string // JSON array of custom pages from configd ui.pages
-	mainPage       string // JSON object of Page 0 (switch mode) from configd ui.main_page
-	haAssociated   bool
-	haConnected    bool
-	haEntityStates string
-	dimmerCurve    int
-	dimmerMinStep  uint32
-	dimmerMaxStep  uint32
-	dimmerRawStep  uint32
-	dimmerHasRaw   bool
-	mediaVolumePct uint32
-	mediaMuted     bool
-	mediaKnown     bool
-	sysKnown       bool
-	wifiConnected  bool
-	wifiSSID       string
-	wifiRSSI       int
-	deviceIP       string
-	socTempC       float64
+	o                Options
+	mu               sync.RWMutex
+	st               State
+	clients          map[net.Conn]*clientConn
+	busConn          *dbus.Conn
+	mode             string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
+	iconSVG          string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
+	layoutPages      string // JSON array of custom pages from configd ui.pages
+	mainPage         string // JSON object of Page 0 (switch mode) from configd ui.main_page
+	haAssociated     bool
+	haConnected      bool
+	haEntityStates   string
+	dimmerCurve      int
+	dimmerMinStep    uint32
+	dimmerMaxStep    uint32
+	dimmerRawStep    uint32
+	dimmerHasRaw     bool
+	mediaVolumePct   uint32
+	mediaMuted       bool
+	mediaVideoActive bool
+	mediaKnown       bool
+	media            *media.Manager
+	sysKnown         bool
+	wifiConnected    bool
+	wifiSSID         string
+	wifiRSSI         int
+	deviceIP         string
+	socTempC         float64
 }
 
 // New constructs a Daemon.
@@ -95,7 +101,7 @@ func New(opts Options) *Daemon {
 	if opts.Log == nil {
 		opts.Log = log.New(io.Discard, "", 0)
 	}
-	return &Daemon{
+	d := &Daemon{
 		o: opts,
 		st: State{
 			CurrentPage:       0,
@@ -111,6 +117,19 @@ func New(opts Options) *Daemon {
 		dimmerMaxStep:  1024,
 		mediaVolumePct: 80,
 	}
+	d.media = media.New(media.Options{
+		StatePath: opts.MediaStatePath,
+		Backend:   opts.MediaBackend,
+		OnChange: func(st media.Status) {
+			d.SetMediaState(uint32(math.Round(st.VolumeLevel*100)), st.IsVolumeMuted, st.VideoActive)
+			d.emitMediaStateChanged(st)
+		},
+	})
+	initSt := d.media.State()
+	d.mediaVolumePct = uint32(math.Round(initSt.VolumeLevel * 100))
+	d.mediaMuted = initSt.IsVolumeMuted
+	d.mediaVideoActive = initSt.VideoActive
+	return d
 }
 
 // Snapshot returns the D-Bus properties.
@@ -161,6 +180,9 @@ func (d *Daemon) SetProperty(key string, val any) error {
 func (d *Daemon) SetConn(conn *dbus.Conn) {
 	d.mu.Lock()
 	d.busConn = conn
+	if conn != nil {
+		d.mediaKnown = true
+	}
 	d.mu.Unlock()
 }
 
@@ -328,27 +350,43 @@ func (d *Daemon) SetEntityStates(entitiesJSON string) {
 	d.broadcast(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(trimmed)})
 }
 
-// SetMediaState updates the cached speaker volume/mute state and broadcasts it to UI clients.
-func (d *Daemon) SetMediaState(volumePct uint32, muted bool) {
+// SetMediaState updates the cached speaker volume/mute/video state and broadcasts it to UI clients.
+func (d *Daemon) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if volumePct > 100 {
 		volumePct = 100
 	}
 	d.mu.Lock()
-	if d.mediaKnown && d.mediaVolumePct == volumePct && d.mediaMuted == muted {
+	if d.mediaKnown && d.mediaVolumePct == volumePct && d.mediaMuted == muted && d.mediaVideoActive == videoActive {
 		d.mu.Unlock()
 		return
 	}
 	d.mediaVolumePct = volumePct
 	d.mediaMuted = muted
+	d.mediaVideoActive = videoActive
 	d.mediaKnown = true
 	d.mu.Unlock()
 
-	d.broadcast(map[string]any{"cmd": "media_state", "volume_pct": volumePct, "muted": muted})
+	d.broadcast(map[string]any{
+		"cmd":          "media_state",
+		"volume_pct":   volumePct,
+		"muted":        muted,
+		"video_active": videoActive,
+	})
 }
 
 func (d *Daemon) requestMediaChange(action string, volumePct uint32, muted bool) {
 	if volumePct > 100 {
 		volumePct = 100
+	}
+	if d.media != nil {
+		switch action {
+		case "volume_set":
+			_, _ = d.media.SetVolume(float64(volumePct) / 100.0)
+		case "volume_mute":
+			_, _ = d.media.SetMuted(muted)
+		case "stop":
+			_ = d.media.Stop()
+		}
 	}
 	d.mu.RLock()
 	conn := d.busConn
@@ -356,6 +394,93 @@ func (d *Daemon) requestMediaChange(action string, volumePct uint32, muted bool)
 	if conn != nil {
 		_ = conn.Emit(Path, Iface+".MediaVolumeRequested", action, volumePct, muted)
 	}
+}
+
+func (d *Daemon) emitMediaStateChanged(st media.Status) {
+	b, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn != nil {
+		_ = conn.Emit(Path, Iface+".MediaStateChanged", string(b))
+	}
+}
+
+// GetMediaStatusJSON returns the current media player status as JSON.
+func (d *Daemon) GetMediaStatusJSON() string {
+	if d.media == nil {
+		return `{"state":"idle","volume_level":0.8,"is_volume_muted":false}`
+	}
+	b, _ := json.Marshal(d.media.State())
+	return string(b)
+}
+
+// MediaControlRequest represents a media command routed to org.mixpad.UI.
+type MediaControlRequest struct {
+	Action           string   `json:"action"`
+	VolumeLevel      *float64 `json:"volume_level,omitempty"`
+	IsVolumeMuted    *bool    `json:"is_volume_muted,omitempty"`
+	MediaContentID   string   `json:"media_content_id,omitempty"`
+	MediaContentType string   `json:"media_content_type,omitempty"`
+	MediaTitle       string   `json:"media_title,omitempty"`
+}
+
+// MediaControlJSON executes a media command on the UI daemon's media manager.
+func (d *Daemon) MediaControlJSON(cmdJSON string) (string, error) {
+	if d.media == nil {
+		return "", fmt.Errorf("media manager unavailable")
+	}
+	var req MediaControlRequest
+	if err := json.Unmarshal([]byte(cmdJSON), &req); err != nil {
+		return "", err
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	var (
+		st  media.Status
+		err error
+	)
+	switch action {
+	case "play_media":
+		st, err = d.media.PlayMedia(req.MediaContentID, req.MediaContentType, req.MediaTitle)
+	case "stop":
+		st = d.media.Stop()
+	case "pause":
+		st, err = d.media.Pause()
+	case "resume", "play":
+		st, err = d.media.Resume()
+	case "volume_set":
+		if req.VolumeLevel == nil {
+			return "", fmt.Errorf("volume_level is required")
+		}
+		st, err = d.media.SetVolume(*req.VolumeLevel)
+	case "volume_mute":
+		if req.IsVolumeMuted == nil {
+			return "", fmt.Errorf("is_volume_muted is required")
+		}
+		st, err = d.media.SetMuted(*req.IsVolumeMuted)
+	case "volume_up":
+		st, err = d.media.StepVolume(0.05)
+	case "volume_down":
+		st, err = d.media.StepVolume(-0.05)
+	case "":
+		if req.VolumeLevel != nil {
+			st, err = d.media.SetVolume(*req.VolumeLevel)
+		} else if req.IsVolumeMuted != nil {
+			st, err = d.media.SetMuted(*req.IsVolumeMuted)
+		} else {
+			st = d.media.State()
+		}
+	default:
+		return "", fmt.Errorf("unknown media action %q", req.Action)
+	}
+	if err != nil {
+		return "", err
+	}
+	b, _ := json.Marshal(st)
+	return string(b), nil
 }
 
 // SetDisplayBrightness writes display.brightness to org.mixpad.Config.
@@ -597,6 +722,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		mediaKnown := d.mediaKnown
 		mediaVol := d.mediaVolumePct
 		mediaMuted := d.mediaMuted
+		mediaVideo := d.mediaVideoActive
 		sysKnown := d.sysKnown
 		wConn := d.wifiConnected
 		wSSID := d.wifiSSID
@@ -621,7 +747,12 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 			_ = client.enc.Encode(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(currEntityStates)})
 		}
 		if mediaKnown {
-			_ = client.enc.Encode(map[string]any{"cmd": "media_state", "volume_pct": mediaVol, "muted": mediaMuted})
+			_ = client.enc.Encode(map[string]any{
+				"cmd":          "media_state",
+				"volume_pct":   mediaVol,
+				"muted":        mediaMuted,
+				"video_active": mediaVideo,
+			})
 		}
 		if sysKnown {
 			_ = client.enc.Encode(map[string]any{
@@ -722,6 +853,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 					go func(m bool) {
 						d.requestMediaChange("volume_mute", 0, m)
 					}(*msg.Muted)
+					continue
+				}
+				if cmd == "media_stop" {
+					go d.requestMediaChange("stop", 0, false)
 					continue
 				}
 				if cmd == "navigate" && msg.Target != "" {

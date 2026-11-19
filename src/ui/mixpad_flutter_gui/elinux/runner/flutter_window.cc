@@ -94,11 +94,32 @@ void FlutterWindow::InitVideoTexture() {
             result->Success(flutter::EncodableValue(video_texture_id_));
           } else if (call.method_name() == "setZoom") {
             bool zoomed = false;
+            int32_t pan_x = 0;
             if (const auto* b =
                     std::get_if<bool>(call.arguments())) {
               zoomed = *b;
+            } else if (const auto* m =
+                           std::get_if<flutter::EncodableMap>(call.arguments())) {
+              auto z_it = m->find(flutter::EncodableValue("zoomed"));
+              if (z_it != m->end()) {
+                if (const auto* zb = std::get_if<bool>(&z_it->second)) {
+                  zoomed = *zb;
+                }
+              }
+              auto p_it = m->find(flutter::EncodableValue("pan_x"));
+              if (p_it != m->end()) {
+                if (const auto* pi = std::get_if<int32_t>(&p_it->second)) {
+                  pan_x = *pi;
+                } else if (const auto* pl = std::get_if<int64_t>(&p_it->second)) {
+                  pan_x = static_cast<int32_t>(*pl);
+                }
+              }
             }
+            if (pan_x < -1000) pan_x = -1000;
+            if (pan_x > 1000) pan_x = 1000;
             if (video_shm_) {
+              __atomic_store_n(&video_shm_->pan_x_permille,
+                               zoomed ? pan_x : 0, __ATOMIC_RELEASE);
               __atomic_store_n(&video_shm_->zoom_mode, zoomed ? 1u : 0u,
                                __ATOMIC_RELEASE);
             }

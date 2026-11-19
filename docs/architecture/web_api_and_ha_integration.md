@@ -168,8 +168,8 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/dimmer/curves` | Returns the 8 dimming curve transfer tables directly from `pl7211` (single source of truth for the Web Console curve preview). |
 | `POST \| PUT /api/dimmer` | Control dimmer via Home Assistant light payload (`{"state":"ON","brightness_pct":75}` or `brightness_255`, 0..255) or action payload. |
 | `POST /api/dimmer/action` | Execute dimmer action (`on`, `off`, `toggle`, `brightness`, `step`, `mode`, `curve`, `reset_chip`). |
-| `GET /api/media` | Current parallel ALSA media player status (`state`, `volume_level`, `is_volume_muted`, `media_content_id`, `media_content_type`, `media_title`). |
-| `POST /api/media` | Control speaker playback/volume/mute (`action`: `play_media`, `stop`, `pause`, `resume`, `volume_set`, `volume_mute`, `volume_up`, `volume_down`). Decodes via `ffmpeg` to raw `s16le` 48 kHz stereo piped to `aplay -D media`, with `amixer Media` + `Playback Path` mute persisted in `/userdata/cfg/media.json` and synced 3-way with `mixpad_uid`/LCD, Web UI, and Home Assistant. |
+| `GET /api/media` | Current media player status (`state`, `volume_level`, `is_volume_muted`, `media_content_id`, `media_content_type`, `media_title`, `video_active`), owned by `mixpad_uid` (`org.mixpad.UI.GetMediaStatus`) and forwarded by `mixpad_webd`. |
+| `POST /api/media` | Control speaker and video playback/volume/mute (`action`: `play_media`, `stop`, `pause`, `resume`, `volume_set`, `volume_mute`, `volume_up`, `volume_down`) forwarded via `org.mixpad.UI.MediaControl` to `mixpad_uid`. Audio and video streams (HLS/RTSP/HTTP) run in `/userdata/flutter_gui/mixpad_gui --play-media` with zero-copy Rockchip VPU hardware decoding (`h264_rkmpp`/`hevc_rkmpp` `AV_PIX_FMT_DRM_PRIME`) and 2D RGA (`c_RkRgaBlit`) scaling into `/tmp/mixpad_video.shm`. |
 | `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings + live `asleep`/`night_active`/`effective_brightness_pct`. |
 | `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), and `night_wake_on_button`. |
 | `GET /api/button` | Physical wall pushbutton state (`pressed`, `last_gesture`, `last_duration_ms`, `press_count`), gesture timing configuration, and `mic_hardware_muted` privacy latch state. |
@@ -396,16 +396,22 @@ flowchart LR
 1. **Entity feed for the touch screen (Home Assistant values on the LCD) — Implemented**:
    - The integration pushes the Home Assistant entity catalog and live state updates (`ha_entities` / `ha_entity_states`) over `/api/ws`; `mixpad_webd` persists the layout/values and `mixpad_uid` forwards them to the Flutter UI (Page 0 customization, HA sensor tiles with `MarqueeText` overflow scrolling, custom accents, and Web UI layout editor).
 
-2. **`media_player` Entity (Speaker Playback for TTS, Chimes & Music Assistant) — Implemented (Direct Playback)**:
-   - Hardware: RK809 speaker amplifier (`Playback Path` `SPK_HP` / `OFF`, ALSA `pcm.!media` -> `softvol_media` `"Media Playback Volume"`).
-   - Implemented: Parallel non-blocking playback (`POST /api/media` & WS `cmd: "media"`) decoding URLs/TTS via `ffmpeg` to raw `s16le` 48 kHz stereo piped to `aplay -D media`, with 3-way volume/mute sync across the LCD Quick Settings `Vol` popup (+ Notifications mute icon), Web Console main pane (+ conditional `Muted` header pill), and Home Assistant `media_player` (`PLAY_MEDIA`, `BROWSE_MEDIA`, `VOLUME_SET`, `VOLUME_MUTE`, `VOLUME_STEP`).
+2. **`media_player` Entity (Speaker & Hardware-Accelerated Video/Camera Stream Playback) — Implemented**:
+   - Hardware: RK809 speaker amplifier (`Playback Path` `SPK_HP` / `OFF`, ALSA `pcm.!media` -> `softvol_media` `"Media Playback Volume"`), Rockchip VPU hardware video decoder (`h264_rkmpp`, `hevc_rkmpp`, `vp8_rkmpp`, `vp9_rkmpp`), and Rockchip 2D RGA (`librga.so.2`, `c_RkRgaBlit`).
+   - Implemented:
+     - `mixpad_uid` owns `media.Manager` directly (`org.mixpad.UI.GetMediaStatus`, `MediaControl`, `MediaStateChanged`); `mixpad_webd` only forwards control/status bindings (`GET/POST /api/media`, WS `cmd: "media"`), removing `mixpad_webd` from the media data path.
+     - `/userdata/flutter_gui/mixpad_gui --play-media [--audio-only] <url>` decodes video via zero-copy `AV_PIX_FMT_DRM_PRIME` DMA-BUF descriptors and uses hardware RGA (`c_RkRgaBlit`) to downscale and convert `NV12 -> RGBA8888` directly into a fixed shared-memory double buffer (`/tmp/mixpad_video.shm`, two `170×320×4` ping-pong slots with zero per-frame memory allocations), rendered by a persistent Flutter external texture (`kFlutterDesktopPixelBufferTexture`) at ~7% total CPU.
+     - Audio and video share the stream's MPEG-TS/container PTS clock (accounting for ALSA `snd_pcm_delay`) with pre-keyframe audio skip on mid-GOP live HLS/RTSP joins.
+     - The video overlay pops immediately over any LCD screen, reserves a top 44 px safe zone for the floating top-left zoom button (`video_zoom_btn`) and top-right close button (`video_close_btn`), supports single/double tap (or top-left button) to zoom in up to +40% (`1.4x`, automatically capped so the video height is never clipped vertically) via hardware RGA source cropping from the full-resolution decoded VPU frame, horizontal drag-to-pan across the source frame while zoomed (`pan_x_permille` in `-1000..+1000`), and double-tap (or top-left button) to return to `1.0x` full view.
+     - 3-way speaker volume/mute sync across the LCD Quick Settings `Vol` popup (+ Notifications mute icon), Web Console main pane (+ conditional `Muted` header pill), and Home Assistant `media_player` (`PLAY_MEDIA`, `BROWSE_MEDIA`, `VOLUME_SET`, `VOLUME_MUTE`, `VOLUME_STEP`).
    - **Planned (Multi-Room)**: Optional `squeezelite` (`SlimProto`) or `wyoming-satellite` integration for synchronized Music Assistant multi-room audio.
 
-3. **Microphone Source & Two-Way Video/Audio Intercom**:
-   - Hardware: Dual PDM digital MEMS microphones (`hw:0,1`, channels 2 & 3 @ 16 kHz) + RK809 speaker + video/camera feed.
-   - Implementation:
-     - **`go2rtc` (WebRTC / RTSP)**: Home Assistant Core (2024.11+) integrates `go2rtc` natively. Running `go2rtc` (or Go RTSP/WebRTC streaming) on the MixPad bridges the ALSA PDM microphones, RK809 speaker, and video stream into a sub-200ms **Two-Way WebRTC Video Intercom** card in Home Assistant.
-     - **Wyoming Protocol**: Exposes the dual MEMS microphones (with `/oem/lib/libnearfespx.so` AEC/beamforming) to Home Assistant's **Assist** voice pipeline.
+3. **Microphone Source & Two-Way Video/Audio Intercom — Planned**:
+   - Hardware: Dual PDM digital MEMS microphones (`hw:0,1`, channels 2 & 3 @ 16 kHz, gated by the physical microphone privacy latch `mic_hardware_muted`) + RK809 speaker + live hardware-decoded camera/doorbell video feed on the `170×320` LCD.
+   - Requirements & Implementation:
+     - **Overlaid Bottom Intercom / Push-to-Talk Button on the Video Player**: Because the video feed is composited as a standard Flutter `Texture` layer inside a `Stack`, a large bottom Intercom button (push-to-talk or toggle-to-talk) will be overlaid in the bottom zone of the video player screen alongside the top-left zoom and top-right close buttons. Flutter's `Stack` hit-testing captures touches on the overlaid Intercom button directly without triggering the underlying video zoom or horizontal pan gestures.
+     - **`go2rtc` (WebRTC / RTSP Two-Way Audio Backchannel)**: Home Assistant Core (2024.11+) integrates `go2rtc` natively. While a doorbell or CCTV stream is playing on the LCD, pressing/holding the bottom Intercom button opens the ALSA PDM microphone capture stream (`hw:0,1`) and transmits upstream audio back to the camera/doorbell or Home Assistant **Two-Way WebRTC / RTSP Intercom** backchannel (with `/oem/lib/libnearfespx.so` AEC/beamforming to prevent speaker feedback).
+     - **Wyoming Protocol**: Exposes the dual MEMS microphones to Home Assistant's **Assist** voice pipeline.
 
 4. **Bluetooth A2DP Sink $\rightarrow$ Music Assistant Radio Station**:
    - Hardware: RTL8723DS Bluetooth (`hci0`) with `/usr/bin/bluealsa` (`--profile=a2dp-sink`).

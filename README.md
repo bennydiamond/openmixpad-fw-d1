@@ -66,9 +66,9 @@ REA authors for the tooling.
 | Update failsafe: a permanent recovery suite (updater, emergency web interface, on-screen status) that lives on its own dedicated partition and is replaced in two slots, and an interrupted update puts the device into Recovery Mode on the next boot | Working |
 | Home Assistant integration (`integrations/home_assistant`, a submodule; see [`web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md) §4 for how to install it): the dimmer and screen lights, sensors with per-sensor update intervals, the button as an event, a subset of the settings, and an association between a device and its Home Assistant shown by a pill in the web console. Tried on a real device with a real Home Assistant (`scripts/ha.sh check`); no discovery or encryption yet | In progress |
 | Home Assistant entities on the touch screen, to control: other lights and dimmers (RGB lights and effects if they fit the small screen), covers, locks, thermostats, to-do lists | Planned |
-| Home Assistant values on the touch screen, to read only: sensors and binary sensors | Planned |
-| Speaker as a `media_player` (TTS, chimes, Music Assistant) | Planned |
-| Camera (CCTV) feed on the screen, plus listening and speaking through the device for a two-way intercom | Planned |
+| Home Assistant values on the touch screen, to read only: sensors and binary sensors | Working |
+| Speaker and video player as a `media_player` (TTS, chimes, Music Assistant, and hardware-decoded HLS/RTSP/HTTP video streams with 40% RGA source-crop zoom and horizontal pan) | Working |
+| Two-way intercom on the camera/video overlay (large bottom Push-to-Talk / Intercom button overlaid on the video feed, streaming dual PDM MEMS microphone audio back to Home Assistant / `go2rtc`) | Planned |
 | Bluetooth audio sink and BLE proxy | Planned |
 
 How updates and recovery work is in [`software_updates.md`](docs/architecture/software_updates.md) and

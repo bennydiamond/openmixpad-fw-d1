@@ -89,6 +89,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _mediaMuted = false;
   bool _videoActive = false;
   bool _videoZoomed = false;
+  double _videoPanX = 0.0;
+  bool _videoJustZoomedIn = false;
+  bool _videoPendingUnzoomTap = false;
+  Timer? _videoZoomInGuardTimer;
+  Timer? _videoUnzoomDoubleTapTimer;
   int? _videoTextureId;
   static const MethodChannel _videoChannel = MethodChannel('org.mixpad/video');
   bool _wifiConnected = false;
@@ -367,6 +372,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             if (videoActive != null) {
               _videoActive = videoActive;
               _videoZoomed = false;
+              _videoPanX = 0.0;
               if (videoActive) {
                 _displayAsleep = false;
                 _absorbingWakeTap = false;
@@ -561,6 +567,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _dimmerPopupTimer?.cancel();
     _backlightPopupTimer?.cancel();
     _volumePopupTimer?.cancel();
+    _videoZoomInGuardTimer?.cancel();
+    _videoUnzoomDoubleTapTimer?.cancel();
     _pageController.dispose();
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
@@ -581,10 +589,33 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     } catch (_) {}
   }
 
-  Future<void> _setVideoZoom(bool zoomed) async {
+  Future<void> _setVideoZoom(bool zoomed, {double panX = 0.0}) async {
     try {
-      await _videoChannel.invokeMethod<bool>('setZoom', zoomed);
+      final panPermille = zoomed ? (panX.clamp(-1.0, 1.0) * 1000).round() : 0;
+      await _videoChannel.invokeMethod<bool>('setZoom', <String, dynamic>{
+        'zoomed': zoomed,
+        'pan_x': panPermille,
+      });
     } catch (_) {}
+  }
+
+  void _applyVideoZoomState(bool nextZoom) {
+    _videoZoomInGuardTimer?.cancel();
+    _videoUnzoomDoubleTapTimer?.cancel();
+    _videoPendingUnzoomTap = false;
+    if (nextZoom) {
+      _videoJustZoomedIn = true;
+      _videoZoomInGuardTimer = Timer(const Duration(milliseconds: 320), () {
+        _videoJustZoomedIn = false;
+      });
+    } else {
+      _videoJustZoomedIn = false;
+    }
+    setState(() {
+      _videoZoomed = nextZoom;
+      _videoPanX = 0.0;
+    });
+    _setVideoZoom(nextZoom, panX: 0.0);
   }
 
   void _onPowerToggle() {
@@ -886,15 +917,38 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
-                    final nextZoom = !_videoZoomed;
-                    setState(() => _videoZoomed = nextZoom);
-                    _setVideoZoom(nextZoom);
+                    if (!_videoZoomed) {
+                      _applyVideoZoomState(true);
+                    } else if (!_videoJustZoomedIn) {
+                      if (_videoPendingUnzoomTap) {
+                        _applyVideoZoomState(false);
+                      } else {
+                        _videoPendingUnzoomTap = true;
+                        _videoUnzoomDoubleTapTimer?.cancel();
+                        _videoUnzoomDoubleTapTimer = Timer(const Duration(milliseconds: 350), () {
+                          _videoPendingUnzoomTap = false;
+                        });
+                      }
+                    }
+                  },
+                  onHorizontalDragUpdate: (details) {
+                    if (_videoZoomed) {
+                      _videoUnzoomDoubleTapTimer?.cancel();
+                      _videoPendingUnzoomTap = false;
+                      _videoPanX = (_videoPanX - (details.delta.dx / 34.0)).clamp(-1.0, 1.0);
+                      _setVideoZoom(true, panX: _videoPanX);
+                    }
                   },
                   onHorizontalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0).abs() > 250) {
+                    if (!_videoZoomed && (details.primaryVelocity ?? 0).abs() > 250) {
+                      _videoZoomInGuardTimer?.cancel();
+                      _videoUnzoomDoubleTapTimer?.cancel();
+                      _videoPendingUnzoomTap = false;
+                      _videoJustZoomedIn = false;
                       setState(() {
                         _videoActive = false;
                         _videoZoomed = false;
+                        _videoPanX = 0.0;
                       });
                       _setVideoZoom(false);
                       UiIpcService.instance.sendMediaStop();
@@ -902,9 +956,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   },
                   onVerticalDragEnd: (details) {
                     if ((details.primaryVelocity ?? 0).abs() > 250) {
+                      _videoZoomInGuardTimer?.cancel();
+                      _videoUnzoomDoubleTapTimer?.cancel();
+                      _videoPendingUnzoomTap = false;
+                      _videoJustZoomedIn = false;
                       setState(() {
                         _videoActive = false;
                         _videoZoomed = false;
+                        _videoPanX = 0.0;
                       });
                       _setVideoZoom(false);
                       UiIpcService.instance.sendMediaStop();
@@ -935,13 +994,41 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                         ),
                         Positioned(
                           top: 8,
+                          left: 8,
+                          child: GestureDetector(
+                            key: const Key('video_zoom_btn'),
+                            onTap: () {
+                              _applyVideoZoomState(!_videoZoomed);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xAA000000),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white38, width: 1),
+                              ),
+                              child: Icon(
+                                _videoZoomed ? Icons.zoom_out : Icons.zoom_in,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 8,
                           right: 8,
                           child: GestureDetector(
                             key: const Key('video_close_btn'),
                             onTap: () {
+                              _videoZoomInGuardTimer?.cancel();
+                              _videoUnzoomDoubleTapTimer?.cancel();
+                              _videoPendingUnzoomTap = false;
+                              _videoJustZoomedIn = false;
                               setState(() {
                                 _videoActive = false;
                                 _videoZoomed = false;
+                                _videoPanX = 0.0;
                               });
                               _setVideoZoom(false);
                               UiIpcService.instance.sendMediaStop();

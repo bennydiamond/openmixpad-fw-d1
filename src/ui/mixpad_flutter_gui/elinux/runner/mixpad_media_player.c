@@ -383,6 +383,7 @@ static void *video_thread_main(void *arg) {
         memset(g_shm->slots[0], 0, MIXPAD_VIDEO_SLOT_SZ);
         memset(g_shm->slots[1], 0, MIXPAD_VIDEO_SLOT_SZ);
         __atomic_store_n(&g_shm->zoom_mode, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_shm->pan_x_permille, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_shm->playing, 1, __ATOMIC_RELEASE);
     }
 
@@ -437,42 +438,73 @@ static void *video_thread_main(void *arg) {
                 dropped_in_row = 0;
 
                 uint32_t cur_zoom = g_shm ? __atomic_load_n(&g_shm->zoom_mode, __ATOMIC_ACQUIRE) : 0u;
+                int32_t cur_pan_x = (g_shm && cur_zoom != 0u)
+                                    ? __atomic_load_n(&g_shm->pan_x_permille, __ATOMIC_ACQUIRE) : 0;
+                if (cur_pan_x < -1000) cur_pan_x = -1000;
+                if (cur_pan_x > 1000) cur_pan_x = 1000;
+
                 if (frame->width != last_src_w || frame->height != last_src_h || cur_zoom != last_zoom_mode) {
                     last_src_w = frame->width;
                     last_src_h = frame->height;
                     last_zoom_mode = cur_zoom;
 
+                    /* Reserve top 44 px (y = 0..43) so the top-left zoom and top-right close buttons
+                     * are never overlaid on top of the active video viewport, and cap zoom up to 1.4x
+                     * (+40%) without ever clipping the image vertically. */
+                    const int top_safe_y = 44;
+                    const int max_video_h = (MIXPAD_VIDEO_H - top_safe_y) & ~1; /* 276 px */
+
                     float scale_w = (float)MIXPAD_VIDEO_W / (float)last_src_w;
-                    float scale_h = (float)MIXPAD_VIDEO_H / (float)last_src_h;
+                    float scale_h = (float)max_video_h / (float)last_src_h;
                     float base_scale = (scale_w < scale_h) ? scale_w : scale_h;
-                    float zoom_factor = (cur_zoom != 0u) ? 1.3f : 1.0f;
+                    float zoom_factor = (cur_zoom != 0u) ? 1.4f : 1.0f;
                     float scale = base_scale * zoom_factor;
+                    if (scale > scale_h) {
+                        scale = scale_h;
+                    }
 
                     float virt_w = (float)last_src_w * scale;
                     float virt_h = (float)last_src_h * scale;
                     dst_w = ((int)(virt_w > (float)MIXPAD_VIDEO_W ? (float)MIXPAD_VIDEO_W : virt_w)) & ~1;
-                    dst_h = ((int)(virt_h > (float)MIXPAD_VIDEO_H ? (float)MIXPAD_VIDEO_H : virt_h)) & ~1;
+                    dst_h = ((int)(virt_h > (float)max_video_h ? (float)max_video_h : virt_h)) & ~1;
                     if (dst_w < 2) dst_w = 2;
                     if (dst_h < 2) dst_h = 2;
                     dst_x = ((MIXPAD_VIDEO_W - dst_w) / 2) & ~1;
                     dst_y = ((MIXPAD_VIDEO_H - dst_h) / 2) & ~1;
+                    if (dst_y < top_safe_y) {
+                        dst_y = (top_safe_y + ((max_video_h - dst_h) / 2)) & ~1;
+                    }
+                    if (dst_y + dst_h > MIXPAD_VIDEO_H) {
+                        dst_y = (MIXPAD_VIDEO_H - dst_h) & ~1;
+                    }
 
                     int even_src_w = last_src_w & ~1;
                     int even_src_h = last_src_h & ~1;
                     src_crop_w = ((int)roundf((float)dst_w / scale)) & ~1;
-                    src_crop_h = ((int)roundf((float)dst_h / scale)) & ~1;
                     if (src_crop_w > even_src_w) src_crop_w = even_src_w;
-                    if (src_crop_h > even_src_h) src_crop_h = even_src_h;
                     if (src_crop_w < 2) src_crop_w = 2;
+                    /* Never clip vertically: always preserve the full source height */
+                    src_crop_h = even_src_h;
                     if (src_crop_h < 2) src_crop_h = 2;
-                    src_x = ((even_src_w - src_crop_w) / 2) & ~1;
-                    src_y = ((even_src_h - src_crop_h) / 2) & ~1;
+                    src_y = 0;
 
                     if (sws_ctx) {
                         sws_freeContext(sws_ctx);
                         sws_ctx = NULL;
                     }
                     clear_back_slots = 2;
+                }
+
+                {
+                    int even_src_w = last_src_w & ~1;
+                    int max_offset_x = even_src_w - src_crop_w;
+                    if (max_offset_x < 0) max_offset_x = 0;
+                    int center_x = max_offset_x / 2;
+                    int shift_x = (max_offset_x * (int)cur_pan_x) / 2000;
+                    int raw_x = center_x + shift_x;
+                    if (raw_x < 0) raw_x = 0;
+                    if (raw_x > max_offset_x) raw_x = max_offset_x;
+                    src_x = raw_x & ~1;
                 }
 
                 uint32_t back_slot = 0;

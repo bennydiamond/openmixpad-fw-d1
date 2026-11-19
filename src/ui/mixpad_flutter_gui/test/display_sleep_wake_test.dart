@@ -77,12 +77,17 @@ void main() {
 
     expect(receivedCmds.any((m) => m['cmd'] == 'dimmer' && m['state'] == true), isTrue, reason: 'cmds=$receivedCmds');
 
-    final zoomCalls = <bool>[];
+    final zoomCalls = <Map<String, dynamic>>[];
     const videoChan = MethodChannel('org.mixpad/video');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(videoChan, (MethodCall call) async {
       if (call.method == 'setZoom') {
-        zoomCalls.add(call.arguments == true);
-        return call.arguments == true;
+        final args = call.arguments;
+        if (args is Map) {
+          zoomCalls.add(Map<String, dynamic>.from(args));
+          return args['zoomed'] == true;
+        }
+        zoomCalls.add({'zoomed': args == true, 'pan_x': 0});
+        return args == true;
       }
       if (call.method == 'getTextureId') {
         return -1;
@@ -103,17 +108,48 @@ void main() {
     expect(find.byKey(const Key('video_overlay')), findsOneWidget);
     expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
 
-    // Tapping on the video feed toggles to 30% zoomed in centered via hardware RGA source crop.
+    // Single tap (or double tap) on the video feed enters 40% zoomed mode centered via hardware RGA source crop.
     await tester.tapAt(const Offset(85, 160));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    // A second tap within the initial 320ms zoom-in guard (double-tap to zoom in) stays zoomed in.
+    await tester.tapAt(const Offset(85, 160));
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const Key('video_viewport_zoomed')), findsOneWidget);
-    expect(zoomCalls.last, isTrue);
+    expect(zoomCalls.last['zoomed'], isTrue);
+    expect(zoomCalls.last['pan_x'], equals(0));
 
-    // Tapping again toggles back to full view (1.0x).
+    // A single tap while zoomed does NOT exit zoom mode.
     await tester.tapAt(const Offset(85, 160));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('video_viewport_zoomed')), findsOneWidget);
+
+    // Dragging horizontally while zoomed pans the hardware crop window without dismissing or unzooming.
+    await tester.dragFrom(const Offset(110, 160), const Offset(-34, 0));
     await tester.pump();
+    expect(find.byKey(const Key('video_overlay')), findsOneWidget);
+    expect(find.byKey(const Key('video_viewport_zoomed')), findsOneWidget);
+    expect(zoomCalls.last['zoomed'], isTrue);
+    expect((zoomCalls.last['pan_x'] as int), greaterThan(200));
+
+    // Double-tapping while zoomed exits back to full view (1.0x) and resets pan_x to 0.
+    await tester.tapAt(const Offset(85, 160));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(const Offset(85, 160));
+    await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
-    expect(zoomCalls.last, isFalse);
+    expect(zoomCalls.last['zoomed'], isFalse);
+    expect(zoomCalls.last['pan_x'], equals(0));
+
+    // Top-left video_zoom_btn toggles zoom in and out with a single tap.
+    await tester.tap(find.byKey(const Key('video_zoom_btn')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('video_viewport_zoomed')), findsOneWidget);
+    expect(zoomCalls.last['zoomed'], isTrue);
+
+    await tester.tap(find.byKey(const Key('video_zoom_btn')));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
+    expect(zoomCalls.last['zoomed'], isFalse);
 
     // Tapping close button dismisses overlay and sends media_stop.
     await tester.tap(find.byKey(const Key('video_close_btn')));

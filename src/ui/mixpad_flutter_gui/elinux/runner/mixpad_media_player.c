@@ -52,6 +52,7 @@ extern int c_RkRgaBlit(void *src, void *dst, void *lut);
 #define RK_FORMAT_RGBA_8888    0x0000
 #define RK_FORMAT_YCbCr_420_SP 0x0a00 /* NV12 */
 #define RK_PIX_FMT_DRM_PRIME   181    /* AV_PIX_FMT_DRM_PRIME in FFmpeg 4.1 */
+#define MIXPAD_VIDEO_ZOOM_FACTOR 2.0f /* Max hardware source-crop zoom (capped to screen height) */
 
 typedef struct {
     int xoffset;   /* +32 */
@@ -449,15 +450,15 @@ static void *video_thread_main(void *arg) {
                     last_zoom_mode = cur_zoom;
 
                     /* Reserve top 44 px (y = 0..43) so the top-left zoom and top-right close buttons
-                     * are never overlaid on top of the active video viewport, and cap zoom up to 1.4x
-                     * (+40%) without ever clipping the image vertically. */
+                     * are never overlaid on top of the active video viewport, and cap zoom up to
+                     * MIXPAD_VIDEO_ZOOM_FACTOR without ever clipping the image vertically. */
                     const int top_safe_y = 44;
                     const int max_video_h = (MIXPAD_VIDEO_H - top_safe_y) & ~1; /* 276 px */
 
                     float scale_w = (float)MIXPAD_VIDEO_W / (float)last_src_w;
                     float scale_h = (float)max_video_h / (float)last_src_h;
                     float base_scale = (scale_w < scale_h) ? scale_w : scale_h;
-                    float zoom_factor = (cur_zoom != 0u) ? 1.4f : 1.0f;
+                    float zoom_factor = (cur_zoom != 0u) ? MIXPAD_VIDEO_ZOOM_FACTOR : 1.0f;
                     float scale = base_scale * zoom_factor;
                     if (scale > scale_h) {
                         scale = scale_h;

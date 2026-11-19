@@ -28,7 +28,7 @@ typedef struct {
     uint32_t active_slot;  /* 0 or 1 (front buffer read by Flutter GL upload) */
     uint32_t frame_seq;      /* monotonically incremented on each flipped frame */
     uint32_t playing;        /* 1 while video playback is active, 0 when stopped */
-    uint32_t zoom_mode;      /* 0 = 1.0x full fit, 1 = 1.4x (+40%) hardware source-crop zoom */
+    uint32_t zoom_mode;      /* 0 = 1.0x full fit, 1 = zoomed (up to MIXPAD_VIDEO_ZOOM_FACTOR) hardware source-crop zoom */
     int32_t  pan_x_permille; /* horizontal pan in zoom mode: -1000 (left) .. 0 (center) .. +1000 (right) */
     uint32_t reserved[8];    /* pad header to 64 bytes */
     uint8_t  slots[2][MIXPAD_VIDEO_SLOT_SZ];

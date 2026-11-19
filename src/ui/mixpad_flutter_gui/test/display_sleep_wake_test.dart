@@ -108,7 +108,7 @@ void main() {
     expect(find.byKey(const Key('video_overlay')), findsOneWidget);
     expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
 
-    // Single tap (or double tap) on the video feed enters 40% zoomed mode centered via hardware RGA source crop.
+    // Single tap (or double tap) on the video feed enters zoomed mode centered via hardware RGA source crop.
     await tester.tapAt(const Offset(85, 160));
     await tester.pump(const Duration(milliseconds: 80));
     // A second tap within the initial 320ms zoom-in guard (double-tap to zoom in) stays zoomed in.

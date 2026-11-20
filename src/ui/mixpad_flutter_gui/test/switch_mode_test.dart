@@ -531,6 +531,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('OFF'), findsOneWidget);
 
+      // Long name in 2u format wraps cleanly without overflowing
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Master Bedroom Ceiling Light', 'mode': 'dimmer'});
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
       await finish(tester);
     });
   });

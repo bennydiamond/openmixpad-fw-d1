@@ -1412,7 +1412,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   Widget _buildCompactDimmerTile(SlotConfig slot) {
-    final double iconSize = slot.size == WidgetSize.medium ? 26.0 : 20.0;
+    final bool isMedium = slot.size == WidgetSize.medium;
+    final double iconSize = isMedium ? 44.0 : 20.0;
+    final double titleFontSize = isMedium ? 17.0 : 12.0;
+    final double valueFontSize = isMedium ? 18.0 : 11.0;
     return GestureDetector(
       key: const Key('compact_dimmer_tile'),
       behavior: HitTestBehavior.opaque,
@@ -1438,25 +1441,33 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             ),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+              padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: isMedium ? 10.0 : 6.0),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   LightIcon(iconSvgPath: _iconSvg, color: fg, size: iconSize),
-                  const SizedBox(height: 3),
-                  Text(
-                    _entityName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700),
+                  SizedBox(height: isMedium ? 8 : 3),
+                  Flexible(
+                    child: Text(
+                      _entityName,
+                      maxLines: isMedium ? 2 : 1,
+                      softWrap: isMedium,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: titleFontSize,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 2),
+                  SizedBox(height: isMedium ? 6 : 2),
                   Text(
                     label,
                     style: TextStyle(
                       color: subFg,
-                      fontSize: 11,
+                      fontSize: valueFontSize,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

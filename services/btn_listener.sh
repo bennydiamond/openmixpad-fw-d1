@@ -5,14 +5,17 @@
 # match shell scripts. The score is inherited by evtest and by everything power-key.sh starts, the hold timer included.
 echo -1000 > /proc/$$/oom_score_adj 2>/dev/null
 
+KEY_HANDLER="/oem/power-key.sh"
+[ -x "$KEY_HANDLER" ] || KEY_HANDLER="/etc/power-key.sh"
+
 killall -9 evtest 2>/dev/null
 exec evtest /dev/input/event3 2>/dev/null | while read -r line; do
     case "$line" in
         *"code 60 (KEY_F2), value 1"*)
-            /etc/power-key.sh press
+            "$KEY_HANDLER" press
             ;;
         *"code 60 (KEY_F2), value 0"*)
-            /etc/power-key.sh release
+            "$KEY_HANDLER" release
             ;;
     esac
 done

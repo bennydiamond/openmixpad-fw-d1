@@ -26,6 +26,17 @@ is_update_or_recovery_active() {
                 ;;
         esac
     fi
+    if [ -f /tmp/pw_recovery.pid ]; then
+        ppid=$(cat /tmp/pw_recovery.pid 2>/dev/null)
+        case "$ppid" in
+            ''|*[!0-9]*) ;;
+            *)
+                if kill -0 "$ppid" 2>/dev/null; then
+                    return 0
+                fi
+                ;;
+        esac
+    fi
     if [ -f /tmp/update_active.pid ]; then
         upid=$(cat /tmp/update_active.pid 2>/dev/null)
         case "$upid" in

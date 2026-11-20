@@ -39,6 +39,8 @@ type DisplayControl struct {
 	NightWakeOnButton    *bool   `json:"night_wake_on_button,omitempty"`
 	NightStart           string  `json:"night_start,omitempty"`
 	NightEnd             string  `json:"night_end,omitempty"`
+	AutoHomeEnabled      *bool   `json:"auto_home_enabled,omitempty"`
+	AutoHomeTimeoutSec   *int    `json:"auto_home_timeout_sec,omitempty"`
 	ScreenCommand        string  `json:"screen_command,omitempty"`
 }
 

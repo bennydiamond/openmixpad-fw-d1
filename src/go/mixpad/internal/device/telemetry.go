@@ -741,6 +741,12 @@ func formatDisplayEntity(disp map[string]any) map[string]any {
 	if ne, ok := disp["night_end"].(string); ok {
 		out["night_end"] = ne
 	}
+	if ahe, ok := disp["auto_home_enabled"].(bool); ok {
+		out["auto_home_enabled"] = ahe
+	}
+	if aht, ok := disp["auto_home_timeout_sec"].(int); ok {
+		out["auto_home_timeout_sec"] = aht
+	}
 	if cb, ok := disp["configured_brightness"].(int); ok {
 		out["configured_brightness"] = cb
 	}

@@ -1018,6 +1018,8 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 			NightScreenOff       *bool   `json:"night_screen_off"`
 			NightSleepTimeoutSec *int    `json:"night_sleep_timeout_sec"`
 			NightWakeOnButton    *bool   `json:"night_wake_on_button"`
+			AutoHomeEnabled      *bool   `json:"auto_home_enabled"`
+			AutoHomeTimeoutSec   *int    `json:"auto_home_timeout_sec"`
 			ScreenCommand        string  `json:"screen_command"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1037,6 +1039,8 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 			NightScreenOff:       req.NightScreenOff,
 			NightSleepTimeoutSec: req.NightSleepTimeoutSec,
 			NightWakeOnButton:    req.NightWakeOnButton,
+			AutoHomeEnabled:      req.AutoHomeEnabled,
+			AutoHomeTimeoutSec:   req.AutoHomeTimeoutSec,
 			ScreenCommand:        req.ScreenCommand,
 		}
 		res, err := s.dev.SetDisplay(ctrl)

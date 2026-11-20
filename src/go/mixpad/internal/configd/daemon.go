@@ -97,7 +97,7 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"display": {
 		File: "display.json",
-		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness", "night_screen_off", "night_sleep_timeout_sec", "night_wake_on_button"},
+		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness", "night_screen_off", "night_sleep_timeout_sec", "night_wake_on_button", "auto_home_enabled", "auto_home_timeout_sec"},
 		Defaults: func() map[string]string {
 			return map[string]string{
 				"brightness":              "80",
@@ -109,6 +109,8 @@ var namespaces = map[string]NamespaceSpec{
 				"night_screen_off":        "false",
 				"night_sleep_timeout_sec": "10",
 				"night_wake_on_button":    "true",
+				"auto_home_enabled":       "false",
+				"auto_home_timeout_sec":   "30",
 			}
 		},
 		Validate: validateDisplay,
@@ -476,6 +478,12 @@ func validateDisplay(m map[string]string) error {
 	}
 	if m["night_wake_on_button"] != "true" && m["night_wake_on_button"] != "false" {
 		return invalid("display.night_wake_on_button must be true|false")
+	}
+	if m["auto_home_enabled"] != "true" && m["auto_home_enabled"] != "false" {
+		return invalid("display.auto_home_enabled must be true|false")
+	}
+	if _, err := checkRange(m["auto_home_timeout_sec"], 1, 3600, "display.auto_home_timeout_sec"); err != nil {
+		return err
 	}
 	return nil
 }

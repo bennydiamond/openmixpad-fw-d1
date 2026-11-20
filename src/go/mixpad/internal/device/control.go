@@ -280,6 +280,16 @@ func (m *Manager) SetDisplay(ctrl DisplayControl) (map[string]any, error) {
 		if ctrl.NightEnd != "" {
 			updates["night_end"] = ctrl.NightEnd
 		}
+		if ctrl.AutoHomeEnabled != nil {
+			v := "false"
+			if *ctrl.AutoHomeEnabled {
+				v = "true"
+			}
+			updates["auto_home_enabled"] = v
+		}
+		if ctrl.AutoHomeTimeoutSec != nil {
+			updates["auto_home_timeout_sec"] = strconv.Itoa(*ctrl.AutoHomeTimeoutSec)
+		}
 		if targetBrightness255 != nil && *targetBrightness255 > 0 {
 			pct := int(math.Round(float64(*targetBrightness255) * 100.0 / 255.0))
 			updates["brightness"] = strconv.Itoa(pct)

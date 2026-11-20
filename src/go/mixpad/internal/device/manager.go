@@ -739,6 +739,8 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 	nightWakeOnButton := true
 	nightStart := "22:00"
 	nightEnd := "07:00"
+	autoHomeEnabled := false
+	autoHomeTimeoutSec := 30
 	cfgBrightness := 80
 
 	if vals, ok := m.GetConfigNamespace("display"); ok {
@@ -769,6 +771,14 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 		}
 		if v, ok := vals["night_end"]; ok && v != "" {
 			nightEnd = v
+		}
+		if v, ok := vals["auto_home_enabled"]; ok {
+			autoHomeEnabled = strings.EqualFold(v, "true") || v == "1"
+		}
+		if v, ok := vals["auto_home_timeout_sec"]; ok {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				autoHomeTimeoutSec = n
+			}
 		}
 		if v, ok := vals["brightness"]; ok {
 			if n, err := strconv.Atoi(v); err == nil {
@@ -812,6 +822,8 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 		"night_wake_on_button":     nightWakeOnButton,
 		"night_start":              nightStart,
 		"night_end":                nightEnd,
+		"auto_home_enabled":        autoHomeEnabled,
+		"auto_home_timeout_sec":    autoHomeTimeoutSec,
 		"configured_brightness":    cfgBrightness,
 	}
 }

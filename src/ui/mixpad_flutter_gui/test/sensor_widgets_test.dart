@@ -110,5 +110,71 @@ void main() {
     expect(find.text('2026-11-19T04:00:00+00:00'), findsOneWidget);
     expect(find.byType(ClipRect), findsAtLeastNWidgets(2));
   });
+
+  testWidgets('sensor widget shows allowlist warning when entity is removed from HA allowlist', (tester) async {
+    final page = PageConfig(
+      id: 'page_unlisted',
+      title: 'Sensors',
+      layout: SlotLayout.widgets,
+      slots: [
+        SlotConfig(
+          entityId: 'sensor.secret_temp',
+          widgetType: 'sensor',
+          size: WidgetSize.small,
+          title: 'Secret Temp',
+        ),
+        SlotConfig(
+          entityId: 'sensor.secret_power',
+          widgetType: 'sensor',
+          size: WidgetSize.medium,
+          title: 'Secret Power',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TileSlotPage(
+            pageConfig: page,
+            haEntities: const {},
+            haConnected: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Secret Temp'), findsOneWidget);
+    expect(find.text('Unlisted'), findsOneWidget);
+    expect(find.text('ALLOWLIST'), findsOneWidget);
+    expect(find.text('Secret Power'), findsOneWidget);
+    expect(find.text('Not in allowlist'), findsOneWidget);
+    expect(find.text('REMOVED FROM HA'), findsOneWidget);
+  });
+
+  testWidgets('sensor widgets preserve HA decimal precision (e.g. 0.03 A, 3.14 W)', (tester) async {
+    final page = PageConfig(
+      id: 'page_precision',
+      title: 'Power',
+      layout: SlotLayout.widgets,
+      slots: [
+        SlotConfig(entityId: 'sensor.cur', widgetType: 'sensor', size: WidgetSize.small, title: 'Current'),
+        SlotConfig(entityId: 'sensor.pwr', widgetType: 'sensor', size: WidgetSize.small, title: 'Power'),
+      ],
+    );
+    final entities = <String, HaEntityState>{
+      'sensor.cur': const HaEntityState(entityId: 'sensor.cur', name: 'Current', state: '0.03', unit: 'A'),
+      'sensor.pwr': const HaEntityState(entityId: 'sensor.pwr', name: 'Power', state: '3.14', unit: 'W'),
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: TileSlotPage(pageConfig: page, haEntities: entities, haConnected: true)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('0.03 A'), findsOneWidget);
+    expect(find.text('3.14 W'), findsOneWidget);
+  });
 }
 

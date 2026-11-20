@@ -7,12 +7,14 @@ class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
   final Widget Function(SlotConfig slot)? mainSwitchBuilder;
   final Map<String, HaEntityState> haEntities;
+  final bool haConnected;
 
   const TileSlotPage({
     Key? key,
     required this.pageConfig,
     this.mainSwitchBuilder,
     this.haEntities = const {},
+    this.haConnected = false,
   }) : super(key: key);
 
   @override
@@ -116,18 +118,19 @@ class TileSlotPage extends StatelessWidget {
   Widget _buildCard(SlotConfig slot) {
     final bool isControl = slot.isControl;
     final HaEntityState? entity = slot.entityId.isNotEmpty ? haEntities[slot.entityId] : null;
+    final bool isUnlisted = slot.entityId.isNotEmpty && entity == null && haConnected;
     final bool hasCustomAccent = slot.accent.trim().isNotEmpty && slot.accent.trim().toLowerCase() != 'default';
-    final Color defaultAccent = isControl
-        ? const Color(0xFFFF9500)
-        : _semanticSensorColor(entity);
+    final Color defaultAccent = isUnlisted
+        ? const Color(0xFFFB7185)
+        : (isControl ? const Color(0xFFFF9500) : _semanticSensorColor(entity));
     final Color accentColor = _resolveAccentColor(slot.accent, defaultAccent);
 
     if (!isControl) {
-      return _buildSensorCard(slot, entity, accentColor, hasCustomAccent);
+      return _buildSensorCard(slot, entity, accentColor, hasCustomAccent, isUnlisted: isUnlisted);
     }
 
-    final IconData icon = Icons.toggle_on_outlined;
-    final String badge = 'CONTROL';
+    final IconData icon = isUnlisted ? Icons.lock_outline : Icons.toggle_on_outlined;
+    final String badge = isUnlisted ? 'NOT IN ALLOWLIST' : 'CONTROL';
     final double iconSize = slot.size == WidgetSize.large ? 32 : (slot.size == WidgetSize.medium ? 26 : 20);
     final String title = slot.title.trim();
 
@@ -177,21 +180,24 @@ class TileSlotPage extends StatelessWidget {
     SlotConfig slot,
     HaEntityState? entity,
     Color accentColor,
-    bool hasCustomAccent,
-  ) {
+    bool hasCustomAccent, {
+    bool isUnlisted = false,
+  }) {
     final String title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.trim().isNotEmpty == true ? entity!.name.trim() : 'Sensor');
-    final IconData fallbackIcon = _fallbackSensorIcon(entity, slot.icon);
-    final String svgPath = entity?.iconSvg ?? '';
+        : (entity?.name.trim().isNotEmpty == true
+            ? entity!.name.trim()
+            : (isUnlisted ? slot.entityId : 'Sensor'));
+    final IconData fallbackIcon = isUnlisted ? Icons.lock_outline : _fallbackSensorIcon(entity, slot.icon);
+    final String svgPath = isUnlisted ? '' : (entity?.iconSvg ?? '');
 
-    final _SensorPresentation pres = _presentSensor(entity);
+    final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size);
     final Color bgColor = hasCustomAccent
         ? accentColor.withValues(alpha: 0.14)
-        : (pres.isActiveAlert ? accentColor.withValues(alpha: 0.10) : const Color(0xFF161616));
+        : ((pres.isActiveAlert || isUnlisted) ? accentColor.withValues(alpha: 0.10) : const Color(0xFF161616));
     final Color borderColor = hasCustomAccent
         ? accentColor.withValues(alpha: 0.75)
-        : (pres.isActiveAlert ? accentColor.withValues(alpha: 0.55) : const Color(0xFF262626));
+        : ((pres.isActiveAlert || isUnlisted) ? accentColor.withValues(alpha: 0.55) : const Color(0xFF262626));
     final double borderWidth = hasCustomAccent ? 1.5 : 1.0;
 
     if (slot.size == WidgetSize.small) {
@@ -452,7 +458,19 @@ class TileSlotPage extends StatelessWidget {
     }
   }
 
-  static _SensorPresentation _presentSensor(HaEntityState? entity) {
+  static _SensorPresentation _presentSensor(
+    HaEntityState? entity, {
+    bool isUnlisted = false,
+    WidgetSize size = WidgetSize.small,
+  }) {
+    if (isUnlisted) {
+      return _SensorPresentation(
+        primaryValue: size == WidgetSize.small ? 'Unlisted' : 'Not in allowlist',
+        unit: '',
+        chip: size == WidgetSize.small ? 'ALLOWLIST' : 'REMOVED FROM HA',
+        details: const ['Removed from Home Assistant allowlist'],
+      );
+    }
     if (entity == null) {
       return const _SensorPresentation(primaryValue: '—', unit: '', chip: 'SENSOR');
     }
@@ -493,8 +511,10 @@ class TileSlotPage extends StatelessWidget {
     if (numVal != null) {
       if (numVal == numVal.roundToDouble() && !raw.contains('.')) {
         formatted = numVal.toInt().toString();
-      } else {
-        formatted = numVal.toStringAsFixed(1);
+      } else if (raw.contains('.')) {
+        final dot = raw.indexOf('.');
+        final fracLen = raw.length - dot - 1;
+        formatted = fracLen > 4 ? numVal.toStringAsFixed(3) : raw;
       }
     }
 

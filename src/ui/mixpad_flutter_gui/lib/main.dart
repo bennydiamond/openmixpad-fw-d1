@@ -827,7 +827,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               final pageCfg = _layout.pages[logical - 1];
               final Widget content = pageCfg.layout == SlotLayout.testSlider
                   ? _buildTestSliderPage()
-                  : TileSlotPage(pageConfig: pageCfg, haEntities: _haEntities);
+                  : TileSlotPage(pageConfig: pageCfg, haEntities: _haEntities, haConnected: _haConnected);
               // Pages 1..N: return home (page 0) on swipe up
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -1337,6 +1337,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       pageConfig: _mainPage,
       mainSwitchBuilder: _buildMainWidget,
       haEntities: _haEntities,
+      haConnected: _haConnected,
     );
   }
 

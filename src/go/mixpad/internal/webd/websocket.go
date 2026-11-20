@@ -42,6 +42,7 @@ type wsConn struct {
 	// readTimeout is how long a read waits for the peer; zero means wsDefaultReadTimeout. A Home Assistant
 	// connection gets a shorter one (haReadTimeout) once it has said hello.
 	readTimeout time.Duration
+	haAuthed    bool
 }
 
 // wsDefaultReadTimeout is how long a connection may be silent before the device drops it (the web console reconnects).
@@ -279,6 +280,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	ws.haAuthed = s.hasValidHAToken(r)
 	defer ws.Close()
 	defer func() {
 		if s.ha.drop(ws) {

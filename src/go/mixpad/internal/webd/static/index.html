@@ -2019,7 +2019,7 @@
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button class="btn btn-secondary btn-sm" onclick="requestHAEntities()" title="Refresh sensor list from Home Assistant">&#8635; Sync HA</button>
-                <button class="btn btn-primary btn-sm" onclick="createUIPage()">+ New Page</button>
+                <button class="btn btn-primary btn-sm" id="btnNewUIPage" onclick="createUIPage()">+ New Page</button>
                 <button class="btn btn-secondary btn-sm" onclick="resetUIPages()">Reset Defaults</button>
               </div>
             </div>
@@ -2334,6 +2334,27 @@
       </div>
 
       <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+          <div class="metric-label">Web UI Password</div>
+          <span class="pill" id="webPwStatusBadge" style="font-size:11px; padding:2px 8px;">No password set</span>
+        </div>
+        <div class="form-grid">
+          <div class="field" id="fieldCurrWebPw" style="display:none;">
+            <label>Current Password</label>
+            <input type="password" id="cfg_sys_curr_password" autocomplete="current-password" placeholder="Current password" />
+          </div>
+          <div class="field">
+            <label>New Password <span class="hint">leave empty to disable</span></label>
+            <input type="password" id="cfg_sys_new_password" autocomplete="new-password" placeholder="Enter new password" />
+          </div>
+        </div>
+        <div class="actions-bar">
+          <button type="button" class="btn btn-secondary" id="btnClearWebPw" onclick="clearWebPassword()" style="display:none;">Remove Password</button>
+          <button type="button" class="btn btn-primary" onclick="saveWebPassword()">Save Password</button>
+        </div>
+      </div>
+
+      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
         <div class="metric-label" style="margin-bottom:10px;">Manual Date &amp; Time Override</div>
         <div class="form-grid">
           <div class="field">
@@ -2348,6 +2369,27 @@
         <div class="actions-bar">
           <button class="btn btn-secondary" onclick="useBrowserTime()">Fill Browser Time</button>
           <button class="btn btn-primary" onclick="applyManualDateTime()">Set Manual Date &amp; Time</button>
+        </div>
+      </div>
+
+      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+          <div class="metric-label">Web UI Password</div>
+          <span class="pill" id="webPwStatusBadge" style="font-size:11px; padding:2px 8px;">No password set</span>
+        </div>
+        <div class="form-grid">
+          <div class="field" id="fieldCurrWebPw" style="display:none;">
+            <label>Current Password</label>
+            <input type="password" id="cfg_sys_curr_password" autocomplete="current-password" placeholder="Current password" />
+          </div>
+          <div class="field">
+            <label>New Password <span class="hint">leave empty to disable</span></label>
+            <input type="password" id="cfg_sys_new_password" autocomplete="new-password" placeholder="Enter new password" />
+          </div>
+        </div>
+        <div class="actions-bar">
+          <button type="button" class="btn btn-secondary" id="btnClearWebPw" onclick="clearWebPassword()" style="display:none;">Remove Password</button>
+          <button type="button" class="btn btn-primary" onclick="saveWebPassword()">Save Password</button>
         </div>
       </div>
 
@@ -4038,6 +4080,7 @@
   let uiAddFormPage = null;
   let haEntityCatalog = [];
   let haEntityMap = {};
+  let haCatalogLoaded = false;
 
   const UI_ACCENT_OPTIONS = [
     { value: '', label: 'Accent: Auto', color: '#64748b' },
@@ -4077,9 +4120,11 @@
     const val = cur || '';
     const idPart = idAttr ? `id="${idAttr}"` : '';
     const hasCur = val && haEntityMap[val];
+    const catalogReady = haCatalogLoaded || (typeof haStatus !== 'undefined' && haStatus.connected);
+    const missingLabel = catalogReady ? 'not in HA allowlist' : 'offline';
     const opts = [
       `<option value="">-- Select HA Sensor --</option>`,
-      ...(val && !hasCur ? [`<option value="${escapeHtml(val)}" selected>${escapeHtml(val)} (offline)</option>`] : []),
+      ...(val && !hasCur ? [`<option value="${escapeHtml(val)}" selected>${escapeHtml(val)} (${missingLabel})</option>`] : []),
       ...haEntityCatalog.map(e => {
         const st = e.state ? ` — ${e.state}${e.unit ? ' ' + e.unit : ''}` : '';
         return `<option value="${escapeHtml(e.entity_id)}" ${val === e.entity_id ? 'selected' : ''}>${escapeHtml((e.name || e.entity_id) + ' (' + e.entity_id + ')' + st)}</option>`;
@@ -4095,13 +4140,20 @@
   function uiEntityBadge(entityId) {
     if (!entityId) return '';
     const e = haEntityMap[entityId];
-    if (!e) return `<span style="font-size:10px; color:var(--text-secondary);">Waiting for HA</span>`;
+    if (!e) {
+      const catalogReady = haCatalogLoaded || (typeof haStatus !== 'undefined' && haStatus.connected);
+      if (catalogReady) {
+        return `<span style="font-size:10px; color:#fb7185; font-weight:600;" title="This entity is not exposed in the Home Assistant integration allowlist">Not in HA allowlist</span>`;
+      }
+      return `<span style="font-size:10px; color:var(--text-secondary);">Waiting for HA</span>`;
+    }
     const unit = e.unit ? ` ${escapeHtml(e.unit)}` : '';
     const dc = e.device_class ? ` &bull; ${escapeHtml(e.device_class)}` : '';
     return `<span style="font-size:10px; color:#34d399; font-weight:600;">${escapeHtml(e.state)}${unit}${dc}</span>`;
   }
 
   function setHAEntityCatalog(list) {
+    haCatalogLoaded = true;
     haEntityCatalog = Array.isArray(list) ? list : [];
     const nextMap = {};
     haEntityCatalog.forEach(e => {
@@ -4405,6 +4457,12 @@
       rows.push(`<div style="font-size:12px; color:var(--text-secondary); padding:8px 4px;">No extra pages. Only Page 0 is shown on the LCD.</div>`);
     }
     list.innerHTML = rows.join('');
+    const newPageBtn = document.getElementById('btnNewUIPage');
+    if (newPageBtn) {
+      const atMax = uiEditorPages.length >= 9;
+      newPageBtn.disabled = atMax;
+      newPageBtn.title = atMax ? 'Maximum of 10 total pages reached (Main Page + 9 extra pages)' : 'Add a new LCD page';
+    }
   }
 
   async function saveMainPage(toastMsg) {
@@ -4530,8 +4588,8 @@
   }
 
   function createUIPage() {
-    if (uiEditorPages.length >= 20) {
-      showToast('Maximum of 20 extra pages reached', true);
+    if (uiEditorPages.length >= 9) {
+      showToast('Maximum of 10 total pages (Main Page + 9 extra pages) reached', true);
       return;
     }
     const n = uiEditorPages.length + 1;
@@ -5430,12 +5488,141 @@
     saveThermalConfig();
   }
 
-  fetchFullState();
-  loadThermalStatus();
-  setInterval(loadThermalStatus, 4000);
-  loadWiFiStatus();
-  connectWebSocket();
-  setupScreenTouch();
+  let appInitialized = false;
+  let authStatusState = { password_set: false, authenticated: true, ap_mode: false, recovery_active: false };
+
+  function updateWebPasswordUI(st) {
+    authStatusState = st || authStatusState;
+    const badge = document.getElementById('webPwStatusBadge');
+    const currField = document.getElementById('fieldCurrWebPw');
+    const clearBtn = document.getElementById('btnClearWebPw');
+    if (badge) {
+      if (authStatusState.recovery_active) {
+        badge.textContent = 'Password recovery active (3 min)';
+        badge.className = 'pill warn';
+      } else if (authStatusState.ap_mode && authStatusState.password_set) {
+        badge.textContent = 'AP mode (auth bypassed)';
+        badge.className = 'pill warn';
+      } else if (authStatusState.password_set) {
+        badge.textContent = 'Password protected';
+        badge.className = 'pill live';
+      } else {
+        badge.textContent = 'No password set';
+        badge.className = 'pill';
+      }
+    }
+    const needCurr = authStatusState.password_set && !authStatusState.ap_mode && !authStatusState.recovery_active;
+    if (currField) currField.style.display = needCurr ? '' : 'none';
+    if (clearBtn) clearBtn.style.display = authStatusState.password_set ? '' : 'none';
+  }
+
+  async function refreshAuthStatus() {
+    try {
+      const res = await fetch('/api/auth/status');
+      if (!res.ok) return authStatusState;
+      const st = await res.json();
+      updateWebPasswordUI(st);
+      return st;
+    } catch (_) {
+      return authStatusState;
+    }
+  }
+
+  function startAuthenticatedApp() {
+    if (appInitialized) return;
+    appInitialized = true;
+    fetchFullState();
+    loadThermalStatus();
+    setInterval(loadThermalStatus, 4000);
+    loadWiFiStatus();
+    connectWebSocket();
+    setupScreenTouch();
+  }
+
+  async function checkAuthAndInit() {
+    const st = await refreshAuthStatus();
+    const overlay = document.getElementById('authOverlay');
+    if (st.password_set && !st.authenticated) {
+      if (overlay) overlay.style.display = 'flex';
+      const inp = document.getElementById('authLoginPassword');
+      if (inp) inp.focus();
+      return;
+    }
+    if (overlay) overlay.style.display = 'none';
+    startAuthenticatedApp();
+  }
+
+  async function submitWebLogin() {
+    const inp = document.getElementById('authLoginPassword');
+    const errEl = document.getElementById('authLoginError');
+    if (errEl) errEl.textContent = '';
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: inp ? inp.value : '' }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (errEl) errEl.textContent = data.error || 'Invalid password';
+        return;
+      }
+      if (inp) inp.value = '';
+      const overlay = document.getElementById('authOverlay');
+      if (overlay) overlay.style.display = 'none';
+      await refreshAuthStatus();
+      startAuthenticatedApp();
+    } catch (e) {
+      if (errEl) errEl.textContent = e.message || 'Login failed';
+    }
+  }
+
+  async function saveWebPassword() {
+    const newEl = document.getElementById('cfg_sys_new_password');
+    const currEl = document.getElementById('cfg_sys_curr_password');
+    try {
+      await apiPost('/api/auth/password', {
+        password: newEl ? newEl.value : '',
+        current_password: currEl ? currEl.value : '',
+      });
+      if (newEl) newEl.value = '';
+      if (currEl) currEl.value = '';
+      await refreshAuthStatus();
+      showToast('Web UI password updated');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function clearWebPassword() {
+    const currEl = document.getElementById('cfg_sys_curr_password');
+    try {
+      await apiPost('/api/auth/password', {
+        password: '',
+        current_password: currEl ? currEl.value : '',
+      });
+      if (currEl) currEl.value = '';
+      await refreshAuthStatus();
+      showToast('Web UI password removed');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  checkAuthAndInit();
 </script>
+<div id="authOverlay" style="display:none; position:fixed; inset:0; background:rgba(9,13,22,0.94); z-index:9999; align-items:center; justify-content:center; padding:20px;">
+  <div class="card" style="max-width:360px; width:100%; padding:24px;">
+    <div class="card-title" style="margin-bottom:6px;">OpenMixPad Console</div>
+    <div class="card-subtitle" style="margin-bottom:16px;">Enter the device password to access the Web UI.</div>
+    <div class="field" style="margin-bottom:12px;">
+      <label>Password</label>
+      <input type="password" id="authLoginPassword" autocomplete="current-password" placeholder="Password"
+             onkeydown="if (event.key === 'Enter') submitWebLogin()" />
+    </div>
+    <div id="authLoginError" style="color:#fb7185; font-size:12px; min-height:18px; margin-bottom:10px;"></div>
+    <button type="button" class="btn btn-primary" style="width:100%;" onclick="submitWebLogin()">Sign In</button>
+  </div>
+</div>
 </body>
 </html>

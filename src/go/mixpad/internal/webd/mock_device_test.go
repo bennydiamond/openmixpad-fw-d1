@@ -135,10 +135,20 @@ func (m *mockDevice) GetButton() map[string]any {
 }
 
 func (m *mockDevice) GetConfig() map[string]map[string]string {
-	return map[string]map[string]string{
+	out := map[string]map[string]string{
 		"dimmer":  {"mode": "dimmer", "curve": "logarithmic"},
 		"display": {"brightness": "80", "auto_brightness": "true"},
 	}
+	m.mu.Lock()
+	for ns, vals := range m.cfg {
+		cp := make(map[string]string, len(vals))
+		for k, v := range vals {
+			cp[k] = v
+		}
+		out[ns] = cp
+	}
+	m.mu.Unlock()
+	return out
 }
 
 func (m *mockDevice) GetConfigNamespace(ns string) (map[string]string, bool) {

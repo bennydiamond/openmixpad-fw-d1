@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
@@ -60,18 +61,21 @@ type LogEntry struct {
 
 // Options configures the web daemon.
 type Options struct {
-	Device           device.Device // Optional custom device engine (e.g. for testing)
-	Bus              string        // D-Bus address: "system" | "session" | address
-	WebRoot          string        // Optional disk override directory (e.g. "/oem/www")
-	BasicAuth        string        // Optional "user:password" for HTTP Basic Auth
-	UpdateRoot       string        // Device root override for updater tests
-	UpdaterBinary    string        // Optional override for /orb_data/recovery/mixpad_updater
-	UpdateStatusPath string        // Optional override for /tmp/mixpad_update_status.json
-	LogPath          string        // Path to syslog file
-	ScreenSock       string        // Path to mixpad_drm_view UNIX socket
-	MediaStatePath   string        // Optional override for /userdata/cfg/media.json
-	MediaBackend     media.Backend // Optional override for ALSA/ffmpeg backend (tests)
-	Log              *log.Logger   // Logger instance
+	Device           device.Device    // Optional custom device engine (e.g. for testing)
+	Bus              string           // D-Bus address: "system" | "session" | address
+	WebRoot          string           // Optional disk override directory (e.g. "/oem/www")
+	BasicAuth        string           // Optional "user:password" for HTTP Basic Auth
+	UpdateRoot       string           // Device root override for updater tests
+	UpdaterBinary    string           // Optional override for /orb_data/recovery/mixpad_updater
+	UpdateStatusPath string           // Optional override for /tmp/mixpad_update_status.json
+	LogPath          string           // Path to syslog file
+	ScreenSock       string           // Path to mixpad_drm_view UNIX socket
+	MediaStatePath   string           // Optional override for /userdata/cfg/media.json
+	MediaBackend     media.Backend    // Optional override for ALSA/ffmpeg backend (tests)
+	IsAPMode         func() bool      // Optional AP-mode check override (tests)
+	PWRecoveryStop   func()           // Optional hook when 3-minute password recovery ends early (tests)
+	Now              func() time.Time // Optional clock override (tests)
+	Log              *log.Logger      // Logger instance
 }
 
 // Server bridges HTTP/REST/SSE clients to the device engine.
@@ -102,6 +106,12 @@ type Server struct {
 	reqErrors atomic.Uint64
 	sseActive atomic.Int64
 	startedAt time.Time
+
+	sessionSecret   []byte
+	pwRecoveryMu    sync.Mutex
+	pwRecoveryUntil time.Time
+	authFailMu      sync.Mutex
+	authFails       map[string]authFailEntry
 }
 
 type sseEvent struct {
@@ -160,14 +170,20 @@ func New(ctx context.Context, o Options) (*Server, error) {
 		indexETag = `"` + hex.EncodeToString(sum[:8]) + `"`
 	}
 
+	sessionSecret := make([]byte, 32)
+	if _, err := rand.Read(sessionSecret); err != nil {
+		return nil, fmt.Errorf("init session secret: %w", err)
+	}
+
 	s := &Server{
-		o:         o,
-		dev:       dev,
-		mux:       http.NewServeMux(),
-		staticFS:  subFS,
-		indexETag: indexETag,
-		clients:   make(map[chan sseEvent]struct{}),
-		startedAt: time.Now(),
+		o:             o,
+		dev:           dev,
+		mux:           http.NewServeMux(),
+		staticFS:      subFS,
+		indexETag:     indexETag,
+		clients:       make(map[chan sseEvent]struct{}),
+		startedAt:     time.Now(),
+		sessionSecret: sessionSecret,
 	}
 	if dev == nil || o.MediaBackend != nil || o.MediaStatePath != "" {
 		mediaStatePath := o.MediaStatePath
@@ -319,10 +335,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/system/time", s.handleSystemTime)
 	s.mux.HandleFunc("/api/system/time/sync", s.handleSystemTimeSync)
 	s.mux.HandleFunc("/api/system/reboot", s.handleSystemReboot)
+	s.mux.HandleFunc("/api/auth/status", s.handleAuthStatus)
+	s.mux.HandleFunc("/api/auth/login", s.handleAuthLogin)
+	s.mux.HandleFunc("/api/auth/logout", s.handleAuthLogout)
+	s.mux.HandleFunc("/api/auth/password", s.handleAuthPassword)
+	s.mux.HandleFunc("/api/auth/recovery", s.handleAuthRecovery)
 }
 
 func (s *Server) buildMiddlewareChain(next http.Handler) http.Handler {
 	h := s.withCompression(next)
+	h = s.withWebAuth(h)
 	if s.o.BasicAuth != "" {
 		h = s.withBasicAuth(h)
 	}
@@ -1102,7 +1124,7 @@ func (s *Server) handleConfigRoot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.dev.GetConfig())
+	writeJSON(w, http.StatusOK, sanitizeConfigMap(s.dev.GetConfig()))
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -1110,7 +1132,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			writeJSON(w, http.StatusOK, s.dev.GetConfig())
+			writeJSON(w, http.StatusOK, sanitizeConfigMap(s.dev.GetConfig()))
 			return
 		}
 		writeError(w, http.StatusBadRequest, "missing configuration namespace")
@@ -1131,7 +1153,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"namespace": ns,
-			"settings":  vals,
+			"settings":  sanitizeNamespace(ns, vals),
 		})
 	case http.MethodPost, http.MethodPut, http.MethodPatch:
 		if len(parts) == 2 && parts[1] == "reset" {
@@ -1140,7 +1162,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			vals, _ := s.dev.GetConfigNamespace(ns)
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "namespace": ns, "settings": vals})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "namespace": ns, "settings": sanitizeNamespace(ns, vals)})
 			return
 		}
 
@@ -1158,7 +1180,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			s.forwardSubscribedEntitiesToUI()
 		}
 		vals, _ := s.dev.GetConfigNamespace(ns)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "namespace": ns, "settings": vals})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "namespace": ns, "settings": sanitizeNamespace(ns, vals)})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

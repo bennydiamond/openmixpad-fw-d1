@@ -2,6 +2,7 @@ package configd
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -580,7 +581,7 @@ func TestHALinkSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if link["instance_id"] != "" || link["instance_name"] != "" || len(link) != 2 {
+	if link["instance_id"] != "" || link["instance_name"] != "" || link["ha_token"] != "" || len(link) != 3 {
 		t.Fatalf("a new device is not associated: %v", link)
 	}
 
@@ -655,6 +656,19 @@ func TestUIPagesValidation(t *testing.T) {
 	badJustify := `[{"id":"p1","title":"Bad","layout":"widgets","justify":"diagonal","slots":[]}]`
 	if err := d.Set("ui", map[string]string{"pages": badJustify}); err == nil {
 		t.Fatal("expected invalid justify to be rejected")
+	}
+
+	// Page cap: 9 extra pages (10 total including main page) allowed; 10 extra pages rejected.
+	ninePages := make([]string, 9)
+	for i := range ninePages {
+		ninePages[i] = fmt.Sprintf(`{"id":"p%d","title":"Page %d","layout":"widgets","slots":[]}`, i+1, i+1)
+	}
+	if err := d.Set("ui", map[string]string{"pages": "[" + strings.Join(ninePages, ",") + "]"}); err != nil {
+		t.Fatalf("9 extra ui.pages rejected: %v", err)
+	}
+	tenPages := append(ninePages, `{"id":"p10","title":"Page 10","layout":"widgets","slots":[]}`)
+	if err := d.Set("ui", map[string]string{"pages": "[" + strings.Join(tenPages, ",") + "]"}); err == nil {
+		t.Fatal("expected >9 extra ui.pages (11 total) to be rejected")
 	}
 
 	// main_page requires exactly one main_switch widget

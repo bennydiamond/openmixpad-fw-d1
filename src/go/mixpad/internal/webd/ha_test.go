@@ -13,10 +13,11 @@ import (
 
 // haRig is a web daemon on a real port, so that Home Assistant's connections can be real WebSockets.
 type haRig struct {
-	t    *testing.T
-	ts   *httptest.Server
-	s    *Server
-	mock *mockDevice
+	t       *testing.T
+	ts      *httptest.Server
+	s       *Server
+	mock    *mockDevice
+	haToken string
 }
 
 func newHARig(t *testing.T) *haRig {
@@ -36,7 +37,12 @@ func (r *haRig) dial() *wsConn {
 		r.t.Fatal(err)
 	}
 	r.t.Cleanup(func() { conn.Close() })
+	authHdr := ""
+	if r.haToken != "" {
+		authHdr = "Authorization: Bearer " + r.haToken + "\r\n"
+	}
 	hs := "GET /api/ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+		authHdr +
 		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
 	if _, err := conn.Write([]byte(hs)); err != nil {
 		r.t.Fatal(err)
@@ -70,6 +76,13 @@ func (r *haRig) call(c *wsConn, cmd map[string]any) map[string]any {
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
 		if m["type"] == "result" {
+			if cmd["cmd"] == "ha.associate" {
+				if res, ok := m["result"].(map[string]any); ok {
+					if tok, ok := res["ha_token"].(string); ok && tok != "" {
+						r.haToken = tok
+					}
+				}
+			}
 			return m
 		}
 	}
@@ -89,7 +102,15 @@ func (r *haRig) status() map[string]any {
 
 func (r *haRig) post(path string, body string) (int, map[string]any) {
 	r.t.Helper()
-	resp, err := http.Post(r.ts.URL+path, "application/json", strings.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, r.ts.URL+path, strings.NewReader(body))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if r.haToken != "" {
+		req.Header.Set("Authorization", "Bearer "+r.haToken)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -487,5 +508,46 @@ func TestHAEntityCatalogAndStates(t *testing.T) {
 	}
 	if garage.State != "on" || garage.Name != "Garage Door" || garage.DeviceClass != "garage_door" {
 		t.Fatalf("merged garage state = %+v", garage)
+	}
+}
+
+func TestHADissociateRemovesHAWidgets(t *testing.T) {
+	r := newHARig(t)
+	ha := r.dial()
+	defer ha.Close()
+
+	res := r.call(ha, map[string]any{"cmd": "ha.associate", "instance_id": "ha-1", "instance_name": "Home"})
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("associate failed: %v", res)
+	}
+
+	_ = r.mock.SetConfigNamespace("ui", map[string]string{
+		"main_page": `{"id":"page_0","title":"","layout":"widgets","slots":[{"entity_id":"","widget_type":"main_switch","size":"medium","title":""},{"entity_id":"sensor.living_temp","widget_type":"sensor","size":"small","title":"Temp"}]}`,
+		"pages":     `[{"id":"page_1","title":"Sensors","layout":"widgets","slots":[{"entity_id":"binary_sensor.garage_door","widget_type":"sensor","size":"small","title":"Garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Local"}]}]`,
+	})
+	_ = r.call(ha, map[string]any{
+		"cmd":      "ha.entities",
+		"entities": []map[string]any{{"entity_id": "sensor.living_temp", "state": "21"}},
+	})
+
+	if code, body := r.post("/api/ha/dissociate", `{"instance_id":"ha-1"}`); code != http.StatusOK {
+		t.Fatalf("dissociate = %d %s", code, body)
+	}
+
+	if got := r.s.listHAEntities(); len(got) != 0 {
+		t.Fatalf("expected HA entities cleared on dissociate, got %d", len(got))
+	}
+	uiCfg, _ := r.mock.GetConfigNamespace("ui")
+	if strings.Contains(uiCfg["main_page"], "sensor.living_temp") {
+		t.Fatalf("expected HA widget removed from main_page, got %s", uiCfg["main_page"])
+	}
+	if !strings.Contains(uiCfg["main_page"], "main_switch") {
+		t.Fatalf("expected main_switch preserved in main_page, got %s", uiCfg["main_page"])
+	}
+	if strings.Contains(uiCfg["pages"], "binary_sensor.garage_door") {
+		t.Fatalf("expected HA widget removed from pages, got %s", uiCfg["pages"])
+	}
+	if !strings.Contains(uiCfg["pages"], "Local") {
+		t.Fatalf("expected non-HA widget preserved in pages, got %s", uiCfg["pages"])
 	}
 }

@@ -118,13 +118,14 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"system": {
 		File: "system.json",
-		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name"},
+		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name", "web_password_hash"},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"timezone":    systime.DetectTimezone("", ""),
-				"ntp_enabled": "true",
-				"ntp_servers": systime.DefaultNTPServers,
-				"device_name": "", // empty: the device names itself from its Wi-Fi MAC (device.EffectiveDeviceName)
+				"timezone":          systime.DetectTimezone("", ""),
+				"ntp_enabled":       "true",
+				"ntp_servers":       systime.DefaultNTPServers,
+				"device_name":       "", // empty: the device names itself from its Wi-Fi MAC (device.EffectiveDeviceName)
+				"web_password_hash": "",
 			}
 		},
 		Validate: validateSystem,
@@ -156,9 +157,9 @@ var namespaces = map[string]NamespaceSpec{
 	// web console), and kept apart from the update intervals above so that resetting those never drops the link.
 	"ha_link": {
 		File: "ha_link.json",
-		Keys: []string{"instance_id", "instance_name"},
+		Keys: []string{"instance_id", "instance_name", "ha_token"},
 		Defaults: func() map[string]string {
-			return map[string]string{"instance_id": "", "instance_name": ""}
+			return map[string]string{"instance_id": "", "instance_name": "", "ha_token": ""}
 		},
 		Validate: validateHALink,
 	},
@@ -324,8 +325,8 @@ func validateUI(m map[string]string) error {
 	if err := json.Unmarshal([]byte(raw), &pages); err != nil {
 		return invalid("ui.pages must be a valid JSON array: %v", err)
 	}
-	if len(pages) > 20 {
-		return invalid("ui.pages must have at most 20 pages")
+	if len(pages) > 9 {
+		return invalid("ui.pages must have at most 9 extra pages (10 total including main page)")
 	}
 	for i, p := range pages {
 		if err := validateUIPage(p, fmt.Sprintf("ui.pages[%d]", i), false); err != nil {
@@ -516,6 +517,9 @@ func validateSystem(m map[string]string) error {
 	if m["ntp_enabled"] == "true" && len(systime.ParseNTPServers(m["ntp_servers"])) == 0 {
 		return invalid("system.ntp_servers must contain at least one server when ntp_enabled is true")
 	}
+	if err := checkPrintableMaxLen(m["web_password_hash"], 256, "system.web_password_hash"); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -611,6 +615,9 @@ func validateHALink(m map[string]string) error {
 	}
 	if id == "" && name != "" {
 		return invalid("ha_link.instance_name needs an instance_id")
+	}
+	if err := checkPrintableMaxLen(m["ha_token"], 128, "ha_link.ha_token"); err != nil {
+		return err
 	}
 	return nil
 }

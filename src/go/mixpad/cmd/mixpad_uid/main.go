@@ -18,7 +18,7 @@ import (
 
 func main() {
 	buildinfo.ExitIfVersionRequested()
-	tcpAddr := flag.String("tcp", ":9090", "TCP remote control listen address (e.g. :9090)")
+	tcpAddr := flag.String("tcp", "127.0.0.1:9090", "TCP remote control listen address (loopback-only by default)")
 	unixSock := flag.String("socket", uid.UnixSocket, "Unix domain socket path for Flutter UI IPC")
 	bus := flag.String("bus", "system", "D-Bus bus to use: system|session")
 	lock := flag.String("lock", "/var/run/mixpad_uid.lock", "single-instance lock file")

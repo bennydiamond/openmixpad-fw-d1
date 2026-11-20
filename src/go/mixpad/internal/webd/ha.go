@@ -1,6 +1,7 @@
 package webd
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -124,12 +125,104 @@ func (s *Server) broadcastHA() {
 	s.broadcast("ha", st)
 }
 
+func (s *Server) haToken() string {
+	if s.dev == nil {
+		return ""
+	}
+	vals, _ := s.dev.GetConfigNamespace("ha_link")
+	return strings.TrimSpace(vals["ha_token"])
+}
+
+func (s *Server) hasValidHAToken(r *http.Request) bool {
+	tok := s.haToken()
+	if tok == "" {
+		return false
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	const prefix = "Bearer "
+	if len(auth) <= len(prefix) || !strings.EqualFold(auth[:len(prefix)], prefix) {
+		return false
+	}
+	presented := strings.TrimSpace(auth[len(prefix):])
+	return subtle.ConstantTimeCompare([]byte(presented), []byte(tok)) == 1
+}
+
 func (s *Server) haClear() error {
-	if err := s.dev.SetConfigNamespace("ha_link", map[string]string{"instance_id": "", "instance_name": ""}); err != nil {
+	if err := s.dev.SetConfigNamespace("ha_link", map[string]string{"instance_id": "", "instance_name": "", "ha_token": ""}); err != nil {
 		return err
 	}
+	s.stripHAWidgetsFromUI()
+	s.replaceHAEntities(nil)
 	s.broadcastHA()
 	return nil
+}
+
+// stripHAWidgetsFromUI removes every widget slot referencing a Home Assistant entity_id from
+// ui.main_page and ui.pages when the device is dissociated from Home Assistant.
+func (s *Server) stripHAWidgetsFromUI() {
+	if s.dev == nil {
+		return
+	}
+	uiCfg, ok := s.dev.GetConfigNamespace("ui")
+	if !ok {
+		return
+	}
+	updates := map[string]string{}
+	if mpRaw := strings.TrimSpace(uiCfg["main_page"]); mpRaw != "" {
+		var mp map[string]any
+		if json.Unmarshal([]byte(mpRaw), &mp) == nil && mp != nil {
+			if filterNonHASlots(mp) {
+				if b, err := json.Marshal(mp); err == nil {
+					updates["main_page"] = string(b)
+				}
+			}
+		}
+	}
+	if pagesRaw := strings.TrimSpace(uiCfg["pages"]); pagesRaw != "" {
+		var pages []map[string]any
+		if json.Unmarshal([]byte(pagesRaw), &pages) == nil {
+			changed := false
+			for _, page := range pages {
+				if filterNonHASlots(page) {
+					changed = true
+				}
+			}
+			if changed {
+				if b, err := json.Marshal(pages); err == nil {
+					updates["pages"] = string(b)
+				}
+			}
+		}
+	}
+	if len(updates) > 0 {
+		_ = s.dev.SetConfigNamespace("ui", updates)
+	}
+}
+
+func filterNonHASlots(page map[string]any) bool {
+	rawSlots, ok := page["slots"].([]any)
+	if !ok {
+		return false
+	}
+	kept := make([]any, 0, len(rawSlots))
+	changed := false
+	for _, item := range rawSlots {
+		slot, ok := item.(map[string]any)
+		if !ok {
+			kept = append(kept, item)
+			continue
+		}
+		eid, _ := slot["entity_id"].(string)
+		if strings.TrimSpace(eid) != "" {
+			changed = true
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if changed {
+		page["slots"] = kept
+	}
+	return changed
 }
 
 // handleHACommand runs the ha.* WebSocket commands, which need the connection they came in on.
@@ -144,6 +237,9 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		id := strings.TrimSpace(cmd.InstanceID)
 		if id == "" {
 			return nil, errors.New("ha.hello needs an instance_id")
+		}
+		if s.haToken() != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		s.ha.set(ws, id)
 		s.broadcastHA()
@@ -162,23 +258,51 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 			}
 			return nil, fmt.Errorf("this device is associated with another Home Assistant (%s)", who)
 		}
-		if cur != id || curName != name {
-			if err := s.dev.SetConfigNamespace("ha_link", map[string]string{"instance_id": id, "instance_name": name}); err != nil {
+		tok := s.haToken()
+		if cur == id && tok != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
+		}
+		generated := ""
+		if tok == "" {
+			var err error
+			tok, err = GenerateRandomHex(32)
+			if err != nil {
+				return nil, err
+			}
+			generated = tok
+		}
+		if cur != id || curName != name || generated != "" {
+			if err := s.dev.SetConfigNamespace("ha_link", map[string]string{
+				"instance_id":   id,
+				"instance_name": name,
+				"ha_token":      tok,
+			}); err != nil {
 				return nil, err
 			}
 		}
+		ws.haAuthed = true
 		s.ha.set(ws, id)
 		s.broadcastHA()
-		return s.haStatus(), nil
+		st := s.haStatus()
+		if generated != "" {
+			st["ha_token"] = generated
+		}
+		return st, nil
 
 	case "ha.status":
 		return s.haStatus(), nil
 
 	case "ha.entities":
+		if s.haToken() != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
+		}
 		s.replaceHAEntities(cmd.Entities)
 		return map[string]any{"count": len(cmd.Entities)}, nil
 
 	case "ha.entity_states":
+		if s.haToken() != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
+		}
 		s.mergeHAEntities(cmd.Entities)
 		return map[string]any{"count": len(cmd.Entities)}, nil
 	}
@@ -227,6 +351,10 @@ func (s *Server) handleHADissociate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.InstanceID != "" { // Home Assistant says it has removed the device
+		if s.haToken() != "" && !s.hasValidHAToken(r) {
+			writeError(w, http.StatusUnauthorized, "unauthorized Home Assistant token")
+			return
+		}
 		if req.InstanceID != id {
 			writeError(w, http.StatusConflict, "this device is associated with a different Home Assistant")
 			return

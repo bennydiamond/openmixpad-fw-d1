@@ -1,0 +1,67 @@
+# Secure Communication & Endpoint Hardening
+
+This document explains why the MixPad D1 requires encrypted and authenticated communication on the LAN, and specifies the security controls implemented across `mixpad_webd`, `mixpad_uid`, `mixpad_configd`, physical recovery scripts, and the Home Assistant (`openmixpad`) integration.
+
+---
+
+## 1. Why Secure Communication Is Required
+
+Even though the MixPad D1 operates on a local network, two realities make unencrypted or unauthenticated endpoints unacceptable:
+
+1. **Home Assistant Entity Exposure**:
+   - The MixPad displays Home Assistant `sensor` and `binary_sensor` entities (such as door/window/garage states, occupancy/motion, alarm states, or power/energy telemetry) on its LCD and Web UI.
+   - Without an **entity allowlist**, pairing a single wall switch would expose the entire Home Assistant instance's sensor catalog to an embedded device.
+   - Without **transport encryption** and **endpoint authentication**, any rogue device on the LAN could sniff entity updates, spoof a MixPad to receive Home Assistant state, or hijack the device's WebSocket/REST API to toggle lights and alter configuration.
+2. **Credential Protection**:
+   - Web UI passwords and Home Assistant association tokens (`ha_token`) must never traverse the LAN in cleartext (which plain HTTP + HTTP Basic Auth would do).
+
+---
+
+## 2. Network Surface & Port Isolation
+
+| Service | Address | Exposure | Purpose & Controls |
+| :--- | :--- | :--- | :--- |
+| `mixpad_webd` | `:443` | LAN (HTTPS/WSS) | Primary Web UI, REST API, SSE, and WebSocket RPC using a persistent self-signed ECDSA P-256 cert (`/userdata/cfg/tls.{crt,key}`). |
+| `mixpad_webd` | `:80` | LAN (Station mode) | Permanent redirect (`308`) to `https://<host>/`. Yielded to `mixpad_portal` in AP mode. |
+| `mixpad_webd` | `127.0.0.1:8080` | **Loopback only** | Local HTTP for `mixpad_updater` `/healthz`, `user_services.sh`, `mixpad_uid`, and `pw_recovery.sh`. Not reachable from the LAN. |
+| `mixpad_uid` | `127.0.0.1:9090` | **Loopback only** | Local JSON-lines TCP fallback for `mixpad_flutter_gui` and `device.control` (alongside `/tmp/mixpad_ui.sock`). Not reachable from the LAN. |
+| `mixpad_portal` | `:80` | AP mode only (`10.201.126.1`) | Captive portal for initial Wi-Fi provisioning / recovery hotspot. |
+| `mixpad_recovery_web` | `:8080` / `:80` | Recovery mode only | Minimal C updater recovery server when `/orb_data/recovery/` is active after a failed OTA update. |
+
+*(Dropbear SSH and `telnetd` remain administrative/debug services separate from the application endpoints.)*
+
+---
+
+## 3. Transport Encryption & Certificate Pinning (TOFU)
+
+- **Device (`mixpad_webd`)**: On startup, `EnsureTLSCert` loads `/userdata/cfg/tls.crt` and `/userdata/cfg/tls.key` (`0600`), or generates a 10-year ECDSA P-256 self-signed certificate on first boot.
+- **Home Assistant (`openmixpad`)**:
+  - During initial setup (`config_flow.py`), `async_fetch_cert_sha256` performs a Trust-On-First-Use (TOFU) TLS handshake on `:443` and records the leaf certificate's SHA-256 digest in `entry.data["cert_sha256"]`.
+  - Every subsequent `https://` and `wss://` connection verifies the server certificate against `aiohttp.Fingerprint(bytes.fromhex(cert_sha256))`, preventing both passive LAN sniffing and active MITM certificate substitution.
+
+---
+
+## 4. Home Assistant Association Token & Entity Allowlist
+
+- **Association Bearer Token (`ha_link.ha_token`)**:
+  - When Home Assistant calls `ha.associate` over the pinned TLS connection, `mixpad_webd` generates a random 256-bit `ha_token`, persists it in `ha_link.json`, and returns it once in the RPC result.
+  - Home Assistant stores `ha_token` in `entry.data` and sends `Authorization: Bearer <ha_token>` on `/api/ws` and `/api/ha/dissociate`.
+  - Unauthenticated `ha.*` WebSocket commands (`ha.hello`, `ha.entities`, `ha.entity_states`) and remote `POST /api/ha/dissociate` requests are rejected (`401`).
+  - On dissociation (`haClear`), `mixpad_webd` wipes `ha_token`, clears the cached HA entity catalog, and strips all HA-entity widgets from `ui.main_page` and `ui.pages`.
+- **Entity Allowlist (`exposed_entities`)**:
+  - By default, **zero** Home Assistant entities are exposed (`[]`).
+  - Users select specific `sensor` and `binary_sensor` entities via **Reconfigure** or **Configure** in Home Assistant; `WidgetEntitySync` pushes only allowlisted entities and subscribes only to allowlisted `wanted` widget IDs.
+  - Widgets referencing an entity removed from the allowlist stay instantiated and clearly indicate **Not in HA allowlist** / **Unlisted** on both the Web UI Editor and the LCD.
+
+---
+
+## 5. Web UI Password Authentication & Physical Recovery
+
+- **Password Storage**: Stored as a salted **PBKDF2-HMAC-SHA256** hash (`100,000` iterations, `pbkdf2_sha256$...`) in `system.web_password_hash` (`/userdata/cfg/system.json`, `0600`). The hash is always stripped from `/api/config` responses, which expose only `web_password_set: true|false`.
+- **Sessions & Brute-Force Protection**:
+  - Password-only login (`POST /api/auth/login`) issues an HMAC-SHA256-signed `mixpad_session` cookie (`HttpOnly; Secure; SameSite=Lax`, 7-day TTL).
+  - Failed attempts on `/api/auth/login`, `/api/auth/password` (`current_password`), and HTTP Basic Auth trigger per-IP exponential cooldowns (`1s` $\rightarrow$ `30s` max), returning `429 Too Many Requests` with `Retry-After`.
+- **Recovery Paths**:
+  - **AP Mode**: Authentication is bypassed while Wi-Fi Failsafe AP (`/tmp/wifi_recovery_ap.pid`) is active so the user can configure or reset the password in **System & Time**.
+  - **10-Press Physical Button Recovery**: Pressing the wall button **10 times** rapidly (`services/power-key.sh`, settled separately from the 7-press Wi-Fi AP trigger) runs `/oem/pw_recovery.sh start`, displays `/oem/pw_recovery_screen.raw` on the LCD, and unlocks `mixpad_webd` via loopback `POST /api/auth/recovery` for **3 minutes**. Saving a new password (or letting the 3-minute timer expire) re-locks the Web UI and resumes the normal Flutter LCD UI.
+

@@ -108,10 +108,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   String _deviceIp = '';
   double? _socTempC;
 
-  // Display Night Mode Sleep State
+  // Display Night Mode Sleep & Auto-Home State
   bool _displayAsleep = false;
   bool _absorbingWakeTap = false;
+  bool _autoHomeEnabled = false;
+  int _autoHomeTimeoutSec = 30;
   Timer? _wakeAbsorbTimer;
+  Timer? _autoHomeTimer;
   Timer? _dimmerPopupTimer;
   Timer? _backlightPopupTimer;
   Timer? _volumePopupTimer;
@@ -227,8 +230,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         final document = jsonDecode(await dispFile.readAsString()) as Map<String, dynamic>;
         final data = document['data'] as Map<String, dynamic>;
         final br = int.tryParse(data['brightness']?.toString() ?? '');
-        if (br != null && mounted) {
-          setState(() => _displayBrightnessPct = br.clamp(1, 100));
+        final ahRaw = data['auto_home_enabled']?.toString().toLowerCase();
+        final aht = int.tryParse(data['auto_home_timeout_sec']?.toString() ?? '');
+        if (mounted) {
+          setState(() {
+            if (br != null) _displayBrightnessPct = br.clamp(1, 100);
+            if (ahRaw != null) _autoHomeEnabled = ahRaw == 'true' || ahRaw == '1';
+            if (aht != null) _autoHomeTimeoutSec = aht.clamp(1, 3600);
+          });
+          _resetAutoHomeTimer();
         }
       }
     } catch (error) {
@@ -347,6 +357,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         if (needsState) {
           setState(() {});
         }
+        return;
+      }
+
+      if (target == 'display_settings' || cmd == 'display_settings') {
+        final enabled = params['auto_home_enabled'] == true ||
+            params['auto_home_enabled']?.toString().toLowerCase() == 'true';
+        final timeoutSec = (params['auto_home_timeout_sec'] as num?)?.toInt();
+        _autoHomeEnabled = enabled;
+        if (timeoutSec != null) {
+          _autoHomeTimeoutSec = timeoutSec.clamp(1, 3600);
+        }
+        _resetAutoHomeTimer();
         return;
       }
 
@@ -570,6 +592,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   @override
   void dispose() {
     _wakeAbsorbTimer?.cancel();
+    _autoHomeTimer?.cancel();
     _dimmerPopupTimer?.cancel();
     _backlightPopupTimer?.cancel();
     _volumePopupTimer?.cancel();
@@ -643,6 +666,32 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _setVideoZoom(nextZoom, panX: 0.0);
   }
 
+  void _resetAutoHomeTimer() {
+    _autoHomeTimer?.cancel();
+    if (!_autoHomeEnabled || !mounted) return;
+    final secs = _autoHomeTimeoutSec.clamp(1, 3600);
+    _autoHomeTimer = Timer(Duration(seconds: secs), () {
+      if (!mounted || !_autoHomeEnabled) return;
+      if (_videoActive) {
+        _resetAutoHomeTimer();
+        return;
+      }
+      if (_showSettings || _showNotifications || _showDimmerPopup || _showBacklightPopup || _showVolumePopup) {
+        setState(() {
+          _showSettings = false;
+          _showNotifications = false;
+          _showDimmerPopup = false;
+          _showBacklightPopup = false;
+          _showVolumePopup = false;
+        });
+      }
+      if (_currentPage != 0) {
+        _animateToLogicalPage(0);
+      }
+      _reportUiState();
+    });
+  }
+
   void _onPowerToggle() {
     if (_displayAsleep || _absorbingWakeTap) return;
     final newState = !_powerState;
@@ -686,6 +735,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       body: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) {
+          _resetAutoHomeTimer();
           if (_displayAsleep) {
             UiIpcService.instance.sendWakeDisplay();
             _wakeAbsorbTimer?.cancel();
@@ -739,6 +789,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 _showNotifications = false;
                 _showDimmerPopup = false;
               });
+              _resetAutoHomeTimer();
               _reportUiState();
             },
             itemCount: _totalPages <= 1 ? 1 : null,

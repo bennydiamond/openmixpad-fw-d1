@@ -989,6 +989,53 @@ func (d *Daemon) sendInitialDisplayState(client *clientConn) {
 		})
 		d.mu.Unlock()
 	}
+	if vals, ok := d.readDisplayNamespace(conn); ok {
+		enabled, timeoutSec := parseAutoHomeSettings(vals)
+		d.mu.Lock()
+		_ = client.enc.Encode(map[string]any{
+			"cmd":                   "display_settings",
+			"auto_home_enabled":     enabled,
+			"auto_home_timeout_sec": timeoutSec,
+		})
+		d.mu.Unlock()
+	}
+}
+
+func (d *Daemon) readDisplayNamespace(conn *dbus.Conn) (map[string]string, bool) {
+	if conn == nil {
+		return nil, false
+	}
+	var vals map[string]string
+	if err := conn.Object("org.mixpad.Config", "/org/mixpad/Config").Call("org.mixpad.Config.GetNamespace", 0, "display").Store(&vals); err != nil {
+		return nil, false
+	}
+	return vals, true
+}
+
+func parseAutoHomeSettings(vals map[string]string) (bool, int) {
+	enabled := strings.EqualFold(strings.TrimSpace(vals["auto_home_enabled"]), "true") || strings.TrimSpace(vals["auto_home_enabled"]) == "1"
+	timeoutSec := 30
+	if n, err := strconv.Atoi(strings.TrimSpace(vals["auto_home_timeout_sec"])); err == nil && n >= 1 && n <= 3600 {
+		timeoutSec = n
+	}
+	return enabled, timeoutSec
+}
+
+// RefreshDisplaySettings reads display.json from configd and broadcasts auto-home settings to UI clients.
+func (d *Daemon) RefreshDisplaySettings() {
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	vals, ok := d.readDisplayNamespace(conn)
+	if !ok {
+		return
+	}
+	enabled, timeoutSec := parseAutoHomeSettings(vals)
+	d.broadcast(map[string]any{
+		"cmd":                   "display_settings",
+		"auto_home_enabled":     enabled,
+		"auto_home_timeout_sec": timeoutSec,
+	})
 }
 
 func (d *Daemon) updateDimmerCacheLocked(props map[string]dbus.Variant) (rawChanged bool) {

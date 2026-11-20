@@ -77,6 +77,35 @@ void main() {
 
     expect(receivedCmds.any((m) => m['cmd'] == 'dimmer' && m['state'] == true), isTrue, reason: 'cmds=$receivedCmds');
 
+    // Auto-return to main page: navigate to page 1, enable 2s auto-home, and verify it returns to page 0.
+    await tester.runAsync(() async {
+      clientSock!.write('${jsonEncode({'cmd': 'set_page', 'page': 1})}\n');
+      clientSock!.write('${jsonEncode({'cmd': 'display_settings', 'auto_home_enabled': true, 'auto_home_timeout_sec': 2})}\n');
+      await clientSock!.flush();
+    });
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
+    expect(receivedCmds.any((m) => m['type'] == 'state' && m['page'] == 1), isTrue, reason: 'cmds=$receivedCmds');
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
+    expect(
+      receivedCmds.lastWhere((m) => m['type'] == 'state')['page'],
+      equals(0),
+      reason: 'cmds=$receivedCmds',
+    );
+    await tester.runAsync(() async {
+      clientSock!.write('${jsonEncode({'cmd': 'display_settings', 'auto_home_enabled': false, 'auto_home_timeout_sec': 30})}\n');
+      await clientSock!.flush();
+    });
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
+    await tester.pump();
+
     final zoomCalls = <Map<String, dynamic>>[];
     const videoChan = MethodChannel('org.mixpad/video');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(videoChan, (MethodCall call) async {

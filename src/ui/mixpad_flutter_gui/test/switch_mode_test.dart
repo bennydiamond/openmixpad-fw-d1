@@ -462,8 +462,8 @@ void main() {
       expect(find.text('Hall Temp'), findsOneWidget);
       expect(find.byType(VerticalDimmerSlider), findsNothing);
 
-      // Tap opens the full 3u dimmer popup; Close dismisses it
-      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      // Long press opens the full 3u dimmer popup; Close dismisses it
+      await tester.longPress(find.byKey(const Key('compact_dimmer_tile')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dimmer_popup')), findsOneWidget);
       expect(find.byType(VerticalDimmerSlider), findsOneWidget);
@@ -473,7 +473,7 @@ void main() {
       expect(find.byKey(const Key('dimmer_popup')), findsNothing);
 
       // Swipe from side closes dimmer popup
-      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.longPress(find.byKey(const Key('compact_dimmer_tile')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dimmer_popup')), findsOneWidget);
       await tester.dragFrom(const Offset(10, 160), const Offset(60, 0));
@@ -481,7 +481,7 @@ void main() {
       expect(find.byKey(const Key('dimmer_popup')), findsNothing);
 
       // Dimmer popup auto-closes after 6 seconds untouched
-      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.longPress(find.byKey(const Key('compact_dimmer_tile')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dimmer_popup')), findsOneWidget);
       await tester.pump(const Duration(seconds: 6));
@@ -500,14 +500,28 @@ void main() {
         findsWidgets,
       );
 
-      // Long press toggles power directly without opening the popup
+      // Single tap toggles power directly without opening the popup
       final beforeCmds = received.length;
-      await tester.longPress(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dimmer_popup')), findsNothing);
       expect(received.length, greaterThan(beforeCmds));
       expect(received.last['state'], isFalse);
+
+      // Double tap when OFF turns ON to configured double_press_brightness (default 100%, or 75% when set)
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'dimmer', 'double_press_brightness': 75});
+      await push(tester, {'cmd': 'dimmer_state', 'state': false, 'brightness': 40});
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.byKey(const Key('compact_dimmer_tile')));
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dimmer_popup')), findsNothing);
+      expect(received.last['cmd'], equals('dimmer'));
+      expect(received.last['brightness'], equals(75));
 
       // Live dimmer actual_level updates (e.g. during fade-out) drive the compact tile immediately
       await push(tester, {'cmd': 'dimmer_state', 'state': false, 'brightness': 80, 'actual_level': 0.50});

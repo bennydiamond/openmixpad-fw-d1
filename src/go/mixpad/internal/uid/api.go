@@ -181,6 +181,11 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 					if svg, ok := values["icon_svg"]; ok {
 						d.SetIconSVG(svg)
 					}
+					if rawDP, ok := values["double_press_brightness"]; ok && rawDP != "" {
+						if v, err := strconv.Atoi(rawDP); err == nil {
+							d.SetDoublePressBrightness(v)
+						}
+					}
 				})
 			}()
 

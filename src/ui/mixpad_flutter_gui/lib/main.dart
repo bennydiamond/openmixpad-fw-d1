@@ -113,6 +113,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _absorbingWakeTap = false;
   bool _autoHomeEnabled = false;
   int _autoHomeTimeoutSec = 30;
+  int _doublePressBrightness = 100;
   Timer? _wakeAbsorbTimer;
   Timer? _autoHomeTimer;
   Timer? _dimmerPopupTimer;
@@ -190,11 +191,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         final name = data['name'] as String?;
         final mode = data['mode'] as String?;
         final iconSvg = data['icon_svg'] as String?;
-        if (mounted && (name?.isNotEmpty == true || mode != null || iconSvg != null)) {
+        final rawDp = data['double_press_brightness']?.toString();
+        final dp = rawDp != null ? int.tryParse(rawDp) : null;
+        if (mounted && (name?.isNotEmpty == true || mode != null || iconSvg != null || dp != null)) {
           setState(() {
             if (name?.isNotEmpty == true) _entityName = name!;
             if (mode != null) _isDimmerMode = mode != 'switch';
             if (iconSvg != null) _iconSvg = iconSvg.trim();
+            if (dp != null) _doublePressBrightness = dp.clamp(1, 100);
           });
         }
       }
@@ -473,6 +477,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           if (params.containsKey('icon_svg')) {
             _iconSvg = params['icon_svg']?.toString().trim() ?? '';
           }
+          final dp = (params['double_press_brightness'] as num?)?.toInt();
+          if (dp != null) {
+            _doublePressBrightness = dp.clamp(1, 100);
+          }
           return;
         }
         if (target == 'set_layout' || cmd == 'set_layout') {
@@ -699,6 +707,24 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       _powerState = newState;
     });
     HardwareService.instance.setPower(newState);
+  }
+
+  void _onDoublePressToggle() {
+    if (_displayAsleep || _absorbingWakeTap) return;
+    if (_powerState) {
+      setState(() {
+        _powerState = false;
+      });
+      HardwareService.instance.setPower(false);
+    } else {
+      final target = (_doublePressBrightness / 100.0).clamp(0.01, 1.0);
+      setState(() {
+        _powerState = true;
+        _brightness = target;
+      });
+      _brightnessNotifier.value = target;
+      HardwareService.instance.setBrightness(target, immediate: true);
+    }
   }
 
   void _onBrightnessChanged(double val) {
@@ -1389,8 +1415,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     return GestureDetector(
       key: const Key('compact_dimmer_tile'),
       behavior: HitTestBehavior.opaque,
-      onTap: _openDimmerPopup,
-      onLongPress: _onPowerToggle,
+      onTap: _onPowerToggle,
+      onDoubleTap: _onDoublePressToggle,
+      onLongPress: _openDimmerPopup,
       child: ValueListenableBuilder<double>(
         valueListenable: _actualBrightnessNotifier,
         builder: (context, actual, _) {

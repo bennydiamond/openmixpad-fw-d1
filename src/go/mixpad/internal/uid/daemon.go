@@ -63,34 +63,35 @@ type clientConn struct {
 
 // Daemon is the UI navigation coordinator.
 type Daemon struct {
-	o                Options
-	mu               sync.RWMutex
-	st               State
-	clients          map[net.Conn]*clientConn
-	busConn          *dbus.Conn
-	mode             string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
-	iconSVG          string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
-	layoutPages      string // JSON array of custom pages from configd ui.pages
-	mainPage         string // JSON object of Page 0 (switch mode) from configd ui.main_page
-	haAssociated     bool
-	haConnected      bool
-	haEntityStates   string
-	dimmerCurve      int
-	dimmerMinStep    uint32
-	dimmerMaxStep    uint32
-	dimmerRawStep    uint32
-	dimmerHasRaw     bool
-	mediaVolumePct   uint32
-	mediaMuted       bool
-	mediaVideoActive bool
-	mediaKnown       bool
-	media            *media.Manager
-	sysKnown         bool
-	wifiConnected    bool
-	wifiSSID         string
-	wifiRSSI         int
-	deviceIP         string
-	socTempC         float64
+	o                     Options
+	mu                    sync.RWMutex
+	st                    State
+	clients               map[net.Conn]*clientConn
+	busConn               *dbus.Conn
+	mode                  string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
+	iconSVG               string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
+	doublePressBrightness int    // target brightness % (1..100) for double-press ON on 1u/2u main dimmer tile
+	layoutPages           string // JSON array of custom pages from configd ui.pages
+	mainPage              string // JSON object of Page 0 (switch mode) from configd ui.main_page
+	haAssociated          bool
+	haConnected           bool
+	haEntityStates        string
+	dimmerCurve           int
+	dimmerMinStep         uint32
+	dimmerMaxStep         uint32
+	dimmerRawStep         uint32
+	dimmerHasRaw          bool
+	mediaVolumePct        uint32
+	mediaMuted            bool
+	mediaVideoActive      bool
+	mediaKnown            bool
+	media                 *media.Manager
+	sysKnown              bool
+	wifiConnected         bool
+	wifiSSID              string
+	wifiRSSI              int
+	deviceIP              string
+	socTempC              float64
 }
 
 // New constructs a Daemon.
@@ -111,11 +112,12 @@ func New(opts Options) *Daemon {
 			ConnectedClients:  0,
 			EntityName:        "Living Room",
 		},
-		clients:        make(map[net.Conn]*clientConn),
-		dimmerCurve:    1,
-		dimmerMinStep:  1,
-		dimmerMaxStep:  1024,
-		mediaVolumePct: 80,
+		clients:               make(map[net.Conn]*clientConn),
+		dimmerCurve:           1,
+		dimmerMinStep:         1,
+		dimmerMaxStep:         1024,
+		mediaVolumePct:        80,
+		doublePressBrightness: 100,
 	}
 	d.media = media.New(media.Options{
 		StatePath: opts.MediaStatePath,
@@ -234,16 +236,26 @@ func (d *Daemon) SetEntityName(name string) {
 	d.st.EntityName = name
 	mode := d.mode
 	iconSVG := d.iconSVG
+	doublePress := d.doublePressBrightness
 	d.mu.Unlock()
 
 	d.notifyChange()
-	d.broadcast(uiConfig(name, mode, iconSVG))
+	d.broadcast(uiConfig(name, mode, iconSVG, doublePress))
 }
 
 // uiConfig is the message that tells a UI client the light name, the dimmer operating mode
-// ("dimmer" | "switch"), and the HA-supplied icon SVG path ("" for default power icon).
-func uiConfig(name, mode, iconSVG string) map[string]any {
-	msg := map[string]any{"cmd": "set_entity_name", "name": name, "icon_svg": iconSVG}
+// ("dimmer" | "switch"), the HA-supplied icon SVG path ("" for default power icon), and
+// the double-press ON brightness percentage.
+func uiConfig(name, mode, iconSVG string, doublePressBrightness int) map[string]any {
+	if doublePressBrightness < 1 || doublePressBrightness > 100 {
+		doublePressBrightness = 100
+	}
+	msg := map[string]any{
+		"cmd":                     "set_entity_name",
+		"name":                    name,
+		"icon_svg":                iconSVG,
+		"double_press_brightness": doublePressBrightness,
+	}
 	if mode != "" {
 		msg["mode"] = mode
 	}
@@ -264,9 +276,10 @@ func (d *Daemon) SetMode(mode string) {
 	d.mode = mode
 	name := d.st.EntityName
 	iconSVG := d.iconSVG
+	doublePress := d.doublePressBrightness
 	d.mu.Unlock()
 
-	d.broadcast(uiConfig(name, mode, iconSVG))
+	d.broadcast(uiConfig(name, mode, iconSVG, doublePress))
 }
 
 // SetIconSVG records the HA-supplied light icon SVG path (or "" for default) and tells every UI client.
@@ -280,9 +293,32 @@ func (d *Daemon) SetIconSVG(svg string) {
 	d.iconSVG = svg
 	name := d.st.EntityName
 	mode := d.mode
+	doublePress := d.doublePressBrightness
 	d.mu.Unlock()
 
-	d.broadcast(uiConfig(name, mode, svg))
+	d.broadcast(uiConfig(name, mode, svg, doublePress))
+}
+
+// SetDoublePressBrightness records the target brightness % (1..100) for double-pressing the
+// 1u/2u main dimmer tile to turn ON and tells every UI client.
+func (d *Daemon) SetDoublePressBrightness(pct int) {
+	if pct < 1 {
+		pct = 1
+	} else if pct > 100 {
+		pct = 100
+	}
+	d.mu.Lock()
+	if d.doublePressBrightness == pct {
+		d.mu.Unlock()
+		return
+	}
+	d.doublePressBrightness = pct
+	name := d.st.EntityName
+	mode := d.mode
+	svg := d.iconSVG
+	d.mu.Unlock()
+
+	d.broadcast(uiConfig(name, mode, svg, pct))
 }
 
 // SetLayoutPages records the ui.pages JSON array and broadcasts it to every UI client.
@@ -714,6 +750,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		currName := d.st.EntityName
 		currMode := d.mode
 		currIcon := d.iconSVG
+		currDoublePress := d.doublePressBrightness
 		currLayout := d.layoutPages
 		currMainPage := d.mainPage
 		currHAAssoc := d.haAssociated
@@ -733,7 +770,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		d.notifyChange()
 
 		// Send initial config (name, mode, icon, layout, and HA/system status when known) to the newly connected client
-		_ = client.enc.Encode(uiConfig(currName, currMode, currIcon))
+		_ = client.enc.Encode(uiConfig(currName, currMode, currIcon, currDoublePress))
 		if currLayout != "" {
 			_ = client.enc.Encode(map[string]any{"cmd": "set_layout", "pages": json.RawMessage(currLayout)})
 		}

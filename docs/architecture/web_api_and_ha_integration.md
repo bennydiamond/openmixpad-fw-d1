@@ -171,7 +171,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/media` | Current media player status (`state`, `volume_level`, `is_volume_muted`, `media_content_id`, `media_content_type`, `media_title`, `video_active`), owned by `mixpad_uid` (`org.mixpad.UI.GetMediaStatus`) and forwarded by `mixpad_webd`. |
 | `POST /api/media` | Control speaker and video playback/volume/mute (`action`: `play_media`, `stop`, `pause`, `resume`, `volume_set`, `volume_mute`, `volume_up`, `volume_down`) forwarded via `org.mixpad.UI.MediaControl` to `mixpad_uid`. Audio and video streams (HLS/RTSP/HTTP) run in `/userdata/flutter_gui/mixpad_gui --play-media` with zero-copy Rockchip VPU hardware decoding (`h264_rkmpp`/`hevc_rkmpp` `AV_PIX_FMT_DRM_PRIME`) and 2D RGA (`c_RkRgaBlit`) scaling into `/tmp/mixpad_video.shm`. |
 | `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings + live `asleep`/`night_active`/`effective_brightness_pct`. |
-| `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), and `night_wake_on_button`. |
+| `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), `night_wake_on_button`, `auto_home_enabled`, and `auto_home_timeout_sec` (`1..3600`). |
 | `GET /api/button` | Physical wall pushbutton state (`pressed`, `last_gesture`, `last_duration_ms`, `press_count`), gesture timing configuration, and `mic_hardware_muted` privacy latch state. |
 | `POST /api/screen` | Send UI navigation command (`"home"`, `"settings"`, `"notifications"`, `"next"`, `"prev"`, `"wake"` to wake from Night Mode sleep via `org.mixpad.Config.WakeDisplay`) or touch click (`{"command": "click", "x": 85, "y": 160}`) to `org.mixpad.UI`. |
 | `GET /api/ha` | The Home Assistant association and light icon status: `{"associated", "instance_id", "instance_name", "connected", "light_icon", "light_icon_source"}`. `connected` is true while the integration of the associated instance has a WebSocket open (it said `ha.hello`, and keeps talking). Pushed as `ha` events, and in the first `state` frame. |
@@ -329,9 +329,9 @@ Every entity id starts with the device name (4.3), for example `light.cuisine` a
 | `sensor` | Voltage (V, to 10 mV), active power (W, to the milliwatt), current (A, calculated), energy today and total (kWh), illuminance (lx), processor temperature (diagnostic), conduction (diagnostic), and Wi-Fi signal (diagnostic, disabled by default). |
 | `binary_sensor` | Relay, fault (both diagnostic), microphone muted (diagnostic) and button pressed (disabled by default). |
 | `event` | The front button: `single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`, with `duration_ms`. The steps in between (`press`, `release`, `hold_tick`) are not events. |
-| `number` | Fade on and fade off time and minimum level (a dimmer only), multi-click window and hold time, night-mode brightness and screen timeout. |
+| `number` | Fade on and fade off time and minimum level (a dimmer only), multi-click window and hold time, night-mode brightness and screen timeout, and auto-return timeout. |
 | `select` | Dimming curve (a dimmer only) and what happens after a power loss. |
-| `switch` | Night mode, automatic brightness, night screen off, night wake on button. |
+| `switch` | Night mode (`LCD Night Mode Enable`), automatic brightness, night screen off, night wake on button, and auto-return to main page. |
 | `time` | Night mode start and end. |
 
 There is **no** dimmer/switch mode entity: the mode is changed on the device only, and the integration follows it (4.6). The advanced settings stay in the web console.

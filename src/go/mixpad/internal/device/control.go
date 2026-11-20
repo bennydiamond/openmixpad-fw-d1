@@ -219,6 +219,7 @@ func (m *Manager) SetDisplay(ctrl DisplayControl) (map[string]any, error) {
 		zero := uint32(0)
 		targetBrightness255 = &zero
 	} else if strings.EqualFold(ctrl.State, "ON") || (ctrl.Powered != nil && *ctrl.Powered) {
+		_ = m.WakeDisplay()
 		if targetBrightness255 == nil {
 			defaultBr := uint32(204)
 			targetBrightness255 = &defaultBr
@@ -324,11 +325,23 @@ func (m *Manager) ResetConfigNamespace(namespace string) error {
 	return nil
 }
 
+// WakeDisplay asks mixpad_configd to wake the LCD out of Night Mode or manual sleep.
+func (m *Manager) WakeDisplay() error {
+	if m.conn == nil {
+		return errors.New("dbus unavailable")
+	}
+	var woken bool
+	return m.conn.Object(configd.BusName, configd.Path).Call(configd.Iface+".WakeDisplay", 0).Store(&woken)
+}
+
 // SendScreenCommand sends a navigation command to the UI coordinator via D-Bus or socket.
 func (m *Manager) SendScreenCommand(command string) error {
 	cmd := strings.TrimSpace(command)
 	if cmd == "" {
 		return errors.New("empty command")
+	}
+	if strings.EqualFold(cmd, "wake") {
+		return m.WakeDisplay()
 	}
 
 	// 1. D-Bus: org.mixpad.UI.Navigate
@@ -703,6 +716,12 @@ func (m *Manager) ExecuteWSCommand(cmd WSCommand) (any, error) {
 		}
 		vals, _ := m.GetConfigNamespace(cmd.Namespace)
 		return vals, nil
+
+	case "display.wake":
+		if err := m.WakeDisplay(); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "command": "wake"}, nil
 
 	case "screen":
 		if cmd.Command == "" {

@@ -173,7 +173,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/display` | Current BCT3220 LCD backlight hardware state + `display.json` settings + live `asleep`/`night_active`/`effective_brightness_pct`. |
 | `POST \| PUT /api/display` | Control LCD backlight power (`state`: `"ON"`/`"OFF"`), `brightness` (`0..255` or `brightness_pct`: `0..100`), `auto_brightness`, `night_mode_enabled`, `night_start`, `night_end`, `night_brightness` (`1..100`), `night_screen_off`, `night_sleep_timeout_sec` (`1..3600`), and `night_wake_on_button`. |
 | `GET /api/button` | Physical wall pushbutton state (`pressed`, `last_gesture`, `last_duration_ms`, `press_count`), gesture timing configuration, and `mic_hardware_muted` privacy latch state. |
-| `POST /api/screen` | Send UI navigation command (`"home"`, `"settings"`, `"notifications"`, `"next"`, `"prev"`) or touch click (`{"command": "click", "x": 85, "y": 160}`) to `org.mixpad.UI`. |
+| `POST /api/screen` | Send UI navigation command (`"home"`, `"settings"`, `"notifications"`, `"next"`, `"prev"`, `"wake"` to wake from Night Mode sleep via `org.mixpad.Config.WakeDisplay`) or touch click (`{"command": "click", "x": 85, "y": 160}`) to `org.mixpad.UI`. |
 | `GET /api/ha` | The Home Assistant association and light icon status: `{"associated", "instance_id", "instance_name", "connected", "light_icon", "light_icon_source"}`. `connected` is true while the integration of the associated instance has a WebSocket open (it said `ha.hello`, and keeps talking). Pushed as `ha` events, and in the first `state` frame. |
 | `POST /api/ha/dissociate` | Remove the association. `{"instance_id": "..."}`: Home Assistant says it has removed the device (cleared if it is the associated instance; 409 for another). `{}`: the user, in the web console; with Home Assistant connected it is asked (a `ha_dissociate` push) to delete the device and the call returns once the association is gone (504 if it never confirms). With Home Assistant not connected the removal is disregarded (409 with `needs_confirm`) unless `{"force": true}`, which clears it here. |
 | `POST /api/ha/request_icon` | Ask the connected Home Assistant instance (via a `ha_request_icon` push) to re-push the light entity's custom icon (`409` if not associated or not connected). |
@@ -323,7 +323,8 @@ Every entity id starts with the device name (4.3), for example `light.cuisine` a
 
 | Platform | Entities |
 | :--- | :--- |
-| `light` | The dimmer (on/off and brightness; on/off only while the device is in switch mode, 4.6) and the screen backlight (a config entity). |
+| `light` | The dimmer (on/off and brightness; on/off only while the device is in switch mode, 4.6) and the screen backlight. |
+| `button` | `Wake screen` (`button.<name>_wake_screen`), which triggers device activity (`cmd: "screen", command: "wake"`) to wake the LCD out of Night Mode sleep for its configured timeout. |
 | `media_player` | Built-in speaker (`MediaPlayerDeviceClass.SPEAKER`): `PLAY_MEDIA`, `STOP`, `PAUSE`, `PLAY`, `VOLUME_SET`, `VOLUME_MUTE`, `VOLUME_STEP`, and `BROWSE_MEDIA` (resolving `media-source://` and TTS URLs). |
 | `sensor` | Voltage (V, to 10 mV), active power (W, to the milliwatt), current (A, calculated), energy today and total (kWh), illuminance (lx), processor temperature (diagnostic), conduction (diagnostic), and Wi-Fi signal (diagnostic, disabled by default). |
 | `binary_sensor` | Relay, fault (both diagnostic), microphone muted (diagnostic) and button pressed (disabled by default). |

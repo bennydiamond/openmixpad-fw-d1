@@ -1333,8 +1333,7 @@
   <section class="card">
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('dimmer')">Dimmer &amp; Curve</button>
-      <button class="tab-btn" onclick="switchTab('button')">Button Timing</button>
-      <button class="tab-btn" onclick="switchTab('display')">LCD &amp; Night Mode</button>
+      <button class="tab-btn" onclick="switchTab('ux')">Device Experience</button>
       <button class="tab-btn" onclick="switchTab('wifi')">Wi-Fi Network</button>
       <button class="tab-btn" onclick="switchTab('syslog')">rsyslog</button>
       <button class="tab-btn" onclick="switchTab('logs')">Live Syslog</button>
@@ -1520,8 +1519,8 @@
       </div>
     </div>
 
-    <!-- TAB 2: Physical Button Timing -->
-    <div class="tab-panel" id="tab-button">
+    <!-- TAB 2: Device Experience (Display, Night Mode, Auto-Return & Button Timing) -->
+    <div class="tab-panel" id="tab-ux">
       <div class="card-header">
         <div>
           <div class="card-title">Physical Pushbutton Gesture Classifier</div>
@@ -1572,10 +1571,9 @@
         <button class="btn btn-secondary" onclick="resetNamespace('button')">Reset Button Defaults</button>
         <button class="btn btn-primary" onclick="saveButtonConfig()">Save Button Settings</button>
       </div>
-    </div>
 
-    <!-- TAB 3: Display & Night Mode -->
-    <div class="tab-panel" id="tab-display">
+      <hr style="border:0; border-top:1px solid var(--border); margin:24px 0;" />
+
       <div class="card-header">
         <div>
           <div class="card-title">LCD Backlight &amp; Night Mode</div>
@@ -2490,7 +2488,7 @@
 
   function switchTab(name) {
     // The Nth entry is the Nth .tab-btn (the highlight goes by position), so keep them in the same order.
-    const tabs = ['dimmer', 'button', 'display', 'wifi', 'syslog', 'logs', 'api', 'homeassistant', 'screen', 'thermal', 'system', 'update'];
+    const tabs = ['dimmer', 'ux', 'wifi', 'syslog', 'logs', 'api', 'homeassistant', 'screen', 'thermal', 'system', 'update'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });

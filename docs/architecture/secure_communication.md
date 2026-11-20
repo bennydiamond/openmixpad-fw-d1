@@ -65,3 +65,18 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
   - **AP Mode**: Authentication is bypassed while Wi-Fi Failsafe AP (`/tmp/wifi_recovery_ap.pid`) is active so the user can configure or reset the password in **System & Time**.
   - **10-Press Physical Button Recovery**: Pressing the wall button **10 times** rapidly (`services/power-key.sh`, settled separately from the 7-press Wi-Fi AP trigger) runs `/oem/pw_recovery.sh start`, displays `/oem/pw_recovery_screen.raw` on the LCD, and unlocks `mixpad_webd` via loopback `POST /api/auth/recovery` for **3 minutes**. Saving a new password (or letting the 3-minute timer expire) re-locks the Web UI and resumes the normal Flutter LCD UI.
 
+---
+
+## 6. Known Limitations & Provisioning Tradeoffs (Accepted for Now)
+
+While normal Station-mode LAN traffic is encrypted and authenticated, both Wi-Fi provisioning paths currently transmit Wi-Fi credentials in cleartext over the air. Because provisioning only occurs briefly during initial setup or explicit physical recovery, **this tradeoff is accepted for now**.
+
+- **SoftAP Captive Portal (`wifi_failover.sh` + `mixpad_portal`)**:
+  - **Current Risk**: `hostapd` starts an **open** Wi-Fi AP (`MixPad-D1-Recovery`, no WPA2) and `mixpad_portal` serves plain HTTP on `:80`, allowing anyone within Wi-Fi range to sniff the `POST /api/connect` SSID and passphrase.
+  - **Why `:443` Is Not Used**: Android/iOS captive-portal probes (`/generate_204`, `/hotspot-detect.html`, DHCP Option 114) rely on plain HTTP, and restricted OS captive-portal mini-browsers reject self-signed TLS certificates, breaking auto-popup.
+  - **Suitable Future Fix**: Secure `hostapd` with **WPA2-PSK (AES-CCMP)** using a per-device or per-session passphrase and display the passphrase and a `WIFI:T:WPA;S:...;P:...;;` **QR code** on the MixPad LCD when AP mode starts. This encrypts all 802.11 traffic (including `:80` HTTP) while preserving seamless Android/iOS captive-portal auto-load.
+- **BLE Improv Provisioning (`mixpad_ble_improv`)**:
+  - **Current Risk**: The Improv RPC characteristic accepts unencrypted GATT writes without BLE pairing or application-layer encryption, so Wi-Fi credentials sent over BLE can be captured with a BLE sniffer.
+  - **Protocol Limitation**: The Improv BLE specification does not include payload encryption, and standard Improv clients (Web Bluetooth / mobile SDKs) connect without authenticated pairing. There is seemingly **no way to prevent Wi-Fi credential sniffing over Improv BLE** while remaining compatible with the standard Improv ecosystem.
+
+

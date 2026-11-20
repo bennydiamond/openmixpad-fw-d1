@@ -48,26 +48,27 @@ type NamespaceSpec struct {
 var namespaces = map[string]NamespaceSpec{
 	"dimmer": {
 		File:        "dimmer.json",
-		Keys:        []string{"name", "mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "min_on", "state", "brightness", "icon", "icon_svg"},
+		Keys:        []string{"name", "mode", "curve", "min_step", "max_step", "fade_on_ms", "fade_out_ms", "fade_ms", "power_on", "default_on", "default_on_enabled", "double_press_brightness", "min_on", "state", "brightness", "icon", "icon_svg"},
 		RuntimeKeys: map[string]bool{"state": true, "brightness": true},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"name":               "Living Room",
-				"mode":               "switch",
-				"curve":              "logarithmic",
-				"min_step":           "150",
-				"max_step":           "1024",
-				"fade_on_ms":         "200",
-				"fade_out_ms":        "200",
-				"fade_ms":            "200",
-				"power_on":           "restore",
-				"default_on":         "25",
-				"default_on_enabled": "false",
-				"min_on":             "10",
-				"state":              "off",
-				"brightness":         "100",
-				"icon":               "",
-				"icon_svg":           "",
+				"name":                    "Living Room",
+				"mode":                    "switch",
+				"curve":                   "logarithmic",
+				"min_step":                "150",
+				"max_step":                "1024",
+				"fade_on_ms":              "200",
+				"fade_out_ms":             "200",
+				"fade_ms":                 "200",
+				"power_on":                "restore",
+				"default_on":              "25",
+				"default_on_enabled":      "false",
+				"double_press_brightness": "100",
+				"min_on":                  "10",
+				"state":                   "off",
+				"brightness":              "100",
+				"icon":                    "",
+				"icon_svg":                "",
 			}
 		},
 		Validate: validateDimmer,
@@ -394,6 +395,11 @@ func validateDimmer(m map[string]string) error {
 	if v, ok := m["default_on_enabled"]; ok && v != "" {
 		if v != "true" && v != "false" {
 			return invalid("dimmer.default_on_enabled must be true|false")
+		}
+	}
+	if v, ok := m["double_press_brightness"]; ok && v != "" {
+		if _, err := checkRange(v, 1, 100, "dimmer.double_press_brightness"); err != nil {
+			return err
 		}
 	}
 	if _, err := checkRange(m["min_on"], 1, 100, "dimmer.min_on"); err != nil {

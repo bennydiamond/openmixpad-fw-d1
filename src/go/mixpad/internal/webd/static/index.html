@@ -1450,6 +1450,14 @@
 
         <div class="field">
           <label>
+            <span class="label-text">Double-Press ON Brightness (%) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Brightness level (1..100%) when turning the light ON via a double press on the 1u/2u main dimmer widget.</span></span></span>
+            <span class="hint">1..100%</span>
+          </label>
+          <input type="number" id="cfg_dimmer_double_press_brightness" min="1" max="100" value="100" />
+        </div>
+
+        <div class="field">
+          <label>
             <span class="label-text">Power-On Behavior <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Device behavior after AC power loss: restore last state, stay OFF, or turn ON.</span></span></span>
             <span class="hint">AC recovery</span>
           </label>
@@ -2890,6 +2898,7 @@
       'cfg_dimmer_min_on',
       'cfg_dimmer_default_on',
       'cfg_dimmer_default_on_enabled',
+      'cfg_dimmer_double_press_brightness',
       'cfg_dimmer_fade_on_ms',
       'cfg_dimmer_fade_out_ms',
       'cfg_coord_hold_ramp_enabled',
@@ -3136,6 +3145,7 @@
       setVal('cfg_dimmer_min_on', dm.min_on);
       document.getElementById('cfg_dimmer_default_on_enabled').checked = (dm.default_on_enabled === 'true');
       setVal('cfg_dimmer_default_on', dm.default_on || '25');
+      setVal('cfg_dimmer_double_press_brightness', dm.double_press_brightness || '100');
       toggleDefaultOnField();
       setVal('cfg_dimmer_power_on', dm.power_on);
       setVal('cfg_dimmer_fade_on_ms', dm.fade_on_ms || dm.fade_ms || 200);
@@ -4763,6 +4773,7 @@
         min_on: String(document.getElementById('cfg_dimmer_min_on').value),
         default_on_enabled: document.getElementById('cfg_dimmer_default_on_enabled').checked ? 'true' : 'false',
         default_on: String(document.getElementById('cfg_dimmer_default_on').value || '25'),
+        double_press_brightness: String(document.getElementById('cfg_dimmer_double_press_brightness').value || '100'),
         power_on: document.getElementById('cfg_dimmer_power_on').value,
         fade_on_ms: String(document.getElementById('cfg_dimmer_fade_on_ms').value),
         fade_out_ms: String(document.getElementById('cfg_dimmer_fade_out_ms').value),

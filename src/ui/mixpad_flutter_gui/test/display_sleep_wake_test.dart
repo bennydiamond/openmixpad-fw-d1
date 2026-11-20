@@ -151,6 +151,11 @@ void main() {
     expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
     expect(zoomCalls.last['zoomed'], isFalse);
 
+    // Horizontal swipe in full view does NOT dismiss the video overlay.
+    await tester.fling(find.byKey(const Key('video_viewport_full')), const Offset(-100, 0), 800);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('video_overlay')), findsOneWidget);
+
     // Tapping close button dismisses overlay and sends media_stop.
     await tester.tap(find.byKey(const Key('video_close_btn')));
     await tester.pump(const Duration(milliseconds: 50));

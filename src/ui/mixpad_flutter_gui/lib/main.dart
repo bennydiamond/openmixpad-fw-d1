@@ -90,6 +90,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _videoActive = false;
   bool _videoZoomed = false;
   double _videoPanX = 0.0;
+  Offset? _videoPanStartPos;
+  Offset? _videoPanLastPos;
+  bool _videoPanMoved = false;
+  bool _videoZoomInFlight = false;
+  bool? _videoPendingZoomed;
+  double _videoPendingPanX = 0.0;
   bool _videoJustZoomedIn = false;
   bool _videoPendingUnzoomTap = false;
   Timer? _videoZoomInGuardTimer;
@@ -590,13 +596,32 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   Future<void> _setVideoZoom(bool zoomed, {double panX = 0.0}) async {
+    if (_videoZoomInFlight) {
+      _videoPendingZoomed = zoomed;
+      _videoPendingPanX = panX;
+      return;
+    }
+    _videoZoomInFlight = true;
+    bool curZoomed = zoomed;
+    double curPanX = panX;
     try {
-      final panPermille = zoomed ? (panX.clamp(-1.0, 1.0) * 1000).round() : 0;
-      await _videoChannel.invokeMethod<bool>('setZoom', <String, dynamic>{
-        'zoomed': zoomed,
-        'pan_x': panPermille,
-      });
-    } catch (_) {}
+      while (true) {
+        final panPermille = curZoomed ? (curPanX.clamp(-1.0, 1.0) * 1000).round() : 0;
+        await _videoChannel.invokeMethod<bool>('setZoom', <String, dynamic>{
+          'zoomed': curZoomed,
+          'pan_x': panPermille,
+        });
+        final nextZoomed = _videoPendingZoomed;
+        if (nextZoomed == null) break;
+        curZoomed = nextZoomed;
+        curPanX = _videoPendingPanX;
+        _videoPendingZoomed = null;
+      }
+    } catch (_) {
+      _videoPendingZoomed = null;
+    } finally {
+      _videoZoomInFlight = false;
+    }
   }
 
   void _applyVideoZoomState(bool nextZoom) {
@@ -914,113 +939,70 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             if (_videoActive)
               Positioned.fill(
                 key: const Key('video_overlay'),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (!_videoZoomed) {
-                      _applyVideoZoomState(true);
-                    } else if (!_videoJustZoomedIn) {
-                      if (_videoPendingUnzoomTap) {
-                        _applyVideoZoomState(false);
-                      } else {
-                        _videoPendingUnzoomTap = true;
-                        _videoUnzoomDoubleTapTimer?.cancel();
-                        _videoUnzoomDoubleTapTimer = Timer(const Duration(milliseconds: 350), () {
-                          _videoPendingUnzoomTap = false;
-                        });
-                      }
-                    }
-                  },
-                  onHorizontalDragUpdate: (details) {
-                    if (_videoZoomed) {
-                      _videoUnzoomDoubleTapTimer?.cancel();
-                      _videoPendingUnzoomTap = false;
-                      _videoPanX = (_videoPanX - (details.delta.dx / 34.0)).clamp(-1.0, 1.0);
-                      _setVideoZoom(true, panX: _videoPanX);
-                    }
-                  },
-                  onHorizontalDragEnd: (details) {
-                    if (!_videoZoomed && (details.primaryVelocity ?? 0).abs() > 250) {
-                      _videoZoomInGuardTimer?.cancel();
-                      _videoUnzoomDoubleTapTimer?.cancel();
-                      _videoPendingUnzoomTap = false;
-                      _videoJustZoomedIn = false;
-                      setState(() {
-                        _videoActive = false;
-                        _videoZoomed = false;
-                        _videoPanX = 0.0;
-                      });
-                      _setVideoZoom(false);
-                      UiIpcService.instance.sendMediaStop();
-                    }
-                  },
-                  onVerticalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0).abs() > 250) {
-                      _videoZoomInGuardTimer?.cancel();
-                      _videoUnzoomDoubleTapTimer?.cancel();
-                      _videoPendingUnzoomTap = false;
-                      _videoJustZoomedIn = false;
-                      setState(() {
-                        _videoActive = false;
-                        _videoZoomed = false;
-                        _videoPanX = 0.0;
-                      });
-                      _setVideoZoom(false);
-                      UiIpcService.instance.sendMediaStop();
-                    }
-                  },
-                  child: Container(
-                    key: Key(_videoZoomed ? 'video_viewport_zoomed' : 'video_viewport_full'),
-                    color: Colors.black,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Center(
-                          child: _videoTextureId != null
-                              ? SizedBox.expand(
-                                  child: Texture(
-                                    textureId: _videoTextureId!,
-                                    filterQuality: FilterQuality.low,
-                                  ),
-                                )
-                              : const Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
-                                    SizedBox(height: 10),
-                                    Text('Connecting...', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                                  ],
-                                ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          left: 8,
-                          child: GestureDetector(
-                            key: const Key('video_zoom_btn'),
-                            onTap: () {
-                              _applyVideoZoomState(!_videoZoomed);
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xAA000000),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white38, width: 1),
-                              ),
-                              child: Icon(
-                                _videoZoomed ? Icons.zoom_out : Icons.zoom_in,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: GestureDetector(
-                            key: const Key('video_close_btn'),
-                            onTap: () {
+                child: Container(
+                  color: Colors.black,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Listener(
+                        behavior: HitTestBehavior.opaque,
+                        onPointerDown: (e) {
+                          _videoPanStartPos = e.position;
+                          _videoPanLastPos = e.position;
+                          _videoPanMoved = false;
+                        },
+                        onPointerMove: (e) {
+                          if (!_videoZoomed) return;
+                          final start = _videoPanStartPos;
+                          final last = _videoPanLastPos;
+                          if (start == null || last == null) return;
+                          final totalDx = (e.position.dx - start.dx).abs();
+                          final totalDy = (e.position.dy - start.dy).abs();
+                          if (!_videoPanMoved && totalDx > 4.0 && totalDx > totalDy) {
+                            _videoPanMoved = true;
+                            _videoUnzoomDoubleTapTimer?.cancel();
+                            _videoPendingUnzoomTap = false;
+                          }
+                          if (_videoPanMoved) {
+                            final dx = e.position.dx - last.dx;
+                            _videoPanX = (_videoPanX - (dx / 90.0)).clamp(-1.0, 1.0);
+                            final effectivePanX = _videoPanX.abs() < 0.06 ? 0.0 : _videoPanX;
+                            _setVideoZoom(true, panX: effectivePanX);
+                          }
+                          _videoPanLastPos = e.position;
+                        },
+                        onPointerUp: (_) {
+                          _videoPanStartPos = null;
+                          _videoPanLastPos = null;
+                        },
+                        onPointerCancel: (_) {
+                          _videoPanStartPos = null;
+                          _videoPanLastPos = null;
+                          _videoPanMoved = false;
+                        },
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (_videoPanMoved) {
+                              _videoPanMoved = false;
+                              return;
+                            }
+                            if (!_videoZoomed) {
+                              _applyVideoZoomState(true);
+                            } else if (!_videoJustZoomedIn) {
+                              if (_videoPendingUnzoomTap) {
+                                _applyVideoZoomState(false);
+                              } else {
+                                _videoPendingUnzoomTap = true;
+                                _videoUnzoomDoubleTapTimer?.cancel();
+                                _videoUnzoomDoubleTapTimer = Timer(const Duration(milliseconds: 350), () {
+                                  _videoPendingUnzoomTap = false;
+                                });
+                              }
+                            }
+                          },
+                          onVerticalDragEnd: (details) {
+                            if ((details.primaryVelocity ?? 0).abs() > 250) {
                               _videoZoomInGuardTimer?.cancel();
                               _videoUnzoomDoubleTapTimer?.cancel();
                               _videoPendingUnzoomTap = false;
@@ -1032,20 +1014,84 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                               });
                               _setVideoZoom(false);
                               UiIpcService.instance.sendMediaStop();
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xAA000000),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white38, width: 1),
-                              ),
-                              child: const Icon(Icons.close, color: Colors.white, size: 18),
+                            }
+                          },
+                          child: Container(
+                            key: Key(_videoZoomed ? 'video_viewport_zoomed' : 'video_viewport_full'),
+                            color: Colors.black,
+                            child: Center(
+                              child: _videoTextureId != null
+                                  ? SizedBox.expand(
+                                      child: Texture(
+                                        textureId: _videoTextureId!,
+                                        filterQuality: FilterQuality.low,
+                                      ),
+                                    )
+                                  : const Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
+                                        SizedBox(height: 10),
+                                        Text('Connecting...', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                      ],
+                                    ),
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: GestureDetector(
+                          key: const Key('video_zoom_btn'),
+                          onTap: () {
+                            _applyVideoZoomState(!_videoZoomed);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xAA000000),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white38, width: 1),
+                            ),
+                            child: Icon(
+                              _videoZoomed ? Icons.zoom_out : Icons.zoom_in,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: GestureDetector(
+                          key: const Key('video_close_btn'),
+                          onTap: () {
+                            _videoZoomInGuardTimer?.cancel();
+                            _videoUnzoomDoubleTapTimer?.cancel();
+                            _videoPendingUnzoomTap = false;
+                            _videoJustZoomedIn = false;
+                            setState(() {
+                              _videoActive = false;
+                              _videoZoomed = false;
+                              _videoPanX = 0.0;
+                            });
+                            _setVideoZoom(false);
+                            UiIpcService.instance.sendMediaStop();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xAA000000),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white38, width: 1),
+                            ),
+                            child: const Icon(Icons.close, color: Colors.white, size: 18),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -3,6 +3,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'weather_widget.dart';
+import 'climate_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -128,6 +129,16 @@ class TileSlotPage extends StatelessWidget {
 
     if (slot.isWeather) {
       return WeatherCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+      );
+    }
+
+    if (slot.isClimate) {
+      return ClimateCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,

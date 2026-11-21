@@ -511,6 +511,50 @@ func TestHAEntityCatalogAndStates(t *testing.T) {
 	}
 }
 
+func TestHAEntityStatesEmptyAttributesClearAndMissingAttributesKeep(t *testing.T) {
+	r := newHARig(t)
+	ha := r.dial()
+	defer ha.Close()
+	if res := r.call(ha, map[string]any{"cmd": "ha.associate", "instance_id": "ha-1", "instance_name": "Home"}); res["ok"] != true {
+		t.Fatalf("associate failed: %v", res)
+	}
+	push := func(e map[string]any) {
+		t.Helper()
+		if res := r.call(ha, map[string]any{"cmd": "ha.entity_states", "entities": []map[string]any{e}}); res["ok"] != true {
+			t.Fatalf("ha.entity_states failed: %v", res)
+		}
+	}
+	attrsOf := func() map[string]any {
+		for _, e := range r.s.listHAEntities() {
+			if e.EntityID == "media_player.kitchen" {
+				return e.Attributes
+			}
+		}
+		t.Fatal("entity not found")
+		return nil
+	}
+
+	push(map[string]any{
+		"entity_id": "media_player.kitchen", "state": "playing",
+		"attributes": map[string]any{"media_title": "Song", "entity_picture": "/x?cache=1"},
+	})
+	if attrsOf()["media_title"] != "Song" {
+		t.Fatalf("attributes = %v", attrsOf())
+	}
+
+	// No attributes key at all: a state-only update keeps what is known.
+	push(map[string]any{"entity_id": "media_player.kitchen", "state": "paused"})
+	if attrsOf()["media_title"] != "Song" {
+		t.Fatalf("a state-only update lost the attributes: %v", attrsOf())
+	}
+
+	// An empty attributes object is what Home Assistant sends for a player that was switched off.
+	push(map[string]any{"entity_id": "media_player.kitchen", "state": "off", "attributes": map[string]any{}})
+	if got := attrsOf(); len(got) != 0 {
+		t.Fatalf("a switched-off player kept its attributes: %v", got)
+	}
+}
+
 func TestHADissociateRemovesHAWidgets(t *testing.T) {
 	r := newHARig(t)
 	ha := r.dial()

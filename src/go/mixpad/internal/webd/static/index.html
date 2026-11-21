@@ -4250,13 +4250,13 @@
             </div>
           `;
         }
-        const wType = (w.widget_type === 'sensor' || w.widget_type === 'weather' || w.widget_type === 'climate' || w.widget_type === 'lock' || w.widget_type === 'cover' || w.widget_type === 'alarm_control_panel' || w.widget_type === 'vacuum' || w.widget_type === 'lawn_mower' || w.widget_type === 'person') ? w.widget_type : 'control';
+        const wType = (w.widget_type === 'sensor' || w.widget_type === 'weather' || w.widget_type === 'climate' || w.widget_type === 'lock' || w.widget_type === 'cover' || w.widget_type === 'alarm_control_panel' || w.widget_type === 'vacuum' || w.widget_type === 'lawn_mower' || w.widget_type === 'person' || w.widget_type === 'media_player') ? w.widget_type : 'control';
         const badgeColor = wType === 'control'
           ? 'rgba(255,149,0,0.18); color:#ffb340;'
           : (wType === 'weather'
             ? 'rgba(56,189,248,0.16); color:#38bdf8;'
             : (wType === 'climate' ? 'rgba(251,146,60,0.18); color:#fb923c;' : 'rgba(52,211,153,0.15); color:#34d399;'));
-        const entityRow = (wType === 'sensor' || wType === 'weather' || wType === 'climate' || wType === 'lock' || wType === 'cover' || wType === 'alarm_control_panel' || wType === 'vacuum' || wType === 'lawn_mower' || wType === 'person') ? `
+        const entityRow = (wType === 'sensor' || wType === 'weather' || wType === 'climate' || wType === 'lock' || wType === 'cover' || wType === 'alarm_control_panel' || wType === 'vacuum' || wType === 'lawn_mower' || wType === 'person' || wType === 'media_player') ? `
           <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
             ${uiEntitySelect(w.entity_id || '', `setMainWidgetEntity(${wIdx}, this.value)`)}
             ${uiEntityBadge(w.entity_id || '')}
@@ -4298,6 +4298,7 @@
               <option value="vacuum">Vacuum</option>
               <option value="lawn_mower">Lawn mower</option>
               <option value="person">Person</option>
+              <option value="media_player">Media player</option>
             </select>
             <select id="uiMainAddSize" style="padding:4px 6px; font-size:12px;">
               <option value="small">Small (1u)</option>
@@ -4376,12 +4377,12 @@
         bodyHtml = `<div style="font-size:11px; color:var(--text-secondary); padding-top:4px;">Built-in Perf Test Slider placeholder</div>`;
       } else {
         const widgetRows = slots.map((w, wIdx) => {
-          const wType = (w.widget_type === 'sensor' || w.widget_type === 'weather' || w.widget_type === 'climate' || w.widget_type === 'lock' || w.widget_type === 'cover' || w.widget_type === 'alarm_control_panel' || w.widget_type === 'vacuum' || w.widget_type === 'lawn_mower' || w.widget_type === 'person') ? w.widget_type : 'control';
+          const wType = (w.widget_type === 'sensor' || w.widget_type === 'weather' || w.widget_type === 'climate' || w.widget_type === 'lock' || w.widget_type === 'cover' || w.widget_type === 'alarm_control_panel' || w.widget_type === 'vacuum' || w.widget_type === 'lawn_mower' || w.widget_type === 'person' || w.widget_type === 'media_player') ? w.widget_type : 'control';
           const wSize = w.size || 'small';
           const badgeColor = wType === 'control'
             ? 'rgba(255,149,0,0.18); color:#ffb340;'
             : (wType === 'weather' ? 'rgba(56,189,248,0.16); color:#38bdf8;' : 'rgba(52,211,153,0.15); color:#34d399;');
-          const entityRow = (wType === 'sensor' || wType === 'weather' || wType === 'climate' || wType === 'lock' || wType === 'cover' || wType === 'alarm_control_panel' || wType === 'vacuum' || wType === 'lawn_mower' || wType === 'person') ? `
+          const entityRow = (wType === 'sensor' || wType === 'weather' || wType === 'climate' || wType === 'lock' || wType === 'cover' || wType === 'alarm_control_panel' || wType === 'vacuum' || wType === 'lawn_mower' || wType === 'person' || wType === 'media_player') ? `
             <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
               ${uiEntitySelect(w.entity_id || '', `setUIWidgetEntity(${idx}, ${wIdx}, this.value)`)}
               ${uiEntityBadge(w.entity_id || '')}
@@ -4423,6 +4424,7 @@
               <option value="vacuum">Vacuum</option>
               <option value="lawn_mower">Lawn mower</option>
               <option value="person">Person</option>
+              <option value="media_player">Media player</option>
               </select>
               <select id="uiAddSize_${idx}" style="padding:4px 6px; font-size:12px;">
                 <option value="small">Small (1u)</option>
@@ -4542,7 +4544,7 @@
     const widgetType = typeEl ? typeEl.value : 'control';
     const size = sizeEl ? sizeEl.value : 'small';
     const title = titleEl ? titleEl.value.trim().slice(0, 40) : '';
-    const entityId = ((widgetType === 'sensor' || widgetType === 'weather' || widgetType === 'climate' || widgetType === 'lock' || widgetType === 'cover' || widgetType === 'alarm_control_panel' || widgetType === 'vacuum' || widgetType === 'lawn_mower' || widgetType === 'person') && entityEl) ? entityEl.value : '';
+    const entityId = ((widgetType === 'sensor' || widgetType === 'weather' || widgetType === 'climate' || widgetType === 'lock' || widgetType === 'cover' || widgetType === 'alarm_control_panel' || widgetType === 'vacuum' || widgetType === 'lawn_mower' || widgetType === 'person' || widgetType === 'media_player') && entityEl) ? entityEl.value : '';
     const accent = accentEl ? accentEl.value : '';
     if (uiPageUsedUnits(uiMainPage) + uiWidgetWeight(size) > 3) {
       showToast('Not enough vertical space left on Page 0 (max 3 units)', true);
@@ -4671,7 +4673,7 @@
     const widgetType = typeEl ? typeEl.value : 'control';
     const size = sizeEl ? sizeEl.value : 'small';
     const title = titleEl ? titleEl.value.trim().slice(0, 40) : '';
-    const entityId = ((widgetType === 'sensor' || widgetType === 'weather' || widgetType === 'climate' || widgetType === 'lock' || widgetType === 'cover' || widgetType === 'alarm_control_panel' || widgetType === 'vacuum' || widgetType === 'lawn_mower' || widgetType === 'person') && entityEl) ? entityEl.value : '';
+    const entityId = ((widgetType === 'sensor' || widgetType === 'weather' || widgetType === 'climate' || widgetType === 'lock' || widgetType === 'cover' || widgetType === 'alarm_control_panel' || widgetType === 'vacuum' || widgetType === 'lawn_mower' || widgetType === 'person' || widgetType === 'media_player') && entityEl) ? entityEl.value : '';
     const accent = accentEl ? accentEl.value : '';
     const used = uiPageUsedUnits(page);
     if (used + uiWidgetWeight(size) > 3) {

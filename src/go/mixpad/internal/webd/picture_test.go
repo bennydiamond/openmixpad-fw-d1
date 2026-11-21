@@ -26,16 +26,17 @@ func testBase(t *testing.T) *haPictureBase {
 func TestPictureResolveOnlyTheHomeAssistantHost(t *testing.T) {
 	b := testBase(t)
 	cases := map[string]string{
-		"/api/image/serve/abc/512x512":                    "http://192.168.0.22:8123/api/image/serve/abc/512x512",
-		"/local/alice.png":                                "http://192.168.0.22:8123/local/alice.png",
-		"http://192.168.0.22:8123/local/a.png":            "http://192.168.0.22:8123/local/a.png",
-		"http://192.168.0.22:9999/other.png":              "http://192.168.0.22:9999/other.png", // same host, any port
-		"http://192.168.0.250:8123/api/image/serve/x/1x1": "",                                   // another host
-		"https://example.com/a.png":                       "",
-		"//evil.example/a.png":                            "",
-		"file:///etc/passwd":                              "",
-		"relative.png":                                    "",
-		"":                                                "",
+		"/api/image/serve/abc/512x512":                             "http://192.168.0.22:8123/api/image/serve/abc/512x512",
+		"/local/alice.png":                                         "http://192.168.0.22:8123/local/alice.png",
+		"/api/media_player_proxy/media_player.k?token=ab&cache=12": "http://192.168.0.22:8123/api/media_player_proxy/media_player.k?token=ab&cache=12",
+		"http://192.168.0.22:8123/local/a.png":                     "http://192.168.0.22:8123/local/a.png",
+		"http://192.168.0.22:9999/other.png":                       "http://192.168.0.22:9999/other.png", // same host, any port
+		"http://192.168.0.250:8123/api/image/serve/x/1x1":          "",                                   // another host
+		"https://example.com/a.png":                                "",
+		"//evil.example/a.png":                                     "",
+		"file:///etc/passwd":                                       "",
+		"relative.png":                                             "",
+		"":                                                         "",
 	}
 	for in, want := range cases {
 		if got := b.resolve(in); got != want {
@@ -207,5 +208,15 @@ func TestPictureFileNameIsSafe(t *testing.T) {
 	n := pictureFileName("person.../../etc/x y", []byte("a"))
 	if strings.ContainsAny(n, "/\\ ") || !strings.HasSuffix(n, ".jpg") {
 		t.Errorf("unsafe name %q", n)
+	}
+}
+
+func TestRedactQueryHidesTheToken(t *testing.T) {
+	got := redactQuery("http://192.168.0.22:8123/api/media_player_proxy/media_player.k?token=secret&cache=1")
+	if strings.Contains(got, "secret") || !strings.HasPrefix(got, "http://192.168.0.22:8123/api/media_player_proxy/media_player.k") {
+		t.Errorf("redactQuery = %q", got)
+	}
+	if redactQuery("http://x/a.png") != "http://x/a.png" {
+		t.Error("a URL without a query must be left alone")
 	}
 }

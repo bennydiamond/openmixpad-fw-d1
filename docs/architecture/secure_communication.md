@@ -50,7 +50,9 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
   - On dissociation (`haClear`), `mixpad_webd` wipes `ha_token`, clears the cached HA entity catalog, and strips all HA-entity widgets from `ui.main_page` and `ui.pages`.
 - **Entity Allowlist (`exposed_entities`)**:
   - By default, **zero** Home Assistant entities are exposed (`[]`).
-  - Users select specific `sensor` and `binary_sensor` entities via **Reconfigure** or **Configure** in Home Assistant; `WidgetEntitySync` pushes only allowlisted entities and subscribes only to allowlisted `wanted` widget IDs.
+  - Users select specific entities (the domains listed in `web_api_and_ha_integration.md`, 4.1 step 4) via **Reconfigure** or **Configure** in Home Assistant; `WidgetEntitySync` pushes only allowlisted entities and subscribes only to allowlisted `wanted` widget IDs.
+  - **Location never leaves Home Assistant**: the integration strips `latitude`, `longitude`, `altitude`, `vertical_accuracy`, `course` and `speed` from every entity it sends, so a `person` or `device_tracker` reaches the device as a zone name only.
+- **Pictures the device fetches (`person`, `device_tracker`, `media_player`)**: the device makes outbound HTTP requests to an address a Home Assistant message gave it, so it is restricted: only the host the associated Home Assistant's connection comes from (a relative path is joined to it; an absolute URL must name that host, and anything else is refused), no redirect to another host, at most 4 MiB, JPEG or PNG only, an eight-second timeout. The pictures are written to `/tmp/mixpad_pictures/` (a RAM disk, never flash) and the UI only loads files from that directory. A media player's picture address carries an access token in its query string, so the device logs it without the query. HTTPS is verified normally: a Home Assistant behind a certificate the device does not trust gets no pictures (the card shows an icon).
   - Widgets referencing an entity removed from the allowlist stay instantiated and clearly indicate **Not in HA allowlist** / **Unlisted** on both the Web UI Editor and the LCD.
 
 ---

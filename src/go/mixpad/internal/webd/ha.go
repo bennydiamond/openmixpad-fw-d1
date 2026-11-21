@@ -479,7 +479,9 @@ func (s *Server) mergeHAEntities(entities []HAEntityInfo) {
 			if e.IconSVG == "" {
 				e.IconSVG = prev.IconSVG
 			}
-			if len(e.Attributes) == 0 && len(prev.Attributes) > 0 {
+			// An update that leaves the attributes out keeps the old ones. One that sends none (`{}`) clears them:
+			// a media player that was switched off has lost its title, its volume and its picture.
+			if e.Attributes == nil && len(prev.Attributes) > 0 {
 				e.Attributes = prev.Attributes
 			}
 		}

@@ -24,7 +24,7 @@ import (
 	_ "image/png" // registers the PNG decoder for image.Decode
 )
 
-// Avatar pictures of person / device_tracker entities.
+// Pictures of person / device_tracker entities (avatars) and media_player entities (album art).
 //
 // Home Assistant sends only the picture's address (`entity_picture`). The device fetches it from the Home Assistant
 // it is associated with, scales it to a small square itself, and writes the result to a file in /tmp (a RAM disk, so
@@ -222,7 +222,8 @@ func pictureClient() *http.Client {
 }
 
 func isPictureEntity(id string) bool {
-	return strings.HasPrefix(id, "person.") || strings.HasPrefix(id, "device_tracker.")
+	return strings.HasPrefix(id, "person.") || strings.HasPrefix(id, "device_tracker.") ||
+		strings.HasPrefix(id, "media_player.")
 }
 
 // withPictures returns the entities with each scaled picture attached, starting a fetch for any picture the device
@@ -323,7 +324,7 @@ func (s *Server) loadPicture(id, u string) {
 	s.pictures.mu.Unlock()
 
 	if err != nil {
-		s.o.Log.Printf("warn: picture of %s from %s: %v", id, u, err)
+		s.o.Log.Printf("warn: picture of %s from %s: %v", id, redactQuery(u), err)
 	} else {
 		s.o.Log.Printf("info: picture of %s: %d B fetched, scaled to %dx%d (%d B JPEG) and written to %s in %v", id,
 			srcBytes, pictureSize, pictureSize, len(jpg), path, took)
@@ -389,4 +390,13 @@ func removePictureFiles(dir string, match func(name string) bool) {
 			os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
+}
+
+// redactQuery drops the query string of a URL before it is logged: a media player's picture address carries an
+// access token there.
+func redactQuery(raw string) string {
+	if i := strings.IndexByte(raw, '?'); i >= 0 {
+		return raw[:i] + "?..."
+	}
+	return raw
 }

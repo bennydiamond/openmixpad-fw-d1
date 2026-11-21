@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import 'marquee_text.dart';
 
 String vacuumStatusLabel(String state) {
   switch (state.trim().toLowerCase()) {
@@ -367,10 +368,9 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          widget.title.isNotEmpty ? widget.title : 'Vacuum',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: MarqueeText(
+                          key: const Key('vacuum_popup_title'),
+                          text: widget.title.isNotEmpty ? widget.title : 'Vacuum',
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

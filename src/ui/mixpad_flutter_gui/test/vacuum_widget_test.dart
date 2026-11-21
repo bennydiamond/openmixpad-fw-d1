@@ -80,6 +80,32 @@ void main() {
     expect(find.byKey(const Key('vacuum_details_popup')), findsNothing);
   });
 
+  testWidgets('a long popup title scrolls instead of being cut off', (tester) async {
+    const longTitle = 'Downstairs robot vacuum with a very long friendly name';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 170,
+          height: 320,
+          child: VacuumDetailsPopup(
+            title: longTitle,
+            entity: makeVacuum(),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('vacuum_popup_title')), findsOneWidget);
+    final first = tester.getTopLeft(find.text(longTitle)).dx;
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.getTopLeft(find.text(longTitle)).dx, lessThan(first), reason: 'the title should be moving');
+    expect(tester.takeException(), isNull);
+    // Leave no timer behind: the popup closes itself after 12 s of inactivity.
+    await tester.pump(const Duration(seconds: 13));
+  });
+
   test('vacuum status helpers map key states', () {
     expect(vacuumStatusLabel('docked'), 'Docked');
     expect(vacuumStatusLabel('returning'), 'Returning');

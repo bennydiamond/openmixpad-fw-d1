@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import 'marquee_text.dart';
 
 String climateActionLabel(String hvacAction, String hvacMode) {
   final act = hvacAction.trim().toLowerCase();
@@ -749,10 +750,9 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          widget.title.isNotEmpty ? widget.title : 'Climate',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: MarqueeText(
+                          key: const Key('climate_popup_title'),
+                          text: widget.title.isNotEmpty ? widget.title : 'Climate',
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

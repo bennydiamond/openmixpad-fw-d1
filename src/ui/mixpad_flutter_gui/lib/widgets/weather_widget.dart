@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import 'marquee_text.dart';
 
 /// Human-readable label for Home Assistant `weather` condition states.
 String weatherConditionLabel(String condition) {
@@ -976,12 +977,11 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          _pageIndex == 0
+                        child: MarqueeText(
+                          key: const Key('weather_popup_title'),
+                          text: _pageIndex == 0
                               ? 'Now'
                               : _forecastDayLabel(widget.forecast[_pageIndex - 1], _pageIndex - 1),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

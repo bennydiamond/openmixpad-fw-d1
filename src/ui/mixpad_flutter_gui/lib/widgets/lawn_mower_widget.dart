@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import 'marquee_text.dart';
 
 String lawnMowerStatusLabel(String state) {
   switch (state.trim().toLowerCase()) {
@@ -351,10 +352,9 @@ class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          widget.title.isNotEmpty ? widget.title : 'Lawn mower',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: MarqueeText(
+                          key: const Key('lawn_mower_popup_title'),
+                          text: widget.title.isNotEmpty ? widget.title : 'Lawn mower',
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

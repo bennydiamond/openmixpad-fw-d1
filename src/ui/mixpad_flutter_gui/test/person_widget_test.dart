@@ -7,15 +7,16 @@ import 'package:mixpad_flutter_gui/widgets/person_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 
 void main() {
-  HaEntityState makePerson({String state = 'home', String entityId = 'person.alice', String? picturePath}) {
+  HaEntityState makePerson({String state = 'home', String entityId = 'person.alice', String? picturePath, Map<String, dynamic>? extra}) {
     return HaEntityState(
       entityId: entityId,
       name: 'Alice',
       state: state,
-      attributes: const {
+      attributes: {
         'source': 'device_tracker.alice_phone',
         'source_name': 'Alice iPhone with a rather long friendly name',
         'gps_accuracy': 12,
+        ...?extra,
       },
       lastChanged: DateTime.now().subtract(const Duration(hours: 3)).toUtc().toIso8601String(),
       picturePath: picturePath,
@@ -113,7 +114,7 @@ void main() {
       sizes[size] = tester.getSize(find.byKey(const Key('person_avatar'))).width;
     }
     // 1u keeps its small fixed picture; 2u and 3u grow with the card.
-    expect(sizes[WidgetSize.small]!, 34);
+    expect(sizes[WidgetSize.small]!, 46);
     expect(sizes[WidgetSize.medium]!, greaterThan(sizes[WidgetSize.small]!));
     expect(sizes[WidgetSize.large]!, greaterThan(sizes[WidgetSize.medium]!));
     expect(sizes[WidgetSize.large]!, greaterThan(100));
@@ -124,6 +125,38 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('person_avatar')), findsNothing);
     expect(find.byIcon(Icons.person), findsOneWidget);
+  });
+
+  testWidgets('battery is on the 2u card and in the popup when the entity has it, and nowhere when it has not', (tester) async {
+    await tester.pumpWidget(host(WidgetSize.small, makePerson(extra: {'battery_level': 42})));
+    await tester.pump();
+    expect(find.byKey(const Key('person_card_battery')), findsNothing); // 1u has no room for it
+    await tester.tap(find.byKey(const Key('person_card')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('person_popup_battery')), findsOneWidget);
+    expect(find.text('42%'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('person_popup_close')));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(host(WidgetSize.medium, makePerson(extra: {'battery_level': 9})));
+    await tester.pump();
+    expect(find.text('Battery 9%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(host(WidgetSize.large, makePerson()));
+    await tester.pump();
+    expect(find.byKey(const Key('person_card_battery')), findsNothing);
+    await tester.tap(find.byKey(const Key('person_card')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('person_popup_battery')), findsNothing);
+  });
+
+  test('personBatteryPercent reads and clamps battery_level', () {
+    expect(personBatteryPercent({'battery_level': 87}), 87);
+    expect(personBatteryPercent({'battery_level': '45.6'}), 46);
+    expect(personBatteryPercent({'battery_level': 140}), 100);
+    expect(personBatteryPercent({}), isNull);
+    expect(personBatteryPercent({'battery_level': 'n/a'}), isNull);
   });
 
   test('person helpers map states, colors and elapsed time', () {

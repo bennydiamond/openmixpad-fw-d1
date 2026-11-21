@@ -54,6 +54,17 @@ String personSinceLabel(String iso, DateTime now) {
   return '${d.inDays} d';
 }
 
+/// Battery percentage (0-100) from the `battery_level` attribute that trackers can carry, or null when absent.
+int? personBatteryPercent(Map<String, dynamic> attrs) {
+  final raw = attrs['battery_level'];
+  final num? n = raw is num ? raw : num.tryParse(raw?.toString() ?? '');
+  if (n == null) return null;
+  return n.round().clamp(0, 100);
+}
+
+/// Red at or below this percentage.
+const int kLowBattery = 15;
+
 /// The person's picture in a ring of the status colour, or [icon] when there is no picture (or it cannot be decoded).
 class PersonAvatar extends StatelessWidget {
   final String? picturePath;
@@ -183,6 +194,7 @@ class PersonCard extends StatelessWidget {
           statusLabel: personStatusLabel(rawState),
           since: since,
           picturePath: entity!.picturePath,
+          battery: personBatteryPercent(entity!.attributes),
         ),
       ),
     );
@@ -216,11 +228,12 @@ class PersonCard extends StatelessWidget {
     required String statusLabel,
     required String since,
     required String? picturePath,
+    required int? battery,
   }) {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          PersonAvatar(picturePath: picturePath, icon: icon, color: statusColor, size: picturePath != null ? 34 : 26),
+          PersonAvatar(picturePath: picturePath, icon: icon, color: statusColor, size: picturePath != null ? 46 : 26),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -295,6 +308,20 @@ class PersonCard extends StatelessWidget {
             style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
           ),
         ],
+        if (battery != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            'Battery $battery%',
+            key: const Key('person_card_battery'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white60,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -359,8 +386,8 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
     );
   }
 
-  Widget _row(String label, String value, String keyName, {bool scroll = false}) {
-    const style = TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700);
+  Widget _row(String label, String value, String keyName, {bool scroll = false, Color valueColor = Colors.white}) {
+    final style = TextStyle(color: valueColor, fontSize: 13, fontWeight: FontWeight.w700);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -393,6 +420,7 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
     final source = sourceName.isNotEmpty ? sourceName : sourceId;
     final acc = attrs['gps_accuracy'];
     final accuracy = acc is num ? '${acc.round()} m' : '';
+    final battery = personBatteryPercent(attrs);
 
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -413,10 +441,9 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          widget.title.isNotEmpty ? widget.title : 'Person',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: MarqueeText(
+                          key: const Key('person_popup_title'),
+                          text: widget.title.isNotEmpty ? widget.title : 'Person',
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -467,6 +494,9 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                             const SizedBox(height: 12),
                             if (since.isNotEmpty)
                               _row('Since', since == 'now' ? 'Just now' : '$since ago', 'person_popup_since'),
+                            if (battery != null)
+                              _row('Battery', '$battery%', 'person_popup_battery',
+                                  valueColor: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white),
                             if (source.isNotEmpty) _row('Source', source, 'person_popup_source', scroll: true),
                             if (accuracy.isNotEmpty) _row('GPS accuracy', accuracy, 'person_popup_accuracy'),
                           ],

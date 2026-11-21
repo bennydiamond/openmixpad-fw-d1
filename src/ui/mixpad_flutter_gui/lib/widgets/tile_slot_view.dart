@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'weather_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -123,7 +124,17 @@ class TileSlotPage extends StatelessWidget {
     final Color defaultAccent = isUnlisted
         ? const Color(0xFFFB7185)
         : (isControl ? const Color(0xFFFF9500) : _semanticSensorColor(entity));
-    final Color accentColor = _resolveAccentColor(slot.accent, defaultAccent);
+    final Color accentColor = resolveAccentColor(slot.accent, defaultAccent);
+
+    if (slot.isWeather) {
+      return WeatherCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+      );
+    }
 
     if (!isControl) {
       return _buildSensorCard(slot, entity, accentColor, hasCustomAccent, isUnlisted: isUnlisted);
@@ -340,7 +351,7 @@ class TileSlotPage extends StatelessWidget {
     );
   }
 
-  static Color _resolveAccentColor(String accent, Color fallback) {
+  static Color resolveAccentColor(String accent, Color fallback) {
     final key = accent.trim().toLowerCase();
     switch (key) {
       case 'amber':
@@ -366,6 +377,11 @@ class TileSlotPage extends StatelessWidget {
       }
     }
     return fallback;
+  }
+
+  /// Returns black or white for legible foreground contrast against [bg].
+  static Color contrastForegroundFor(Color bg) {
+    return bg.computeLuminance() > 0.36 ? Colors.black : Colors.white;
   }
 
   static Color _semanticSensorColor(HaEntityState? entity) {

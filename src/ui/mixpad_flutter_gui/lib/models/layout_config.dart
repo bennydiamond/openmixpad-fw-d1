@@ -32,7 +32,9 @@ class SlotConfig {
     }
   }
 
-  bool get isControl => widgetType != 'sensor' && widgetType != 'empty';
+  bool get isWeather => widgetType == 'weather' || entityId.startsWith('weather.');
+
+  bool get isControl => widgetType != 'sensor' && widgetType != 'weather' && widgetType != 'empty' && !isWeather;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {
     final sizeStr = json['size'] as String? ?? 'small';

@@ -14,6 +14,7 @@ import 'person_widget.dart';
 import 'media_player_widget.dart';
 import 'calendar_widget.dart';
 import 'todo_widget.dart';
+import 'fan_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -238,6 +239,17 @@ class TileSlotPage extends StatelessWidget {
 
     if (slot.isTodo) {
       return TodoCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isFan) {
+      return FanCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,

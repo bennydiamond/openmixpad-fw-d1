@@ -8,6 +8,7 @@ import 'climate_widget.dart';
 import 'lock_widget.dart';
 import 'cover_widget.dart';
 import 'alarm_widget.dart';
+import 'vacuum_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -172,6 +173,17 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
+      );
+    }
+
+    if (slot.isVacuum) {
+      return VacuumCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
       );
     }
 

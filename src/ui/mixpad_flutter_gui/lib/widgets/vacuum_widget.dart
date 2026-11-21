@@ -1,0 +1,455 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import '../models/layout_config.dart';
+
+String vacuumStatusLabel(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'cleaning':
+      return 'Cleaning';
+    case 'docked':
+      return 'Docked';
+    case 'paused':
+      return 'Paused';
+    case 'idle':
+      return 'Idle';
+    case 'returning':
+      return 'Returning';
+    case 'error':
+      return 'Error';
+    default:
+      return state.isEmpty ? 'Unknown' : state;
+  }
+}
+
+Color vacuumStatusColor(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'docked':
+      return const Color(0xFF34D399);
+    case 'cleaning':
+    case 'paused':
+      return const Color(0xFFFF9500);
+    case 'returning':
+      return const Color(0xFF38BDF8);
+    case 'error':
+      return const Color(0xFFFB7185);
+    default:
+      return const Color(0xFF94A3B8);
+  }
+}
+
+IconData vacuumStatusIcon(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'cleaning':
+      return Icons.cleaning_services;
+    case 'docked':
+      return Icons.dock;
+    case 'paused':
+      return Icons.pause_circle_outline;
+    case 'returning':
+      return Icons.home;
+    case 'error':
+      return Icons.error_outline;
+    default:
+      return Icons.smart_toy_outlined;
+  }
+}
+
+/// Read-only 1u/2u/3u card for Home Assistant `vacuum.*` entities; tap opens a read-only popup.
+class VacuumCard extends StatelessWidget {
+  final SlotConfig slot;
+  final HaEntityState? entity;
+  final Color accentColor;
+  final bool hasCustomAccent;
+  final bool isUnlisted;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+
+  const VacuumCard({
+    Key? key,
+    required this.slot,
+    required this.entity,
+    required this.accentColor,
+    required this.hasCustomAccent,
+    required this.isUnlisted,
+    this.entityListenable,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final rawState = entity?.state ?? '';
+    final isAlert = isUnlisted || rawState.trim().toLowerCase() == 'error';
+    final statusColor = isUnlisted
+        ? const Color(0xFFFB7185)
+        : (hasCustomAccent ? accentColor : vacuumStatusColor(rawState));
+    final title = slot.title.trim().isNotEmpty
+        ? slot.title.trim()
+        : (entity?.name.isNotEmpty == true ? entity!.name : 'Vacuum');
+
+    final Color bgColor = isAlert ? statusColor.withValues(alpha: 0.14) : const Color(0xFF161616);
+    final Color borderColor = isAlert ? statusColor.withValues(alpha: 0.72) : const Color(0xFF26262A);
+
+    if (isUnlisted || entity == null) {
+      return Container(
+        key: const Key('vacuum_card'),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(14.0),
+          border: Border.all(color: borderColor),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.smart_toy_outlined, color: statusColor, size: 24),
+            const SizedBox(height: 4),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final attrs = entity!.attributes;
+    final fan = (attrs['fan_speed'] ?? '').toString().trim();
+    final statusLabel = vacuumStatusLabel(rawState);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openDetailsPopup(context),
+      child: Container(
+        key: const Key('vacuum_card'),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(14.0),
+          border: Border.all(color: borderColor),
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: 10.0,
+          vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
+        ),
+        child: _buildBody(
+          title: title,
+          icon: vacuumStatusIcon(rawState),
+          statusColor: statusColor,
+          statusLabel: statusLabel,
+          fan: fan,
+        ),
+      ),
+    );
+  }
+
+  void _openDetailsPopup(BuildContext context) {
+    final ent = entity;
+    if (ent == null) return;
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (_, __, ___) => VacuumDetailsPopup(
+          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
+          entity: ent,
+          accentColor: accentColor,
+          hasCustomAccent: hasCustomAccent,
+          entityListenable: entityListenable,
+        ),
+        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  }
+
+  Widget _buildBody({
+    required String title,
+    required IconData icon,
+    required Color statusColor,
+    required String statusLabel,
+    required String fan,
+  }) {
+    if (slot.size == WidgetSize.small) {
+      return Row(
+        children: [
+          Icon(icon, color: statusColor, size: 26),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  statusLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    final double iconSize = slot.size == WidgetSize.large ? 64 : 46;
+    final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, color: statusColor, size: iconSize),
+        const SizedBox(height: 6),
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          statusLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
+        ),
+        if (fan.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            'Fan: $fan',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Read-only detail popup for a vacuum. Closes on swipe up, the close button, or 12 s of inactivity.
+class VacuumDetailsPopup extends StatefulWidget {
+  final String title;
+  final HaEntityState entity;
+  final Color accentColor;
+  final bool hasCustomAccent;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+
+  const VacuumDetailsPopup({
+    Key? key,
+    required this.title,
+    required this.entity,
+    required this.accentColor,
+    required this.hasCustomAccent,
+    this.entityListenable,
+  }) : super(key: key);
+
+  @override
+  State<VacuumDetailsPopup> createState() => _VacuumDetailsPopupState();
+}
+
+class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
+  Timer? _inactivityTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _resetInactivityTimer();
+  }
+
+  @override
+  void dispose() {
+    _inactivityTimer?.cancel();
+    super.dispose();
+  }
+
+  void _resetInactivityTimer() {
+    _inactivityTimer?.cancel();
+    _inactivityTimer = Timer(const Duration(seconds: 12), _close);
+  }
+
+  void _close() {
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = widget.entityListenable;
+    if (listenable == null) {
+      return _buildWithEntity(widget.entity);
+    }
+    return ValueListenableBuilder<Map<String, HaEntityState>>(
+      valueListenable: listenable,
+      builder: (context, map, _) => _buildWithEntity(map[widget.entity.entityId] ?? widget.entity),
+    );
+  }
+
+  Widget _buildWithEntity(HaEntityState ent) {
+    final attrs = ent.attributes;
+    final rawState = ent.state;
+    final statusColor = widget.hasCustomAccent ? widget.accentColor : vacuumStatusColor(rawState);
+    final fan = (attrs['fan_speed'] ?? '').toString().trim();
+    final fanList = attrs['fan_speed_list'] is List
+        ? (attrs['fan_speed_list'] as List).map((e) => e.toString()).toList()
+        : <String>[];
+    final stateLabel = vacuumStatusLabel(rawState);
+    final extras = <String>[];
+    for (final key in ['status', 'error']) {
+      final v = (attrs[key] ?? '').toString().trim();
+      if (v.isNotEmpty && v.toLowerCase() != rawState.trim().toLowerCase() && !extras.contains(v)) {
+        extras.add(v);
+      }
+    }
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _resetInactivityTimer(),
+      child: GestureDetector(
+        key: const Key('vacuum_details_popup'),
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragEnd: (details) {
+          if ((details.primaryVelocity ?? 0) < -250) _close();
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFF0A0A0E),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.title.isNotEmpty ? widget.title : 'Vacuum',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        key: const Key('vacuum_popup_close'),
+                        onTap: _close,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.close, color: Colors.white70, size: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [statusColor.withValues(alpha: 0.18), const Color(0xFF141418)],
+                        ),
+                        borderRadius: BorderRadius.circular(14.0),
+                        border: Border.all(color: statusColor.withValues(alpha: 0.45)),
+                      ),
+                      padding: const EdgeInsets.all(10),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            Icon(vacuumStatusIcon(rawState), color: statusColor, size: 56),
+                            const SizedBox(height: 4),
+                            Text(
+                              stateLabel,
+                              style: TextStyle(color: statusColor, fontSize: 20, fontWeight: FontWeight.w700),
+                            ),
+                            for (final e in extras) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                e,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white70, fontSize: 12),
+                              ),
+                            ],
+                            if (fan.isNotEmpty || fanList.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  const Icon(Icons.air, color: Colors.white70, size: 16),
+                                  const SizedBox(width: 4),
+                                  const Text('Fan speed', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                  const Spacer(),
+                                  if (fan.isNotEmpty)
+                                    Text(
+                                      fan,
+                                      key: const Key('vacuum_popup_fan'),
+                                      style: const TextStyle(
+                                          color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                                    ),
+                                ],
+                              ),
+                              if (fanList.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    for (final s in fanList)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: s == fan
+                                              ? statusColor.withValues(alpha: 0.28)
+                                              : Colors.white.withValues(alpha: 0.06),
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: s == fan ? statusColor : Colors.transparent,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          s,
+                                          style: TextStyle(
+                                            color: s == fan ? Colors.white : Colors.white60,
+                                            fontSize: 11,
+                                            fontWeight: s == fan ? FontWeight.w700 : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

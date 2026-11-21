@@ -1,0 +1,88 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'package:mixpad_flutter_gui/widgets/vacuum_widget.dart';
+
+void main() {
+  HaEntityState makeVacuum({String state = 'cleaning'}) {
+    return HaEntityState(
+      entityId: 'vacuum.test_vacuum',
+      name: 'Robo',
+      state: state,
+      attributes: {
+        'fan_speed': 'Turbo',
+        'fan_speed_list': ['Quiet', 'Standard', 'Turbo'],
+        'status': 'Stuck on rug',
+      },
+    );
+  }
+
+  Widget host(WidgetSize size, HaEntityState ent) {
+    final page = PageConfig(
+      id: 'p_vac',
+      title: size == WidgetSize.large ? '' : 'Home',
+      layout: SlotLayout.widgets,
+      slots: [SlotConfig(entityId: 'vacuum.test_vacuum', widgetType: 'vacuum', size: size)],
+    );
+    return MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 170,
+            height: 320,
+            child: TileSlotPage(
+              pageConfig: page,
+              haEntities: {'vacuum.test_vacuum': ent},
+              haConnected: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  testWidgets('VacuumCard renders 1u, 2u, and 3u without overflow', (tester) async {
+    for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
+      await tester.pumpWidget(host(size, makeVacuum()));
+      await tester.pump();
+
+      expect(find.byKey(const Key('vacuum_card')), findsOneWidget);
+      if (size == WidgetSize.small) {
+        expect(find.text('Cleaning'), findsOneWidget);
+      } else {
+        expect(find.text('Cleaning'), findsOneWidget);
+        expect(find.text('Fan: Turbo'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('tapping VacuumCard opens a read-only popup with fan and status', (tester) async {
+    await tester.pumpWidget(host(WidgetSize.medium, makeVacuum()));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('vacuum_card')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('vacuum_details_popup')), findsOneWidget);
+    expect(find.byKey(const Key('vacuum_popup_fan')), findsOneWidget);
+    expect(find.text('Quiet'), findsOneWidget);
+    expect(find.text('Stuck on rug'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('vacuum_popup_close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('vacuum_details_popup')), findsNothing);
+  });
+
+  test('vacuum status helpers map key states', () {
+    expect(vacuumStatusLabel('docked'), 'Docked');
+    expect(vacuumStatusLabel('returning'), 'Returning');
+    expect(vacuumStatusLabel('error'), 'Error');
+    expect(vacuumStatusColor('docked'), const Color(0xFF34D399));
+    expect(vacuumStatusColor('cleaning'), const Color(0xFFFF9500));
+    expect(vacuumStatusColor('returning'), const Color(0xFF38BDF8));
+    expect(vacuumStatusColor('error'), const Color(0xFFFB7185));
+    expect(vacuumStatusColor('idle'), const Color(0xFF94A3B8));
+  });
+}

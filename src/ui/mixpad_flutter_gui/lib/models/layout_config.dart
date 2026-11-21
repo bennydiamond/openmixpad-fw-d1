@@ -57,6 +57,8 @@ class SlotConfig {
 
   bool get isFan => widgetType == 'fan' || entityId.startsWith('fan.');
 
+  bool get isHumidifier => widgetType == 'humidifier' || entityId.startsWith('humidifier.');
+
   bool get isControl =>
       widgetType != 'sensor' &&
       widgetType != 'weather' &&
@@ -71,6 +73,7 @@ class SlotConfig {
       widgetType != 'calendar' &&
       widgetType != 'todo' &&
       widgetType != 'fan' &&
+      widgetType != 'humidifier' &&
       widgetType != 'empty' &&
       !isWeather &&
       !isClimate &&
@@ -83,7 +86,8 @@ class SlotConfig {
       !isMediaPlayer &&
       !isCalendar &&
       !isTodo &&
-      !isFan;
+      !isFan &&
+      !isHumidifier;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {
     final sizeStr = json['size'] as String? ?? 'small';

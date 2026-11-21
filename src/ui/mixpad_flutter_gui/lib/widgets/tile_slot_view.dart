@@ -5,6 +5,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'weather_widget.dart';
 import 'climate_widget.dart';
+import 'lock_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -149,6 +150,16 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isLock) {
+      return LockCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
       );
     }
 

@@ -132,6 +132,7 @@ func (m *Manager) subscribeSignals(ctx context.Context) error {
 		"type='signal',sender='" + configd.BusName + "',interface='" + configd.Iface + "',member='NamespaceChanged'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaVolumeRequested'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaStateChanged'",
+		"type='signal',sender='" + uid.BusName + "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
 	}
 
 	for _, rule := range rules {
@@ -221,6 +222,19 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 					"muted":      muted,
 				},
 			})
+		} else if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
+			if changed, ok := sig.Body[1].(map[string]dbus.Variant); ok {
+				if v, ok := changed["CurrentPage"]; ok {
+					if page, ok := v.Value().(uint32); ok {
+						m.broadcast(Event{
+							Type: "display",
+							Data: map[string]any{
+								"current_page": page,
+							},
+						})
+					}
+				}
+			}
 		}
 
 	case dbus.ObjectPath("/org/mixpad/Button"):
@@ -796,6 +810,7 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 	asleep := curBrightness255 == 0
 	nightActive := false
 	effectivePct := curPct
+	currentPage := uint32(0)
 	if m.conn != nil {
 		var a, na bool
 		var ep uint32
@@ -803,6 +818,12 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 			asleep = a
 			effectivePct = ep
 			nightActive = na
+		}
+		var cp dbus.Variant
+		if err := m.conn.Object(uid.BusName, uid.Path).Call("org.freedesktop.DBus.Properties.Get", 0, uid.Iface, "CurrentPage").Store(&cp); err == nil {
+			if p, ok := cp.Value().(uint32); ok {
+				currentPage = p
+			}
 		}
 	}
 
@@ -813,6 +834,7 @@ func (m *Manager) fetchDisplayMap() map[string]any {
 		"effective_brightness_pct": effectivePct,
 		"asleep":                   asleep,
 		"night_active":             nightActive,
+		"current_page":             currentPage,
 		"max_brightness":           maxBrightness,
 		"auto_brightness":          autoBrightness,
 		"night_mode_enabled":       nightEnabled,

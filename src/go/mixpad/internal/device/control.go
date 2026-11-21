@@ -390,6 +390,39 @@ func (m *Manager) SendScreenCommand(command string) error {
 	return nil
 }
 
+// SetUIPage jumps the LCD UI directly to the given logical page index via org.mixpad.UI.SetPage.
+func (m *Manager) SetUIPage(page uint32) error {
+	if m.conn != nil {
+		obj := m.conn.Object(uid.BusName, uid.Path)
+		var ok bool
+		call := obj.Call(uid.Iface+".SetPage", 0, page)
+		if call.Err == nil {
+			_ = call.Store(&ok)
+			return nil
+		}
+	}
+
+	sockPath := uid.UnixSocket
+	if m.o.ScreenSock != "" {
+		sockPath = m.o.ScreenSock
+	}
+	conn, err := net.DialTimeout("unix", sockPath, 2*time.Second)
+	if err != nil {
+		conn, err = net.DialTimeout("tcp", "127.0.0.1:9090", 2*time.Second)
+		if err != nil {
+			return fmt.Errorf("ui service unavailable: %w", err)
+		}
+	}
+	defer conn.Close()
+
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	payload := fmt.Sprintf("{\"cmd\":\"set_page\",\"page\":%d}\n", page)
+	if _, err := conn.Write([]byte(payload)); err != nil {
+		return fmt.Errorf("ui socket write: %w", err)
+	}
+	return nil
+}
+
 // SendScreenClick sends simulated touch coordinates to the UI coordinator via D-Bus or socket.
 func (m *Manager) SendScreenClick(x, y int32) error {
 	// 1. D-Bus: org.mixpad.UI.Click
@@ -755,6 +788,15 @@ func (m *Manager) ExecuteWSCommand(cmd WSCommand) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "command": cmd.Command}, nil
+
+	case "ui.set_page", "set_page":
+		if cmd.Page == nil {
+			return nil, errors.New("missing page")
+		}
+		if err := m.SetUIPage(*cmd.Page); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "page": *cmd.Page}, nil
 
 	case "reboot", "system.reboot":
 		if err := m.Reboot(); err != nil {

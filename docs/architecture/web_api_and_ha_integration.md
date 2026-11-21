@@ -85,7 +85,7 @@ Immediately upon connection, the server sends a full `state` message, followed b
 | **`state`** | Initial WebSocket connect | Complete state dictionary (`device_id`, `device_name`, `dimmer`, `button`, `display`, `sensors`, `energy`, `thermal`, `config`, `system`, and `ha`, the association status of 3, `GET /api/ha`). |
 | **`dimmer`** | `org.mixpad.DimmerCoordinator.StateChanged` | `{" state": "ON", "powered": true, "brightness": 75, "brightness_255": 191, "Mode": "dimmer", "Curve": "logarithmic", "VoltageRms": 118.35, "PowerWatts": 42.4, "RawConductionStep": 768, "RelayClosed": true }` |
 | **`button`** | `org.mixpad.Button.Action`, once per step of a gesture (below) | `{"last_gesture": "single_click", "last_duration_ms": 118, "press_count": 3, "pressed": false}` |
-| **`display`** | `org.mixpad.Config.NamespaceChanged("display")` / `DisplayPowerChanged` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "effective_brightness_pct": 80, "asleep": false, "night_active": false, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false, "night_brightness": 20, "night_screen_off": false, "night_sleep_timeout_sec": 10, "night_wake_on_button": true, "night_start": "22:00", "night_end": "07:00"}` |
+| **`display`** | `org.mixpad.Config.NamespaceChanged("display")` / `DisplayPowerChanged` / `org.mixpad.UI.CurrentPage` | `{"state": "ON", "brightness": 204, "brightness_pct": 80, "effective_brightness_pct": 80, "asleep": false, "night_active": false, "current_page": 0, "max_brightness": 255, "auto_brightness": true, "night_mode_enabled": false, "night_brightness": 20, "night_screen_off": false, "night_sleep_timeout_sec": 10, "night_wake_on_button": true, "night_start": "22:00", "night_end": "07:00"}` |
 | **`sensors`** | Every 5 seconds | Full normalized hardware telemetry (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `system`). |
 | **`config`** | `org.mixpad.Config.NamespaceChanged` | `{"namespace": "dimmer", "settings": {"mode": "dimmer", "curve": "logarithmic", ...}}` |
 | **`fault`** | `org.mixpad.Dimmer.HardwareFault` | `{"alarm_raw": 1, "alarm_status": "over_current"}` |
@@ -134,6 +134,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 
 // 4. Remote UI Navigation / Touch Injection (org.mixpad.UI)
 { "id": 8, "cmd": "screen", "command": "settings" }
+{ "id": 9, "cmd": "ui.set_page", "page": 1 }
 
 // 5. Control Parallel Media Player (ALSA media PCM + Media mixer)
 { "id": 12, "cmd": "media", "action": "volume_set", "volume_level": 0.65 }
@@ -337,7 +338,7 @@ Every entity id starts with the device name (4.3), for example `light.cuisine` a
 | `binary_sensor` | Relay, fault (both diagnostic), microphone muted (diagnostic) and button pressed (disabled by default). |
 | `event` | The front button: `single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`, with `duration_ms`. The steps in between (`press`, `release`, `hold_tick`) are not events. |
 | `number` | Fade on and fade off time and minimum level (a dimmer only), multi-click window and hold time, night-mode brightness and screen timeout, and auto-return timeout. |
-| `select` | Dimming curve (a dimmer only) and what happens after a power loss. |
+| `select` | Dimming curve (a dimmer only), what happens after a power loss, and `LCD page` (`select.<name>_lcd_page`, dynamically synced from `ui.main_page` / `ui.pages`, returning to `Page 0` if the selected page is deleted in the LCD UI Editor and following touchscreen swipes / auto-return to main page). |
 | `switch` | Night mode (`LCD Night Mode Enable`), automatic brightness, night screen off, night wake on button, and auto-return to main page. |
 | `time` | Night mode start and end. |
 

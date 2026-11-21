@@ -213,6 +213,10 @@ func (m *mockDevice) SendScreenClick(x, y int32) error {
 	return nil
 }
 
+func (m *mockDevice) SetUIPage(page uint32) error {
+	return nil
+}
+
 func (m *mockDevice) SetHAStatus(associated, connected bool)                  {}
 func (m *mockDevice) SetHAEntityStates(entitiesJSON string)                   {}
 func (m *mockDevice) SetMediaState(volumePct uint32, muted, videoActive bool) {}

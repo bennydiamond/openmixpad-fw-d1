@@ -75,6 +75,7 @@ type WSCommand struct {
 	NightModeEnabled *bool             `json:"night_mode_enabled,omitempty"`
 	X                *int32            `json:"x,omitempty"`
 	Y                *int32            `json:"y,omitempty"`
+	Page             *uint32           `json:"page,omitempty"`
 }
 
 // Options configures the Device Manager.
@@ -114,6 +115,7 @@ type Device interface {
 	ResetConfigNamespace(namespace string) error
 	SendScreenCommand(command string) error
 	SendScreenClick(x, y int32) error
+	SetUIPage(page uint32) error
 	SetHAStatus(associated, connected bool)
 	SetHAEntityStates(entitiesJSON string)
 	SetMediaState(volumePct uint32, muted, videoActive bool)

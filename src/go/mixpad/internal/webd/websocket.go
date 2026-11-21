@@ -256,6 +256,7 @@ type wsCommand struct {
 	MediaContentID   string            `json:"media_content_id,omitempty"`
 	MediaContentType string            `json:"media_content_type,omitempty"`
 	MediaTitle       string            `json:"media_title,omitempty"`
+	Page             *uint32           `json:"page,omitempty"`
 }
 
 // handleWebSocket upgrades GET /api/ws to a full-duplex WebSocket connection.
@@ -424,6 +425,7 @@ func (s *Server) executeWSCommand(cmd wsCommand) (any, error) {
 		Command:          cmd.Command,
 		AutoBrightness:   cmd.AutoBrightness,
 		NightModeEnabled: cmd.NightModeEnabled,
+		Page:             cmd.Page,
 	}
 	return s.dev.ExecuteWSCommand(devCmd)
 }

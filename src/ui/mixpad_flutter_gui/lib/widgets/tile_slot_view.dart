@@ -10,6 +10,7 @@ import 'cover_widget.dart';
 import 'alarm_widget.dart';
 import 'vacuum_widget.dart';
 import 'lawn_mower_widget.dart';
+import 'person_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -190,6 +191,17 @@ class TileSlotPage extends StatelessWidget {
 
     if (slot.isLawnMower) {
       return LawnMowerCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isPerson) {
+      return PersonCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,

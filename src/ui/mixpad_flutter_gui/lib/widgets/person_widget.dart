@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
@@ -51,6 +52,45 @@ String personSinceLabel(String iso, DateTime now) {
   if (d.inMinutes < 60) return '${d.inMinutes} min';
   if (d.inHours < 24) return '${d.inHours} h';
   return '${d.inDays} d';
+}
+
+/// The person's picture in a ring of the status colour, or [icon] when there is no picture (or it cannot be decoded).
+class PersonAvatar extends StatelessWidget {
+  final String? picturePath;
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  const PersonAvatar({
+    Key? key,
+    required this.picturePath,
+    required this.icon,
+    required this.color,
+    required this.size,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final path = picturePath;
+    if (path == null) return Icon(icon, color: color, size: size);
+    return Container(
+      key: const Key('person_avatar'),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 2),
+      ),
+      child: ClipOval(
+        child: Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => Icon(icon, color: color, size: size * 0.8),
+        ),
+      ),
+    );
+  }
 }
 
 /// Read-only 1u/2u/3u card for Home Assistant `person.*` and `device_tracker.*` entities.
@@ -142,6 +182,7 @@ class PersonCard extends StatelessWidget {
           statusColor: statusColor,
           statusLabel: personStatusLabel(rawState),
           since: since,
+          picturePath: entity!.picturePath,
         ),
       ),
     );
@@ -174,11 +215,12 @@ class PersonCard extends StatelessWidget {
     required Color statusColor,
     required String statusLabel,
     required String since,
+    required String? picturePath,
   }) {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          Icon(icon, color: statusColor, size: 26),
+          PersonAvatar(picturePath: picturePath, icon: icon, color: statusColor, size: picturePath != null ? 34 : 26),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -205,13 +247,30 @@ class PersonCard extends StatelessWidget {
       );
     }
 
-    final double iconSize = slot.size == WidgetSize.large ? 64 : 46;
     final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, color: statusColor, size: iconSize),
+        if (picturePath != null)
+          // The picture takes whatever room the text below leaves, as the biggest circle that fits.
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final double side = box.maxWidth < box.maxHeight ? box.maxWidth : box.maxHeight;
+                return Center(
+                  child: PersonAvatar(
+                    picturePath: picturePath,
+                    icon: icon,
+                    color: statusColor,
+                    size: side.isFinite && side > 0 ? side : 52,
+                  ),
+                );
+              },
+            ),
+          )
+        else
+          Icon(icon, color: statusColor, size: slot.size == WidgetSize.large ? 64 : 46),
         const SizedBox(height: 6),
         Text(
           title,
@@ -393,7 +452,12 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                       child: SingleChildScrollView(
                         child: Column(
                           children: [
-                            Icon(personStatusIcon(ent.state), color: statusColor, size: 56),
+                            PersonAvatar(
+                              picturePath: ent.picturePath,
+                              icon: personStatusIcon(ent.state),
+                              color: statusColor,
+                              size: 128,
+                            ),
                             const SizedBox(height: 4),
                             Text(
                               personStatusLabel(ent.state),

@@ -100,6 +100,8 @@ type Server struct {
 	ha           haTracker // the Home Assistant integration's connections (ha.go)
 	haEntitiesMu sync.RWMutex
 	haEntities   map[string]HAEntityInfo
+	pictures     pictureStore  // scaled avatars of person entities (picture.go)
+	picBase      haPictureBase // where Home Assistant serves them from
 	media        *media.Manager
 
 	reqTotal  atomic.Uint64

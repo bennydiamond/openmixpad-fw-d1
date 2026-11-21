@@ -206,6 +206,9 @@ class UiLayout {
   }
 }
 
+/// Where `mixpad_webd` writes the scaled pictures (a RAM disk).
+const String kPictureDir = '/tmp/mixpad_pictures/';
+
 class HaEntityState {
   final String entityId;
   final String name;
@@ -218,6 +221,10 @@ class HaEntityState {
   final Map<String, dynamic> attributes;
   final String lastChanged;
 
+  /// The small avatar of a person / device_tracker: a JPEG the device has already scaled and written to a RAM file.
+  /// Null when there is none. A new picture has a new path, so the path alone says when to load again.
+  final String? picturePath;
+
   const HaEntityState({
     required this.entityId,
     this.name = '',
@@ -229,10 +236,17 @@ class HaEntityState {
     this.iconSvg = '',
     this.attributes = const {},
     this.lastChanged = '',
+    this.picturePath,
   });
 
   factory HaEntityState.fromJson(Map<String, dynamic> json) {
     final rawAttrs = json['attributes'];
+    String? picturePath;
+    if (rawAttrs is Map<String, dynamic>) {
+      final p = rawAttrs['picture_file'];
+      // Only files the device itself wrote: never load a path from anywhere else.
+      if (p is String && p.startsWith(kPictureDir) && !p.contains('..')) picturePath = p;
+    }
     return HaEntityState(
       entityId: json['entity_id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
@@ -244,6 +258,7 @@ class HaEntityState {
       iconSvg: json['icon_svg']?.toString() ?? '',
       attributes: rawAttrs is Map<String, dynamic> ? rawAttrs : const {},
       lastChanged: json['last_changed']?.toString() ?? '',
+      picturePath: picturePath,
     );
   }
 }

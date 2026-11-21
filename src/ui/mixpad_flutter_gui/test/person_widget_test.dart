@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
@@ -5,7 +7,7 @@ import 'package:mixpad_flutter_gui/widgets/person_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 
 void main() {
-  HaEntityState makePerson({String state = 'home', String entityId = 'person.alice'}) {
+  HaEntityState makePerson({String state = 'home', String entityId = 'person.alice', String? picturePath}) {
     return HaEntityState(
       entityId: entityId,
       name: 'Alice',
@@ -16,6 +18,7 @@ void main() {
         'gps_accuracy': 12,
       },
       lastChanged: DateTime.now().subtract(const Duration(hours: 3)).toUtc().toIso8601String(),
+      picturePath: picturePath,
     );
   }
 
@@ -77,6 +80,50 @@ void main() {
     await tester.tap(find.byKey(const Key('person_popup_close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('person_details_popup')), findsNothing);
+  });
+
+  test('HaEntityState takes the picture path only from the device\'s own directory', () {
+    HaEntityState parse(Object? path) => HaEntityState.fromJson({
+          'entity_id': 'person.alice',
+          'attributes': {if (path != null) 'picture_file': path},
+        });
+    expect(parse('/tmp/mixpad_pictures/person.alice-0123abcd.jpg').picturePath,
+        '/tmp/mixpad_pictures/person.alice-0123abcd.jpg');
+    expect(parse('/etc/passwd').picturePath, isNull);
+    expect(parse('/tmp/mixpad_pictures/../../etc/passwd').picturePath, isNull);
+    expect(parse('/tmp/other/x.jpg').picturePath, isNull);
+    expect(parse(42).picturePath, isNull);
+    expect(parse(null).picturePath, isNull);
+  });
+
+  testWidgets('with a picture the avatar fills the card at 2u and 3u, and stays small at 1u, without overflow', (tester) async {
+    // A 1x1 PNG file: the layout does not depend on what the picture shows.
+    final dir = Directory.systemTemp.createTempSync('person_pic_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/alice.png')
+      ..writeAsBytesSync(base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      ));
+    final sizes = <WidgetSize, double>{};
+    for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
+      await tester.pumpWidget(host(size, makePerson(picturePath: file.path)));
+      await tester.pump();
+      expect(find.byKey(const Key('person_avatar')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      sizes[size] = tester.getSize(find.byKey(const Key('person_avatar'))).width;
+    }
+    // 1u keeps its small fixed picture; 2u and 3u grow with the card.
+    expect(sizes[WidgetSize.small]!, 34);
+    expect(sizes[WidgetSize.medium]!, greaterThan(sizes[WidgetSize.small]!));
+    expect(sizes[WidgetSize.large]!, greaterThan(sizes[WidgetSize.medium]!));
+    expect(sizes[WidgetSize.large]!, greaterThan(100));
+  });
+
+  testWidgets('PersonCard shows the avatar when there is a picture and the icon when there is not', (tester) async {
+    await tester.pumpWidget(host(WidgetSize.medium, makePerson()));
+    await tester.pump();
+    expect(find.byKey(const Key('person_avatar')), findsNothing);
+    expect(find.byIcon(Icons.person), findsOneWidget);
   });
 
   test('person helpers map states, colors and elapsed time', () {

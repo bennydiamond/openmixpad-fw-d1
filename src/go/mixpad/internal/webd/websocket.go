@@ -250,6 +250,8 @@ type wsCommand struct {
 	NightModeEnabled *bool             `json:"night_mode_enabled,omitempty"`
 	InstanceID       string            `json:"instance_id,omitempty"`   // ha.hello, ha.associate: the Home Assistant instance
 	InstanceName     string            `json:"instance_name,omitempty"` // ha.associate
+	HAPort           int               `json:"ha_port,omitempty"`       // ha.hello: where Home Assistant serves its web pages
+	HASSL            bool              `json:"ha_ssl,omitempty"`        // ha.hello: whether that is https
 	Entities         []HAEntityInfo    `json:"entities,omitempty"`      // ha.entities, ha.entity_states
 	VolumeLevel      *float64          `json:"volume_level,omitempty"`
 	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`

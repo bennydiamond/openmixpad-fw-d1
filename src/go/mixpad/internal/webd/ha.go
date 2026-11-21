@@ -242,7 +242,11 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		s.ha.set(ws, id)
+		if ws.conn != nil {
+			s.picBase.set(ws.conn.RemoteAddr(), cmd.HAPort, cmd.HASSL)
+		}
 		s.broadcastHA()
+		s.forwardSubscribedEntitiesToUI() // relative picture addresses can be resolved now
 		return s.haStatus(), nil
 
 	case "ha.associate":
@@ -521,7 +525,7 @@ func (s *Server) forwardSubscribedEntitiesToUI() {
 		}
 	}
 	s.haEntitiesMu.RUnlock()
-	if b, err := json.Marshal(out); err == nil {
+	if b, err := json.Marshal(s.withPictures(out)); err == nil {
 		s.dev.SetHAEntityStates(string(b))
 	}
 }

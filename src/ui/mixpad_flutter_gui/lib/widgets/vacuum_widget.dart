@@ -24,17 +24,18 @@ String vacuumStatusLabel(String state) {
 
 Color vacuumStatusColor(String state) {
   switch (state.trim().toLowerCase()) {
-    case 'docked':
-      return const Color(0xFF34D399);
     case 'cleaning':
+      return const Color(0xFF34D399);
     case 'paused':
       return const Color(0xFFFF9500);
     case 'returning':
       return const Color(0xFF38BDF8);
     case 'error':
       return const Color(0xFFFB7185);
-    default:
+    case 'docked':
       return const Color(0xFF94A3B8);
+    default:
+      return const Color(0xFF64748B);
   }
 }
 
@@ -53,6 +54,34 @@ IconData vacuumStatusIcon(String state) {
     default:
       return Icons.smart_toy_outlined;
   }
+}
+
+/// Integration-specific attributes worth showing in the popup, as `attribute key -> label`.
+/// Home Assistant's own vacuum entity sends none of these; only some integrations add them.
+const Map<String, String> vacuumExtraAttributeLabels = {
+  'cleaned_area': 'Cleaned area',
+  'cleaning_time': 'Cleaning time',
+  'current_room': 'Current room',
+  'filter_left': 'Filter left',
+};
+
+/// The known extra attributes present in [attrs] as (label, value) pairs, in the order above.
+/// Missing, empty and non-scalar values are skipped. No unit is added: HA does not send one.
+List<MapEntry<String, String>> vacuumExtraAttributes(Map<String, dynamic> attrs) {
+  final out = <MapEntry<String, String>>[];
+  vacuumExtraAttributeLabels.forEach((key, label) {
+    final v = attrs[key];
+    String text;
+    if (v is num) {
+      text = v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    } else if (v is String) {
+      text = v.trim();
+    } else {
+      return;
+    }
+    if (text.isNotEmpty) out.add(MapEntry(label, text));
+  });
+  return out;
 }
 
 /// Read-only 1u/2u/3u card for Home Assistant `vacuum.*` entities; tap opens a read-only popup.
@@ -310,6 +339,7 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
         ? (attrs['fan_speed_list'] as List).map((e) => e.toString()).toList()
         : <String>[];
     final stateLabel = vacuumStatusLabel(rawState);
+    final details = vacuumExtraAttributes(attrs);
     final extras = <String>[];
     for (final key in ['status', 'error']) {
       final v = (attrs[key] ?? '').toString().trim();
@@ -389,6 +419,30 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(color: Colors.white70, fontSize: 12),
                               ),
+                            ],
+                            if (details.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              for (final d in details)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    children: [
+                                      Text(d.key, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          d.value,
+                                          key: Key('vacuum_popup_${d.key.toLowerCase().replaceAll(' ', '_')}'),
+                                          textAlign: TextAlign.right,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
                             if (fan.isNotEmpty || fanList.isNotEmpty) ...[
                               const SizedBox(height: 12),

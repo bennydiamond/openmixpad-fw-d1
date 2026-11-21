@@ -14,6 +14,8 @@ void main() {
         'fan_speed': 'Turbo',
         'fan_speed_list': ['Quiet', 'Standard', 'Turbo'],
         'status': 'Stuck on rug',
+        'cleaned_area': 1.32,
+        'current_room': 'Kitchen',
       },
     );
   }
@@ -69,6 +71,9 @@ void main() {
     expect(find.byKey(const Key('vacuum_popup_fan')), findsOneWidget);
     expect(find.text('Quiet'), findsOneWidget);
     expect(find.text('Stuck on rug'), findsOneWidget);
+    expect(find.text('Cleaned area'), findsOneWidget);
+    expect(find.text('1.32'), findsOneWidget);
+    expect(find.text('Kitchen'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('vacuum_popup_close')));
     await tester.pumpAndSettle();
@@ -79,10 +84,23 @@ void main() {
     expect(vacuumStatusLabel('docked'), 'Docked');
     expect(vacuumStatusLabel('returning'), 'Returning');
     expect(vacuumStatusLabel('error'), 'Error');
-    expect(vacuumStatusColor('docked'), const Color(0xFF34D399));
-    expect(vacuumStatusColor('cleaning'), const Color(0xFFFF9500));
+    expect(vacuumStatusColor('docked'), const Color(0xFF94A3B8));
+    expect(vacuumStatusColor('cleaning'), const Color(0xFF34D399));
     expect(vacuumStatusColor('returning'), const Color(0xFF38BDF8));
     expect(vacuumStatusColor('error'), const Color(0xFFFB7185));
-    expect(vacuumStatusColor('idle'), const Color(0xFF94A3B8));
+    expect(vacuumStatusColor('paused'), const Color(0xFFFF9500));
+    expect(vacuumStatusColor('idle'), const Color(0xFF64748B));
+  });
+
+  test('vacuumExtraAttributes keeps known scalar keys only', () {
+    final out = vacuumExtraAttributes({
+      'cleaning_time': 12,
+      'cleaned_area': 1.5,
+      'current_room': '  ',
+      'filter_left': [1],
+      'unknown_key': 'x',
+    });
+    expect(out.map((e) => '${e.key}=${e.value}').toList(), ['Cleaned area=1.5', 'Cleaning time=12']);
   });
 }
+

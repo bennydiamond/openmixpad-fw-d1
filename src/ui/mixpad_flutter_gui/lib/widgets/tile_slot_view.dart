@@ -12,6 +12,7 @@ import 'vacuum_widget.dart';
 import 'lawn_mower_widget.dart';
 import 'person_widget.dart';
 import 'media_player_widget.dart';
+import 'calendar_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -214,6 +215,17 @@ class TileSlotPage extends StatelessWidget {
 
     if (slot.isMediaPlayer) {
       return MediaPlayerCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isCalendar) {
+      return CalendarCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,

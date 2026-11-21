@@ -16,6 +16,7 @@ import 'calendar_widget.dart';
 import 'todo_widget.dart';
 import 'fan_widget.dart';
 import 'humidifier_widget.dart';
+import 'water_heater_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -262,6 +263,17 @@ class TileSlotPage extends StatelessWidget {
 
     if (slot.isHumidifier) {
       return HumidifierCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isWaterHeater) {
+      return WaterHeaterCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,

@@ -28,13 +28,12 @@ Color lockStatusColor(String state) {
       return const Color(0xFF34D399);
     case 'unlocked':
     case 'open':
-      return const Color(0xFFFF9500);
+    case 'jammed':
+      return const Color(0xFFFB7185);
     case 'locking':
     case 'unlocking':
     case 'opening':
       return const Color(0xFF38BDF8);
-    case 'jammed':
-      return const Color(0xFFFB7185);
     default:
       return const Color(0xFF94A3B8);
   }

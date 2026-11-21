@@ -65,6 +65,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   late UiLayout _layout;
   late PageConfig _mainPage;
   Map<String, HaEntityState> _haEntities = {};
+  final ValueNotifier<Map<String, HaEntityState>> _haEntitiesNotifier = ValueNotifier(const {});
 
   // Live Frame Diagnostics
   double _fps = 60.0;
@@ -507,6 +508,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               }
             });
             setState(() => _haEntities = parsed);
+            _haEntitiesNotifier.value = parsed;
           }
           return;
         }
@@ -610,6 +612,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
     _brightnessNotifier.dispose();
+    _haEntitiesNotifier.dispose();
     HardwareService.instance.dispose();
     UiIpcService.instance.stop();
     super.dispose();
@@ -827,7 +830,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               final pageCfg = _layout.pages[logical - 1];
               final Widget content = pageCfg.layout == SlotLayout.testSlider
                   ? _buildTestSliderPage()
-                  : TileSlotPage(pageConfig: pageCfg, haEntities: _haEntities, haConnected: _haConnected);
+                  : TileSlotPage(
+                      pageConfig: pageCfg,
+                      haEntities: _haEntities,
+                      haConnected: _haConnected,
+                      haEntitiesListenable: _haEntitiesNotifier,
+                    );
               // Pages 1..N: return home (page 0) on swipe up
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -1338,6 +1346,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       mainSwitchBuilder: _buildMainWidget,
       haEntities: _haEntities,
       haConnected: _haConnected,
+      haEntitiesListenable: _haEntitiesNotifier,
     );
   }
 

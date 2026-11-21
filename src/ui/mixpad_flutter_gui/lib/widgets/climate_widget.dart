@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 
@@ -197,6 +198,7 @@ class ClimateCard extends StatelessWidget {
   final Color accentColor;
   final bool hasCustomAccent;
   final bool isUnlisted;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
 
   const ClimateCard({
     Key? key,
@@ -205,6 +207,7 @@ class ClimateCard extends StatelessWidget {
     required this.accentColor,
     required this.hasCustomAccent,
     required this.isUnlisted,
+    this.entityListenable,
   }) : super(key: key);
 
   static String formatTemp(dynamic raw) {
@@ -352,6 +355,7 @@ class ClimateCard extends StatelessWidget {
           entity: ent,
           accentColor: accentColor,
           hasCustomAccent: hasCustomAccent,
+          entityListenable: entityListenable,
         ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
@@ -635,6 +639,7 @@ class ClimateDetailsPopup extends StatefulWidget {
   final HaEntityState entity;
   final Color accentColor;
   final bool hasCustomAccent;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
 
   const ClimateDetailsPopup({
     Key? key,
@@ -642,6 +647,7 @@ class ClimateDetailsPopup extends StatefulWidget {
     required this.entity,
     required this.accentColor,
     required this.hasCustomAccent,
+    this.entityListenable,
   }) : super(key: key);
 
   @override
@@ -676,12 +682,23 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
 
   @override
   Widget build(BuildContext context) {
-    final attrs = widget.entity.attributes;
-    final hvacMode = widget.entity.state;
+    final listenable = widget.entityListenable;
+    if (listenable == null) {
+      return _buildWithEntity(widget.entity);
+    }
+    return ValueListenableBuilder<Map<String, HaEntityState>>(
+      valueListenable: listenable,
+      builder: (context, map, _) => _buildWithEntity(map[widget.entity.entityId] ?? widget.entity),
+    );
+  }
+
+  Widget _buildWithEntity(HaEntityState currentEntity) {
+    final attrs = currentEntity.attributes;
+    final hvacMode = currentEntity.state;
     final hvacAction = (attrs['hvac_action'] ?? '').toString();
     final statusColor =
         widget.hasCustomAccent ? widget.accentColor : climateStatusColor(hvacAction, hvacMode);
-    final rawUnit = (attrs['temperature_unit'] ?? widget.entity.unit).toString().trim();
+    final rawUnit = (attrs['temperature_unit'] ?? currentEntity.unit).toString().trim();
     final unitSuffix = rawUnit.isNotEmpty ? rawUnit : '°';
     final curTemp = ClimateCard.formatTemp(attrs['current_temperature']);
     final curDisplay = curTemp.isNotEmpty ? '$curTemp$unitSuffix' : '--';

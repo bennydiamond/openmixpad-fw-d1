@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
@@ -10,6 +11,7 @@ class TileSlotPage extends StatelessWidget {
   final Widget Function(SlotConfig slot)? mainSwitchBuilder;
   final Map<String, HaEntityState> haEntities;
   final bool haConnected;
+  final ValueListenable<Map<String, HaEntityState>>? haEntitiesListenable;
 
   const TileSlotPage({
     Key? key,
@@ -17,6 +19,7 @@ class TileSlotPage extends StatelessWidget {
     this.mainSwitchBuilder,
     this.haEntities = const {},
     this.haConnected = false,
+    this.haEntitiesListenable,
   }) : super(key: key);
 
   @override
@@ -134,6 +137,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
       );
     }
 
@@ -144,6 +148,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
       );
     }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 
@@ -435,6 +436,7 @@ class WeatherCard extends StatelessWidget {
   final Color accentColor;
   final bool hasCustomAccent;
   final bool isUnlisted;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
 
   const WeatherCard({
     Key? key,
@@ -443,6 +445,7 @@ class WeatherCard extends StatelessWidget {
     required this.accentColor,
     required this.hasCustomAccent,
     required this.isUnlisted,
+    this.entityListenable,
   }) : super(key: key);
 
   String _formatNum(dynamic raw, {int maxDecimals = 1}) {
@@ -585,6 +588,7 @@ class WeatherCard extends StatelessWidget {
           initialPage: initialPage,
           accentColor: accentColor,
           hasCustomAccent: hasCustomAccent,
+          entityListenable: entityListenable,
         ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
@@ -853,6 +857,7 @@ class WeatherForecastPopup extends StatefulWidget {
   final int initialPage;
   final Color accentColor;
   final bool hasCustomAccent;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
 
   const WeatherForecastPopup({
     Key? key,
@@ -861,6 +866,7 @@ class WeatherForecastPopup extends StatefulWidget {
     required this.initialPage,
     required this.accentColor,
     required this.hasCustomAccent,
+    this.entityListenable,
   }) : super(key: key);
 
   @override
@@ -929,9 +935,25 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
 
   @override
   Widget build(BuildContext context) {
-    final attrs = widget.entity.attributes;
-    final tempUnit = (attrs['temperature_unit'] ?? widget.entity.unit).toString().trim();
+    final listenable = widget.entityListenable;
+    if (listenable == null) {
+      return _buildWithEntity(widget.entity);
+    }
+    return ValueListenableBuilder<Map<String, HaEntityState>>(
+      valueListenable: listenable,
+      builder: (context, map, _) => _buildWithEntity(map[widget.entity.entityId] ?? widget.entity),
+    );
+  }
+
+  Widget _buildWithEntity(HaEntityState currentEntity) {
+    final attrs = currentEntity.attributes;
+    final tempUnit = (attrs['temperature_unit'] ?? currentEntity.unit).toString().trim();
     final unitSuffix = tempUnit.isNotEmpty ? tempUnit : '°';
+    final rawForecast = attrs['forecast'];
+    final forecastList = rawForecast is List
+        ? rawForecast.whereType<Map<String, dynamic>>().toList()
+        : widget.forecast;
+    final totalPages = 1 + forecastList.length;
 
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -963,11 +985,11 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
-                      if (_totalPages > 1)
+                      if (totalPages > 1)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (int i = 0; i < _totalPages; i++)
+                            for (int i = 0; i < totalPages; i++)
                               Container(
                                 width: i == _pageIndex ? 10 : 5,
                                 height: 5,
@@ -998,16 +1020,16 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                   Expanded(
                     child: PageView.builder(
                       controller: _pageController,
-                      itemCount: _totalPages,
+                      itemCount: totalPages,
                       onPageChanged: (idx) {
                         setState(() => _pageIndex = idx);
                         _resetInactivityTimer();
                       },
                       itemBuilder: (context, idx) {
                         if (idx == 0) {
-                          return _buildCurrentDayPage(attrs, unitSuffix);
+                          return _buildCurrentDayPage(currentEntity, attrs, unitSuffix);
                         }
-                        return _buildForecastDayPage(widget.forecast[idx - 1], attrs, unitSuffix);
+                        return _buildForecastDayPage(currentEntity, forecastList[idx - 1], attrs, unitSuffix);
                       },
                     ),
                   ),
@@ -1020,8 +1042,8 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
     );
   }
 
-  Widget _buildCurrentDayPage(Map<String, dynamic> attrs, String unitSuffix) {
-    final condition = widget.entity.state;
+  Widget _buildCurrentDayPage(HaEntityState currentEntity, Map<String, dynamic> attrs, String unitSuffix) {
+    final condition = currentEntity.state;
     final condColor = widget.hasCustomAccent ? widget.accentColor : weatherConditionColor(condition);
     final tempStr = _formatNum(attrs['temperature']);
     final tempDisplay = tempStr.isNotEmpty ? '$tempStr$unitSuffix' : '--';
@@ -1058,11 +1080,12 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
   }
 
   Widget _buildForecastDayPage(
+    HaEntityState currentEntity,
     Map<String, dynamic> item,
     Map<String, dynamic> currentAttrs,
     String unitSuffix,
   ) {
-    final condition = item['condition']?.toString() ?? widget.entity.state;
+    final condition = item['condition']?.toString() ?? currentEntity.state;
     final condColor = widget.hasCustomAccent ? widget.accentColor : weatherConditionColor(condition);
     final hiStr = _formatNum(item['temperature'], maxDecimals: 0);
     final loStr = _formatNum(item['templow'], maxDecimals: 0);

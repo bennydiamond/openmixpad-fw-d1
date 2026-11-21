@@ -68,8 +68,9 @@ void main() {
     }
   });
 
-  testWidgets('Tapping ClimateCard opens details popup and closes on swipe up or inactivity', (tester) async {
+  testWidgets('Tapping ClimateCard opens details popup, updates live, and closes on swipe up or inactivity', (tester) async {
     final entity = makeClimate(hvacMode: 'cool', hvacAction: 'cooling');
+    final notifier = ValueNotifier<Map<String, HaEntityState>>({entity.entityId: entity});
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -82,6 +83,7 @@ void main() {
               accentColor: const Color(0xFF38BDF8),
               hasCustomAccent: false,
               isUnlisted: false,
+              entityListenable: notifier,
             ),
           ),
         ),
@@ -93,6 +95,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byKey(const Key('climate_details_popup')), findsOneWidget);
     expect(find.text('Cooling'), findsOneWidget);
+
+    // Live update while popup is open (e.g. setpoint & mode changed in HA)
+    final updated = makeClimate(
+      hvacMode: 'heat',
+      hvacAction: 'heating',
+      extraAttrs: {'temperature': 23.0, 'current_temperature': 19.5},
+    );
+    notifier.value = {entity.entityId: updated};
+    await tester.pump();
+    expect(find.text('Heating'), findsOneWidget);
+    expect(find.text('19.5°C'), findsOneWidget);
+    expect(find.text('23°C'), findsOneWidget);
 
     await tester.fling(find.byKey(const Key('climate_details_popup')), const Offset(0, -160), 800);
     await tester.pump();

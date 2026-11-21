@@ -40,17 +40,21 @@ class SlotConfig {
 
   bool get isCover => widgetType == 'cover' || entityId.startsWith('cover.');
 
+  bool get isAlarm => widgetType == 'alarm_control_panel' || entityId.startsWith('alarm_control_panel.');
+
   bool get isControl =>
       widgetType != 'sensor' &&
       widgetType != 'weather' &&
       widgetType != 'climate' &&
       widgetType != 'lock' &&
       widgetType != 'cover' &&
+      widgetType != 'alarm_control_panel' &&
       widgetType != 'empty' &&
       !isWeather &&
       !isClimate &&
       !isLock &&
-      !isCover;
+      !isCover &&
+      !isAlarm;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {
     final sizeStr = json['size'] as String? ?? 'small';

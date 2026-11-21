@@ -44,6 +44,8 @@ class SlotConfig {
 
   bool get isVacuum => widgetType == 'vacuum' || entityId.startsWith('vacuum.');
 
+  bool get isLawnMower => widgetType == 'lawn_mower' || entityId.startsWith('lawn_mower.');
+
   bool get isControl =>
       widgetType != 'sensor' &&
       widgetType != 'weather' &&
@@ -52,13 +54,15 @@ class SlotConfig {
       widgetType != 'cover' &&
       widgetType != 'alarm_control_panel' &&
       widgetType != 'vacuum' &&
+      widgetType != 'lawn_mower' &&
       widgetType != 'empty' &&
       !isWeather &&
       !isClimate &&
       !isLock &&
       !isCover &&
       !isAlarm &&
-      !isVacuum;
+      !isVacuum &&
+      !isLawnMower;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {
     final sizeStr = json['size'] as String? ?? 'small';

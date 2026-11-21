@@ -1,0 +1,434 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import '../models/layout_config.dart';
+
+String lawnMowerStatusLabel(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'mowing':
+      return 'Mowing';
+    case 'docked':
+      return 'Docked';
+    case 'paused':
+      return 'Paused';
+    case 'idle':
+      return 'Idle';
+    case 'returning':
+      return 'Returning';
+    case 'error':
+      return 'Error';
+    default:
+      return state.isEmpty ? 'Unknown' : state;
+  }
+}
+
+Color lawnMowerStatusColor(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'mowing':
+      return const Color(0xFF34D399);
+    case 'paused':
+      return const Color(0xFFFF9500);
+    case 'returning':
+      return const Color(0xFF38BDF8);
+    case 'error':
+      return const Color(0xFFFB7185);
+    case 'docked':
+      return const Color(0xFF94A3B8);
+    default:
+      return const Color(0xFF64748B);
+  }
+}
+
+IconData lawnMowerStatusIcon(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'mowing':
+      return Icons.grass;
+    case 'docked':
+      return Icons.dock;
+    case 'paused':
+      return Icons.pause_circle_outline;
+    case 'returning':
+      return Icons.home;
+    case 'error':
+      return Icons.error_outline;
+    default:
+      return Icons.yard_outlined;
+  }
+}
+
+/// Integration-specific attributes worth showing in the popup, as `attribute key -> label`.
+/// Home Assistant's own lawn mower entity sends none of these; only some integrations add them.
+const Map<String, String> lawnMowerExtraAttributeLabels = {
+  'mowed_area': 'Mowed area',
+  'mowing_time': 'Mowing time',
+  'current_zone': 'Current zone',
+  'next_start': 'Next start',
+};
+
+/// Known extra attributes present in [attrs] as (label, value) pairs, then `status` and `error` text
+/// (labelled "Status" / "Error") when it differs from [state]. Missing, empty and non-scalar values are
+/// skipped. No unit is added: Home Assistant does not send one.
+List<MapEntry<String, String>> lawnMowerExtraAttributes(Map<String, dynamic> attrs, String state) {
+  final out = <MapEntry<String, String>>[];
+  String? scalar(dynamic v) {
+    if (v is num) {
+      return v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    }
+    if (v is String && v.trim().isNotEmpty) return v.trim();
+    return null;
+  }
+
+  lawnMowerExtraAttributeLabels.forEach((key, label) {
+    final t = scalar(attrs[key]);
+    if (t != null) out.add(MapEntry(label, t));
+  });
+  for (final key in ['status', 'error']) {
+    final t = scalar(attrs[key]);
+    if (t != null && t.toLowerCase() != state.trim().toLowerCase()) {
+      out.add(MapEntry(key == 'status' ? 'Status' : 'Error', t));
+    }
+  }
+  return out;
+}
+
+/// Read-only 1u/2u/3u card for Home Assistant `lawn_mower.*` entities.
+class LawnMowerCard extends StatelessWidget {
+  final SlotConfig slot;
+  final HaEntityState? entity;
+  final Color accentColor;
+  final bool hasCustomAccent;
+  final bool isUnlisted;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+
+  const LawnMowerCard({
+    Key? key,
+    required this.slot,
+    required this.entity,
+    required this.accentColor,
+    required this.hasCustomAccent,
+    required this.isUnlisted,
+    this.entityListenable,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final rawState = entity?.state ?? '';
+    final normalized = rawState.trim().toLowerCase();
+    final isAlert = isUnlisted || normalized == 'error';
+    final statusColor = isUnlisted
+        ? const Color(0xFFFB7185)
+        : (hasCustomAccent ? accentColor : lawnMowerStatusColor(rawState));
+    final title = slot.title.trim().isNotEmpty
+        ? slot.title.trim()
+        : (entity?.name.isNotEmpty == true ? entity!.name : 'Lawn mower');
+
+    final Color bgColor = isAlert ? statusColor.withValues(alpha: 0.14) : const Color(0xFF161616);
+    final Color borderColor =
+        isAlert ? statusColor.withValues(alpha: 0.72) : const Color(0xFF26262A);
+
+    if (isUnlisted || entity == null) {
+      return Container(
+        key: const Key('lawn_mower_card'),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(14.0),
+          border: Border.all(color: borderColor),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.yard_outlined, color: statusColor, size: 24),
+            const SizedBox(height: 4),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final statusLabel = lawnMowerStatusLabel(rawState);
+    final icon = lawnMowerStatusIcon(rawState);
+
+    final hasDetails = lawnMowerExtraAttributes(entity!.attributes, rawState).isNotEmpty;
+    final card = Container(
+      key: const Key('lawn_mower_card'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14.0),
+        border: Border.all(color: borderColor),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: 10.0,
+        vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
+      ),
+      child: _buildBody(
+        title: title,
+        icon: icon,
+        statusColor: statusColor,
+        statusLabel: statusLabel,
+      ),
+    );
+    if (!hasDetails) return card;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openDetailsPopup(context),
+      child: card,
+    );
+  }
+
+  void _openDetailsPopup(BuildContext context) {
+    final ent = entity;
+    if (ent == null) return;
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (_, __, ___) => LawnMowerDetailsPopup(
+          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
+          entity: ent,
+          accentColor: accentColor,
+          hasCustomAccent: hasCustomAccent,
+          entityListenable: entityListenable,
+        ),
+        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  }
+
+  Widget _buildBody({
+    required String title,
+    required IconData icon,
+    required Color statusColor,
+    required String statusLabel,
+  }) {
+    if (slot.size == WidgetSize.small) {
+      return Row(
+        children: [
+          Icon(icon, color: statusColor, size: 26),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  statusLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    final double iconSize = slot.size == WidgetSize.large ? 64 : 46;
+    final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, color: statusColor, size: iconSize),
+        const SizedBox(height: 6),
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          statusLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
+        ),
+      ],
+    );
+  }
+}
+
+/// Read-only detail popup for a lawn mower. Closes on swipe up, the close button, or 12 s of inactivity.
+class LawnMowerDetailsPopup extends StatefulWidget {
+  final String title;
+  final HaEntityState entity;
+  final Color accentColor;
+  final bool hasCustomAccent;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+
+  const LawnMowerDetailsPopup({
+    Key? key,
+    required this.title,
+    required this.entity,
+    required this.accentColor,
+    required this.hasCustomAccent,
+    this.entityListenable,
+  }) : super(key: key);
+
+  @override
+  State<LawnMowerDetailsPopup> createState() => _LawnMowerDetailsPopupState();
+}
+
+class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
+  Timer? _inactivityTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _resetInactivityTimer();
+  }
+
+  @override
+  void dispose() {
+    _inactivityTimer?.cancel();
+    super.dispose();
+  }
+
+  void _resetInactivityTimer() {
+    _inactivityTimer?.cancel();
+    _inactivityTimer = Timer(const Duration(seconds: 12), _close);
+  }
+
+  void _close() {
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = widget.entityListenable;
+    if (listenable == null) return _buildWithEntity(widget.entity);
+    return ValueListenableBuilder<Map<String, HaEntityState>>(
+      valueListenable: listenable,
+      builder: (context, map, _) => _buildWithEntity(map[widget.entity.entityId] ?? widget.entity),
+    );
+  }
+
+  Widget _buildWithEntity(HaEntityState ent) {
+    final statusColor = widget.hasCustomAccent ? widget.accentColor : lawnMowerStatusColor(ent.state);
+    final details = lawnMowerExtraAttributes(ent.attributes, ent.state);
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _resetInactivityTimer(),
+      child: GestureDetector(
+        key: const Key('lawn_mower_details_popup'),
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragEnd: (d) {
+          if ((d.primaryVelocity ?? 0) < -250) _close();
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFF0A0A0E),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.title.isNotEmpty ? widget.title : 'Lawn mower',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        key: const Key('lawn_mower_popup_close'),
+                        onTap: _close,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.close, color: Colors.white70, size: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [statusColor.withValues(alpha: 0.18), const Color(0xFF141418)],
+                        ),
+                        borderRadius: BorderRadius.circular(14.0),
+                        border: Border.all(color: statusColor.withValues(alpha: 0.45)),
+                      ),
+                      padding: const EdgeInsets.all(10),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            Icon(lawnMowerStatusIcon(ent.state), color: statusColor, size: 56),
+                            const SizedBox(height: 4),
+                            Text(
+                              lawnMowerStatusLabel(ent.state),
+                              style: TextStyle(color: statusColor, fontSize: 20, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 12),
+                            for (final d in details)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                child: Row(
+                                  children: [
+                                    Text(d.key, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        d.value,
+                                        key: Key('lawn_mower_popup_${d.key.toLowerCase().replaceAll(' ', '_')}'),
+                                        textAlign: TextAlign.right,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

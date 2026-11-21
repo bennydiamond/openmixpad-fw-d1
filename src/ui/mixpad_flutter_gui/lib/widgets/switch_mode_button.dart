@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'svg_icon.dart';
+import 'tile_slot_view.dart';
 
 /// The single big on/off button that replaces the power button + slider when the device is in
 /// switch mode.
@@ -18,6 +19,7 @@ class SwitchModeButton extends StatelessWidget {
   final String label;
   final String iconSvgPath;
   final bool fillParent;
+  final Color accentColor;
 
   const SwitchModeButton({
     Key? key,
@@ -26,10 +28,16 @@ class SwitchModeButton extends StatelessWidget {
     this.label = '',
     this.iconSvgPath = '',
     this.fillParent = false,
+    this.accentColor = const Color(0xFFFF9500),
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final Color activeBorder = accentColor == const Color(0xFFFF9500)
+        ? const Color(0xFFFFB340)
+        : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
+    final Color fg = isPowered ? TileSlotPage.contrastForegroundFor(accentColor) : Colors.white;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = fillParent ? constraints.maxWidth : constraints.maxWidth * 0.9;
@@ -43,10 +51,10 @@ class SwitchModeButton extends StatelessWidget {
             width: width,
             height: height,
             decoration: BoxDecoration(
-              color: isPowered ? const Color(0xFFFF9500) : const Color(0xFF222226),
+              color: isPowered ? accentColor : const Color(0xFF222226),
               borderRadius: BorderRadius.circular(16.0),
               border: Border.all(
-                color: isPowered ? const Color(0xFFFFB340) : const Color(0xFF38383F),
+                color: isPowered ? activeBorder : const Color(0xFF38383F),
                 width: 2.0,
               ),
             ),
@@ -57,7 +65,7 @@ class SwitchModeButton extends StatelessWidget {
                 children: [
                   LightIcon(
                     iconSvgPath: iconSvgPath,
-                    color: isPowered ? Colors.black : Colors.white,
+                    color: fg,
                     size: label.isEmpty ? height * 0.5 : height * 0.36,
                   ),
                   if (label.isNotEmpty) ...[
@@ -67,7 +75,7 @@ class SwitchModeButton extends StatelessWidget {
                       child: Text(
                         label,
                         style: TextStyle(
-                          color: isPowered ? Colors.black : Colors.white,
+                          color: fg,
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.2,

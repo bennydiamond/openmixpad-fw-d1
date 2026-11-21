@@ -1342,6 +1342,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   Widget _buildMainWidget(SlotConfig slot) {
+    final Color accentColor = TileSlotPage.resolveAccentColor(slot.accent, const Color(0xFFFF9500));
     if (!_isDimmerMode) {
       return SwitchModeButton(
         isPowered: _powerState,
@@ -1349,12 +1350,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         label: _entityName,
         iconSvgPath: _iconSvg,
         fillParent: true,
+        accentColor: accentColor,
       );
     }
     if (slot.size == WidgetSize.large) {
       return _buildDimmerModePage();
     }
-    return _buildCompactDimmerTile(slot);
+    return _buildCompactDimmerTile(slot, accentColor: accentColor);
   }
 
   void _openDimmerPopup() {
@@ -1411,11 +1413,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _volumePopupTimer = Timer(const Duration(seconds: 6), _closeVolumePopup);
   }
 
-  Widget _buildCompactDimmerTile(SlotConfig slot) {
+  Widget _buildCompactDimmerTile(SlotConfig slot, {Color accentColor = const Color(0xFFFF9500)}) {
     final bool isMedium = slot.size == WidgetSize.medium;
-    final double iconSize = isMedium ? 44.0 : 20.0;
-    final double titleFontSize = isMedium ? 17.0 : 12.0;
-    final double valueFontSize = isMedium ? 18.0 : 11.0;
+    final Color activeBorder = accentColor == const Color(0xFFFF9500)
+        ? const Color(0xFFFFB340)
+        : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
+    final Color activeContrastFg = TileSlotPage.contrastForegroundFor(accentColor);
     return GestureDetector(
       key: const Key('compact_dimmer_tile'),
       behavior: HitTestBehavior.opaque,
@@ -1428,52 +1431,108 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           final bool visuallyOn = actual > 0.0;
           final double fill = visuallyOn ? (0.08 + 0.92 * actual.clamp(0.0, 1.0)) : 0.0;
           final bool lightFg = !visuallyOn || fill < 0.48;
-          final Color fg = lightFg ? Colors.white : Colors.black;
-          final Color subFg = visuallyOn
-              ? (lightFg ? const Color(0xFFFFB340) : Colors.black87)
-              : Colors.white54;
+          final Color fg = lightFg ? Colors.white : activeContrastFg;
+          final Color subFg = !visuallyOn
+              ? Colors.white54
+              : (fill < 0.22 ? activeBorder : activeContrastFg);
           final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : 'OFF';
 
           return CustomPaint(
             painter: _CompactDimmerBackdropPainter(
               isPowered: visuallyOn,
               fillFraction: fill,
+              accentColor: accentColor,
             ),
-            child: Container(
-              width: double.infinity,
-              padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: isMedium ? 10.0 : 6.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  LightIcon(iconSvgPath: _iconSvg, color: fg, size: iconSize),
-                  SizedBox(height: isMedium ? 8 : 3),
-                  Flexible(
-                    child: Text(
-                      _entityName,
-                      maxLines: isMedium ? 2 : 1,
-                      softWrap: isMedium,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: titleFontSize,
+            child: isMedium
+                ? LayoutBuilder(
+                    builder: (context, constraints) {
+                      final double height = constraints.maxHeight;
+                      final double iconSize = _entityName.isEmpty ? height * 0.5 : height * 0.36;
+                      final TextStyle valueStyle = TextStyle(
+                        color: subFg,
+                        fontSize: 18,
                         fontWeight: FontWeight.w700,
-                        height: 1.15,
-                      ),
+                      );
+                      final Widget valueRow = Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(height: 4),
+                          Text(label, style: valueStyle),
+                        ],
+                      );
+                      // Mirror the brightness row height above the icon so the icon and
+                      // name sit at the exact same coordinates as in SwitchModeButton.
+                      return SizedBox(
+                        width: double.infinity,
+                        height: height,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IgnorePointer(
+                                child: Opacity(opacity: 0.0, child: valueRow),
+                              ),
+                              LightIcon(iconSvgPath: _iconSvg, color: fg, size: iconSize),
+                              if (_entityName.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10.0),
+                                  child: Text(
+                                    _entityName,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: fg,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              valueRow,
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                : Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        LightIcon(iconSvgPath: _iconSvg, color: fg, size: 20.0),
+                        const SizedBox(height: 3),
+                        Flexible(
+                          child: Text(
+                            _entityName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: fg,
+                              fontSize: 12.0,
+                              fontWeight: FontWeight.w700,
+                              height: 1.15,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: subFg,
+                            fontSize: 11.0,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  SizedBox(height: isMedium ? 6 : 2),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: subFg,
-                      fontSize: valueFontSize,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           );
         },
       ),
@@ -2370,15 +2429,17 @@ class _PowerButtonGlowPainter extends CustomPainter {
   bool shouldRepaint(_PowerButtonGlowPainter oldDelegate) => oldDelegate.image != image;
 }
 
-/// Draws the compact dimmer tile's dark-grey backdrop, bottom-to-top orange brightness fill,
-/// and border (bright orange when ON even at 1% brightness).
+/// Draws the compact dimmer tile's dark-grey backdrop, bottom-to-top accent brightness fill,
+/// and border (accent outline when ON even at 1% brightness).
 class _CompactDimmerBackdropPainter extends CustomPainter {
   final bool isPowered;
   final double fillFraction;
+  final Color accentColor;
 
   const _CompactDimmerBackdropPainter({
     required this.isPowered,
     required this.fillFraction,
+    this.accentColor = const Color(0xFFFF9500),
   });
 
   @override
@@ -2394,15 +2455,18 @@ class _CompactDimmerBackdropPainter extends CustomPainter {
       canvas.clipRRect(rrect, doAntiAlias: false);
       canvas.drawRect(
         Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
-        Paint()..color = const Color(0xFFFF9500),
+        Paint()..color = accentColor,
       );
       canvas.restore();
     }
 
+    final Color activeBorder = accentColor == const Color(0xFFFF9500)
+        ? const Color(0xFFFFB340)
+        : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
     canvas.drawRRect(
       rrect,
       Paint()
-        ..color = isPowered ? const Color(0xFFFFB340) : const Color(0xFF38383F)
+        ..color = isPowered ? activeBorder : const Color(0xFF38383F)
         ..style = PaintingStyle.stroke
         ..strokeWidth = isPowered ? 2.0 : 1.5,
     );
@@ -2410,6 +2474,8 @@ class _CompactDimmerBackdropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CompactDimmerBackdropPainter oldDelegate) {
-    return oldDelegate.isPowered != isPowered || oldDelegate.fillFraction != fillFraction;
+    return oldDelegate.isPowered != isPowered ||
+        oldDelegate.fillFraction != fillFraction ||
+        oldDelegate.accentColor != accentColor;
   }
 }

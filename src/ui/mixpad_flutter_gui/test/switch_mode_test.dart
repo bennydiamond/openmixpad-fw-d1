@@ -531,10 +531,73 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('OFF'), findsOneWidget);
 
-      // Long name in 2u format wraps cleanly without overflowing
+      // Long name in 2u format wraps cleanly without overflowing, and icon + title stay aligned across mode switches
+      await push(tester, {
+        'cmd': 'set_main_page',
+        'main_page': {
+          'id': 'page_0',
+          'title': '',
+          'layout': 'widgets',
+          'justify': 'top',
+          'slots': [
+            {'widget_type': 'main_switch', 'size': 'medium', 'title': ''},
+          ],
+        },
+      });
       await push(tester, {'cmd': 'set_entity_name', 'name': 'Master Bedroom Ceiling Light', 'mode': 'dimmer'});
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      final dimmerIconRect = tester.getRect(find.descendant(
+        of: find.byKey(const Key('compact_dimmer_tile')),
+        matching: find.byType(LightIcon),
+      ));
+      final dimmerTitleRect = tester.getRect(find.descendant(
+        of: find.byKey(const Key('compact_dimmer_tile')),
+        matching: find.text('Master Bedroom Ceiling Light'),
+      ));
+
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Master Bedroom Ceiling Light', 'mode': 'switch'});
+      await tester.pumpAndSettle();
+      final switchIconRect = tester.getRect(find.descendant(
+        of: find.byType(SwitchModeButton),
+        matching: find.byType(LightIcon),
+      ));
+      final switchTitleRect = tester.getRect(find.descendant(
+        of: find.byType(SwitchModeButton),
+        matching: find.text('Master Bedroom Ceiling Light'),
+      ));
+      expect((dimmerIconRect.top - switchIconRect.top).abs(), lessThan(1.0));
+      expect((dimmerIconRect.height - switchIconRect.height).abs(), lessThan(1.0));
+      expect((dimmerTitleRect.top - switchTitleRect.top).abs(), lessThan(1.0));
+
+      // Custom accent color applies to SwitchModeButton & compact_dimmer_tile with readable contrast
+      await push(tester, {
+        'cmd': 'set_main_page',
+        'main_page': {
+          'id': 'page_0',
+          'title': '',
+          'layout': 'widgets',
+          'justify': 'top',
+          'slots': [
+            {'widget_type': 'main_switch', 'size': 'medium', 'title': '', 'accent': 'violet'},
+          ],
+        },
+      });
+      await push(tester, {'cmd': 'dimmer_state', 'state': true, 'brightness': 80});
+      await tester.pumpAndSettle();
+      final switchText = tester.widget<Text>(find.descendant(
+        of: find.byType(SwitchModeButton),
+        matching: find.text('Master Bedroom Ceiling Light'),
+      ));
+      expect(switchText.style?.color, equals(Colors.white));
+
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Master Bedroom Ceiling Light', 'mode': 'dimmer'});
+      await tester.pumpAndSettle();
+      final dimmerText = tester.widget<Text>(find.descendant(
+        of: find.byKey(const Key('compact_dimmer_tile')),
+        matching: find.text('Master Bedroom Ceiling Light'),
+      ));
+      expect(dimmerText.style?.color, equals(Colors.white));
 
       await finish(tester);
     });

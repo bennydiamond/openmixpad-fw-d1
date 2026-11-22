@@ -18,6 +18,7 @@ import 'todo_widget.dart';
 import 'timestamp_format.dart';
 import 'fan_widget.dart';
 import 'humidifier_widget.dart';
+import 'valve_widget.dart';
 import 'water_heater_widget.dart';
 
 class TileSlotPage extends StatelessWidget {
@@ -271,6 +272,16 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isValve) {
+      return ValveCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
       );
     }
 

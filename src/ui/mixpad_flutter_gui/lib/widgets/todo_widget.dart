@@ -2,7 +2,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
-import 'calendar_widget.dart' show calendarDayLabel, parseCalendarTime;
+import 'calendar_widget.dart' show parseCalendarTime;
+import 'moment_format.dart' show dayLabel;
 import 'marquee_text.dart';
 
 const Color _kAllDone = Color(0xFF34D399);
@@ -76,7 +77,7 @@ String _two(int n) => n.toString().padLeft(2, '0');
 String todoDueText(TodoItem item, DateTime now) {
   final due = item.due;
   if (due == null) return '';
-  final day = calendarDayLabel(due, now);
+  final day = dayLabel(due, now);
   final when = item.dueAllDay ? day : '$day ${_two(due.hour)}:${_two(due.minute)}';
   return todoDueStatus(item, now) == TodoDue.overdue ? 'Overdue · $when' : 'Due $when';
 }

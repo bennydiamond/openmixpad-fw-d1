@@ -3,9 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
+import 'moment_format.dart';
 
-const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const Color _kOngoing = Color(0xFF34D399);
 const Color _kUpcoming = Color(0xFF38BDF8);
@@ -193,33 +192,20 @@ String calendarStatusLabel(CalendarEventStatus s) {
   }
 }
 
-String _two(int n) => n.toString().padLeft(2, '0');
-String _clock(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
-String _dayName(DateTime t) => '${_weekdays[t.weekday - 1]} ${t.day} ${_months[t.month - 1]}';
-
-/// "Today", "Tomorrow", "Yesterday", a weekday within the coming week, or "Fri 21 Nov".
-String calendarDayLabel(DateTime day, DateTime now) {
-  final diff = DateTime(day.year, day.month, day.day).difference(DateTime(now.year, now.month, now.day)).inDays;
-  if (diff == 0) return 'Today';
-  if (diff == 1) return 'Tomorrow';
-  if (diff == -1) return 'Yesterday';
-  if (diff > 1 && diff < 7) return _weekdays[day.weekday - 1];
-  return _dayName(day);
-}
-
+String _clock(DateTime t) => clockText(t);
 /// A short "when" line for the card: `Now · until 20:00`, `Today 19:30`, `Tomorrow`, `Yesterday 09:00`.
 String calendarWhenLabel(CalendarEvent e, DateTime now) {
   switch (e.statusAt(now)) {
     case CalendarEventStatus.ongoing:
       if (e.allDay) {
         final last = e.over.subtract(const Duration(days: 1));
-        return last.isAfter(DateTime(now.year, now.month, now.day)) ? 'Now · until ${calendarDayLabel(last, now)}' : 'All day today';
+        return last.isAfter(DateTime(now.year, now.month, now.day)) ? 'Now · until ${dayLabel(last, now)}' : 'All day today';
       }
       final sameDay = DateTime(e.over.year, e.over.month, e.over.day) == DateTime(now.year, now.month, now.day);
-      return sameDay ? 'Now · until ${_clock(e.over)}' : 'Now · until ${calendarDayLabel(e.over, now)} ${_clock(e.over)}';
+      return sameDay ? 'Now · until ${_clock(e.over)}' : 'Now · until ${dayLabel(e.over, now)} ${_clock(e.over)}';
     case CalendarEventStatus.upcoming:
     case CalendarEventStatus.past:
-      final day = calendarDayLabel(e.start, now);
+      final day = dayLabel(e.start, now);
       return e.allDay ? day : '$day ${_clock(e.start)}';
   }
 }
@@ -230,14 +216,14 @@ String calendarRangeLabel(CalendarEvent e) {
     final last = e.end == null ? e.start : e.end!.subtract(const Duration(days: 1));
     final sameDay = DateTime(last.year, last.month, last.day) == DateTime(e.start.year, e.start.month, e.start.day) ||
         last.isBefore(e.start);
-    return sameDay ? '${_dayName(e.start)} · All day' : '${_dayName(e.start)} – ${_dayName(last)}';
+    return sameDay ? '${weekdayDateText(e.start)} · All day' : '${weekdayDateText(e.start)} – ${weekdayDateText(last)}';
   }
   final end = e.end;
-  if (end == null) return '${_dayName(e.start)} · ${_clock(e.start)}';
+  if (end == null) return '${weekdayDateText(e.start)} · ${_clock(e.start)}';
   if (DateTime(end.year, end.month, end.day) == DateTime(e.start.year, e.start.month, e.start.day)) {
-    return '${_dayName(e.start)} · ${_clock(e.start)} – ${_clock(end)}';
+    return '${weekdayDateText(e.start)} · ${_clock(e.start)} – ${_clock(end)}';
   }
-  return '${_dayName(e.start)} ${_clock(e.start)} – ${_dayName(end)} ${_clock(end)}';
+  return '${weekdayDateText(e.start)} ${_clock(e.start)} – ${weekdayDateText(end)} ${_clock(end)}';
 }
 
 /// How long ago a past event ended: "Ended 3 h ago", "Ended yesterday", "Ended 5 d ago".

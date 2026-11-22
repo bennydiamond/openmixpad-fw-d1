@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Day, date and relative-time words in the system language (no dependencies of its own). Pinned exactly.
+  moment_dart: 6.0.0
 
 dev_dependencies:
   flutter_test:

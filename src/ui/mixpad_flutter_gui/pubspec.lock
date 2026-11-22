@@ -107,6 +107,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.15.0"
+  moment_dart:
+    dependency: "direct main"
+    description:
+      name: moment_dart
+      sha256: "58a17e967a82358a35d07bbf5664a1758f97dd751477212923bfc8cdffd34438"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.0.0"
   path:
     dependency: transitive
     description:

@@ -85,14 +85,14 @@ void main() {
     expect(calendarWhenLabel(at(DateTime(2026, 11, 21, 19, 30), DateTime(2026, 11, 21, 20)), now), 'Today 19:30');
     expect(calendarWhenLabel(at(DateTime(2026, 11, 22, 9), DateTime(2026, 11, 22, 10)), now), 'Tomorrow 09:00');
     expect(calendarWhenLabel(at(DateTime(2026, 11, 25, 9), DateTime(2026, 11, 25, 10)), now), 'Wed 09:00');
-    expect(calendarWhenLabel(at(DateTime(2026, 12, 3, 9), DateTime(2026, 12, 3, 10)), now), 'Thu 3 Dec 09:00');
+    expect(calendarWhenLabel(at(DateTime(2026, 12, 3, 9), DateTime(2026, 12, 3, 10)), now), 'Thu Dec 3, 2026 09:00');
     expect(calendarWhenLabel(at(DateTime(2026, 11, 20, 9), DateTime(2026, 11, 20, 10)), now), 'Yesterday 09:00');
     expect(calendarWhenLabel(at(DateTime(2026, 11, 22), DateTime(2026, 11, 23), true), now), 'Tomorrow');
     expect(calendarWhenLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 22), true), now), 'All day today');
 
-    expect(calendarRangeLabel(at(DateTime(2026, 11, 21, 19, 2), DateTime(2026, 11, 21, 20, 2))), 'Sat 21 Nov · 19:02 – 20:02');
-    expect(calendarRangeLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 22), true)), 'Sat 21 Nov · All day');
-    expect(calendarRangeLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 24), true)), 'Sat 21 Nov – Mon 23 Nov');
+    expect(calendarRangeLabel(at(DateTime(2026, 11, 21, 19, 2), DateTime(2026, 11, 21, 20, 2))), 'Sat Nov 21, 2026 · 19:02 – 20:02');
+    expect(calendarRangeLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 22), true)), 'Sat Nov 21, 2026 · All day');
+    expect(calendarRangeLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 24), true)), 'Sat Nov 21, 2026 – Mon Nov 23, 2026');
 
     expect(calendarEndedAgo(at(DateTime(2026, 11, 21, 8), DateTime(2026, 11, 21, 9)), now), 'Ended 3 h ago');
     expect(calendarEndedAgo(at(DateTime(2026, 11, 20, 8), DateTime(2026, 11, 20, 9)), now), 'Ended yesterday');

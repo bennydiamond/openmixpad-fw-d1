@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
@@ -14,6 +15,7 @@ import 'person_widget.dart';
 import 'media_player_widget.dart';
 import 'calendar_widget.dart';
 import 'todo_widget.dart';
+import 'timestamp_format.dart';
 import 'fan_widget.dart';
 import 'humidifier_widget.dart';
 import 'water_heater_widget.dart';
@@ -350,7 +352,24 @@ class TileSlotPage extends StatelessWidget {
     Color accentColor,
     bool hasCustomAccent, {
     bool isUnlisted = false,
+    bool wrapped = false,
+    int revealLeft = 0,
   }) {
+    // A password-mode text is masked; a long press reveals it for a few seconds.
+    if (!wrapped && !isUnlisted && _isSecretText(entity)) {
+      return _RevealOnLongPress(
+        seconds: _revealSecondsFor(entity!.state),
+        builder: (left) => _buildSensorCard(
+          slot,
+          entity,
+          accentColor,
+          hasCustomAccent,
+          isUnlisted: isUnlisted,
+          wrapped: true,
+          revealLeft: left,
+        ),
+      );
+    }
     final String title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
         : (entity?.name.trim().isNotEmpty == true
@@ -359,7 +378,7 @@ class TileSlotPage extends StatelessWidget {
     final IconData fallbackIcon = isUnlisted ? Icons.lock_outline : _fallbackSensorIcon(entity, slot.icon);
     final String svgPath = isUnlisted ? '' : (entity?.iconSvg ?? '');
 
-    final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size);
+    final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size, revealLeft: revealLeft);
     final Color bgColor = hasCustomAccent
         ? accentColor.withValues(alpha: 0.14)
         : ((pres.isActiveAlert || isUnlisted) ? accentColor.withValues(alpha: 0.10) : const Color(0xFF161616));
@@ -462,15 +481,40 @@ class TileSlotPage extends StatelessWidget {
             ),
           ),
           SizedBox(height: isLarge ? 8 : 4),
-          MarqueeText(
-            text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
-              fontSize: valueFont,
-              fontWeight: FontWeight.w700,
+          if (pres.valueLines.length >= 2) ...[
+            // A moment on its own lines: the day's name small, the date a little larger, the time as the figure. Each
+            // line scales down to fit the card and never scrolls (they are short, whole pieces).
+            for (var i = 0; i < pres.valueLines.length; i++) ...[
+              if (i > 0) SizedBox(height: isLarge ? 4 : 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  pres.valueLines[i],
+                  key: Key('sensor_value_line_$i'),
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: hasCustomAccent || pres.isActiveAlert
+                        ? accentColor
+                        : (i == pres.valueLines.length - 1 ? Colors.white : Colors.white70),
+                    fontSize: i == pres.valueLines.length - 1
+                        ? valueFont + (isLarge ? 8 : 4)
+                        : (i == 0 && pres.valueLines.length == 3 ? (isLarge ? 15 : 13) : (isLarge ? 19 : 16)),
+                    fontWeight: i == pres.valueLines.length - 1 ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ] else
+            MarqueeText(
+              text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
+                fontSize: valueFont,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
           if (pres.chip != null || pres.details.isNotEmpty) ...[
             SizedBox(height: isLarge ? 10 : 6),
             if (pres.chip != null)
@@ -635,6 +679,8 @@ class TileSlotPage extends StatelessWidget {
     HaEntityState? entity, {
     bool isUnlisted = false,
     WidgetSize size = WidgetSize.small,
+    DateTime? now,
+    int revealLeft = 0,
   }) {
     if (isUnlisted) {
       return _SensorPresentation(
@@ -649,12 +695,60 @@ class TileSlotPage extends StatelessWidget {
     }
     final raw = entity.state.trim();
     final lower = raw.toLowerCase();
-    if (raw.isEmpty || lower == 'unavailable' || lower == 'unknown') {
+    final dotAt = entity.entityId.indexOf('.');
+    final domain = dotAt > 0 ? entity.entityId.substring(0, dotAt) : '';
+    // A button or an event that has never fired is `unknown`: that is not "offline", it just has not happened.
+    final at = now ?? DateTime.now();
+    final isMoment = domain == 'button' || domain == 'input_button' || domain == 'event';
+    if (isMoment && lower == 'unknown') {
+      return const _SensorPresentation(primaryValue: 'Never', unit: '', chip: 'No event yet');
+    }
+    // `unavailable` means Home Assistant cannot reach the thing (offline). `unknown` only means it has no value yet: a
+    // backup that never ran, a sensor that has not reported, nothing scheduled. That is not offline.
+    if (raw.isEmpty || lower == 'unavailable') {
       return const _SensorPresentation(primaryValue: '—', unit: '', chip: 'Offline');
     }
     final dc = entity.deviceClass.toLowerCase();
+    if (lower == 'unknown') {
+      return _SensorPresentation(primaryValue: dc == 'timestamp' ? 'None' : '—', unit: '', chip: 'No value');
+    }
     final attrs = entity.attributes;
     final details = <String>[];
+
+    // The helper-like domains: what they hold, read as they should be (and a password never shown).
+    if (domain == 'text' || domain == 'input_text') {
+      final secret = (attrs['mode'] ?? '').toString() == 'password';
+      if (!secret) return _SensorPresentation(primaryValue: raw, unit: '', details: const []);
+      return _SensorPresentation(
+        primaryValue: revealLeft > 0 ? raw : '••••••',
+        unit: '',
+        chip: revealLeft > 0 ? 'Hides in ${revealLeft}s' : 'Hold to reveal',
+        isSecret: true,
+      );
+    }
+    if (domain == 'input_boolean') {
+      return _SensorPresentation(primaryValue: lower == 'on' ? 'On' : (lower == 'off' ? 'Off' : raw), unit: '');
+    }
+    if (isMoment || dc == 'timestamp') {
+      final t = parseStateTimestamp(raw);
+      if (t != null) {
+        final eventType = (attrs['event_type'] ?? '').toString().trim();
+        if (domain == 'event' && eventType.isNotEmpty) {
+          details.add(eventType.replaceAll('_', ' '));
+        }
+        final parts = relativeTimeParts(t, at);
+        return _SensorPresentation(
+          primaryValue: momentOneLine(parts),
+          unit: '',
+          details: details,
+          valueLines: _momentLines(parts),
+        );
+      }
+    }
+    if (domain == 'datetime' || domain == 'input_datetime' || domain == 'date' || domain == 'time') {
+      final parts = absoluteStateParts(raw, at);
+      return _SensorPresentation(primaryValue: momentOneLine(parts), unit: '', valueLines: _momentLines(parts));
+    }
 
     if (entity.entityId.startsWith('binary_sensor.')) {
       final isOn = lower == 'on';
@@ -705,7 +799,10 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (attrs['min'] != null && attrs['max'] != null) {
-      details.add('Min ${attrs['min']} · Max ${attrs['max']}');
+      // A number's min and max are the range it can be set to, not readings: say so.
+      details.add(domain == 'number' || domain == 'input_number'
+          ? 'Range ${_trimNumber(attrs['min'])}–${_trimNumber(attrs['max'])}'
+          : 'Min ${attrs['min']} · Max ${attrs['max']}');
     } else if (attrs['battery_level'] != null) {
       details.add('Battery ${attrs['battery_level']}%');
     }
@@ -722,6 +819,19 @@ class TileSlotPage extends StatelessWidget {
   }
 }
 
+/// The lines a moment is shown on in the larger cards (the day's name, the date, the time: those that exist), or none
+/// when there is only one of them and nothing to split.
+List<String> _momentLines(MomentParts p) {
+  final lines = [p.day, p.date, p.time].where((s) => s.isNotEmpty).toList();
+  return lines.length >= 2 ? lines : const [];
+}
+
+/// 100.0 -> "100", 0.5 -> "0.5".
+String _trimNumber(Object? v) {
+  if (v is num) return v == v.roundToDouble() ? v.round().toString() : v.toString();
+  return v.toString();
+}
+
 class _SensorPresentation {
   final String primaryValue;
   final String unit;
@@ -729,11 +839,75 @@ class _SensorPresentation {
   final bool isActiveAlert;
   final List<String> details;
 
+  /// A value that is hidden until a long press (a password-mode text).
+  final bool isSecret;
+
+  /// The value as two or three lines (the day's name, the date, the time) for the larger cards, when it is a moment
+  /// with at least two of them; empty otherwise. [primaryValue] is the same thing on one line, for the 1u card.
+  final List<String> valueLines;
+
   const _SensorPresentation({
     required this.primaryValue,
     required this.unit,
     this.chip,
     this.isActiveAlert = false,
     this.details = const [],
+    this.isSecret = false,
+    this.valueLines = const [],
   });
+}
+
+/// How long a revealed password stays on screen: 10 seconds, and a second more for every 8 characters (a long one
+/// scrolls and takes longer to read), up to 30.
+int _revealSecondsFor(String secret) => (10 + secret.length ~/ 8).clamp(10, 30);
+
+/// True for a text entity in password mode.
+bool _isSecretText(HaEntityState? e) {
+  if (e == null) return false;
+  final id = e.entityId;
+  return (id.startsWith('text.') || id.startsWith('input_text.')) &&
+      (e.attributes['mode'] ?? '').toString() == 'password';
+}
+
+/// Shows what [builder] makes (given the seconds of reveal left, 0 when hidden), and while a finger is held on it
+/// reveals the secret for [seconds] seconds, counting down once a second, then hides it again. Leaving the
+/// page hides it at once.
+class _RevealOnLongPress extends StatefulWidget {
+  final int seconds;
+  final Widget Function(int secondsLeft) builder;
+  const _RevealOnLongPress({required this.seconds, required this.builder});
+
+  @override
+  State<_RevealOnLongPress> createState() => _RevealOnLongPressState();
+}
+
+class _RevealOnLongPressState extends State<_RevealOnLongPress> {
+  int _left = 0;
+  Timer? _timer;
+
+  void _reveal() {
+    _timer?.cancel();
+    setState(() => _left = widget.seconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      setState(() => _left--);
+      if (_left <= 0) t.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: const Key('sensor_secret_card'),
+      behavior: HitTestBehavior.opaque,
+      onLongPress: _reveal,
+      child: widget.builder(_left),
+    );
+  }
 }

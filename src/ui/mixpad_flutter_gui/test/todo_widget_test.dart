@@ -164,8 +164,19 @@ void main() {
     expect(find.byKey(const Key('todo_card_more')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // 3u has room for all six sample items, with their due badges.
-    await tester.pumpWidget(cardHost(WidgetSize.large, makeTodo(items: sample)));
+    // 3u has room for all six sample items, with their due badges. The card reads the real clock, so the due dates
+    // are made from it (a fixed date would turn overdue when the day changes).
+    String ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final real = DateTime.now();
+    final today = [
+      for (final it in sample)
+        it['summary'] == 'Eggs'
+            ? item('Eggs', due: ymd(real))
+            : it['summary'] == 'Bread'
+                ? item('Bread', due: ymd(real.subtract(const Duration(days: 2))))
+                : it,
+    ];
+    await tester.pumpWidget(cardHost(WidgetSize.large, makeTodo(items: today)));
     await tester.pump();
     expect(shown(), 6);
     expect(find.byKey(const Key('todo_card_more')), findsNothing);
@@ -193,7 +204,7 @@ void main() {
 
     expect(find.text('To do · 6'), findsOneWidget);
     expect(find.text('Milk'), findsOneWidget);
-    expect(find.text('Overdue · Thu 19 Nov'), findsOneWidget);
+    expect(find.text('Overdue · Thu Nov 19, 2026'), findsOneWidget);
     expect(find.text('Due Today'), findsOneWidget);
     expect(find.text('1 / 2'), findsOneWidget);
     expect(find.text('Old thing'), findsNothing);

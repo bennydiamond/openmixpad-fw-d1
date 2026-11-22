@@ -18,6 +18,7 @@ import 'todo_widget.dart';
 import 'timestamp_format.dart';
 import 'fan_widget.dart';
 import 'humidifier_widget.dart';
+import 'air_quality_widget.dart';
 import 'valve_widget.dart';
 import 'water_heater_widget.dart';
 
@@ -266,6 +267,17 @@ class TileSlotPage extends StatelessWidget {
 
     if (slot.isHumidifier) {
       return HumidifierCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isAirQuality) {
+      return AirQualityCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,
@@ -617,12 +629,15 @@ class TileSlotPage extends StatelessWidget {
       case 'moisture':
       case 'water':
         return const Color(0xFF38BDF8);
+      case 'pm25':
+        // The same US EPA bands as the air quality card (a PM2.5 sensor is always in µg/m³).
+        if (double.tryParse(entity.state) == null) return Colors.white54;
+        return airColor('particulate_matter_2_5', entity.state, 'µg/m³');
       case 'carbon_dioxide':
       case 'aqi':
-      case 'pm25':
       case 'pm10':
         final v = double.tryParse(entity.state);
-        if (v != null && ((dc == 'carbon_dioxide' && v > 1200) || (dc == 'aqi' && v > 100) || (dc == 'pm25' && v > 35))) {
+        if (v != null && ((dc == 'carbon_dioxide' && v > 1200) || (dc == 'aqi' && v > 100))) {
           return const Color(0xFFFB7185);
         }
         return const Color(0xFF34D399);

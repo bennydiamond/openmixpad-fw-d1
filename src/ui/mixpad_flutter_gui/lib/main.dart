@@ -14,6 +14,10 @@ import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
 import 'widgets/svg_icon.dart';
 
+/// Height of the strip along the bottom of the screen where a swipe up closes the video (the rest of the screen only
+/// zooms and pans it).
+const double kVideoSwipeStripHeight = 56;
+
 void main() {
   runApp(const MixPadApp());
 }
@@ -95,6 +99,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   Offset? _videoPanStartPos;
   Offset? _videoPanLastPos;
   bool _videoPanMoved = false;
+  // Set when a touch on the video starts in the strip along the bottom edge: only such a touch, swiped up, closes the
+  // video (a pan that drifts up or down must not).
+  bool _videoSwipeFromBottom = false;
+  // False from the moment the overlay opens until the player has shown its first frame: the picture is hidden behind a
+  // spinner meanwhile, so the previous session's last frame is never seen.
+  bool _videoHasFrame = false;
+  Timer? _videoFramePoll;
   bool _videoZoomInFlight = false;
   bool? _videoPendingZoomed;
   double _videoPendingPanX = 0.0;
@@ -407,6 +418,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               _videoActive = videoActive;
               _videoZoomed = false;
               _videoPanX = 0.0;
+              _videoHasFrame = false;
               if (videoActive) {
                 _displayAsleep = false;
                 _absorbingWakeTap = false;
@@ -419,6 +431,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           });
           if (videoActive != null) {
             _setVideoZoom(false);
+            if (videoActive) {
+              _startVideoFramePoll();
+            } else {
+              _blankVideo();
+            }
           }
           if (videoActive == true && _videoTextureId == null) {
             _initVideoTexture();
@@ -609,6 +626,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _volumePopupTimer?.cancel();
     _videoZoomInGuardTimer?.cancel();
     _videoUnzoomDoubleTapTimer?.cancel();
+    _videoFramePoll?.cancel();
     _pageController.dispose();
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
@@ -628,6 +646,40 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  /// Blanks the picture and the buffer behind it, and stops waiting for a frame.
+  Future<void> _blankVideo() async {
+    _videoFramePoll?.cancel();
+    _videoFramePoll = null;
+    try {
+      await _videoChannel.invokeMethod<bool>('resetVideo');
+    } catch (_) {}
+  }
+
+  /// The overlay has just opened: blank the buffer (the last session's frame is still in it), then ask the player every
+  /// 100 ms whether it has shown a frame yet, and show the picture only once it has.
+  Future<void> _startVideoFramePoll() async {
+    _videoFramePoll?.cancel();
+    _videoFramePoll = null;
+    try {
+      await _videoChannel.invokeMethod<bool>('resetVideo');
+    } catch (_) {}
+    if (!mounted || !_videoActive) return;
+    _videoFramePoll = Timer.periodic(const Duration(milliseconds: 100), (t) async {
+      int frames = 0;
+      try {
+        frames = (await _videoChannel.invokeMethod<int>('getFrames')) ?? 0;
+      } catch (_) {}
+      if (!mounted || !_videoActive) {
+        t.cancel();
+        return;
+      }
+      if (frames > 0) {
+        t.cancel();
+        setState(() => _videoHasFrame = true);
+      }
+    });
   }
 
   Future<void> _setVideoZoom(bool zoomed, {double panX = 0.0}) async {
@@ -1038,6 +1090,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       Listener(
                         behavior: HitTestBehavior.opaque,
                         onPointerDown: (e) {
+                          _videoSwipeFromBottom = e.position.dy >= MediaQuery.of(context).size.height - kVideoSwipeStripHeight;
                           _videoPanStartPos = e.position;
                           _videoPanLastPos = e.position;
                           _videoPanMoved = false;
@@ -1093,7 +1146,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                             }
                           },
                           onVerticalDragEnd: (details) {
-                            if ((details.primaryVelocity ?? 0).abs() > 250) {
+                            // Up, from the bottom strip only: the close button (top right) is the other way out.
+                            if (_videoSwipeFromBottom && (details.primaryVelocity ?? 0) < -250) {
                               _videoZoomInGuardTimer?.cancel();
                               _videoUnzoomDoubleTapTimer?.cancel();
                               _videoPendingUnzoomTap = false;
@@ -1104,6 +1158,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                 _videoPanX = 0.0;
                               });
                               _setVideoZoom(false);
+                              _blankVideo();
                               UiIpcService.instance.sendMediaStop();
                             }
                           },
@@ -1111,7 +1166,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                             key: Key(_videoZoomed ? 'video_viewport_zoomed' : 'video_viewport_full'),
                             color: Colors.black,
                             child: Center(
-                              child: _videoTextureId != null
+                              child: _videoTextureId != null && _videoHasFrame
                                   ? SizedBox.expand(
                                       child: Texture(
                                         textureId: _videoTextureId!,
@@ -1169,6 +1224,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                               _videoPanX = 0.0;
                             });
                             _setVideoZoom(false);
+                            _blankVideo();
                             UiIpcService.instance.sendMediaStop();
                           },
                           child: Container(

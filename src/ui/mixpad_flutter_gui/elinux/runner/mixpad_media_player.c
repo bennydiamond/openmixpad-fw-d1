@@ -383,8 +383,8 @@ static void *video_thread_main(void *arg) {
     if (g_shm) {
         memset(g_shm->slots[0], 0, MIXPAD_VIDEO_SLOT_SZ);
         memset(g_shm->slots[1], 0, MIXPAD_VIDEO_SLOT_SZ);
-        __atomic_store_n(&g_shm->zoom_mode, 0u, __ATOMIC_RELEASE);
-        __atomic_store_n(&g_shm->pan_x_permille, 0, __ATOMIC_RELEASE);
+        /* Zoom and pan are not reset here: the UI owns them and may have set them while the stream was still opening
+         * (init_video_shm resets them when the process starts). */
         __atomic_store_n(&g_shm->playing, 1, __ATOMIC_RELEASE);
     }
 
@@ -570,6 +570,7 @@ static void *video_thread_main(void *arg) {
 
                     __atomic_store_n(&g_shm->active_slot, back_slot, __ATOMIC_RELEASE);
                     __atomic_add_fetch(&g_shm->frame_seq, 1u, __ATOMIC_ACQ_REL);
+                    __atomic_add_fetch(&g_shm->frames_presented, 1u, __ATOMIC_ACQ_REL);
                     frames_presented++;
                 }
             }
@@ -603,6 +604,18 @@ static int init_video_shm(void) {
     g_shm->magic = MIXPAD_VIDEO_MAGIC;
     g_shm->width = MIXPAD_VIDEO_W;
     g_shm->height = MIXPAD_VIDEO_H;
+
+    /* A fresh start: the previous player is usually killed (SIGTERM, then SIGKILL 80 ms later) before it can clean
+     * up, so the buffer still holds its last frame, drawn zoomed if it was, and `playing` may still be 1. The UI shows
+     * the overlay as soon as this process is launched, which is seconds before the first frame of a network stream:
+     * without this the old zoomed frame is on screen until then. */
+    memset(g_shm->slots[0], 0, MIXPAD_VIDEO_SLOT_SZ);
+    memset(g_shm->slots[1], 0, MIXPAD_VIDEO_SLOT_SZ);
+    __atomic_store_n(&g_shm->zoom_mode, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_shm->pan_x_permille, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_shm->playing, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_shm->frames_presented, 0u, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&g_shm->frame_seq, 1u, __ATOMIC_ACQ_REL);
     return 0;
 }
 

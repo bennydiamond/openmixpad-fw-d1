@@ -124,6 +124,28 @@ void FlutterWindow::InitVideoTexture() {
                                __ATOMIC_RELEASE);
             }
             result->Success(flutter::EncodableValue(zoomed));
+          } else if (call.method_name() == "resetVideo") {
+            // Blank the picture and forget the last session: the player is killed without a chance to clean up, so its
+            // last frame (zoomed or not) would otherwise stay in the buffer and be shown by the next overlay until
+            // the new stream's first frame replaces it.
+            if (video_shm_) {
+              std::memset(video_shm_->slots, 0, sizeof(video_shm_->slots));
+              __atomic_store_n(&video_shm_->zoom_mode, 0u, __ATOMIC_RELEASE);
+              __atomic_store_n(&video_shm_->pan_x_permille, 0, __ATOMIC_RELEASE);
+              __atomic_store_n(&video_shm_->playing, 0u, __ATOMIC_RELEASE);
+              __atomic_store_n(&video_shm_->frames_presented, 0u,
+                               __ATOMIC_RELEASE);
+              __atomic_add_fetch(&video_shm_->frame_seq, 1u, __ATOMIC_ACQ_REL);
+            }
+            result->Success(flutter::EncodableValue(true));
+          } else if (call.method_name() == "getFrames") {
+            // How many frames the current player has shown (0 until the first).
+            int32_t frames =
+                video_shm_ ? static_cast<int32_t>(__atomic_load_n(
+                                 &video_shm_->frames_presented,
+                                 __ATOMIC_ACQUIRE))
+                           : 0;
+            result->Success(flutter::EncodableValue(frames));
           } else {
             result->NotImplemented();
           }

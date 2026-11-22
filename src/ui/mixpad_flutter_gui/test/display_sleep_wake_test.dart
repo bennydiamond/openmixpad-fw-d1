@@ -107,6 +107,8 @@ void main() {
     await tester.pump();
 
     final zoomCalls = <Map<String, dynamic>>[];
+    var framesShown = 0; // what the native side reports: frames the player has presented since it started
+    var resets = 0;
     const videoChan = MethodChannel('org.mixpad/video');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(videoChan, (MethodCall call) async {
       if (call.method == 'setZoom') {
@@ -119,7 +121,15 @@ void main() {
         return args == true;
       }
       if (call.method == 'getTextureId') {
-        return -1;
+        return 7;
+      }
+      if (call.method == 'resetVideo') {
+        resets++;
+        framesShown = 0;
+        return true;
+      }
+      if (call.method == 'getFrames') {
+        return framesShown;
       }
       return null;
     });
@@ -136,6 +146,17 @@ void main() {
     }
     expect(find.byKey(const Key('video_overlay')), findsOneWidget);
     expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
+
+    // Until the player has shown its first frame the picture is hidden behind a spinner (the buffer still holds the
+    // last session's frame), and the buffer was blanked when the overlay opened.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(resets, greaterThanOrEqualTo(1));
+    expect(find.text('Connecting...'), findsOneWidget);
+    expect(find.byType(Texture), findsNothing);
+    framesShown = 3;
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(Texture), findsOneWidget);
+    expect(find.text('Connecting...'), findsNothing);
 
     // Single tap (or double tap) on the video feed enters zoomed mode centered via hardware RGA source crop.
     await tester.tapAt(const Offset(85, 160));
@@ -185,7 +206,39 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const Key('video_overlay')), findsOneWidget);
 
-    // Tapping close button dismisses overlay and sends media_stop.
+    // A vertical swipe that starts away from the bottom edge does not close it either, up or down, zoomed or not.
+    await tester.dragFrom(const Offset(85, 200), const Offset(0, -150));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.dragFrom(const Offset(85, 60), const Offset(0, 150));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('video_overlay')), findsOneWidget);
+    expect(receivedCmds.any((m) => m['cmd'] == 'media_stop'), isFalse);
+
+    // A swipe up from the bottom strip closes it and sends media_stop.
+    await tester.flingFrom(const Offset(85, 310), const Offset(0, -200), 1200);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+    expect(find.byKey(const Key('video_overlay')), findsNothing);
+    expect(receivedCmds.any((m) => m['cmd'] == 'media_stop'), isTrue, reason: 'cmds=$receivedCmds');
+    expect(framesShown, 0, reason: 'closing blanks the buffer');
+
+    // Back in: the player reports video again, and the close button (top right) is the other way out.
+    receivedCmds.clear();
+    await tester.runAsync(() async {
+      clientSock!.write('${jsonEncode({'cmd': 'media_state', 'video_active': false, 'volume_pct': 75, 'muted': false})}\n');
+      clientSock!.write('${jsonEncode({'cmd': 'media_state', 'video_active': true, 'volume_pct': 75, 'muted': false})}\n');
+      await clientSock!.flush();
+    });
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
+      await tester.pump();
+      if (find.byKey(const Key('video_overlay')).evaluate().isNotEmpty) break;
+    }
+    expect(find.byKey(const Key('video_overlay')), findsOneWidget);
+    // The old picture is not shown again while the new stream is still opening.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(Texture), findsNothing);
+    expect(find.text('Connecting...'), findsOneWidget);
     await tester.tap(find.byKey(const Key('video_close_btn')));
     await tester.pump(const Duration(milliseconds: 50));
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));

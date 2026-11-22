@@ -132,6 +132,7 @@ func (m *Manager) subscribeSignals(ctx context.Context) error {
 		"type='signal',sender='" + configd.BusName + "',interface='" + configd.Iface + "',member='NamespaceChanged'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaVolumeRequested'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaStateChanged'",
+		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='CameraStreamRequested'",
 		"type='signal',sender='" + uid.BusName + "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
 	}
 
@@ -222,6 +223,10 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 					"muted":      muted,
 				},
 			})
+		} else if sig.Name == uid.Iface+".CameraStreamRequested" && len(sig.Body) >= 1 {
+			if id, ok := sig.Body[0].(string); ok && id != "" {
+				m.broadcast(Event{Type: "ui_camera_stream", Data: map[string]any{"entity_id": id}})
+			}
 		} else if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
 			if changed, ok := sig.Body[1].(map[string]dbus.Variant); ok {
 				if v, ok := changed["CurrentPage"]; ok {

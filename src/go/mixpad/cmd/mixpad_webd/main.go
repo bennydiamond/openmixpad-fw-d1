@@ -73,12 +73,13 @@ func main() {
 	defer stop()
 
 	srv, err := webd.New(ctx, webd.Options{
-		Bus:        *bus,
-		WebRoot:    *webRoot,
-		BasicAuth:  *basicAuth,
-		LogPath:    *logPath,
-		ScreenSock: *screenSock,
-		Log:        logger,
+		Bus:          *bus,
+		WebRoot:      *webRoot,
+		BasicAuth:    *basicAuth,
+		LogPath:      *logPath,
+		ScreenSock:   *screenSock,
+		Log:          logger,
+		LoopbackAddr: *loopbackAddr,
 	})
 	if err != nil {
 		logger.Fatalf("init webd: %v", err)

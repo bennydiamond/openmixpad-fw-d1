@@ -108,6 +108,20 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  /// Asks to play a camera's stream in the video player. `mixpad_uid` passes it on to `mixpad_webd`, which gets the
+  /// stream's address from Home Assistant; if all goes well the video overlay opens by itself.
+  void sendCameraStream(String entityId) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'camera_stream',
+          'entity_id': entityId,
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void sendMediaVolume(int pct) {
     try {
       if (_socket != null) {

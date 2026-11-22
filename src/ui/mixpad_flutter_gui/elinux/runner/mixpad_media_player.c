@@ -647,9 +647,15 @@ int mixpad_media_player_main(int argc, char **argv) {
     av_dict_set(&opts, "rw_timeout", "5000000", 0);
     av_dict_set(&opts, "probesize", "1000000", 0);
     av_dict_set(&opts, "analyzeduration", "1500000", 0);
+    /* Live HLS: start at the newest segment. FFmpeg's default is three segments back, which is about 18 s behind
+     * with Home Assistant's 6 s segments. Other formats ignore the option. */
+    av_dict_set(&opts, "live_start_index", "-1", 0);
 
-    if (avformat_open_input(&fmt_ctx, url, NULL, &opts) < 0) {
-        syslog(LOG_ERR, "Failed to open media input: %s", url);
+    int open_rc = avformat_open_input(&fmt_ctx, url, NULL, &opts);
+    if (open_rc < 0) {
+        char open_err[128] = "";
+        av_strerror(open_rc, open_err, sizeof(open_err));
+        syslog(LOG_ERR, "Failed to open media input (%s): %s", open_err, url);
         if (opts) av_dict_free(&opts);
         avformat_network_deinit();
         return 1;

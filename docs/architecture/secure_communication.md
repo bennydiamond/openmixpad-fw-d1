@@ -46,7 +46,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 - **Association Bearer Token (`ha_link.ha_token`)**:
   - When Home Assistant calls `ha.associate` over the pinned TLS connection, `mixpad_webd` generates a random 256-bit `ha_token`, persists it in `ha_link.json`, and returns it once in the RPC result.
   - Home Assistant stores `ha_token` in `entry.data` and sends `Authorization: Bearer <ha_token>` on `/api/ws` and `/api/ha/dissociate`.
-  - Unauthenticated `ha.*` WebSocket commands (`ha.hello`, `ha.entities`, `ha.entity_states`) and remote `POST /api/ha/dissociate` requests are rejected (`401`).
+  - Unauthenticated `ha.*` WebSocket commands (`ha.hello`, `ha.entities`, `ha.entity_states`, `ha.stream`) and remote `POST /api/ha/dissociate` requests are rejected (`401`).
   - On dissociation (`haClear`), `mixpad_webd` wipes `ha_token`, clears the cached HA entity catalog, and strips all HA-entity widgets from `ui.main_page` and `ui.pages`.
 - **Entity Allowlist (`exposed_entities`)**:
   - By default, **zero** Home Assistant entities are exposed (`[]`).

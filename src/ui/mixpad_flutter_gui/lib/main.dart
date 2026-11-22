@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'models/layout_config.dart';
 import 'services/hardware_service.dart';
 import 'services/ui_ipc_service.dart';
+import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
@@ -759,6 +760,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Tell the widgets (a camera popup) whether the video player has the screen, once this frame is done.
+    if (videoActiveNotifier.value != _videoActive) {
+      final active = _videoActive;
+      WidgetsBinding.instance.addPostFrameCallback((_) => videoActiveNotifier.value = active);
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: Listener(

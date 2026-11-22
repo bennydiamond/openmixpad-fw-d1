@@ -19,6 +19,7 @@ import 'timestamp_format.dart';
 import 'fan_widget.dart';
 import 'humidifier_widget.dart';
 import 'air_quality_widget.dart';
+import 'camera_widget.dart';
 import 'valve_widget.dart';
 import 'water_heater_widget.dart';
 
@@ -267,6 +268,17 @@ class TileSlotPage extends StatelessWidget {
 
     if (slot.isHumidifier) {
       return HumidifierCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+      );
+    }
+
+    if (slot.isCamera) {
+      return CameraCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,

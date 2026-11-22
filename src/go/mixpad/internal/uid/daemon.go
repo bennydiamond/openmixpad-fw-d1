@@ -44,13 +44,16 @@ type State struct {
 
 // Options configures the UI daemon.
 type Options struct {
-	TCPAddr        string // e.g. ":9090"
-	UnixPath       string // e.g. "/tmp/mixpad_ui.sock"
-	ListenButton   bool
-	Log            *log.Logger
-	OnChange       func()
-	OnNavigated    func(command string)
-	OnClicked      func(x, y int32)
+	TCPAddr      string // e.g. ":9090"
+	UnixPath     string // e.g. "/tmp/mixpad_ui.sock"
+	ListenButton bool
+	Log          *log.Logger
+	OnChange     func()
+	OnNavigated  func(command string)
+	OnClicked    func(x, y int32)
+	// OnCameraStream is told when the screen asks to play a camera's stream; the daemon also emits the D-Bus signal
+	// CameraStreamRequested for mixpad_webd, which asks Home Assistant for the stream address.
+	OnCameraStream func(entityID string)
 	RebootFn       func() error
 	MediaStatePath string
 	MediaBackend   media.Backend
@@ -429,6 +432,20 @@ func (d *Daemon) requestMediaChange(action string, volumePct uint32, muted bool)
 	d.mu.RUnlock()
 	if conn != nil {
 		_ = conn.Emit(Path, Iface+".MediaVolumeRequested", action, volumePct, muted)
+	}
+}
+
+// requestCameraStream passes the screen's request to play a camera's stream on to mixpad_webd (a D-Bus signal), which
+// knows how to reach Home Assistant. mixpad_uid itself knows nothing about cameras or streams.
+func (d *Daemon) requestCameraStream(entityID string) {
+	if d.o.OnCameraStream != nil {
+		d.o.OnCameraStream(entityID)
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn != nil {
+		_ = conn.Emit(Path, Iface+".CameraStreamRequested", entityID)
 	}
 }
 
@@ -837,6 +854,7 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				X             *int32  `json:"x"`
 				Y             *int32  `json:"y"`
 				Page          *uint32 `json:"page"`
+				EntityID      string  `json:"entity_id"`
 				Notifications *bool   `json:"notifications"`
 				Settings      *bool   `json:"settings"`
 				Brightness    *uint32 `json:"brightness"`
@@ -894,6 +912,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 				if cmd == "media_stop" {
 					go d.requestMediaChange("stop", 0, false)
+					continue
+				}
+				if cmd == "camera_stream" && strings.TrimSpace(msg.EntityID) != "" {
+					go d.requestCameraStream(strings.TrimSpace(msg.EntityID))
 					continue
 				}
 				if cmd == "navigate" && msg.Target != "" {

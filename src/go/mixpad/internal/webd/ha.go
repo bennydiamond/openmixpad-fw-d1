@@ -309,6 +309,12 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		}
 		s.mergeHAEntities(cmd.Entities)
 		return map[string]any{"count": len(cmd.Entities)}, nil
+
+	case "ha.stream":
+		if s.haToken() != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
+		}
+		return s.playCameraStream(cmd.EntityID, cmd.StreamURL, cmd.StreamError)
 	}
 	return nil, fmt.Errorf("unknown command %q", cmd.Cmd)
 }

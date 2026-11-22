@@ -24,7 +24,8 @@ import (
 	_ "image/png" // registers the PNG decoder for image.Decode
 )
 
-// Pictures of person / device_tracker entities (avatars) and media_player entities (album art).
+// Pictures of person / device_tracker entities (avatars), media_player entities (album art) and camera / image
+// entities (a snapshot, kept in proportion and larger, so the popup can pan and zoom it).
 //
 // Home Assistant sends only the picture's address (`entity_picture`). The device fetches it from the Home Assistant
 // it is associated with, scales it to a small square itself, and writes the result to a file in /tmp (a RAM disk, so
@@ -45,6 +46,10 @@ const (
 	pictureDir = "/tmp/mixpad_pictures"
 )
 
+// pictureFitSize is the long side of a camera frame or an image: the popup shows it at the screen's full height and lets
+// the person pan across it and zoom to 2x, so it keeps enough pixels for that.
+const pictureFitSize = 640
+
 // pictureBackground is what transparent pixels are composited onto (the card background).
 var pictureBackground = color.RGBA{R: 0x16, G: 0x16, B: 0x16, A: 0xFF}
 
@@ -54,6 +59,8 @@ type pictureEntry struct {
 	path      string // the scaled picture's file; empty until the first fetch succeeds
 	failedAt  time.Time
 	fetching  bool
+	fetchedAt time.Time // when the last fetch started (the camera refresh uses it to keep its pace)
+	loggedAt  time.Time // when a fetch was last logged: a camera is fetched every second and must not fill the log
 }
 
 // pictureStore holds the scaled pictures, keyed by entity id.
@@ -125,8 +132,9 @@ func (b *haPictureBase) resolve(raw string) string {
 	return u.String()
 }
 
-// scalePicture decodes a JPEG or PNG, crops the middle square and averages it down to size x size.
-func scalePicture(data []byte, size int) (*image.RGBA, error) {
+// decodePicture decodes a JPEG or PNG (refusing absurd sizes) and flattens it onto the card background, so
+// transparent pixels average to it and not to black. With [square] it keeps only the middle square.
+func decodePicture(data []byte, square bool) (*image.RGBA, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -139,19 +147,26 @@ func scalePicture(data []byte, size int) (*image.RGBA, error) {
 		return nil, err
 	}
 	b := src.Bounds()
-	side := min(b.Dx(), b.Dy())
-	x0, y0 := b.Min.X+(b.Dx()-side)/2, b.Min.Y+(b.Dy()-side)/2
-
-	// Flatten onto the background first so transparent pixels average to it, not to black.
-	flat := image.NewRGBA(image.Rect(0, 0, side, side))
+	w, h, x0, y0 := b.Dx(), b.Dy(), b.Min.X, b.Min.Y
+	if square {
+		side := min(w, h)
+		x0, y0 = b.Min.X+(w-side)/2, b.Min.Y+(h-side)/2
+		w, h = side, side
+	}
+	flat := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(flat, flat.Bounds(), &image.Uniform{C: pictureBackground}, image.Point{}, draw.Src)
 	draw.Draw(flat, flat.Bounds(), src, image.Point{X: x0, Y: y0}, draw.Over)
+	return flat, nil
+}
 
-	dst := image.NewRGBA(image.Rect(0, 0, size, size))
-	for y := 0; y < size; y++ {
-		sy0, sy1 := y*side/size, max((y+1)*side/size, y*side/size+1)
-		for x := 0; x < size; x++ {
-			sx0, sx1 := x*side/size, max((x+1)*side/size, x*side/size+1)
+// averageDown scales flat to dstW x dstH by averaging the source pixels each destination pixel covers.
+func averageDown(flat *image.RGBA, dstW, dstH int) *image.RGBA {
+	srcW, srcH := flat.Bounds().Dx(), flat.Bounds().Dy()
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	for y := 0; y < dstH; y++ {
+		sy0, sy1 := y*srcH/dstH, max((y+1)*srcH/dstH, y*srcH/dstH+1)
+		for x := 0; x < dstW; x++ {
+			sx0, sx1 := x*srcW/dstW, max((x+1)*srcW/dstW, x*srcW/dstW+1)
 			var r, g, bl, n uint32
 			for sy := sy0; sy < sy1; sy++ {
 				row := flat.Pix[sy*flat.Stride:]
@@ -167,11 +182,43 @@ func scalePicture(data []byte, size int) (*image.RGBA, error) {
 			dst.Pix[o], dst.Pix[o+1], dst.Pix[o+2], dst.Pix[o+3] = uint8(r/n), uint8(g/n), uint8(bl/n), 0xFF
 		}
 	}
-	return dst, nil
+	return dst
 }
 
-// fetchPicture downloads rawURL (never leaving its host) and returns the scaled picture as a JPEG.
+// scalePicture decodes a JPEG or PNG, crops the middle square and averages it down to size x size.
+func scalePicture(data []byte, size int) (*image.RGBA, error) {
+	flat, err := decodePicture(data, true)
+	if err != nil {
+		return nil, err
+	}
+	return averageDown(flat, size, size), nil
+}
+
+// scalePictureFit decodes a JPEG or PNG and averages it down to fit in maxSide x maxSide, keeping its proportions
+// (a camera frame is not cropped). A picture already smaller than that is not enlarged.
+func scalePictureFit(data []byte, maxSide int) (*image.RGBA, error) {
+	flat, err := decodePicture(data, false)
+	if err != nil {
+		return nil, err
+	}
+	w, h := flat.Bounds().Dx(), flat.Bounds().Dy()
+	if w <= maxSide && h <= maxSide {
+		return flat, nil
+	}
+	if w >= h {
+		return averageDown(flat, maxSide, max(h*maxSide/w, 1)), nil
+	}
+	return averageDown(flat, max(w*maxSide/h, 1), maxSide), nil
+}
+
+// fetchPicture downloads rawURL (never leaving its host) and returns the picture scaled to a square, as a JPEG.
 func fetchPicture(ctx context.Context, client *http.Client, rawURL string) (jpg []byte, srcBytes int, err error) {
+	return fetchPictureAs(ctx, client, rawURL, false)
+}
+
+// fetchPictureAs is fetchPicture, keeping the picture's proportions when [fit] is set (a camera frame) and cropping
+// it to a square otherwise (an avatar, album art).
+func fetchPictureAs(ctx context.Context, client *http.Client, rawURL string, fit bool) (jpg []byte, srcBytes int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pictureFetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
@@ -194,7 +241,12 @@ func fetchPicture(ctx context.Context, client *http.Client, rawURL string) (jpg 
 		return nil, 0, errors.New("picture is larger than 4 MiB")
 	}
 	srcBytes = buf.Len()
-	img, err := scalePicture(buf.Bytes(), pictureSize)
+	var img *image.RGBA
+	if fit {
+		img, err = scalePictureFit(buf.Bytes(), pictureFitSize)
+	} else {
+		img, err = scalePicture(buf.Bytes(), pictureSize)
+	}
 	if err != nil {
 		return nil, srcBytes, err
 	}
@@ -223,7 +275,13 @@ func pictureClient() *http.Client {
 
 func isPictureEntity(id string) bool {
 	return strings.HasPrefix(id, "person.") || strings.HasPrefix(id, "device_tracker.") ||
-		strings.HasPrefix(id, "media_player.")
+		strings.HasPrefix(id, "media_player.") || isFitPicture(id)
+}
+
+// isFitPicture is true for the pictures that keep their proportions (a camera frame or an image) instead of being
+// cropped to a square.
+func isFitPicture(id string) bool {
+	return strings.HasPrefix(id, "camera.") || strings.HasPrefix(id, "image.")
 }
 
 // withPictures returns the entities with each scaled picture attached, starting a fetch for any picture the device
@@ -303,7 +361,7 @@ func (s *Server) dropPicture(id string, ent *pictureEntry) {
 
 func (s *Server) loadPicture(id, u string) {
 	start := time.Now()
-	jpg, srcBytes, err := fetchPicture(context.Background(), pictureClient(), u)
+	jpg, srcBytes, err := fetchPictureAs(context.Background(), pictureClient(), u, isFitPicture(id))
 	var path string
 	if err == nil {
 		path, err = writePictureFile(s.pictures.directory(), id, jpg)
@@ -319,15 +377,22 @@ func (s *Server) loadPicture(id, u string) {
 			ent.failedAt = time.Now()
 		} else {
 			ent.path, ent.loadedURL = path, u
+			ent.failedAt = time.Time{}
 		}
+	}
+	logIt := !stale && (err != nil || time.Since(ent.loggedAt) > time.Minute)
+	if logIt {
+		ent.loggedAt = time.Now()
 	}
 	s.pictures.mu.Unlock()
 
 	if err != nil {
-		s.o.Log.Printf("warn: picture of %s from %s: %v", id, redactQuery(u), err)
-	} else {
-		s.o.Log.Printf("info: picture of %s: %d B fetched, scaled to %dx%d (%d B JPEG) and written to %s in %v", id,
-			srcBytes, pictureSize, pictureSize, len(jpg), path, took)
+		if logIt {
+			s.o.Log.Printf("warn: picture of %s from %s: %v", id, redactQuery(u), err)
+		}
+	} else if logIt {
+		s.o.Log.Printf("info: picture of %s: %d B fetched, scaled (%d B JPEG) and written to %s in %v", id,
+			srcBytes, len(jpg), path, took)
 	}
 	if !stale {
 		s.forwardSubscribedEntitiesToUI()

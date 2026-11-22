@@ -26,6 +26,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Replacing Orvibo's Flutter runner with our own (plan and progress) | [`own_flutter_runner_plan.md`](../../docs/architecture/own_flutter_runner_plan.md) |
 | Moving the UI to a newer Flutter (limits, measurements, plan and progress) | [`flutter_upgrade_plan.md`](../../docs/architecture/flutter_upgrade_plan.md) |
 | Web console, REST and WebSocket API, the Home Assistant integration (how to install and use it, the association, the update intervals) and what is still planned | [`web_api_and_ha_integration.md`](../../docs/architecture/web_api_and_ha_integration.md) |
+| Camera video on the LCD: FFmpeg 4.1 limits, the HLS proxy, delay, evaluating a newer FFmpeg, the go2rtc and two-way audio plan | [`camera_video_and_two_way_audio.md`](../../docs/architecture/camera_video_and_two_way_audio.md) |
 | The build container, the simulator, published images | [`docker/README.md`](../../docker/README.md) |
 | Libraries the build links against, and their licenses | [`sysroot/README.md`](../../sysroot/README.md) |
 

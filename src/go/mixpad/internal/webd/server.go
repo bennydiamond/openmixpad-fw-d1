@@ -75,6 +75,7 @@ type Options struct {
 	IsAPMode         func() bool      // Optional AP-mode check override (tests)
 	PWRecoveryStop   func()           // Optional hook when 3-minute password recovery ends early (tests)
 	Now              func() time.Time // Optional clock override (tests)
+	LoopbackAddr     string           // Loopback HTTP address the video player reaches the HLS proxy on (default 127.0.0.1:8080)
 	Log              *log.Logger      // Logger instance
 }
 
@@ -103,6 +104,7 @@ type Server struct {
 	pictures     pictureStore  // scaled avatars of person entities (picture.go)
 	picBase      haPictureBase // where Home Assistant serves them from
 	media        *media.Manager
+	camView      cameraView // what decides whether camera snapshots are refreshed (camera_refresh.go)
 
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
@@ -215,6 +217,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	s.handler = s.buildMiddlewareChain(s.mux)
 
 	s.startEventForwarder(ctx)
+	s.startCameraRefresh(ctx)
 
 	if vals, ok := dev.GetConfigNamespace("syslog"); ok {
 		if sev := vals["max_severity"]; sev != "" {
@@ -265,6 +268,14 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 				if !ok {
 					return
 				}
+				s.camView.observe(ev)
+				if ev.Type == "ui_camera_stream" {
+					if m, ok := ev.Data.(map[string]any); ok {
+						id, _ := m["entity_id"].(string)
+						s.requestCameraStream(id)
+					}
+					continue
+				}
 				if ev.Type == "ui_media" {
 					if m, ok := ev.Data.(map[string]any); ok && s.media != nil {
 						action, _ := m["action"].(string)
@@ -300,6 +311,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/ha", s.handleHA)
 	s.mux.HandleFunc("/api/ha/dissociate", s.handleHADissociate)
 	s.mux.HandleFunc("/api/ha/request_icon", s.handleHARequestIcon)
+	s.mux.HandleFunc(hlsPrefix, s.handleHLSProxy) // for the device's own video player (hls_proxy.go)
 	s.mux.HandleFunc("/api/ha/entities", s.handleHAEntities)
 	s.mux.HandleFunc("/api/ha/request_entities", s.handleHARequestEntities)
 	s.mux.HandleFunc("/api/device", s.handleInfo)

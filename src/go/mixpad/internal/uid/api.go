@@ -70,6 +70,9 @@ const introspectXML = `<interface name="org.mixpad.UI">
 		<arg name="volume_pct" type="u"/>
 		<arg name="muted" type="b"/>
 	</signal>
+	<signal name="CameraStreamRequested">
+		<arg name="entity_id" type="s"/>
+	</signal>
 	<signal name="MediaStateChanged">
 		<arg name="status_json" type="s"/>
 	</signal>

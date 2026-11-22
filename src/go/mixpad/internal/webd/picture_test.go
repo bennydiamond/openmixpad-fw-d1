@@ -80,6 +80,79 @@ func TestScalePictureCropsToSquareAndAverages(t *testing.T) {
 	}
 }
 
+func TestScalePictureFitKeepsTheProportions(t *testing.T) {
+	// A 640x360 frame (16:9): red on the left half, blue on the right.
+	src := image.NewRGBA(image.Rect(0, 0, 640, 360))
+	for y := 0; y < 360; y++ {
+		for x := 0; x < 640; x++ {
+			if x < 320 {
+				src.Set(x, y, color.RGBA{255, 0, 0, 255})
+			} else {
+				src.Set(x, y, color.RGBA{0, 0, 255, 255})
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	got, err := scalePictureFit(buf.Bytes(), 160)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Bounds().Dx() != 160 || got.Bounds().Dy() != 90 {
+		t.Fatalf("size = %v, want 160x90 (the frame is not cropped)", got.Bounds())
+	}
+	if c := got.RGBAAt(2, 45); c.R < 250 || c.B > 5 {
+		t.Errorf("left edge = %v, want red (the sides are kept)", c)
+	}
+	if c := got.RGBAAt(157, 45); c.B < 250 || c.R > 5 {
+		t.Errorf("right edge = %v, want blue (the sides are kept)", c)
+	}
+
+	// A portrait frame is limited by its height, and a small one is not enlarged.
+	tall := image.NewRGBA(image.Rect(0, 0, 90, 320))
+	buf.Reset()
+	if err := png.Encode(&buf, tall); err != nil {
+		t.Fatal(err)
+	}
+	got, err = scalePictureFit(buf.Bytes(), 160)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Bounds().Dx() != 45 || got.Bounds().Dy() != 160 {
+		t.Fatalf("portrait size = %v, want 45x160", got.Bounds())
+	}
+	small := image.NewRGBA(image.Rect(0, 0, 80, 60))
+	buf.Reset()
+	if err := png.Encode(&buf, small); err != nil {
+		t.Fatal(err)
+	}
+	got, err = scalePictureFit(buf.Bytes(), 160)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Bounds().Dx() != 80 || got.Bounds().Dy() != 60 {
+		t.Fatalf("small size = %v, want 80x60 (not enlarged)", got.Bounds())
+	}
+}
+
+func TestCamerasAndImagesAreFitPictures(t *testing.T) {
+	for _, id := range []string{"camera.door", "image.map"} {
+		if !isPictureEntity(id) || !isFitPicture(id) {
+			t.Errorf("%s should be a picture that keeps its proportions", id)
+		}
+	}
+	for _, id := range []string{"person.a", "device_tracker.b", "media_player.c"} {
+		if !isPictureEntity(id) || isFitPicture(id) {
+			t.Errorf("%s should be a picture cropped to a square", id)
+		}
+	}
+	if isPictureEntity("sensor.x") {
+		t.Error("a sensor has no picture")
+	}
+}
+
 func TestScalePictureFlattensTransparencyOntoTheBackground(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 10, 10)) // fully transparent
 	var buf bytes.Buffer

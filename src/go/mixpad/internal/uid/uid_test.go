@@ -137,6 +137,43 @@ func TestUIDaemonRebootCommand(t *testing.T) {
 	t.Fatal("expected reboot callback to run after {\"cmd\":\"reboot\"}")
 }
 
+func TestUIDaemonCameraStreamRequest(t *testing.T) {
+	sockPath := filepath.Join(t.TempDir(), "test_ui_camera.sock")
+	got := make(chan string, 4)
+	d := New(Options{UnixPath: sockPath, OnCameraStream: func(id string) { got <- id }})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond)
+
+	conn, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer conn.Close()
+
+	// A request without an entity does nothing; one with an entity is passed on.
+	for _, line := range []string{`{"cmd":"camera_stream"}`, `{"cmd":"camera_stream","entity_id":"  "}`, `{"cmd":"camera_stream","entity_id":"camera.door"}`} {
+		if _, err := conn.Write([]byte(line + "\n")); err != nil {
+			t.Fatalf("write failed: %v", err)
+		}
+	}
+	select {
+	case id := <-got:
+		if id != "camera.door" {
+			t.Fatalf("entity = %q, want camera.door", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the camera stream request was not passed on")
+	}
+	select {
+	case id := <-got:
+		t.Fatalf("an empty request was passed on as %q", id)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestUIDaemonForwardsDimmerMode(t *testing.T) {
 	sockPath := filepath.Join(t.TempDir(), "mode_ui.sock")
 	d := New(Options{UnixPath: sockPath, TCPAddr: "127.0.0.1:0"})

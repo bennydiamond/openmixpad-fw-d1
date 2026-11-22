@@ -890,6 +890,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   ? _buildTestSliderPage()
                   : TileSlotPage(
                       pageConfig: pageCfg,
+                      mainSwitchBuilder: _buildMainWidget,
                       haEntities: _haEntities,
                       haConnected: _haConnected,
                       haEntitiesListenable: _haEntitiesNotifier,
@@ -1390,10 +1391,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   Widget _buildMainDimmerPage() {
-    // Full-screen 3u dimmer with no page title keeps its zero-margin native layout.
+    // Full-screen 3u dimmer with no page title keeps its zero-margin native layout (only when that one widget is the
+    // local light: Page 0 may hold any widgets, or none).
     if (_isDimmerMode &&
         _mainPage.title.trim().isEmpty &&
         _mainPage.slots.length == 1 &&
+        _mainPage.slots.first.isDeviceLight &&
         _mainPage.slots.first.size == WidgetSize.large) {
       return Container(
         width: 170,

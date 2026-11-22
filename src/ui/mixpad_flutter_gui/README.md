@@ -1,6 +1,6 @@
 # mixpad_flutter_gui
 
-The on-screen touch UI of the MixPad D1 (170x320 portrait): a dimmer page with a power button and a vertical fader, tile pages for other entities, a notification shade and a quick-settings sheet.
+The on-screen touch UI of the MixPad D1 (170x320 portrait): pages of tiles (the local light, with a power button and a vertical fader at 3u, and Home Assistant entities), a notification shade and a quick-settings sheet.
 
 Before changing anything visual, read [`docs/architecture/flutter_ui_performance_guidelines.md`](../../../docs/architecture/flutter_ui_performance_guidelines.md). It lists what each effect costs on this hardware, with measurements.
 
@@ -57,13 +57,17 @@ The UI does not speak D-Bus. It connects to `mixpad_uid` over the Unix socket `/
 
 | File | Purpose |
 | :--- | :--- |
-| `lib/main.dart` | App shell, `PageView`, dimmer page, test-slider page with frame HUD, shade/sheet overlays, pre-blurred power-button glow |
+| `lib/main.dart` | App shell, `PageView`, the local light tile and dimmer page, test-slider page with frame HUD, shade/sheet overlays, pre-blurred power-button glow |
 | `lib/widgets/dimmer_slider.dart` | The vertical fader (`CustomPainter`, no blur, no clipping) |
 | `lib/widgets/tile_slot_view.dart` | Tile pages |
 | `lib/models/layout_config.dart` | Page/slot layout model |
 | `lib/services/` | Socket bridge to `mixpad_uid` and brightness throttling |
 
-Page 0 (left of the dimmer page) is an isolated test slider with no IPC and a frame-timing HUD. The HUD's numbers under-report; see the performance guidelines §7.1.
+### Pages
+
+Page 0 is the home page: the screen returns to it (auto-return, a swipe up from another page), it is the one page that can never be deleted (so there is always at least one), and it is configured like any other page (`ui.main_page`; the others are `ui.pages`, up to 9). **The local light widget** (`widget_type` `main_switch`; `control`, `switch` and `light` are older names for it) drives the device's own light and has no entity. It is not tied to Page 0: it may be on any page, any number of times (each is the same light, drawn by `_buildMainWidget` in `lib/main.dart`: 1u and 2u the compact tile, 3u the full dimmer, the big switch button in switch mode), or on none at all, in which case Page 0 shows whatever else was placed there or nothing. A single large untitled light on Page 0 keeps the zero-margin full-screen dimmer layout. The widget never shows its own name, only the device's. The rules are enforced by `validateUIPage` in the configuration daemon (a page's widgets total at most 3 units) and drawn by `TileSlotPage`.
+
+An optional "Perf Test" page (`layout` `test_slider`) is an isolated test slider with no IPC and a frame-timing HUD. The HUD's numbers under-report; see the performance guidelines §7.1.
 
 ## Building
 

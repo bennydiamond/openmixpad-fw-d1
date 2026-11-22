@@ -207,7 +207,7 @@ var namespaces = map[string]NamespaceSpec{
 // NamespaceOrder returns the ordered list of supported namespaces.
 var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "mqtt", "syslog", "ui"}
 
-const defaultUIPagesJSON = `[{"id":"page_1","title":"Favorites","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"control","size":"medium","title":"Porch Light","icon":"lightbulb"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Thermostat","icon":"thermostat"}]},{"id":"page_2","title":"Sensors","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"control","size":"small","title":"Garage Door","icon":"garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Outdoor Temp","icon":"wb_sunny"},{"entity_id":"","widget_type":"control","size":"small","title":"Living Fan","icon":"mode_fan"}]},{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
+const defaultUIPagesJSON = `[{"id":"page_1","title":"Favorites","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"medium","title":"Porch Light","icon":"lightbulb"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Thermostat","icon":"thermostat"}]},{"id":"page_2","title":"Sensors","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"small","title":"Garage Door","icon":"garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Outdoor Temp","icon":"wb_sunny"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Living Fan","icon":"mode_fan"}]},{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
 
 const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"","widget_type":"main_switch","size":"large","title":"","icon":""}]}`
 
@@ -258,7 +258,7 @@ func uiSlotWeight(size string) (int, bool) {
 	}
 }
 
-func validateUIPage(p uiPageSpec, prefix string, requireMainSwitch bool) error {
+func validateUIPage(p uiPageSpec, prefix string) error {
 	if strings.TrimSpace(p.ID) == "" {
 		return invalid("%s.id must be non-empty", prefix)
 	}
@@ -279,15 +279,11 @@ func validateUIPage(p uiPageSpec, prefix string, requireMainSwitch bool) error {
 		return invalid("%s.slots must have at most 3 widgets", prefix)
 	}
 	totalWeight := 0
-	mainCount := 0
 	for j, s := range p.Slots {
 		switch s.WidgetType {
-		case "sensor", "control", "switch", "light", "climate", "cover":
-		case "main_switch":
-			if !requireMainSwitch {
-				return invalid("%s.slots[%d].widget_type main_switch is only allowed on main_page", prefix, j)
-			}
-			mainCount++
+		// "main_switch" is the device's own light (the local light widget): it has no entity, it is allowed on any page,
+		// any number of times, or not at all. "control", "switch" and "light" are older names for the same widget.
+		case "sensor", "control", "switch", "light", "climate", "cover", "main_switch":
 		default:
 			return invalid("%s.slots[%d].widget_type %q is invalid", prefix, j, s.WidgetType)
 		}
@@ -310,9 +306,6 @@ func validateUIPage(p uiPageSpec, prefix string, requireMainSwitch bool) error {
 	if totalWeight > 3 {
 		return invalid("%s widget sizes total %d units (max 3)", prefix, totalWeight)
 	}
-	if requireMainSwitch && mainCount != 1 {
-		return invalid("%s must contain exactly one main_switch widget", prefix)
-	}
 	return nil
 }
 
@@ -329,7 +322,7 @@ func validateUI(m map[string]string) error {
 		return invalid("ui.pages must have at most 9 extra pages (10 total including main page)")
 	}
 	for i, p := range pages {
-		if err := validateUIPage(p, fmt.Sprintf("ui.pages[%d]", i), false); err != nil {
+		if err := validateUIPage(p, fmt.Sprintf("ui.pages[%d]", i)); err != nil {
 			return err
 		}
 	}
@@ -341,7 +334,7 @@ func validateUI(m map[string]string) error {
 		if err := json.Unmarshal([]byte(mpRaw), &mp); err != nil {
 			return invalid("ui.main_page must be a valid JSON object: %v", err)
 		}
-		if err := validateUIPage(mp, "ui.main_page", true); err != nil {
+		if err := validateUIPage(mp, "ui.main_page"); err != nil {
 			return err
 		}
 	}

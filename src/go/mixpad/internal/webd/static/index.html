@@ -1170,6 +1170,67 @@
     background: rgba(0, 0, 0, 0.25);
     border-top: 1px solid var(--border);
   }
+  /* Widget dialog: entity picker and settings */
+  .wd-box { max-width: 560px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+  .wd-body { overflow-y: auto; padding-top: 16px; }
+  .wd-list {
+    max-height: min(46vh, 360px);
+    overflow-y: auto;
+    margin-top: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+  .wd-group {
+    position: sticky;
+    top: 0;
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    cursor: pointer;
+    padding: 6px 12px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+    background: #131c30;
+    border-bottom: 1px solid var(--border);
+  }
+  .wd-group:hover { color: var(--text-primary); }
+  .wd-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 12px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+    cursor: pointer;
+    font: inherit;
+  }
+  .wd-item:hover, .wd-item:focus-visible { background: rgba(56, 189, 248, 0.10); outline: none; }
+  .wd-item.wd-selected { background: rgba(56, 189, 248, 0.16); }
+  .wd-item-main { display: flex; flex-direction: column; min-width: 0; }
+  .wd-item-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wd-item-id { font-size: 10px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wd-item-state { font-size: 11px; color: #34d399; font-weight: 600; flex-shrink: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wd-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+  }
+
   .warning-callout {
     background: rgba(239, 68, 68, 0.12);
     border: 1px solid rgba(239, 68, 68, 0.35);
@@ -2494,6 +2555,17 @@
 </main>
 
 <!-- Operating Mode Confirmation Modal -->
+<div id="widgetDialog" class="modal-backdrop" onclick="if(event.target === this) closeWidgetDialog();">
+  <div class="modal-box wd-box" role="dialog" aria-modal="true" aria-labelledby="wdTitle">
+    <div class="modal-header">
+      <div id="wdTitle" class="modal-title">Add widget</div>
+      <button type="button" class="modal-close-btn" onclick="closeWidgetDialog()" aria-label="Close dialog">&times;</button>
+    </div>
+    <div id="wdBody" class="modal-body wd-body"></div>
+    <div id="wdFooter" class="modal-footer"></div>
+  </div>
+</div>
+
 <div id="modeWarningModal" class="modal-backdrop" onclick="if(event.target === this) cancelModeChange();">
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalModeTitle">
     <div class="modal-header">
@@ -4077,7 +4149,6 @@
   }
 
   let uiExpandedPage = 'main';
-  let uiAddFormPage = null;
   let haEntityCatalog = [];
   let haEntityMap = {};
   let haCatalogLoaded = false;
@@ -4116,26 +4187,6 @@
     `;
   }
 
-  function uiEntitySelect(cur, onChangeExpr, idAttr) {
-    const val = cur || '';
-    const idPart = idAttr ? `id="${idAttr}"` : '';
-    const hasCur = val && haEntityMap[val];
-    const catalogReady = haCatalogLoaded || (typeof haStatus !== 'undefined' && haStatus.connected);
-    const missingLabel = catalogReady ? 'not in HA allowlist' : 'offline';
-    const opts = [
-      `<option value="">-- Select HA Sensor --</option>`,
-      ...(val && !hasCur ? [`<option value="${escapeHtml(val)}" selected>${escapeHtml(val)} (${missingLabel})</option>`] : []),
-      ...haEntityCatalog.map(e => {
-        const st = e.state ? ` — ${e.state}${e.unit ? ' ' + e.unit : ''}` : '';
-        return `<option value="${escapeHtml(e.entity_id)}" ${val === e.entity_id ? 'selected' : ''}>${escapeHtml((e.name || e.entity_id) + ' (' + e.entity_id + ')' + st)}</option>`;
-      }),
-    ].join('');
-    return `
-      <select ${idPart} style="padding:3px 6px; font-size:11px; flex:1 1 160px; min-width:120px; max-width:100%;" ${onChangeExpr ? `onchange="${onChangeExpr}"` : ''} title="Home Assistant entity">
-        ${opts}
-      </select>
-    `;
-  }
 
   function uiEntityBadge(entityId) {
     if (!entityId) return '';
@@ -4161,6 +4212,7 @@
     });
     haEntityMap = nextMap;
     renderUIEditor();
+    if (typeof wd !== 'undefined' && wd && wd.picking) wdRenderList();
   }
 
   async function loadHAEntities() {
@@ -4182,16 +4234,373 @@
     }
   }
 
+  // ---- Widget dialog: choose an entity (searchable, grouped by domain), then set the widget's name, size and accent ----
+  const UI_DOMAIN_LABELS = {
+    sensor: 'Sensors', binary_sensor: 'Binary sensors', weather: 'Weather', climate: 'Climate', lock: 'Locks',
+    cover: 'Covers', alarm_control_panel: 'Alarms', vacuum: 'Vacuums', lawn_mower: 'Lawn mowers', person: 'People',
+    device_tracker: 'Device trackers', media_player: 'Media players', calendar: 'Calendars', todo: 'To-do lists',
+    fan: 'Fans', humidifier: 'Humidifiers', water_heater: 'Water heaters', valve: 'Valves', air_quality: 'Air quality',
+    camera: 'Cameras', image: 'Images', geo_location: 'Geo locations', update: 'Updates', siren: 'Sirens',
+    remote: 'Remotes', number: 'Numbers', select: 'Selects', text: 'Text', date: 'Dates', time: 'Times',
+    datetime: 'Dates and times', button: 'Buttons', event: 'Events', input_boolean: 'Input booleans',
+    input_number: 'Input numbers', input_select: 'Input selects', input_text: 'Input texts',
+    input_datetime: 'Input dates and times', input_button: 'Input buttons',
+  };
+  // The local light widget: drives this device's own light, has no Home Assistant entity, and can be on any page, any
+  // number of times. `main_switch` is its name; the others are older names for it.
+  const UI_DEVICE_WIDGET_TYPES = ['main_switch', 'control', 'switch', 'light'];
+  const WD_MAX_ITEMS = 150;
+  let wd = null;
+
+  function uiDomainOf(entityId) {
+    const i = (entityId || '').indexOf('.');
+    return i > 0 ? entityId.slice(0, i) : '';
+  }
+  function uiDomainLabel(domain) {
+    return UI_DOMAIN_LABELS[domain] || (domain ? domain.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Other');
+  }
+  function uiIsDeviceWidget(w) {
+    return UI_DEVICE_WIDGET_TYPES.includes(w.widget_type);
+  }
+  // What the row's badge says: "control" for the device's own light, else the entity's domain. The screen picks the
+  // card from the entity's domain, so every entity widget is saved with the widget type "sensor".
+  function uiSlotBadgeType(w) {
+    return uiIsDeviceWidget(w) ? 'light' : (uiDomainOf(w.entity_id) || w.widget_type || 'sensor');
+  }
+
+  // One widget on a page, as the page editor lists it: its kind, its size, the order and delete buttons, and the button
+  // that opens the widget dialog (entity, name, accent), which is where those three are edited and nowhere else.
+  function uiWidgetRowHtml(w, scope, wIdx, total, page) {
+    const sc = typeof scope === 'number' ? String(scope) : `'${scope}'`;
+    const wType = uiSlotBadgeType(w);
+    const badgeColor = wType === 'light'
+      ? 'rgba(255,149,0,0.18); color:#ffb340;'
+      : (wType === 'weather' ? 'rgba(56,189,248,0.16); color:#38bdf8;' : 'rgba(52,211,153,0.15); color:#34d399;');
+    const wSize = w.size || 'small';
+    const free = 3 - (uiPageUsedUnits(page) - uiWidgetWeight(wSize));
+    const sizeOpts = [['small', 'Small (1u)'], ['medium', 'Medium (2u)'], ['large', 'Large (3u)']].map(([v, t]) =>
+      `<option value="${v}" ${wSize === v ? 'selected' : ''} ${uiWidgetWeight(v) > free ? 'disabled' : ''}>${t}</option>`).join('');
+    const isDevice = uiIsDeviceWidget(w);
+    const e = haEntityMap[w.entity_id || ''];
+    const title = (w.title || '').trim();
+    const label = title || (e && e.name) || (isDevice ? 'Local light' : (w.entity_id || 'Choose entity…'));
+    const move = d => scope === 'main' ? `moveMainWidget(${wIdx}, ${d})` : `moveUIWidget(${scope}, ${wIdx}, ${d})`;
+    const remove = scope === 'main' ? `removeMainWidget(${wIdx})` : `removeUIWidget(${scope}, ${wIdx})`;
+    return `
+      <div style="display:flex; flex-direction:column; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07);">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:${badgeColor}">${escapeHtml(wType)}</span>
+            <select style="padding:3px 6px; font-size:11px; width:auto;" onchange="setWidgetSize(${sc}, ${wIdx}, this.value)" title="Widget size">${sizeOpts}</select>
+          </div>
+          <div style="display:flex; align-items:center; gap:4px;">
+            <button class="btn btn-secondary btn-sm" onclick="${move(-1)}" ${wIdx === 0 ? 'disabled' : ''} title="Move widget up">&uarr;</button>
+            <button class="btn btn-secondary btn-sm" onclick="${move(1)}" ${wIdx === total - 1 ? 'disabled' : ''} title="Move widget down">&darr;</button>
+            <button class="btn btn-secondary btn-sm" onclick="${remove}" title="Remove widget">&times;</button>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" onclick="openWidgetDialog(${sc}, ${wIdx})" title="Entity, name and accent" style="max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">&#9881; ${escapeHtml(label)}</button>
+          ${w.entity_id ? `<span style="font-size:10px; color:var(--text-secondary);">${escapeHtml(w.entity_id)}</span>` : ''}
+          ${uiEntityBadge(w.entity_id || '')}
+        </div>
+      </div>
+    `;
+  }
+
+  function setWidgetSize(scope, wIdx, size) {
+    const page = wdPage(scope);
+    const w = page && page.slots && page.slots[wIdx];
+    if (!w) return;
+    const used = uiPageUsedUnits(page) - uiWidgetWeight(w.size || 'small');
+    if (used + uiWidgetWeight(size) > 3) {
+      showToast('Not enough vertical space left on this page (max 3 units)', true);
+      renderUIEditor();
+      return;
+    }
+    w.size = size;
+    if (scope === 'main') saveMainPage(`Widget size: ${size}`);
+    else saveUIPages(`Widget size: ${size}`);
+  }
+
+  function wdPage(scope) {
+    return scope === 'main' ? uiMainPage : uiEditorPages[scope];
+  }
+
+  function openWidgetDialog(scope, idx) {
+    const page = wdPage(scope);
+    if (!page) return;
+    page.slots = page.slots || [];
+    const cur = idx == null ? null : page.slots[idx];
+    if (idx != null && !cur) return;
+    const free = 3 - (uiPageUsedUnits(page) - (cur ? uiWidgetWeight(cur.size || 'small') : 0));
+    if (free < 1) {
+      showToast('No vertical space left on this page (max 3 units)', true);
+      return;
+    }
+    const isDevice = !!cur && uiIsDeviceWidget(cur);
+    wd = {
+      scope,
+      idx: idx == null ? null : idx,
+      kind: isDevice ? 'device' : 'entity',
+      deviceType: isDevice ? cur.widget_type : 'main_switch',
+      entity_id: cur && !isDevice ? (cur.entity_id || '') : '',
+      title: cur ? (cur.title || '') : '',
+      size: cur ? (cur.size || 'small') : 'small',
+      accent: cur ? (cur.accent || '') : '',
+      free,
+      groups: {},
+      search: '',
+      picking: !cur || (!isDevice && !cur.entity_id),
+    };
+    document.getElementById('widgetDialog').classList.add('show');
+    renderWidgetDialog();
+  }
+
+  function closeWidgetDialog() {
+    wd = null;
+    document.getElementById('widgetDialog').classList.remove('show');
+  }
+
+  // Something has been chosen: the local light, or an entity.
+  function wdHasChoice() {
+    return wd.kind === 'device' || !!wd.entity_id;
+  }
+  function wdPickDevice() {
+    if (!wd) return;
+    wd.kind = 'device';
+    wd.picking = false;
+    renderWidgetDialog();
+  }
+  function wdSetAccent(v) {
+    if (!wd) return;
+    wd.accent = v || '';
+    renderWidgetDialog();
+  }
+  function wdStartPicking() {
+    if (!wd) return;
+    wd.picking = true;
+    wd.search = '';
+    wd.groups = wd.kind === 'entity' && wd.entity_id ? { [uiDomainOf(wd.entity_id)]: true } : {};
+    renderWidgetDialog();
+  }
+  function wdCancelPicking() {
+    if (!wd || !wdHasChoice()) return;
+    wd.picking = false;
+    renderWidgetDialog();
+  }
+  function wdPickEntity(id) {
+    if (!wd) return;
+    wd.entity_id = id;
+    wd.kind = 'entity';
+    wd.picking = false;
+    renderWidgetDialog();
+  }
+  function wdSearchInput(v) {
+    if (!wd) return;
+    wd.search = v || '';
+    wd.groups = {};
+    wdRenderList();
+  }
+  // A group is closed until it is opened, except while searching, when the groups that match are open.
+  function wdGroupOpen(domain) {
+    if (Object.prototype.hasOwnProperty.call(wd.groups, domain)) return wd.groups[domain];
+    return wd.search.trim() !== '';
+  }
+  function wdToggleGroup(domain) {
+    if (!wd) return;
+    wd.groups[domain] = !wdGroupOpen(domain);
+    wdRenderList();
+  }
+
+  function wdRenderList() {
+    const box = document.getElementById('wdList');
+    if (!box || !wd) return;
+    const terms = wd.search.toLowerCase().split(/\s+/).filter(Boolean);
+    // The device's own light is not an entity: it is the first entry of the list, whatever the entities are.
+    const lightHay = 'local light this device own switch dimmer';
+    const deviceRow = terms.every(t => lightHay.includes(t)) ? `
+      <div class="wd-group" style="cursor:default;">This device</div>
+      <button type="button" class="wd-item ${wd.kind === 'device' ? 'wd-selected' : ''}" onclick="wdPickDevice()">
+        <span class="wd-item-main">
+          <span class="wd-item-name">Local light</span>
+          <span class="wd-item-id">This device's own light &mdash; no entity, as many as you like</span>
+        </span>
+      </button>` : '';
+    if (!haEntityCatalog.length) {
+      box.innerHTML = deviceRow + `
+        <div style="padding:14px; font-size:12px; color:var(--text-secondary);">
+          No entities yet. Allow some in the OpenMixPad integration in Home Assistant (Reconfigure), then
+          <button type="button" class="btn btn-secondary btn-sm" onclick="requestHAEntities()">Refresh</button>
+        </div>`;
+      return;
+    }
+    const matches = haEntityCatalog.filter(e => {
+      const hay = `${e.name || ''} ${e.entity_id} ${e.device_class || ''} ${e.state || ''} ${e.unit || ''} ${uiDomainLabel(uiDomainOf(e.entity_id))}`.toLowerCase();
+      return terms.every(t => hay.includes(t));
+    });
+    if (!matches.length) {
+      box.innerHTML = deviceRow || `<div style="padding:14px; font-size:12px; color:var(--text-secondary);">Nothing matches &ldquo;${escapeHtml(wd.search)}&rdquo;.</div>`;
+      return;
+    }
+    const groups = {};
+    matches.forEach(e => {
+      const d = uiDomainOf(e.entity_id);
+      (groups[d] = groups[d] || []).push(e);
+    });
+    let rendered = 0;
+    let cut = 0;
+    const html = Object.keys(groups)
+      .sort((a, b) => uiDomainLabel(a).localeCompare(uiDomainLabel(b)))
+      .map(d => {
+        const open = wdGroupOpen(d);
+        let items = '';
+        if (open) {
+          const sorted = groups[d].sort((a, b) => (a.name || a.entity_id).localeCompare(b.name || b.entity_id));
+          const room = Math.max(0, WD_MAX_ITEMS - rendered);
+          const part = sorted.slice(0, room);
+          cut += sorted.length - part.length;
+          rendered += part.length;
+          items = part.map(e => {
+            const st = e.state ? `${e.state}${e.unit ? ' ' + e.unit : ''}` : '';
+            return `
+              <button type="button" class="wd-item ${wd.entity_id === e.entity_id ? 'wd-selected' : ''}" data-id="${escapeHtml(e.entity_id)}" onclick="wdPickEntity(this.dataset.id)">
+                <span class="wd-item-main">
+                  <span class="wd-item-name">${escapeHtml(e.name || e.entity_id)}</span>
+                  <span class="wd-item-id">${escapeHtml(e.entity_id)}</span>
+                </span>
+                <span class="wd-item-state">${escapeHtml(st)}</span>
+              </button>`;
+          }).join('');
+        }
+        return `<button type="button" class="wd-group" data-d="${escapeHtml(d)}" aria-expanded="${open}" onclick="wdToggleGroup(this.dataset.d)"><span>${open ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(uiDomainLabel(d))} <span style="font-weight:400;">(${groups[d].length})</span></button>${items}`;
+      }).join('');
+    const more = cut > 0
+      ? `<div style="padding:10px 14px; font-size:11px; color:var(--text-secondary);">${cut} more &mdash; keep typing to narrow the list.</div>`
+      : '';
+    box.innerHTML = deviceRow + html + more;
+  }
+
+  function renderWidgetDialog() {
+    if (!wd) return;
+    const isNew = wd.idx == null;
+    document.getElementById('wdTitle').textContent = isNew ? 'Add widget' : 'Configure widget';
+    const lbl = 'display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary); margin:14px 0 5px;';
+
+    // The size comes first, beside the choice of what to add: it is what the list of entities will be narrowed by.
+    const sizeOpts = [['small', 'Small (1u)'], ['medium', 'Medium (2u)'], ['large', 'Large (3u)']].map(([v, t]) =>
+      `<option value="${v}" ${wd.size === v ? 'selected' : ''} ${uiWidgetWeight(v) > wd.free ? 'disabled' : ''}>${t}</option>`).join('');
+    const sizeHtml = isNew ? `
+      <div style="display:flex; align-items:center; gap:10px; margin-top:12px;">
+        <span style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary);">Size</span>
+        <select onchange="wd.size = this.value">${sizeOpts}</select>
+      </div>` : '';
+
+    // One step to choose what the widget shows: an entity, or the local light. Once chosen, a chip says what, with a
+    // button back to the same step (nothing else on the page changes what was chosen).
+    let entityHtml = '';
+    if (wd.picking) {
+      const keepLabel = wd.kind === 'device' ? 'Keep local light' : `Keep ${escapeHtml(wd.entity_id)}`;
+      entityHtml = `
+        <span style="${lbl}">Entity or local light</span>
+        <input id="wdSearch" type="search" placeholder="Search by name, id or type&hellip;" autocomplete="off"
+          style="width:100%;" value="${escapeHtml(wd.search)}" oninput="wdSearchInput(this.value)" />
+        <div id="wdList" class="wd-list"></div>
+        ${wdHasChoice() ? `<div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" onclick="wdCancelPicking()">${keepLabel}</button></div>` : ''}`;
+    } else if (wd.kind === 'device') {
+      entityHtml = `
+        <span style="${lbl}">Shows</span>
+        <div class="wd-chip">
+          <div style="min-width:0;">
+            <div class="wd-item-name">Local light</div>
+            <div class="wd-item-id">This device's own light, no entity</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="wdStartPicking()">Change</button>
+        </div>`;
+    } else {
+      const e = haEntityMap[wd.entity_id];
+      entityHtml = `
+        <span style="${lbl}">Shows</span>
+        <div class="wd-chip">
+          <div style="min-width:0;">
+            <div class="wd-item-name">${escapeHtml(e ? (e.name || e.entity_id) : wd.entity_id)}</div>
+            <div class="wd-item-id">${escapeHtml(wd.entity_id)} ${uiEntityBadge(wd.entity_id)}</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="wdStartPicking()">Change</button>
+        </div>`;
+    }
+
+    let settingsHtml = '';
+    if (!wd.picking && wdHasChoice()) {
+      const e = haEntityMap[wd.entity_id];
+      const placeholder = wd.kind === 'device' ? 'Widget name' : (e ? (e.name || '') : 'Widget name');
+      const deviceType = wd.kind === 'device'
+        ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Drives this device's own light and shows the device's name. Add as many as you like, on any page.</div>` : '';
+      settingsHtml = `
+        ${wd.kind === 'device' ? '' : `<span style="${lbl}">Name</span>
+        <input type="text" maxlength="40" style="width:100%;" placeholder="${escapeHtml(placeholder)}"
+          value="${escapeHtml(wd.title)}" oninput="wd.title = this.value" />`}
+        <span style="${lbl}">Accent</span>
+        ${uiAccentSelect(wd.accent, 'wdSetAccent(this.value)')}
+        ${deviceType}`;
+    }
+
+    document.getElementById('wdBody').innerHTML = sizeHtml + entityHtml + settingsHtml;
+    const canSave = !wd.picking && wdHasChoice();
+    document.getElementById('wdFooter').innerHTML = `
+      <button type="button" class="btn btn-secondary" onclick="closeWidgetDialog()">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="wdSave()" ${canSave ? '' : 'disabled'}>${isNew ? 'Add widget' : 'Save'}</button>`;
+    if (wd.picking) {
+      wdRenderList();
+      const input = document.getElementById('wdSearch');
+      if (input) setTimeout(() => input.focus(), 0);
+    }
+  }
+
+  function wdSave() {
+    if (!wd) return;
+    const isDevice = wd.kind === 'device';
+    if (wd.picking || !wdHasChoice()) {
+      showToast('Choose an entity or the local light first', true);
+      return;
+    }
+    const scope = wd.scope;
+    const page = wdPage(scope);
+    const cur = wd.idx == null ? null : page.slots[wd.idx];
+    const used = uiPageUsedUnits(page) - (cur ? uiWidgetWeight(cur.size || 'small') : 0);
+    if (used + uiWidgetWeight(wd.size) > 3) {
+      showToast('Not enough vertical space left on this page (max 3 units)', true);
+      return;
+    }
+    const keepType = cur && !uiIsDeviceWidget(cur) && cur.widget_type !== 'main_switch';
+    const slot = Object.assign({ icon: '' }, cur || {}, {
+      entity_id: isDevice ? '' : wd.entity_id,
+      widget_type: isDevice ? wd.deviceType : (keepType ? cur.widget_type : 'sensor'),
+      size: wd.size,
+      title: (wd.title || '').trim().slice(0, 40),
+      accent: wd.accent || '',
+    });
+    if (cur) {
+      page.slots[wd.idx] = slot;
+    } else {
+      page.slots.push(slot);
+      if (scope !== 'main') page.layout = 'widgets';
+    }
+    const msg = cur ? 'Widget updated' : 'Widget added';
+    closeWidgetDialog();
+    if (scope === 'main') saveMainPage(msg);
+    else saveUIPages(msg);
+  }
+
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && wd) closeWidgetDialog();
+  });
+
   function toggleUIExpandedPage(key) {
     uiExpandedPage = (uiExpandedPage === key) ? null : key;
-    uiAddFormPage = null;
     renderUIEditor();
   }
 
-  function toggleUIAddForm(key) {
-    uiAddFormPage = (uiAddFormPage === key) ? null : key;
-    renderUIEditor();
-  }
 
   function renderUIEditor() {
     const list = document.getElementById('uiEditorList');
@@ -4207,7 +4616,7 @@
     const mpUsed = uiPageUsedUnits(mp);
     const mpRem = Math.max(0, 3 - mpUsed);
     const mpOpen = uiExpandedPage === 'main';
-    const mpSummaryTitle = mp.title ? escapeHtml(mp.title) : '<span style="color:var(--text-secondary); font-weight:400;">Main Light</span>';
+    const mpSummaryTitle = mp.title ? escapeHtml(mp.title) : '<span style="color:var(--text-secondary); font-weight:400;">(unnamed)</span>';
 
     if (!mpOpen) {
       rows.push(`
@@ -4220,114 +4629,18 @@
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
             <span style="font-size:11px; color:var(--text-secondary);">${mpSlots.length}w &bull; ${mpUsed}/3u</span>
-            <span class="pill" style="font-size:10px; padding:2px 8px;">Locked</span>
+            <span class="pill" style="font-size:10px; padding:2px 8px;" title="The screen's first page: the one page that always stays, and where it returns to">Home page</span>
           </div>
         </div>
       `);
     } else {
-      const mpWidgetRows = mpSlots.map((w, wIdx) => {
-        const isMain = w.widget_type === 'main_switch';
-        const wSize = w.size || 'small';
-        if (isMain) {
-          const otherUsed = mpUsed - uiWidgetWeight(wSize);
-          const maxAllowed = 3 - otherUsed;
-          return `
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:6px 8px; border-radius:6px; background:rgba(255,149,0,0.10); border:1px solid rgba(255,149,0,0.35); flex-wrap:wrap;">
-              <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:140px;">
-                <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:rgba(255,149,0,0.25); color:#ffb340;">Main Light</span>
-                <select style="padding:3px 6px; font-size:11px;" onchange="setMainSwitchSize(this.value)">
-                  <option value="small" ${wSize === 'small' ? 'selected' : ''}>Small (1u)</option>
-                  <option value="medium" ${maxAllowed < 2 ? 'disabled' : ''} ${wSize === 'medium' ? 'selected' : ''}>Medium (2u)</option>
-                  <option value="large" ${maxAllowed < 3 ? 'disabled' : ''} ${wSize === 'large' ? 'selected' : ''}>Large (3u)</option>
-                </select>
-                ${uiAccentSelect(w.accent || '', 'setMainSwitchAccent(this.value)')}
-                <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble" style="max-width:260px">Dimmer 3u shows the full slider; 1u/2u shows a compact tile (tap for slider popup, hold to toggle). Switch mode keeps the same layout.</span></span>
-              </div>
-              <div style="display:flex; align-items:center; gap:4px;">
-                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, -1)" ${wIdx === 0 ? 'disabled' : ''} title="Move widget up">&uarr;</button>
-                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, 1)" ${wIdx === mpSlots.length - 1 ? 'disabled' : ''} title="Move widget down">&darr;</button>
-              </div>
-            </div>
-          `;
-        }
-        const wType = (w.widget_type === 'sensor' || w.widget_type === 'weather' || w.widget_type === 'climate' || w.widget_type === 'lock' || w.widget_type === 'cover' || w.widget_type === 'alarm_control_panel' || w.widget_type === 'vacuum' || w.widget_type === 'lawn_mower' || w.widget_type === 'person' || w.widget_type === 'media_player' || w.widget_type === 'calendar' || w.widget_type === 'todo' || w.widget_type === 'fan' || w.widget_type === 'humidifier' || w.widget_type === 'water_heater' || w.widget_type === 'valve' || w.widget_type === 'air_quality' || w.widget_type === 'camera') ? w.widget_type : 'control';
-        const badgeColor = wType === 'control'
-          ? 'rgba(255,149,0,0.18); color:#ffb340;'
-          : (wType === 'weather'
-            ? 'rgba(56,189,248,0.16); color:#38bdf8;'
-            : (wType === 'climate' ? 'rgba(251,146,60,0.18); color:#fb923c;' : 'rgba(52,211,153,0.15); color:#34d399;'));
-        const entityRow = (wType === 'sensor' || wType === 'weather' || wType === 'climate' || wType === 'lock' || wType === 'cover' || wType === 'alarm_control_panel' || wType === 'vacuum' || wType === 'lawn_mower' || wType === 'person' || wType === 'media_player' || wType === 'calendar' || wType === 'todo' || wType === 'fan' || wType === 'humidifier' || wType === 'water_heater' || wType === 'valve' || wType === 'air_quality' || wType === 'camera') ? `
-          <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
-            ${uiEntitySelect(w.entity_id || '', `setMainWidgetEntity(${wIdx}, this.value)`)}
-            ${uiEntityBadge(w.entity_id || '')}
-          </div>
-        ` : '';
-        return `
-          <div style="display:flex; flex-direction:column; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07);">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
-              <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:140px; flex-wrap:wrap;">
-                <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:${badgeColor}">${wType}</span>
-                <span style="font-size:10px; font-weight:600; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:rgba(255,255,255,0.08); color:var(--text-secondary);">${escapeHtml(wSize)}</span>
-                <input type="text" value="${escapeHtml(w.title || '')}" placeholder="Widget name" maxlength="40"
-                  style="padding:3px 6px; font-size:12px; font-weight:500; flex:1; min-width:90px;"
-                  onchange="renameMainWidget(${wIdx}, this.value)" />
-                ${uiAccentSelect(w.accent || '', `setMainWidgetAccent(${wIdx}, this.value)`)}
-              </div>
-              <div style="display:flex; align-items:center; gap:4px;">
-                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, -1)" ${wIdx === 0 ? 'disabled' : ''} title="Move widget up">&uarr;</button>
-                <button class="btn btn-secondary btn-sm" onclick="moveMainWidget(${wIdx}, 1)" ${wIdx === mpSlots.length - 1 ? 'disabled' : ''} title="Move widget down">&darr;</button>
-                <button class="btn btn-secondary btn-sm" onclick="removeMainWidget(${wIdx})" title="Remove widget">&times;</button>
-              </div>
-            </div>
-            ${entityRow}
-          </div>
-        `;
-      }).join('');
+      const mpWidgetRows = mpSlots.map((w, wIdx) => uiWidgetRowHtml(w, 'main', wIdx, mpSlots.length, uiMainPage)).join('');
 
-      const mpAddRow = mpRem > 0 ? (uiAddFormPage === 'main' ? `
-        <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.02); border:1px dashed rgba(255,255,255,0.12);">
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <select id="uiMainAddType" style="padding:4px 6px; font-size:12px;">
-              <option value="control">Control</option>
-              <option value="sensor" selected>Sensor</option>
-              <option value="weather">Weather</option>
-              <option value="climate">Climate</option>
-              <option value="lock">Lock</option>
-              <option value="cover">Cover</option>
-              <option value="alarm_control_panel">Alarm</option>
-              <option value="vacuum">Vacuum</option>
-              <option value="lawn_mower">Lawn mower</option>
-              <option value="person">Person</option>
-              <option value="media_player">Media player</option>
-              <option value="calendar">Calendar</option>
-              <option value="todo">To-do list</option>
-              <option value="fan">Fan</option>
-              <option value="humidifier">Humidifier</option>
-              <option value="water_heater">Water heater</option>
-              <option value="valve">Valve</option>
-              <option value="air_quality">Air quality</option>
-              <option value="camera">Camera</option>
-            </select>
-            <select id="uiMainAddSize" style="padding:4px 6px; font-size:12px;">
-              <option value="small">Small (1u)</option>
-              <option value="medium" ${mpRem < 2 ? 'disabled' : ''}>Medium (2u)</option>
-              <option value="large" ${mpRem < 3 ? 'disabled' : ''}>Large (3u)</option>
-            </select>
-            <input type="text" id="uiMainAddTitle" placeholder="Widget name (optional)" maxlength="40"
-              style="padding:4px 8px; font-size:12px; flex:1; min-width:100px;" />
-            ${uiAccentSelect('', '', 'uiMainAddAccent')}
-          </div>
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            ${uiEntitySelect('', '', 'uiMainAddEntity')}
-            <button class="btn btn-primary btn-sm" onclick="addMainWidget()">Add</button>
-            <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm('main')">&times;</button>
-          </div>
-        </div>
-      ` : `
+      const mpAddRow = mpRem > 0 ? `
         <div style="margin-top:2px;">
-          <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm('main')">+ Add Widget (${mpRem}u free)</button>
+          <button class="btn btn-secondary btn-sm" onclick="openWidgetDialog('main', null)">+ Add Widget (${mpRem}u free)</button>
         </div>
-      `) : '';
+      ` : '';
 
       rows.push(`
         <div style="padding:10px 12px; border-radius:8px; background:rgba(255,149,0,0.06); border:1px solid rgba(255,149,0,0.35);">
@@ -4341,10 +4654,10 @@
               <span style="font-size:11px; color:var(--text-secondary); white-space:nowrap;">${mpUsed}/3u</span>
               ${uiJustifySelect(mp.justify || 'center', 'setMainPageJustify(this.value)')}
             </div>
-            <span class="pill" style="font-size:10px; padding:2px 8px;">Locked</span>
+            <span class="pill" style="font-size:10px; padding:2px 8px;" title="The screen's first page: the one page that always stays, and where it returns to">Home page</span>
           </div>
           <div style="display:flex; flex-direction:column; gap:5px; margin-top:8px;">
-            ${mpWidgetRows}
+            ${mpWidgetRows || '<div style="font-size:11px; color:var(--text-secondary);">No widgets yet (0/3u used).</div>'}
             ${mpAddRow}
           </div>
         </div>
@@ -4385,83 +4698,14 @@
         bodyHtml = `<div style="font-size:11px; color:var(--text-secondary); padding-top:4px;">Built-in Perf Test Slider placeholder</div>`;
       } else {
         const widgetRows = slots.map((w, wIdx) => {
-          const wType = (w.widget_type === 'sensor' || w.widget_type === 'weather' || w.widget_type === 'climate' || w.widget_type === 'lock' || w.widget_type === 'cover' || w.widget_type === 'alarm_control_panel' || w.widget_type === 'vacuum' || w.widget_type === 'lawn_mower' || w.widget_type === 'person' || w.widget_type === 'media_player' || w.widget_type === 'calendar' || w.widget_type === 'todo' || w.widget_type === 'fan' || w.widget_type === 'humidifier' || w.widget_type === 'water_heater' || w.widget_type === 'valve' || w.widget_type === 'air_quality' || w.widget_type === 'camera') ? w.widget_type : 'control';
-          const wSize = w.size || 'small';
-          const badgeColor = wType === 'control'
-            ? 'rgba(255,149,0,0.18); color:#ffb340;'
-            : (wType === 'weather' ? 'rgba(56,189,248,0.16); color:#38bdf8;' : 'rgba(52,211,153,0.15); color:#34d399;');
-          const entityRow = (wType === 'sensor' || wType === 'weather' || wType === 'climate' || wType === 'lock' || wType === 'cover' || wType === 'alarm_control_panel' || wType === 'vacuum' || wType === 'lawn_mower' || wType === 'person' || wType === 'media_player' || wType === 'calendar' || wType === 'todo' || wType === 'fan' || wType === 'humidifier' || wType === 'water_heater' || wType === 'valve' || wType === 'air_quality' || wType === 'camera') ? `
-            <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
-              ${uiEntitySelect(w.entity_id || '', `setUIWidgetEntity(${idx}, ${wIdx}, this.value)`)}
-              ${uiEntityBadge(w.entity_id || '')}
-            </div>
-          ` : '';
-          return `
-            <div style="display:flex; flex-direction:column; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07);">
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
-                <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:140px; flex-wrap:wrap;">
-                  <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:${badgeColor}">${wType}</span>
-                  <span style="font-size:10px; font-weight:600; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:rgba(255,255,255,0.08); color:var(--text-secondary);">${escapeHtml(wSize)}</span>
-                  <input type="text" value="${escapeHtml(w.title || '')}" placeholder="Widget name" maxlength="40"
-                    style="padding:3px 6px; font-size:12px; font-weight:500; flex:1; min-width:90px;"
-                    onchange="renameUIWidget(${idx}, ${wIdx}, this.value)" />
-                  ${uiAccentSelect(w.accent || '', `setUIWidgetAccent(${idx}, ${wIdx}, this.value)`)}
-                </div>
-                <div style="display:flex; align-items:center; gap:4px;">
-                  <button class="btn btn-secondary btn-sm" onclick="moveUIWidget(${idx}, ${wIdx}, -1)" ${wIdx === 0 ? 'disabled' : ''} title="Move widget up">&uarr;</button>
-                  <button class="btn btn-secondary btn-sm" onclick="moveUIWidget(${idx}, ${wIdx}, 1)" ${wIdx === slots.length - 1 ? 'disabled' : ''} title="Move widget down">&darr;</button>
-                  <button class="btn btn-secondary btn-sm" onclick="removeUIWidget(${idx}, ${wIdx})" title="Remove widget">&times;</button>
-                </div>
-              </div>
-              ${entityRow}
-            </div>
-          `;
+          return uiWidgetRowHtml(w, idx, wIdx, slots.length, p);
         }).join('');
 
-        const addRow = remaining > 0 ? (uiAddFormPage === idx ? `
-          <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,0.02); border:1px dashed rgba(255,255,255,0.12);">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <select id="uiAddType_${idx}" style="padding:4px 6px; font-size:12px;">
-                <option value="control">Control</option>
-                <option value="sensor" selected>Sensor</option>
-                <option value="weather">Weather</option>
-                <option value="climate">Climate</option>
-                <option value="lock">Lock</option>
-                <option value="cover">Cover</option>
-              <option value="alarm_control_panel">Alarm</option>
-              <option value="vacuum">Vacuum</option>
-              <option value="lawn_mower">Lawn mower</option>
-              <option value="person">Person</option>
-              <option value="media_player">Media player</option>
-              <option value="calendar">Calendar</option>
-              <option value="todo">To-do list</option>
-              <option value="fan">Fan</option>
-              <option value="humidifier">Humidifier</option>
-              <option value="water_heater">Water heater</option>
-              <option value="valve">Valve</option>
-              <option value="air_quality">Air quality</option>
-              <option value="camera">Camera</option>
-              </select>
-              <select id="uiAddSize_${idx}" style="padding:4px 6px; font-size:12px;">
-                <option value="small">Small (1u)</option>
-                <option value="medium" ${remaining < 2 ? 'disabled' : ''}>Medium (2u)</option>
-                <option value="large" ${remaining < 3 ? 'disabled' : ''}>Large (3u)</option>
-              </select>
-              <input type="text" id="uiAddTitle_${idx}" placeholder="Widget name (optional)" maxlength="40"
-                style="padding:4px 8px; font-size:12px; flex:1; min-width:100px;" />
-              ${uiAccentSelect('', '', `uiAddAccent_${idx}`)}
-            </div>
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              ${uiEntitySelect('', '', `uiAddEntity_${idx}`)}
-              <button class="btn btn-primary btn-sm" onclick="addUIWidget(${idx})">Add</button>
-              <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm(${idx})">&times;</button>
-            </div>
-          </div>
-        ` : `
-          <div style="margin-top:2px;">
-            <button class="btn btn-secondary btn-sm" onclick="toggleUIAddForm(${idx})">+ Add Widget (${remaining}u free)</button>
-          </div>
-        `) : '';
+        const addRow = remaining > 0 ? `
+        <div style="margin-top:2px;">
+          <button class="btn btn-secondary btn-sm" onclick="openWidgetDialog(${idx}, null)">+ Add Widget (${remaining}u free)</button>
+        </div>
+      ` : '';
 
         bodyHtml = `
           <div style="display:flex; flex-direction:column; gap:5px; margin-top:8px;">
@@ -4530,67 +4774,10 @@
     saveMainPage(`Page 0 justify: ${justify}`);
   }
 
-  function setMainSwitchSize(size) {
-    const slot = (uiMainPage.slots || []).find(s => s.widget_type === 'main_switch');
-    if (!slot) return;
-    const otherUsed = uiPageUsedUnits(uiMainPage) - uiWidgetWeight(slot.size || 'small');
-    if (otherUsed + uiWidgetWeight(size) > 3) {
-      showToast('Not enough vertical space on Page 0 (max 3 units)', true);
-      renderUIEditor();
-      return;
-    }
-    slot.size = size;
-    saveMainPage(`Main switch size: ${size}`);
-  }
 
-  function setMainSwitchAccent(accent) {
-    const slot = (uiMainPage.slots || []).find(s => s.widget_type === 'main_switch');
-    if (!slot) return;
-    slot.accent = accent || '';
-    saveMainPage('Main switch accent updated');
-  }
 
-  function addMainWidget() {
-    uiMainPage.slots = uiMainPage.slots || [];
-    const typeEl = document.getElementById('uiMainAddType');
-    const sizeEl = document.getElementById('uiMainAddSize');
-    const titleEl = document.getElementById('uiMainAddTitle');
-    const entityEl = document.getElementById('uiMainAddEntity');
-    const accentEl = document.getElementById('uiMainAddAccent');
-    const widgetType = typeEl ? typeEl.value : 'control';
-    const size = sizeEl ? sizeEl.value : 'small';
-    const title = titleEl ? titleEl.value.trim().slice(0, 40) : '';
-    const entityId = ((widgetType === 'sensor' || widgetType === 'weather' || widgetType === 'climate' || widgetType === 'lock' || widgetType === 'cover' || widgetType === 'alarm_control_panel' || widgetType === 'vacuum' || widgetType === 'lawn_mower' || widgetType === 'person' || widgetType === 'media_player' || widgetType === 'calendar' || widgetType === 'todo' || widgetType === 'fan' || widgetType === 'humidifier' || widgetType === 'water_heater' || widgetType === 'valve' || widgetType === 'air_quality' || widgetType === 'camera') && entityEl) ? entityEl.value : '';
-    const accent = accentEl ? accentEl.value : '';
-    if (uiPageUsedUnits(uiMainPage) + uiWidgetWeight(size) > 3) {
-      showToast('Not enough vertical space left on Page 0 (max 3 units)', true);
-      return;
-    }
-    uiMainPage.slots.push({
-      entity_id: entityId,
-      widget_type: widgetType,
-      size: size,
-      title: title,
-      icon: '',
-      accent: accent,
-    });
-    uiAddFormPage = null;
-    saveMainPage('Widget added to Page 0');
-  }
 
-  function setMainWidgetEntity(widgetIdx, entityId) {
-    const slots = uiMainPage.slots;
-    if (!slots || !slots[widgetIdx]) return;
-    slots[widgetIdx].entity_id = (entityId || '').trim();
-    saveMainPage(entityId ? `Bound to ${entityId}` : 'Entity unbound');
-  }
 
-  function setMainWidgetAccent(widgetIdx, accent) {
-    const slots = uiMainPage.slots;
-    if (!slots || !slots[widgetIdx]) return;
-    slots[widgetIdx].accent = accent || '';
-    saveMainPage(accent ? `Accent: ${accent}` : 'Accent: Auto');
-  }
 
   function moveMainWidget(widgetIdx, delta) {
     const slots = uiMainPage.slots;
@@ -4602,16 +4789,10 @@
     saveMainPage('Page 0 widget order updated');
   }
 
-  function renameMainWidget(widgetIdx, newTitle) {
-    const slots = uiMainPage.slots;
-    if (!slots || !slots[widgetIdx]) return;
-    slots[widgetIdx].title = (newTitle || '').trim().slice(0, 40);
-    saveMainPage(slots[widgetIdx].title ? 'Widget renamed' : 'Widget name cleared');
-  }
 
   function removeMainWidget(widgetIdx) {
     const slots = uiMainPage.slots;
-    if (!slots || !slots[widgetIdx] || slots[widgetIdx].widget_type === 'main_switch') return;
+    if (!slots || !slots[widgetIdx]) return;
     slots.splice(widgetIdx, 1);
     saveMainPage('Widget removed from Page 0');
   }
@@ -4648,7 +4829,6 @@
       slots: [],
     });
     uiExpandedPage = uiEditorPages.length - 1;
-    uiAddFormPage = uiExpandedPage;
     saveUIPages(`Created "Page ${n}"`);
   }
 
@@ -4666,7 +4846,6 @@
     const removed = uiEditorPages.splice(idx, 1)[0];
     if (uiExpandedPage === idx) uiExpandedPage = 'main';
     else if (typeof uiExpandedPage === 'number' && uiExpandedPage > idx) uiExpandedPage -= 1;
-    uiAddFormPage = null;
     saveUIPages(`Deleted "${removed?.title || 'Page'}"`);
   }
 
@@ -4677,59 +4856,9 @@
     saveUIPages(trimmed ? 'Page renamed' : 'Page name cleared');
   }
 
-  function addUIWidget(pageIdx) {
-    const page = uiEditorPages[pageIdx];
-    if (!page) return;
-    page.slots = page.slots || [];
-    const typeEl = document.getElementById(`uiAddType_${pageIdx}`);
-    const sizeEl = document.getElementById(`uiAddSize_${pageIdx}`);
-    const titleEl = document.getElementById(`uiAddTitle_${pageIdx}`);
-    const entityEl = document.getElementById(`uiAddEntity_${pageIdx}`);
-    const accentEl = document.getElementById(`uiAddAccent_${pageIdx}`);
-    const widgetType = typeEl ? typeEl.value : 'control';
-    const size = sizeEl ? sizeEl.value : 'small';
-    const title = titleEl ? titleEl.value.trim().slice(0, 40) : '';
-    const entityId = ((widgetType === 'sensor' || widgetType === 'weather' || widgetType === 'climate' || widgetType === 'lock' || widgetType === 'cover' || widgetType === 'alarm_control_panel' || widgetType === 'vacuum' || widgetType === 'lawn_mower' || widgetType === 'person' || widgetType === 'media_player' || widgetType === 'calendar' || widgetType === 'todo' || widgetType === 'fan' || widgetType === 'humidifier' || widgetType === 'water_heater' || widgetType === 'valve' || widgetType === 'air_quality' || widgetType === 'camera') && entityEl) ? entityEl.value : '';
-    const accent = accentEl ? accentEl.value : '';
-    const used = uiPageUsedUnits(page);
-    if (used + uiWidgetWeight(size) > 3) {
-      showToast('Not enough vertical space left on this page (max 3 units)', true);
-      return;
-    }
-    page.layout = 'widgets';
-    page.slots.push({
-      entity_id: entityId,
-      widget_type: widgetType,
-      size: size,
-      title: title,
-      icon: '',
-      accent: accent,
-    });
-    uiAddFormPage = null;
-    saveUIPages('Widget added');
-  }
 
-  function setUIWidgetEntity(pageIdx, widgetIdx, entityId) {
-    const page = uiEditorPages[pageIdx];
-    if (!page || !page.slots || !page.slots[widgetIdx]) return;
-    page.slots[widgetIdx].entity_id = (entityId || '').trim();
-    saveUIPages(entityId ? `Bound to ${entityId}` : 'Entity unbound');
-  }
 
-  function setUIWidgetAccent(pageIdx, widgetIdx, accent) {
-    const page = uiEditorPages[pageIdx];
-    if (!page || !page.slots || !page.slots[widgetIdx]) return;
-    page.slots[widgetIdx].accent = accent || '';
-    saveUIPages(accent ? `Accent: ${accent}` : 'Accent: Auto');
-  }
 
-  function renameUIWidget(pageIdx, widgetIdx, newTitle) {
-    const page = uiEditorPages[pageIdx];
-    if (!page || !page.slots || !page.slots[widgetIdx]) return;
-    const trimmed = (newTitle || '').trim().slice(0, 40);
-    page.slots[widgetIdx].title = trimmed;
-    saveUIPages(trimmed ? 'Widget renamed' : 'Widget name cleared');
-  }
 
   function moveUIWidget(pageIdx, widgetIdx, delta) {
     const page = uiEditorPages[pageIdx];

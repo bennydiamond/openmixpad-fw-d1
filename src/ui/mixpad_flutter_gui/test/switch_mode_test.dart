@@ -368,8 +368,9 @@ void main() {
       await push(tester, {'cmd': 'next'});
       await tester.pumpAndSettle();
       expect(find.text('Room'), findsOneWidget);
-      expect(find.text('Lamp'), findsOneWidget);
-      expect(find.text('CONTROL'), findsOneWidget);
+      // A control widget is the device's own light, working like the main light tile: not an inert card.
+      expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget);
+      expect(find.text('CONTROL'), findsNothing);
       expect(find.text('Temp'), findsOneWidget);
       expect(find.text('SENSOR'), findsOneWidget);
 
@@ -382,7 +383,7 @@ void main() {
             'title': '',
             'layout': 'widgets',
             'slots': [
-              {'widget_type': 'control', 'size': 'large', 'title': 'Full Card'},
+              {'widget_type': 'sensor', 'size': 'large', 'title': 'Full Card'},
             ],
           },
         ],
@@ -410,7 +411,8 @@ void main() {
         ],
       });
       await tester.pumpAndSettle();
-      expect(find.text('CONTROL'), findsOneWidget);
+      // A large device light on an extra page is the full dimmer, and prints no default "Control" title.
+      expect(find.byType(VerticalDimmerSlider), findsOneWidget);
       expect(find.text('Control'), findsNothing);
 
       // justify: split with two 1u widgets puts 1st at top and 2nd at bottom
@@ -423,7 +425,7 @@ void main() {
             'layout': 'widgets',
             'justify': 'split',
             'slots': [
-              {'widget_type': 'control', 'size': 'small', 'title': 'TopOne'},
+              {'widget_type': 'sensor', 'size': 'small', 'title': 'TopOne'},
               {'widget_type': 'sensor', 'size': 'small', 'title': 'BottomOne'},
             ],
           },
@@ -461,6 +463,40 @@ void main() {
       expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget);
       expect(find.text('Hall Temp'), findsOneWidget);
       expect(find.byType(VerticalDimmerSlider), findsNothing);
+
+      // Page 0 is not special: it can hold any widgets, no local light at all, or several of them.
+      Future<void> mainPage(List<Map<String, dynamic>> slots) async {
+        await push(tester, {
+          'cmd': 'set_main_page',
+          'main_page': {'id': 'page_0', 'title': '', 'layout': 'widgets', 'justify': 'top', 'slots': slots},
+        });
+        await tester.pumpAndSettle();
+      }
+
+      // A lone large widget that is not the light is not the full-screen dimmer.
+      await mainPage([
+        {'widget_type': 'sensor', 'size': 'large', 'title': 'Only Sensor'},
+      ]);
+      expect(find.text('Only Sensor'), findsOneWidget);
+      expect(find.byType(VerticalDimmerSlider), findsNothing);
+      expect(find.byKey(const Key('compact_dimmer_tile')), findsNothing);
+      // No widget at all is fine too.
+      await mainPage([]);
+      expect(find.byType(VerticalDimmerSlider), findsNothing);
+      expect(find.byKey(const Key('compact_dimmer_tile')), findsNothing);
+      expect(tester.takeException(), isNull);
+      // Two local lights, each its own tile.
+      await mainPage([
+        {'widget_type': 'main_switch', 'size': 'medium', 'title': ''},
+        {'widget_type': 'main_switch', 'size': 'small', 'title': ''},
+      ]);
+      expect(find.byKey(const Key('compact_dimmer_tile')), findsNWidgets(2));
+      // And back to the layout the rest of this test uses.
+      await mainPage([
+        {'widget_type': 'main_switch', 'size': 'small', 'title': ''},
+        {'widget_type': 'sensor', 'size': 'small', 'title': 'Hall Temp'},
+      ]);
+      expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget);
 
       // Long press opens the full 3u dimmer popup; Close dismisses it
       await tester.longPress(find.byKey(const Key('compact_dimmer_tile')));

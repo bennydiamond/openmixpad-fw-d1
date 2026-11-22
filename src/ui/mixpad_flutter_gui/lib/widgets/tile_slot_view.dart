@@ -101,7 +101,7 @@ class TileSlotPage extends StatelessWidget {
     final children = <Widget>[];
 
     Widget buildWidget(SlotConfig slot) {
-      if (slot.widgetType == 'main_switch' && mainSwitchBuilder != null) {
+      if (slot.isDeviceLight && mainSwitchBuilder != null) {
         return mainSwitchBuilder!(slot);
       }
       return _buildCard(slot);

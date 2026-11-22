@@ -671,15 +671,27 @@ func TestUIPagesValidation(t *testing.T) {
 		t.Fatal("expected >9 extra ui.pages (11 total) to be rejected")
 	}
 
-	// main_page requires exactly one main_switch widget
-	noMain := `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"widget_type":"sensor","size":"small","title":"T"}]}`
-	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": noMain}); err == nil {
-		t.Fatal("expected main_page without main_switch to be rejected")
+	// The local light widget (main_switch) is optional and repeatable, and allowed on any page, Page 0 included.
+	noLight := `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"widget_type":"sensor","size":"small","title":"T"}]}`
+	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": noLight}); err != nil {
+		t.Fatalf("main_page without a light widget rejected: %v", err)
 	}
-
-	goodMain := `{"id":"page_0","title":"","layout":"widgets","justify":"split","slots":[{"widget_type":"main_switch","size":"medium","title":""},{"widget_type":"sensor","size":"small","title":"Temp","accent":"sky"}]}`
-	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": goodMain}); err != nil {
-		t.Fatalf("valid main_page rejected: %v", err)
+	emptyMain := `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[]}`
+	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": emptyMain}); err != nil {
+		t.Fatalf("an empty main_page rejected: %v", err)
+	}
+	twoLights := `{"id":"page_0","title":"","layout":"widgets","justify":"split","slots":[{"widget_type":"main_switch","size":"medium","title":""},{"widget_type":"main_switch","size":"small","title":"","accent":"sky"}]}`
+	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": twoLights}); err != nil {
+		t.Fatalf("two light widgets on main_page rejected: %v", err)
+	}
+	lightOnExtra := `[{"id":"p1","title":"Lights","layout":"widgets","slots":[{"widget_type":"main_switch","size":"small","title":""},{"widget_type":"main_switch","size":"small","title":""},{"widget_type":"sensor","size":"small","title":"T"}]}]`
+	if err := d.Set("ui", map[string]string{"pages": lightOnExtra}); err != nil {
+		t.Fatalf("light widgets on an extra page rejected: %v", err)
+	}
+	// Still limited by the page's 3 units, whatever the widget.
+	fourLights := `[{"id":"p1","title":"Too many","layout":"widgets","slots":[{"widget_type":"main_switch","size":"medium","title":""},{"widget_type":"main_switch","size":"medium","title":""}]}]`
+	if err := d.Set("ui", map[string]string{"pages": fourLights}); err == nil {
+		t.Fatal("expected light widgets over 3 units to be rejected")
 	}
 
 	badAccent := `[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"sensor","size":"small","title":"A","accent":"neon_green"}]}]`

@@ -21,6 +21,11 @@ class SlotConfig {
     this.accent = '',
   });
 
+  /// The local light widget: it drives this device's own light, has no entity, and is the same tile on any page, any
+  /// number of times. `main_switch` is its name; `control`, `switch` and `light` are older names for it.
+  bool get isDeviceLight =>
+      widgetType == 'main_switch' || widgetType == 'control' || widgetType == 'switch' || widgetType == 'light';
+
   int get weight {
     switch (size) {
       case WidgetSize.small:
@@ -217,7 +222,7 @@ class UiLayout {
           title: 'Favorites',
           layout: SlotLayout.widgets,
           slots: [
-            SlotConfig(entityId: '', widgetType: 'control', size: WidgetSize.medium, title: 'Porch Light', icon: 'lightbulb'),
+            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.medium, title: 'Porch Light', icon: 'lightbulb'),
             SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Thermostat', icon: 'thermostat'),
           ],
         ),
@@ -226,9 +231,9 @@ class UiLayout {
           title: 'Sensors',
           layout: SlotLayout.widgets,
           slots: [
-            SlotConfig(entityId: '', widgetType: 'control', size: WidgetSize.small, title: 'Garage Door', icon: 'garage'),
+            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Garage Door', icon: 'garage'),
             SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Outdoor Temp', icon: 'wb_sunny'),
-            SlotConfig(entityId: '', widgetType: 'control', size: WidgetSize.small, title: 'Living Fan', icon: 'mode_fan'),
+            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Living Fan', icon: 'mode_fan'),
           ],
         ),
         PageConfig(

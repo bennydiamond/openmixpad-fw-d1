@@ -612,6 +612,9 @@ class TileSlotPage extends StatelessWidget {
     if (entity == null) return Colors.greenAccent;
     final dc = entity.deviceClass.toLowerCase();
     final st = entity.state.toLowerCase();
+    if (entity.entityId.startsWith('siren.')) {
+      return st == 'on' ? const Color(0xFFFB7185) : const Color(0xFF34D399);
+    }
     if (entity.entityId.startsWith('update.')) {
       if (entity.attributes['in_progress'] == true) return const Color(0xFF38BDF8);
       return st == 'on' ? const Color(0xFFFF9500) : const Color(0xFF34D399);
@@ -656,6 +659,9 @@ class TileSlotPage extends StatelessWidget {
 
   static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {
     final dc = (entity?.deviceClass ?? '').toLowerCase();
+    if (entity != null && entity.entityId.startsWith('siren.')) {
+      return entity.state.toLowerCase() == 'on' ? Icons.campaign : Icons.campaign_outlined;
+    }
     if (entity != null && entity.entityId.startsWith('update.')) {
       return entity.state.toLowerCase() == 'on' ? Icons.system_update_alt : Icons.inventory_2_outlined;
     }
@@ -761,6 +767,15 @@ class TileSlotPage extends StatelessWidget {
     }
     if (domain == 'input_boolean') {
       return _SensorPresentation(primaryValue: lower == 'on' ? 'On' : (lower == 'off' ? 'Off' : raw), unit: '');
+    }
+    if (domain == 'siren') {
+      // `on` means it is sounding: a state worth noticing, tinted like an alert.
+      final sounding = lower == 'on';
+      return _SensorPresentation(
+        primaryValue: sounding ? 'Sounding' : (lower == 'off' ? 'Silent' : raw),
+        unit: '',
+        isActiveAlert: sounding,
+      );
     }
     if (domain == 'update') {
       // `on` means an update is waiting, which says little as `On`: show it in words, with the versions.

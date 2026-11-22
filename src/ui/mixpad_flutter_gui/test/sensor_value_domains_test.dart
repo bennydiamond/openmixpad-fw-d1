@@ -335,4 +335,18 @@ void main() {
     expect(find.text('No value'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a siren says whether it is sounding', (tester) async {
+    for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
+      await show(tester, ent('siren.siren', 'on', const {'available_tones': 'fire'}), size: size);
+      expect(find.text('Sounding'), findsOneWidget, reason: '$size');
+      expect(find.text('On'), findsNothing, reason: '$size');
+      await show(tester, ent('siren.siren', 'off'), size: size);
+      expect(find.text('Silent'), findsOneWidget, reason: '$size');
+      expect(find.text('Off'), findsNothing, reason: '$size');
+    }
+    await show(tester, ent('siren.siren', 'unavailable'));
+    expect(find.text('Offline'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

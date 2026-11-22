@@ -612,6 +612,10 @@ class TileSlotPage extends StatelessWidget {
     if (entity == null) return Colors.greenAccent;
     final dc = entity.deviceClass.toLowerCase();
     final st = entity.state.toLowerCase();
+    if (entity.entityId.startsWith('remote.')) {
+      final running = st == 'on' && (entity.attributes['current_activity'] ?? '').toString().trim().toLowerCase() != 'poweroff';
+      return running ? const Color(0xFF38BDF8) : const Color(0xFF64748B);
+    }
     if (entity.entityId.startsWith('siren.')) {
       return st == 'on' ? const Color(0xFFFB7185) : const Color(0xFF34D399);
     }
@@ -659,6 +663,9 @@ class TileSlotPage extends StatelessWidget {
 
   static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {
     final dc = (entity?.deviceClass ?? '').toLowerCase();
+    if (entity != null && entity.entityId.startsWith('remote.')) {
+      return entity.state.toLowerCase() == 'on' ? Icons.settings_remote : Icons.settings_remote_outlined;
+    }
     if (entity != null && entity.entityId.startsWith('siren.')) {
       return entity.state.toLowerCase() == 'on' ? Icons.campaign : Icons.campaign_outlined;
     }
@@ -767,6 +774,17 @@ class TileSlotPage extends StatelessWidget {
     }
     if (domain == 'input_boolean') {
       return _SensorPresentation(primaryValue: lower == 'on' ? 'On' : (lower == 'off' ? 'Off' : raw), unit: '');
+    }
+    if (domain == 'remote') {
+      // A hub with activities (Harmony) names what is running; its "off" activity is `PowerOff`. A remote with none
+      // is just on or off.
+      final activity = (attrs['current_activity'] ?? '').toString().trim();
+      final running = lower == 'on' && activity.toLowerCase() != 'poweroff';
+      return _SensorPresentation(
+        primaryValue: running ? (activity.isNotEmpty ? activity : 'On') : 'Off',
+        unit: '',
+        isActiveAlert: running,
+      );
     }
     if (domain == 'siren') {
       // `on` means it is sounding: a state worth noticing, tinted like an alert.

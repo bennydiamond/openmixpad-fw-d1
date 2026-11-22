@@ -349,4 +349,23 @@ void main() {
     expect(find.text('Offline'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a remote names the running activity, or is just on or off', (tester) async {
+    for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
+      await show(tester, ent('remote.hub', 'on', const {'current_activity': 'Watch TV'}), size: size);
+      expect(find.text('Watch TV'), findsOneWidget, reason: '$size');
+      // Harmony's "off" activity: the hub is on but nothing is running.
+      await show(tester, ent('remote.hub', 'on', const {'current_activity': 'PowerOff'}), size: size);
+      expect(find.text('Off'), findsOneWidget, reason: '$size');
+      expect(find.text('PowerOff'), findsNothing, reason: '$size');
+      // No activities at all (a blaster, the demo remote).
+      await show(tester, ent('remote.blaster', 'on'), size: size);
+      expect(find.text('On'), findsOneWidget, reason: '$size');
+      await show(tester, ent('remote.blaster', 'off'), size: size);
+      expect(find.text('Off'), findsOneWidget, reason: '$size');
+    }
+    await show(tester, ent('remote.hub', 'unavailable'));
+    expect(find.text('Offline'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

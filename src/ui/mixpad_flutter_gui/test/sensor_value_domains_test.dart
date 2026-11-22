@@ -350,6 +350,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a geo location shows its distance, then what kind of event it is and where it came from', (tester) async {
+    for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
+      await show(tester, ent('geo_location.waterspout', '14.3', const {'source': 'demo'}, 'km'), size: size);
+      expect(find.textContaining('14.3', findRichText: true), findsWidgets, reason: '$size');
+      expect(find.textContaining('km', findRichText: true), findsWidgets, reason: '$size');
+    }
+    // A real feed adds more. How serious it is is the chip, so the 1u card shows it too; under it the 2u and 3u cards show
+    // the same lines: what kind of event it is, its status, its magnitude. The feed's name is never shown.
+    final fire = ent(
+      'geo_location.fire',
+      '7.9',
+      const {
+        'source': 'nsw_rural_fire_service_feed',
+        'category': 'Bush fire',
+        'status': 'Out of control',
+        'magnitude': 2,
+        'alert_level': 'Emergency Warning',
+      },
+      'km',
+    );
+    await show(tester, fire, size: WidgetSize.small);
+    expect(find.text('Level: Emergency Warning'), findsOneWidget);
+    expect(find.text('Bush fire'), findsNothing);
+    for (final size in [WidgetSize.medium, WidgetSize.large]) {
+      await show(tester, fire, size: size);
+      expect(find.text('Level: Emergency Warning'), findsOneWidget, reason: '$size');
+      expect(find.text('Bush fire'), findsOneWidget, reason: '$size');
+      expect(find.text('Out of control'), findsOneWidget, reason: '$size');
+      expect(find.text('Magnitude 2'), findsOneWidget, reason: '$size');
+      expect(find.text('nsw rural fire service feed'), findsNothing, reason: '$size');
+    }
+    // No level: no chip; a category that only repeats the entity's name is not printed twice.
+    await show(
+      tester,
+      HaEntityState(
+        entityId: 'geo_location.dust_storm',
+        name: 'Dust storm',
+        state: '18.2',
+        unit: 'km',
+        attributes: const {'source': 'dev', 'category': 'Dust storm'},
+      ),
+      size: WidgetSize.medium,
+    );
+    expect(find.text('Dust storm'), findsOneWidget, reason: 'the name only');
+    expect(find.text('dev'), findsNothing);
+    expect(find.textContaining('Level'), findsNothing);
+    await show(tester, ent('geo_location.waterspout', 'unavailable'));
+    expect(find.text('Offline'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a remote names the running activity, or is just on or off', (tester) async {
     for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
       await show(tester, ent('remote.hub', 'on', const {'current_activity': 'Watch TV'}), size: size);

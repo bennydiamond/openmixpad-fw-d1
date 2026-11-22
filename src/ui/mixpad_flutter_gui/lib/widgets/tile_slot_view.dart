@@ -571,7 +571,7 @@ class TileSlotPage extends StatelessWidget {
                   ),
                 ),
               ),
-            for (final line in pres.details.take(isLarge ? 3 : 1)) ...[
+            for (final line in pres.details.take(isLarge ? 3 : pres.mediumDetails)) ...[
               const SizedBox(height: 4),
               Text(
                 line,
@@ -910,12 +910,29 @@ class TileSlotPage extends StatelessWidget {
     if (attrs['rain_rate'] != null) {
       details.add('Rate ${attrs['rain_rate']}');
     }
+    if (domain == 'geo_location') {
+      // The state is the distance from home (the unit says km or mi); the coordinates are never sent. Feeds differ in
+      // what they add, so show what exists. How serious it is goes in the chip (the one line the 1u card has room for);
+      // under it, what kind of event it is, its status and its magnitude. The feed's name is not shown, and neither is
+      // a line that only repeats the entity's name (a feed often names an event by its category).
+      final alert = _plainText(attrs['alert_level']);
+      if (alert.isNotEmpty) chip = 'Level: $alert';
+      final name = entity.name.trim().toLowerCase();
+      for (final key in const ['category', 'type', 'event_type', 'status']) {
+        final v = _plainText(attrs[key]);
+        if (v.isNotEmpty && v.toLowerCase() != name && !details.contains(v)) details.add(v);
+      }
+      final magnitude = attrs['magnitude'];
+      if (magnitude is num) details.add('Magnitude ${_trimNumber(magnitude)}');
+    }
 
     return _SensorPresentation(
       primaryValue: formatted,
       unit: entity.unit,
       chip: chip,
       details: details,
+      // A geo location has room for as many lines in the 2u card as in the 3u.
+      mediumDetails: domain == 'geo_location' ? 3 : 1,
     );
   }
 }
@@ -925,6 +942,13 @@ class TileSlotPage extends StatelessWidget {
 List<String> _momentLines(MomentParts p) {
   final lines = [p.day, p.date, p.time].where((s) => s.isNotEmpty).toList();
   return lines.length >= 2 ? lines : const [];
+}
+
+/// An attribute as text a person can read: trimmed, with underscores as spaces ("nsw_rural_fire_service" ->
+/// "nsw rural fire service"); empty when it is missing or not a plain value.
+String _plainText(Object? v) {
+  if (v is! String && v is! num) return '';
+  return v.toString().trim().replaceAll('_', ' ');
 }
 
 /// 100.0 -> "100", 0.5 -> "0.5".
@@ -940,6 +964,9 @@ class _SensorPresentation {
   final bool isActiveAlert;
   final List<String> details;
 
+  /// How many of [details] the 2u card shows (the 3u card shows three, the 1u card none).
+  final int mediumDetails;
+
   /// A value that is hidden until a long press (a password-mode text).
   final bool isSecret;
 
@@ -953,6 +980,7 @@ class _SensorPresentation {
     this.chip,
     this.isActiveAlert = false,
     this.details = const [],
+    this.mediumDetails = 1,
     this.isSecret = false,
     this.valueLines = const [],
   });

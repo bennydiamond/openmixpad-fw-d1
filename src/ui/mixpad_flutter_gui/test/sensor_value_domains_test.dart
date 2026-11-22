@@ -300,4 +300,39 @@ void main() {
       }
     }
   });
+
+  testWidgets('an update says whether one is waiting, with the versions and while it installs how far', (tester) async {
+    const waiting = {
+      'installed_version': '1.93.3',
+      'latest_version': '1.94.2',
+      'title': 'Philips Lamps Firmware',
+      'in_progress': false,
+    };
+    await show(tester, ent('update.bulb', 'on', waiting), size: WidgetSize.small);
+    expect(find.text('Update available'), findsOneWidget);
+    expect(find.text('On'), findsNothing);
+    await show(tester, ent('update.bulb', 'on', waiting));
+    expect(find.text('Update available'), findsOneWidget);
+    expect(find.text('1.93.3 → 1.94.2'), findsOneWidget);
+    await show(tester, ent('update.bulb', 'on', waiting), size: WidgetSize.large);
+    expect(find.text('1.93.3 → 1.94.2'), findsOneWidget);
+    expect(find.text('Philips Lamps Firmware'), findsOneWidget);
+
+    const current = {'installed_version': '1.0.0', 'latest_version': '1.0.0', 'in_progress': false};
+    await show(tester, ent('update.app', 'off', current));
+    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.text('Version 1.0.0'), findsOneWidget);
+    expect(find.text('Off'), findsNothing);
+
+    await show(tester, ent('update.bulb', 'on', {...waiting, 'in_progress': true, 'update_percentage': 42}));
+    expect(find.text('Installing 42%'), findsOneWidget);
+    await show(tester, ent('update.bulb', 'on', {...waiting, 'in_progress': true}));
+    expect(find.text('Installing'), findsOneWidget);
+
+    await show(tester, ent('update.bulb', 'unavailable'));
+    expect(find.text('Offline'), findsOneWidget);
+    await show(tester, ent('update.bulb', 'unknown'));
+    expect(find.text('No value'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

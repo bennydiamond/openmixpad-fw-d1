@@ -238,4 +238,27 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('air_quality_details_popup')), findsNothing);
   });
+
+  testWidgets('the outline and backdrop take the band colour when the air is worse than good', (tester) async {
+    BoxDecoration decoration() => tester.widget<Container>(find.byKey(const Key('air_quality_card'))).decoration! as BoxDecoration;
+    for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
+      await tester.pumpWidget(cardHost(size, makeAir(state: '5')));
+      await settle(tester);
+      expect(decoration().color, const Color(0xFF161616), reason: 'good air keeps the plain card at $size');
+      await tester.pumpWidget(cardHost(size, makeAir(state: '14')));
+      await settle(tester);
+      expect(decoration().color, const Color(0xFFFACC15).withValues(alpha: 0.10), reason: 'yellow backdrop at $size');
+      expect((decoration().border! as Border).top.color, const Color(0xFFFACC15).withValues(alpha: 0.55));
+      await tester.pumpWidget(cardHost(size, makeAir(state: '100')));
+      await settle(tester);
+      expect(decoration().color, const Color(0xFFFB7185).withValues(alpha: 0.10), reason: 'red backdrop at $size');
+    }
+    // An index is not graded, so it stays plain.
+    await tester.pumpWidget(cardHost(WidgetSize.medium, makeAir(state: 'unknown', attrs: const {'air_quality_index': 80})));
+    await settle(tester);
+    expect(decoration().color, const Color(0xFF161616));
+    expect(airIsDegraded('particulate_matter_2_5', '9', unit), isFalse);
+    expect(airIsDegraded('particulate_matter_2_5', '9.1', unit), isTrue);
+    expect(airIsDegraded('air_quality_index', '300', ''), isFalse);
+  });
 }

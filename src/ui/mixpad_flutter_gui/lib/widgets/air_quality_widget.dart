@@ -83,6 +83,14 @@ Color airColor(String key, String value, String unit) {
   return const Color(0xFFBE123C);
 }
 
+/// True when a graded PM2.5 reading is above the good band (more than 9 µg/m³): the card then tints its outline and
+/// backdrop in the band's colour, as the Sensor card does for an alert. A good reading, or one that is not graded
+/// (an index, another unit), keeps the plain card.
+bool airIsDegraded(String key, String value, String unit) {
+  final v = double.tryParse(value);
+  return v != null && key == 'particulate_matter_2_5' && unit.contains('g/m') && v > 9.0;
+}
+
 /// Read-only 1u/2u/3u card for Home Assistant `air_quality.*` entities: the main reading (PM2.5, or the air quality
 /// index) and, on the larger cards, the other readings the sensor reports.
 class AirQualityCard extends StatelessWidget {
@@ -147,6 +155,8 @@ class AirQualityCard extends StatelessWidget {
       );
     }
 
+    // The outline and backdrop take the colour when the air is worse than good (or a custom accent is set).
+    final tinted = hasCustomAccent || (head.status.isEmpty && airIsDegraded(head.key, head.value, unit));
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _openDetailsPopup(context),
@@ -154,9 +164,12 @@ class AirQualityCard extends StatelessWidget {
         key: const Key('air_quality_card'),
         width: double.infinity,
         decoration: BoxDecoration(
-          color: const Color(0xFF161616),
+          color: tinted ? color.withValues(alpha: hasCustomAccent ? 0.14 : 0.10) : const Color(0xFF161616),
           borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
+          border: Border.all(
+            color: tinted ? color.withValues(alpha: hasCustomAccent ? 0.75 : 0.55) : const Color(0xFF26262A),
+            width: hasCustomAccent ? 1.5 : 1.0,
+          ),
         ),
         padding: slot.size == WidgetSize.small
             ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)

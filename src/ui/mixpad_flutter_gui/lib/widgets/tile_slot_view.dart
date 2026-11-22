@@ -612,6 +612,10 @@ class TileSlotPage extends StatelessWidget {
     if (entity == null) return Colors.greenAccent;
     final dc = entity.deviceClass.toLowerCase();
     final st = entity.state.toLowerCase();
+    if (entity.entityId.startsWith('update.')) {
+      if (entity.attributes['in_progress'] == true) return const Color(0xFF38BDF8);
+      return st == 'on' ? const Color(0xFFFF9500) : const Color(0xFF34D399);
+    }
     if (entity.entityId.startsWith('binary_sensor.')) {
       if (st == 'on') {
         if (dc == 'moisture') return const Color(0xFF38BDF8);
@@ -652,6 +656,9 @@ class TileSlotPage extends StatelessWidget {
 
   static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {
     final dc = (entity?.deviceClass ?? '').toLowerCase();
+    if (entity != null && entity.entityId.startsWith('update.')) {
+      return entity.state.toLowerCase() == 'on' ? Icons.system_update_alt : Icons.inventory_2_outlined;
+    }
     switch (dc) {
       case 'temperature':
         return Icons.thermostat;
@@ -754,6 +761,29 @@ class TileSlotPage extends StatelessWidget {
     }
     if (domain == 'input_boolean') {
       return _SensorPresentation(primaryValue: lower == 'on' ? 'On' : (lower == 'off' ? 'Off' : raw), unit: '');
+    }
+    if (domain == 'update') {
+      // `on` means an update is waiting, which says little as `On`: show it in words, with the versions.
+      final installing = attrs['in_progress'] == true;
+      final pct = attrs['update_percentage'];
+      final available = lower == 'on';
+      final installed = (attrs['installed_version'] ?? '').toString().trim();
+      final latest = (attrs['latest_version'] ?? '').toString().trim();
+      final title = (attrs['title'] ?? '').toString().trim();
+      if (available && installed.isNotEmpty && latest.isNotEmpty) {
+        details.add('$installed → $latest');
+      } else if (installed.isNotEmpty) {
+        details.add('Version $installed');
+      }
+      if (title.isNotEmpty) details.add(title);
+      return _SensorPresentation(
+        primaryValue: installing
+            ? (pct is num ? 'Installing ${pct.round().clamp(0, 100)}%' : 'Installing')
+            : (available ? 'Update available' : 'Up to date'),
+        unit: '',
+        details: details,
+        isActiveAlert: available || installing,
+      );
     }
     if (isMoment || dc == 'timestamp') {
       final t = parseStateTimestamp(raw);

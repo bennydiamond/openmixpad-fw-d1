@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'models/layout_config.dart';
 import 'services/hardware_service.dart';
+import 'services/offscreen_render.dart';
 import 'services/ui_ipc_service.dart';
 import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
@@ -17,6 +18,12 @@ import 'widgets/svg_icon.dart';
 /// Height of the strip along the bottom of the screen where a swipe up closes the video (the rest of the screen only
 /// zooms and pans it).
 const double kVideoSwipeStripHeight = 56;
+
+/// Where the picture of a widget preview is written for the web console to fetch (see [_MixPadHomeScreenState._renderPreview]).
+String widgetPreviewPath = '/tmp/mixpad_preview.png';
+
+/// The size of the area a page draws in, in logical pixels: the LCD.
+const Size kPagePreviewSize = Size(170, 320);
 
 void main() {
   runApp(const MixPadApp());
@@ -105,6 +112,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // False from the moment the overlay opens until the player has shown its first frame: the picture is hidden behind a
   // spinner meanwhile, so the previous session's last frame is never seen.
   bool _videoHasFrame = false;
+  // The draft widget of the web console's widget dialog is drawn offscreen (never on the LCD) with the same code as a saved
+  // widget. A draft that arrives while one is being drawn replaces the one waiting.
+  SlotConfig? _previewPending;
+  bool _previewBusy = false;
   Timer? _videoFramePoll;
   bool _videoZoomInFlight = false;
   bool? _videoPendingZoomed;
@@ -502,6 +513,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           }
           return;
         }
+        if (target == 'preview_widget' || cmd == 'preview_widget') {
+          final rawSlot = params['slot'];
+          if (rawSlot is Map<String, dynamic>) _renderPreview(SlotConfig.fromJson(rawSlot));
+          return;
+        }
+        if (target == 'preview_clear' || cmd == 'preview_clear') {
+          _clearPreview();
+          return;
+        }
         if (target == 'set_layout' || cmd == 'set_layout') {
           final rawPages = params['pages'];
           if (rawPages is List) {
@@ -627,6 +647,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _videoZoomInGuardTimer?.cancel();
     _videoUnzoomDoubleTapTimer?.cancel();
     _videoFramePoll?.cancel();
+    _previewPending = null;
     _pageController.dispose();
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
@@ -646,6 +667,71 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  /// Draws [slot] alone, offscreen, the way a page draws a saved widget, and writes the picture to [widgetPreviewPath] for
+  /// the web console. The LCD is not touched: nothing here is shown on it, and it does not wake.
+  void _renderPreview(SlotConfig slot) {
+    _previewPending = slot;
+    if (_previewBusy) return;
+    _previewBusy = true;
+    unawaited(_drainPreview());
+  }
+
+  Future<void> _drainPreview() async {
+    try {
+      while (_previewPending != null && mounted) {
+        final slot = _previewPending!;
+        _previewPending = null;
+        final png = await renderWidgetToPng(_previewTree(slot), size: kPagePreviewSize);
+        if (png == null) continue;
+        // Written under another name and renamed, so a reader never sees half a picture.
+        final tmp = File('$widgetPreviewPath.tmp');
+        await tmp.writeAsBytes(png, flush: true);
+        await tmp.rename(widgetPreviewPath);
+      }
+    } catch (_) {
+      // The console shows that no picture arrived.
+    } finally {
+      _previewBusy = false;
+    }
+  }
+
+  void _clearPreview() {
+    _previewPending = null;
+    try {
+      final f = File(widgetPreviewPath);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+  }
+
+  /// The tree a preview is drawn from: [slot] alone on a page, with what the real pages inherit from the app.
+  Widget _previewTree(SlotConfig slot) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: MediaQuery.of(context),
+        child: Theme(
+          data: Theme.of(context),
+          child: Material(
+            color: Colors.black,
+            child: TileSlotPage(
+              pageConfig: PageConfig(
+                id: 'preview',
+                title: '',
+                layout: SlotLayout.widgets,
+                justify: PageJustify.center,
+                slots: [slot],
+              ),
+              mainSwitchBuilder: _buildMainWidget,
+              haEntities: _haEntities,
+              haConnected: _haConnected,
+              haEntitiesListenable: _haEntitiesNotifier,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Blanks the picture and the buffer behind it, and stops waiting for a frame.

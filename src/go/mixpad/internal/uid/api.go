@@ -52,6 +52,10 @@ const introspectXML = `<interface name="org.mixpad.UI">
 		<arg name="page" type="u" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
 	</method>
+	<method name="PreviewWidget">
+		<arg name="slot_json" type="s" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
 	<method name="GetState">
 		<arg name="state" type="a{sv}" direction="out"/>
 	</method>
@@ -132,6 +136,14 @@ func (a *API) MediaControl(cmdJSON string) (string, *dbus.Error) {
 
 func (a *API) SetPage(page uint32) (bool, *dbus.Error) {
 	if err := a.d.SetPage(page); err != nil {
+		return false, busutil.Err("InvalidArgument", "%v", err)
+	}
+	return true, nil
+}
+
+// PreviewWidget shows a draft widget alone on the LCD; an empty string ends the preview.
+func (a *API) PreviewWidget(slotJSON string) (bool, *dbus.Error) {
+	if err := a.d.PreviewWidget(slotJSON); err != nil {
 		return false, busutil.Err("InvalidArgument", "%v", err)
 	}
 	return true, nil

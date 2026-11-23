@@ -3,6 +3,7 @@ package webd
 import (
 	"errors"
 	"mixpad/internal/device"
+	"os"
 	"sync"
 )
 
@@ -13,6 +14,9 @@ type mockDevice struct {
 	cfg          map[string]map[string]string // settings written through SetConfigNamespace
 	lastDimmer   device.DimmerControl         // what SetDimmer last received
 	lastWS       device.WSCommand             // what ExecuteWSCommand last received
+	previews     []string                     // what PreviewWidget received, "" for an end
+	previewErr   error                        // what PreviewWidget returns
+	previewPNG   []byte                       // written to previewPNGPath when a draft arrives (the UI's part)
 }
 
 func newMockDevice() *mockDevice {
@@ -215,6 +219,14 @@ func (m *mockDevice) SendScreenClick(x, y int32) error {
 
 func (m *mockDevice) SetUIPage(page uint32) error {
 	return nil
+}
+
+func (m *mockDevice) PreviewWidget(slotJSON string) error {
+	m.previews = append(m.previews, slotJSON)
+	if slotJSON != "" && m.previewPNG != nil {
+		_ = os.WriteFile(previewPNGPath, m.previewPNG, 0o644)
+	}
+	return m.previewErr
 }
 
 func (m *mockDevice) SetHAStatus(associated, connected bool)                  {}

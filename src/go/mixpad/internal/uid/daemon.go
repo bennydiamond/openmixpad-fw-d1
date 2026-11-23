@@ -675,6 +675,25 @@ func (d *Daemon) Reboot() error {
 	return nil
 }
 
+// PreviewWidget asks the UI to draw a draft widget offscreen, with the same code as a saved widget, and write the picture
+// to a file (the LCD is not touched and does not wake); an empty slotJSON asks it to delete the picture.
+func (d *Daemon) PreviewWidget(slotJSON string) error {
+	slotJSON = strings.TrimSpace(slotJSON)
+	if slotJSON == "" {
+		d.broadcast(map[string]any{"cmd": "preview_clear"})
+		return nil
+	}
+	if len(slotJSON) > 4096 {
+		return fmt.Errorf("widget preview too large (%d bytes, max 4096)", len(slotJSON))
+	}
+	var probe map[string]any
+	if err := json.Unmarshal([]byte(slotJSON), &probe); err != nil {
+		return fmt.Errorf("widget preview must be a JSON object: %w", err)
+	}
+	d.broadcast(map[string]any{"cmd": "preview_widget", "slot": json.RawMessage(slotJSON)})
+	return nil
+}
+
 // SetPage jumps directly to a specific page index.
 func (d *Daemon) SetPage(page uint32) error {
 	d.mu.Lock()

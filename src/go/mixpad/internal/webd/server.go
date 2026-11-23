@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"mixpad/internal/configd"
 	"mixpad/internal/device"
 	"mixpad/internal/logx"
 	"mixpad/internal/media"
@@ -329,6 +330,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/button", s.handleButton)
 	s.mux.HandleFunc("/api/screen", s.handleScreen)
 	s.mux.HandleFunc("/api/screen/shot", s.handleScreenShot)
+	s.mux.HandleFunc("/api/screen/preview", s.handleScreenPreview)
 	s.mux.HandleFunc("/api/screen/capture", s.handleScreenShot)
 	s.mux.HandleFunc("/api/thermal", s.handleThermal)
 
@@ -1267,6 +1269,73 @@ func generateMockScreenPNG() []byte {
 		return buf.Bytes()
 	}
 	return nil
+}
+
+// Where the UI writes the picture of a widget preview, and how long a POST waits for it.
+var (
+	previewPNGPath = "/tmp/mixpad_preview.png"
+	previewWait    = 4 * time.Second
+)
+
+// handleScreenPreview draws a draft widget offscreen (POST {"slot": {...}}): the UI draws it with the same code as a
+// saved widget, in a render tree that is never shown, so the LCD is not taken over. The request returns once the picture
+// exists; GET returns it as a PNG, and DELETE discards it. The web console's widget dialog uses it to show what a widget
+// will look like before it is placed on a page.
+func (s *Server) handleScreenPreview(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		data, err := os.ReadFile(previewPNGPath)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "no preview")
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(data)
+	case http.MethodDelete:
+		_ = os.Remove(previewPNGPath)
+		if err := s.dev.PreviewWidget(""); err != nil {
+			writeError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case http.MethodPost, http.MethodPut:
+		var req struct {
+			Slot json.RawMessage `json:"slot"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		if len(req.Slot) == 0 || string(req.Slot) == "null" {
+			writeError(w, http.StatusBadRequest, "slot required")
+			return
+		}
+		if err := configd.ValidateWidgetSlot(req.Slot); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		// The old picture goes first, so the one that appears is the answer to this request.
+		_ = os.Remove(previewPNGPath)
+		if err := s.dev.PreviewWidget(string(req.Slot)); err != nil {
+			writeError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		deadline := time.Now().Add(previewWait)
+		for {
+			if _, err := os.Stat(previewPNGPath); err == nil {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
+			if time.Now().After(deadline) {
+				writeError(w, http.StatusGatewayTimeout, "the screen did not draw the preview")
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func (s *Server) handleScreenShot(w http.ResponseWriter, r *http.Request) {

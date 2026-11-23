@@ -309,6 +309,16 @@ func validateUIPage(p uiPageSpec, prefix string) error {
 	return nil
 }
 
+// ValidateWidgetSlot checks one widget slot exactly as ui.pages and ui.main_page check their widgets (type, size,
+// title, accent). A draft widget shown on the LCD as a preview is held to the same rules as a saved one.
+func ValidateWidgetSlot(raw []byte) error {
+	var slot uiSlotSpec
+	if err := json.Unmarshal(raw, &slot); err != nil {
+		return invalid("widget must be a JSON object: %v", err)
+	}
+	return validateUIPage(uiPageSpec{ID: "preview", Layout: "widgets", Slots: []uiSlotSpec{slot}}, "preview")
+}
+
 func validateUI(m map[string]string) error {
 	raw := strings.TrimSpace(m["pages"])
 	if len(raw) > 32768 {

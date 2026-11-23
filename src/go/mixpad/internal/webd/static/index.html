@@ -4358,6 +4358,7 @@
   }
 
   function closeWidgetDialog() {
+    wdPreviewStop();
     wd = null;
     document.getElementById('widgetDialog').classList.remove('show');
   }
@@ -4493,7 +4494,7 @@
     const sizeHtml = isNew ? `
       <div style="display:flex; align-items:center; gap:10px; margin-top:12px;">
         <span style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary);">Size</span>
-        <select onchange="wd.size = this.value">${sizeOpts}</select>
+        <select onchange="wd.size = this.value; wdPreviewSchedule()">${sizeOpts}</select>
       </div>` : '';
 
     // One step to choose what the widget shows: an entity, or the local light. Once chosen, a chip says what, with a
@@ -4537,12 +4538,25 @@
       const deviceType = wd.kind === 'device'
         ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Drives this device's own light and shows the device's name. Add as many as you like, on any page.</div>` : '';
       settingsHtml = `
-        ${wd.kind === 'device' ? '' : `<span style="${lbl}">Name</span>
-        <input type="text" maxlength="40" style="width:100%;" placeholder="${escapeHtml(placeholder)}"
-          value="${escapeHtml(wd.title)}" oninput="wd.title = this.value" />`}
-        <span style="${lbl}">Accent</span>
-        ${uiAccentSelect(wd.accent, 'wdSetAccent(this.value)')}
-        ${deviceType}`;
+        <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start;">
+          <div style="flex:1 1 200px; min-width:0;">
+            ${wd.kind === 'device' ? '' : `<span style="${lbl}">Name</span>
+            <input type="text" maxlength="40" style="width:100%;" placeholder="${escapeHtml(placeholder)}"
+              value="${escapeHtml(wd.title)}" oninput="wd.title = this.value; wdPreviewSchedule()" />`}
+            <span style="${lbl}">Accent</span>
+            ${uiAccentSelect(wd.accent, 'wdSetAccent(this.value)')}
+            ${deviceType}
+          </div>
+          <div style="flex:0 0 170px;">
+            <span style="${lbl}">Preview</span>
+            <div style="position:relative; width:170px; min-height:320px; background:#000; border:1px solid var(--border); border-radius:12px; overflow:hidden;">
+              <div id="wdShotWait" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:12px; text-align:center; font-size:11px; color:var(--text-secondary);">Drawing it&hellip;</div>
+              <img id="wdShot" alt="Preview of the widget" style="display:none; width:170px; height:auto;" />
+            </div>
+            <div id="wdPreviewMsg" style="font-size:10px; color:#fca5a5; margin-top:6px;"></div>
+            <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">Drawn by the screen's own code, offscreen: the LCD is not affected. It shows the entity's current state.</div>
+          </div>
+        </div>`;
     }
 
     document.getElementById('wdBody').innerHTML = sizeHtml + entityHtml + settingsHtml;
@@ -4551,15 +4565,87 @@
       <button type="button" class="btn btn-secondary" onclick="closeWidgetDialog()">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="wdSave()" ${canSave ? '' : 'disabled'}>${isNew ? 'Add widget' : 'Save'}</button>`;
     if (wd.picking) {
+      wdPreviewStop(); // the picker has nothing to show
       wdRenderList();
       const input = document.getElementById('wdSearch');
       if (input) setTimeout(() => input.focus(), 0);
+    } else if (wdHasChoice()) {
+      wdPreviewStart();
     }
+  }
+
+  // ---- Preview: the screen's own code draws the draft widget offscreen (the LCD is not touched) and the dialog shows the
+  // picture. Nothing here draws a widget: when the cards change in the UI, the preview changes with them. ----
+  let wdPreviewDebounce = null;
+  let wdPreviewActive = false;
+  let wdPreviewSeq = 0;
+
+  function wdPreviewMessage(text) {
+    const el = document.getElementById('wdPreviewMsg');
+    if (el) el.textContent = text || '';
+  }
+
+  // Sends the draft to be drawn, then shows the picture. A reply that arrives after a newer request is dropped.
+  async function wdPreviewPush() {
+    if (!wd || wd.picking || !wdHasChoice()) return;
+    const seq = ++wdPreviewSeq;
+    try {
+      await apiPost('/api/screen/preview', { slot: wdBuildSlot() });
+      if (seq !== wdPreviewSeq || !wd || wd.picking) return;
+      wdPreviewActive = true;
+      wdPreviewMessage('');
+      const img = document.getElementById('wdShot');
+      if (!img) return;
+      img.onload = () => {
+        img.style.display = 'block';
+        const wait = document.getElementById('wdShotWait');
+        if (wait) wait.style.display = 'none';
+      };
+      img.onerror = () => wdPreviewMessage('The preview picture could not be loaded.');
+      img.src = '/api/screen/preview?t=' + Date.now();
+    } catch (e) {
+      if (seq === wdPreviewSeq) wdPreviewMessage('Preview unavailable: ' + e.message);
+    }
+  }
+
+  // After a change, once the person has stopped typing.
+  function wdPreviewSchedule() {
+    clearTimeout(wdPreviewDebounce);
+    if (!wd || wd.picking || !wdHasChoice()) return;
+    wdPreviewDebounce = setTimeout(wdPreviewPush, 300);
+  }
+
+  function wdPreviewStart() {
+    wdPreviewPush();
+  }
+
+  // Discards the picture on the device (a no-op when there is none).
+  function wdPreviewStop() {
+    clearTimeout(wdPreviewDebounce);
+    wdPreviewSeq++;
+    if (wdPreviewActive) {
+      wdPreviewActive = false;
+      fetch('/api/screen/preview', { method: 'DELETE' }).catch(() => {});
+    }
+  }
+
+  // The slot as it would be saved: what wdSave stores, and what the preview shows.
+  function wdBuildSlot() {
+    const isDevice = wd.kind === 'device';
+    const page = wdPage(wd.scope);
+    const cur = wd.idx == null ? null : page.slots[wd.idx];
+    const keepType = cur && !uiIsDeviceWidget(cur) && cur.widget_type !== 'main_switch';
+    return Object.assign({ icon: '' }, cur || {}, {
+      entity_id: isDevice ? '' : wd.entity_id,
+      widget_type: isDevice ? wd.deviceType : (keepType ? cur.widget_type : 'sensor'),
+      size: wd.size,
+      title: (wd.title || '').trim().slice(0, 40),
+      accent: wd.accent || '',
+    });
   }
 
   function wdSave() {
     if (!wd) return;
-    const isDevice = wd.kind === 'device';
     if (wd.picking || !wdHasChoice()) {
       showToast('Choose an entity or the local light first', true);
       return;
@@ -4572,14 +4658,7 @@
       showToast('Not enough vertical space left on this page (max 3 units)', true);
       return;
     }
-    const keepType = cur && !uiIsDeviceWidget(cur) && cur.widget_type !== 'main_switch';
-    const slot = Object.assign({ icon: '' }, cur || {}, {
-      entity_id: isDevice ? '' : wd.entity_id,
-      widget_type: isDevice ? wd.deviceType : (keepType ? cur.widget_type : 'sensor'),
-      size: wd.size,
-      title: (wd.title || '').trim().slice(0, 40),
-      accent: wd.accent || '',
-    });
+    const slot = wdBuildSlot();
     if (cur) {
       page.slots[wd.idx] = slot;
     } else {

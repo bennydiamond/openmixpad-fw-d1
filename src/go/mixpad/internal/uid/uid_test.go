@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -247,5 +248,56 @@ func TestUIDaemonForwardsDimmerMode(t *testing.T) {
 	d.SetLayoutPages(`[{"id":"p1","title":"Favs","layout":"split_2","slots":[]}]`)
 	if m := read(sc, conn); m["cmd"] != "set_layout" {
 		t.Fatalf("layout broadcast = %v", m)
+	}
+}
+
+func TestUIDaemonPreviewWidgetBroadcastsAndClears(t *testing.T) {
+	sockPath := filepath.Join(t.TempDir(), "test_ui_preview.sock")
+	d := New(Options{UnixPath: sockPath})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond)
+
+	conn, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer conn.Close()
+	time.Sleep(100 * time.Millisecond) // the daemon registers a client after it accepts the connection
+	dec := json.NewDecoder(bufio.NewReader(conn))
+	// The daemon greets a new client with its state; read until the message wanted.
+	next := func(want string) map[string]any {
+		t.Helper()
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		for {
+			var m map[string]any
+			if err := dec.Decode(&m); err != nil {
+				t.Fatalf("no %s message: %v", want, err)
+			}
+			if m["cmd"] == want {
+				return m
+			}
+		}
+	}
+
+	if err := d.PreviewWidget(`{"widget_type":"main_switch","size":"small"}`); err != nil {
+		t.Fatalf("PreviewWidget: %v", err)
+	}
+	m := next("preview_widget")
+	slot, _ := m["slot"].(map[string]any)
+	if slot["widget_type"] != "main_switch" || slot["size"] != "small" {
+		t.Fatalf("preview slot = %v", m["slot"])
+	}
+	if err := d.PreviewWidget("  "); err != nil {
+		t.Fatalf("clearing: %v", err)
+	}
+	next("preview_clear")
+	if err := d.PreviewWidget("not json"); err == nil {
+		t.Error("expected invalid JSON to be refused")
+	}
+	if err := d.PreviewWidget(strings.Repeat("x", 5000)); err == nil {
+		t.Error("expected an oversize widget to be refused")
 	}
 }

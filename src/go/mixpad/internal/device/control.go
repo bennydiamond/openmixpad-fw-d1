@@ -423,6 +423,21 @@ func (m *Manager) SetUIPage(page uint32) error {
 	return nil
 }
 
+// PreviewWidget shows a draft widget alone on the LCD through org.mixpad.UI.PreviewWidget; an empty string ends the
+// preview. There is no fallback: a preview is only useful while the UI daemon is there to show it.
+func (m *Manager) PreviewWidget(slotJSON string) error {
+	if m.conn == nil {
+		return errors.New("dbus unavailable")
+	}
+	var ok bool
+	call := m.conn.Object(uid.BusName, uid.Path).Call(uid.Iface+".PreviewWidget", 0, slotJSON)
+	if call.Err != nil {
+		return fmt.Errorf("ui service unavailable: %w", call.Err)
+	}
+	_ = call.Store(&ok)
+	return nil
+}
+
 // SendScreenClick sends simulated touch coordinates to the UI coordinator via D-Bus or socket.
 func (m *Manager) SendScreenClick(x, y int32) error {
 	// 1. D-Bus: org.mixpad.UI.Click

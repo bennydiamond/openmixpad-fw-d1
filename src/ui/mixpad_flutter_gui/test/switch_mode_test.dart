@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -634,6 +635,48 @@ void main() {
         matching: find.text('Master Bedroom Ceiling Light'),
       ));
       expect(dimmerText.style?.color, equals(Colors.white));
+
+      // A widget preview: the draft is drawn offscreen and written as a PNG; nothing appears on the screen.
+      final previewDir = Directory.systemTemp.createTempSync('mixpad_preview_test');
+      addTearDown(() => previewDir.deleteSync(recursive: true));
+      widgetPreviewPath = '${previewDir.path}/preview.png';
+      final previewFile = File(widgetPreviewPath);
+      Future<void> preview(Map<String, dynamic> slot) async {
+        if (previewFile.existsSync()) previewFile.deleteSync();
+        await push(tester, {'cmd': 'preview_widget', 'slot': slot});
+        // The drawing and the file writes finish in real time, but their continuations run in the test's fake zone, which
+        // only advances when pumped.
+        for (var i = 0; i < 100 && !previewFile.existsSync(); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump();
+        }
+      }
+
+      void expectPng() {
+        expect(previewFile.existsSync(), isTrue, reason: 'the preview picture was not written');
+        final bytes = previewFile.readAsBytesSync();
+        expect(bytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+        final header = ByteData.sublistView(bytes);
+        expect(header.getUint32(16), 340, reason: 'width: the page width at 2x');
+        expect(header.getUint32(20), 640, reason: 'height: the page height at 2x');
+      }
+
+      await preview({'widget_type': 'sensor', 'size': 'medium', 'title': 'Draft', 'accent': 'sky'});
+      expectPng();
+      expect(find.text('Draft'), findsNothing, reason: 'a preview must not appear on the screen');
+      expect(find.byKey(const Key('widget_preview')), findsNothing);
+
+      // A light draft is drawn like the real light tile, and drawing it sends nothing to the dimmer.
+      final cmdsBeforeLight = received.length;
+      await preview({'widget_type': 'main_switch', 'size': 'small'});
+      expectPng();
+      expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget, reason: 'only the saved tile is on the screen');
+      expect(received.length, cmdsBeforeLight);
+
+      // A clear removes the picture.
+      await push(tester, {'cmd': 'preview_clear'});
+      await tester.pump();
+      expect(previewFile.existsSync(), isFalse);
 
       await finish(tester);
     });

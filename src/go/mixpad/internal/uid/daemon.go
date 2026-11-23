@@ -677,7 +677,7 @@ func (d *Daemon) Reboot() error {
 
 // PreviewWidget asks the UI to draw a draft widget offscreen, with the same code as a saved widget, and write the picture
 // to a file (the LCD is not touched and does not wake); an empty slotJSON asks it to delete the picture.
-func (d *Daemon) PreviewWidget(slotJSON string) error {
+func (d *Daemon) PreviewWidget(slotJSON, entitiesJSON string) error {
 	slotJSON = strings.TrimSpace(slotJSON)
 	if slotJSON == "" {
 		d.broadcast(map[string]any{"cmd": "preview_clear"})
@@ -690,7 +690,18 @@ func (d *Daemon) PreviewWidget(slotJSON string) error {
 	if err := json.Unmarshal([]byte(slotJSON), &probe); err != nil {
 		return fmt.Errorf("widget preview must be a JSON object: %w", err)
 	}
-	d.broadcast(map[string]any{"cmd": "preview_widget", "slot": json.RawMessage(slotJSON)})
+	msg := map[string]any{"cmd": "preview_widget", "slot": json.RawMessage(slotJSON)}
+	if entitiesJSON = strings.TrimSpace(entitiesJSON); entitiesJSON != "" {
+		if len(entitiesJSON) > 65536 {
+			return fmt.Errorf("widget preview entity too large (%d bytes, max 65536)", len(entitiesJSON))
+		}
+		var ents map[string]any
+		if err := json.Unmarshal([]byte(entitiesJSON), &ents); err != nil {
+			return fmt.Errorf("widget preview entities must be a JSON object: %w", err)
+		}
+		msg["entities"] = json.RawMessage(entitiesJSON)
+	}
+	d.broadcast(msg)
 	return nil
 }
 

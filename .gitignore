@@ -63,3 +63,6 @@ scripts/local.env
 build/backend/
 build/backend-src/
 __pycache__/
+
+# End-to-end test reports and pictures (generated; see docs/architecture/widget_colour_rules_e2e_test_plan.md)
+build/e2e/

@@ -212,12 +212,56 @@ const defaultUIPagesJSON = `[{"id":"page_1","title":"Favorites","layout":"widget
 const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"","widget_type":"main_switch","size":"large","title":"","icon":""}]}`
 
 type uiSlotSpec struct {
-	EntityID   string `json:"entity_id"`
-	WidgetType string `json:"widget_type"`
-	Size       string `json:"size"`
-	Title      string `json:"title"`
-	Icon       string `json:"icon"`
-	Accent     string `json:"accent,omitempty"`
+	EntityID   string        `json:"entity_id"`
+	WidgetType string        `json:"widget_type"`
+	Size       string        `json:"size"`
+	Title      string        `json:"title"`
+	Icon       string        `json:"icon"`
+	Accent     string        `json:"accent,omitempty"`
+	Colors     *uiColorRules `json:"colors,omitempty"`
+}
+
+// uiColorRules colours a Sensor widget by its entity's numeric state: the colour of the band the value falls in. The first
+// band has no "at" (it covers everything below the second); each later one starts at its "at" (the value is at or above
+// it) and "at" strictly increases. With tint the card's outline and background take the colour too.
+type uiColorRules struct {
+	Bands []uiColorBand `json:"bands"`
+	Tint  bool          `json:"tint,omitempty"`
+}
+
+type uiColorBand struct {
+	At    *float64 `json:"at,omitempty"`
+	Color string   `json:"color"`
+}
+
+const maxUIColorBands = 6
+
+func validateUIColors(c *uiColorRules, prefix string) error {
+	if len(c.Bands) < 1 || len(c.Bands) > maxUIColorBands {
+		return invalid("%s.colors.bands must have 1 to %d bands", prefix, maxUIColorBands)
+	}
+	for i, b := range c.Bands {
+		switch strings.ToLower(strings.TrimSpace(b.Color)) {
+		case "", "default":
+			return invalid("%s.colors.bands[%d].color must be a color", prefix, i)
+		}
+		if !isValidAccent(b.Color) {
+			return invalid("%s.colors.bands[%d].color %q is invalid", prefix, i, b.Color)
+		}
+		if i == 0 {
+			if b.At != nil {
+				return invalid("%s.colors.bands[0] must have no \"at\": it covers every value below the next band", prefix)
+			}
+			continue
+		}
+		if b.At == nil || math.IsNaN(*b.At) || math.IsInf(*b.At, 0) || math.Abs(*b.At) > 1e12 {
+			return invalid("%s.colors.bands[%d].at must be a number", prefix, i)
+		}
+		if i > 1 && *b.At <= *c.Bands[i-1].At {
+			return invalid("%s.colors.bands[%d].at must be greater than the one before it", prefix, i)
+		}
+	}
+	return nil
 }
 
 func isValidAccent(accent string) bool {
@@ -301,6 +345,14 @@ func validateUIPage(p uiPageSpec, prefix string) error {
 		}
 		if !isValidAccent(s.Accent) {
 			return invalid("%s.slots[%d].accent %q is invalid", prefix, j, s.Accent)
+		}
+		if s.Colors != nil {
+			if s.WidgetType != "sensor" {
+				return invalid("%s.slots[%d].colors is only for a sensor widget", prefix, j)
+			}
+			if err := validateUIColors(s.Colors, fmt.Sprintf("%s.slots[%d]", prefix, j)); err != nil {
+				return err
+			}
 		}
 	}
 	if totalWeight > 3 {

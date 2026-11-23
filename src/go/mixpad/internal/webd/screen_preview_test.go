@@ -130,3 +130,51 @@ func TestScreenPreviewDoesNotServeAStalePicture(t *testing.T) {
 		t.Errorf("got %d, want 504: the old picture must not answer a new request", rec.Code)
 	}
 }
+
+func TestScreenPreviewChecksColourRules(t *testing.T) {
+	previewFiles(t)
+	dev := newMockDevice()
+	dev.previewPNG = fakePNG
+	s := newTestServer(t, Options{Device: dev})
+	good := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"sensor.pm","colors":{"bands":[{"color":"emerald"},{"at":12,"color":"rose"}],"tint":true}}}`
+	if rec := previewRequest(t, s, http.MethodPost, good); rec.Code != http.StatusOK {
+		t.Fatalf("a valid colour rule: %d %s", rec.Code, rec.Body.String())
+	}
+	bad := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"sensor.pm","colors":{"bands":[{"color":"emerald"},{"at":12,"color":"rose"},{"at":3,"color":"sky"}]}}}`
+	if rec := previewRequest(t, s, http.MethodPost, bad); rec.Code != http.StatusBadRequest {
+		t.Errorf("bands out of order: %d, want 400", rec.Code)
+	}
+}
+
+func TestScreenPreviewCarriesTheStateOfItsEntity(t *testing.T) {
+	previewFiles(t)
+	dev := newMockDevice()
+	dev.previewPNG = fakePNG
+	s := newTestServer(t, Options{Device: dev})
+	s.haEntities = map[string]HAEntityInfo{
+		"air_quality.home": {EntityID: "air_quality.home", Name: "Home", State: "14", Unit: "µg/m³"},
+	}
+	post := func(entity string) {
+		t.Helper()
+		body := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"` + entity + `"}}`
+		if rec := previewRequest(t, s, http.MethodPost, body); rec.Code != http.StatusOK {
+			t.Fatalf("POST %s: %d %s", entity, rec.Code, rec.Body.String())
+		}
+	}
+	post("air_quality.home")
+	// A draft is drawn with the entity's state even though no page shows it; without it the card says "Not in HA allowlist".
+	if got := dev.previewEnts[0]; !strings.Contains(got, `"air_quality.home"`) || !strings.Contains(got, `"14"`) {
+		t.Errorf("the entity state did not travel with the draft: %q", got)
+	}
+	post("sensor.unknown")
+	if got := dev.previewEnts[1]; got != "" {
+		t.Errorf("an entity Home Assistant has not reported must send nothing, got %q", got)
+	}
+	// The local light has no entity.
+	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"widget_type":"main_switch","size":"small"}}`); rec.Code != http.StatusOK {
+		t.Fatalf("local light: %d", rec.Code)
+	}
+	if got := dev.previewEnts[2]; got != "" {
+		t.Errorf("the local light must send no entity, got %q", got)
+	}
+}

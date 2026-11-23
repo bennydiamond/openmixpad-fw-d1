@@ -1271,6 +1271,30 @@ func generateMockScreenPNG() []byte {
 	return nil
 }
 
+// previewEntityJSON is the state of the entity a draft widget shows, as a map by entity id (the shape the UI keeps its
+// entities in), or "" when the draft has no entity or Home Assistant has not reported it. The UI only holds the states of
+// entities that are on a page, so a new widget would otherwise be drawn as "Not in HA allowlist".
+func (s *Server) previewEntityJSON(slot json.RawMessage) string {
+	var ref struct {
+		EntityID string `json:"entity_id"`
+	}
+	if json.Unmarshal(slot, &ref) != nil || strings.TrimSpace(ref.EntityID) == "" {
+		return ""
+	}
+	id := strings.TrimSpace(ref.EntityID)
+	s.haEntitiesMu.RLock()
+	e, ok := s.haEntities[id]
+	s.haEntitiesMu.RUnlock()
+	if !ok {
+		return ""
+	}
+	b, err := json.Marshal(s.withPictures(map[string]HAEntityInfo{id: e}))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
 // Where the UI writes the picture of a widget preview, and how long a POST waits for it.
 var (
 	previewPNGPath = "/tmp/mixpad_preview.png"
@@ -1294,7 +1318,7 @@ func (s *Server) handleScreenPreview(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data)
 	case http.MethodDelete:
 		_ = os.Remove(previewPNGPath)
-		if err := s.dev.PreviewWidget(""); err != nil {
+		if err := s.dev.PreviewWidget("", ""); err != nil {
 			writeError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}
@@ -1317,7 +1341,7 @@ func (s *Server) handleScreenPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		// The old picture goes first, so the one that appears is the answer to this request.
 		_ = os.Remove(previewPNGPath)
-		if err := s.dev.PreviewWidget(string(req.Slot)); err != nil {
+		if err := s.dev.PreviewWidget(string(req.Slot), s.previewEntityJSON(req.Slot)); err != nil {
 			writeError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}

@@ -4,6 +4,14 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'tile_slot_view.dart' show TileSlotPage;
+
+/// The colour the widget's colour rule gives [state] (the PM2.5 reading, which is an air quality entity's state), or null
+/// when it has no rule or the state is not a number.
+Color? _ruleColor(SlotColors? colors, String state) {
+  final key = colors?.colorFor(state);
+  return key == null ? null : TileSlotPage.resolveAccentColor(key, _kNeutral);
+}
 
 const Color _kNeutral = Color(0xFF38BDF8);
 const Color _kOther = Color(0xFF94A3B8);
@@ -117,9 +125,12 @@ class AirQualityCard extends StatelessWidget {
     final attrs = entity?.attributes ?? const <String, dynamic>{};
     final unit = entity?.unit ?? '';
     final head = airHeadline(state, attrs);
+    // A colour rule replaces the EPA bands and the accent; it tints the card only when asked to.
+    final rule = isUnlisted ? null : _ruleColor(slot.colors, state);
+    final tintOn = hasCustomAccent || (rule != null && slot.colors!.tint);
     final color = isUnlisted
         ? const Color(0xFFFB7185)
-        : (hasCustomAccent ? accentColor : (head.status.isNotEmpty ? _kOther : airColor(head.key, head.value, unit)));
+        : (rule ?? (hasCustomAccent ? accentColor : (head.status.isNotEmpty ? _kOther : airColor(head.key, head.value, unit))));
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
         : (entity?.name.isNotEmpty == true ? entity!.name : 'Air quality');
@@ -156,7 +167,7 @@ class AirQualityCard extends StatelessWidget {
     }
 
     // The outline and backdrop take the colour when the air is worse than good (or a custom accent is set).
-    final tinted = hasCustomAccent || (head.status.isEmpty && airIsDegraded(head.key, head.value, unit));
+    final tinted = tintOn || (rule == null && head.status.isEmpty && airIsDegraded(head.key, head.value, unit));
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _openDetailsPopup(context),
@@ -164,11 +175,11 @@ class AirQualityCard extends StatelessWidget {
         key: const Key('air_quality_card'),
         width: double.infinity,
         decoration: BoxDecoration(
-          color: tinted ? color.withValues(alpha: hasCustomAccent ? 0.14 : 0.10) : const Color(0xFF161616),
+          color: tinted ? color.withValues(alpha: tintOn ? 0.14 : 0.10) : const Color(0xFF161616),
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(
-            color: tinted ? color.withValues(alpha: hasCustomAccent ? 0.75 : 0.55) : const Color(0xFF26262A),
-            width: hasCustomAccent ? 1.5 : 1.0,
+            color: tinted ? color.withValues(alpha: tintOn ? 0.75 : 0.55) : const Color(0xFF26262A),
+            width: tintOn ? 1.5 : 1.0,
           ),
         ),
         padding: slot.size == WidgetSize.small
@@ -192,6 +203,7 @@ class AirQualityCard extends StatelessWidget {
           entity: ent,
           accentColor: accentColor,
           hasCustomAccent: hasCustomAccent,
+          colors: slot.colors,
           entityListenable: entityListenable,
         ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
@@ -347,6 +359,7 @@ class AirQualityDetailsPopup extends StatefulWidget {
   final HaEntityState entity;
   final Color accentColor;
   final bool hasCustomAccent;
+  final SlotColors? colors;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
 
   const AirQualityDetailsPopup({
@@ -355,6 +368,7 @@ class AirQualityDetailsPopup extends StatefulWidget {
     required this.entity,
     required this.accentColor,
     required this.hasCustomAccent,
+    this.colors,
     this.entityListenable,
   }) : super(key: key);
 
@@ -417,9 +431,10 @@ class _AirQualityDetailsPopupState extends State<AirQualityDetailsPopup> {
     final attrs = ent.attributes;
     final unit = ent.unit;
     final head = airHeadline(ent.state, attrs);
-    final color = widget.hasCustomAccent
-        ? widget.accentColor
-        : (head.status.isNotEmpty ? _kOther : airColor(head.key, head.value, unit));
+    final color = _ruleColor(widget.colors, ent.state) ??
+        (widget.hasCustomAccent
+            ? widget.accentColor
+            : (head.status.isNotEmpty ? _kOther : airColor(head.key, head.value, unit)));
     final what = [head.label, if (head.value.isNotEmpty) unit].where((s) => s.isNotEmpty).join(' ');
     // Every other reading, with the PM2.5 one coloured by its band.
     final cells = <(String, String, Color)>[];

@@ -4,6 +4,52 @@ enum WidgetSize { small, medium, large }
 
 enum PageJustify { top, center, bottom, split }
 
+/// One step of a value-based colour rule: [color] (an accent name or `#RRGGBB`) applies from [at] up, until the next band
+/// starts. The first band has no [at]: it covers everything below the second one.
+class ColorBand {
+  final double? at;
+  final String color;
+  const ColorBand({this.at, required this.color});
+}
+
+/// A widget's colour rule: the colour of its icon and value follows the entity's numeric state through [bands] (sorted by
+/// `at`, the first without one), and with [tint] the card's outline and background take the colour too.
+class SlotColors {
+  final List<ColorBand> bands;
+  final bool tint;
+  const SlotColors({required this.bands, this.tint = false});
+
+  /// The colour name or hex of the band [state] falls in, or null when the state is not a number or there are no bands.
+  String? colorFor(String state) {
+    if (bands.isEmpty) return null;
+    final v = double.tryParse(state.trim());
+    if (v == null || v.isNaN || v.isInfinite) return null;
+    String? hit;
+    for (final b in bands) {
+      final at = b.at;
+      if (at == null || v >= at) hit = b.color;
+    }
+    return hit;
+  }
+
+  static SlotColors? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final list = raw['bands'];
+    if (list is! List) return null;
+    final bands = <ColorBand>[];
+    for (final b in list) {
+      if (b is! Map) continue;
+      final color = b['color'];
+      if (color is! String || color.isEmpty) continue;
+      final at = b['at'];
+      bands.add(ColorBand(at: at is num ? at.toDouble() : null, color: color));
+    }
+    if (bands.isEmpty) return null;
+    bands.sort((a, b) => (a.at ?? double.negativeInfinity).compareTo(b.at ?? double.negativeInfinity));
+    return SlotColors(bands: bands, tint: raw['tint'] == true);
+  }
+}
+
 class SlotConfig {
   final String entityId;
   final String widgetType; // 'sensor' or 'control' (legacy types also mapped)
@@ -12,6 +58,9 @@ class SlotConfig {
   final String icon;
   final String accent;
 
+  /// Colour rule by the entity's numeric state; null when the widget has none.
+  final SlotColors? colors;
+
   SlotConfig({
     required this.entityId,
     required this.widgetType,
@@ -19,6 +68,7 @@ class SlotConfig {
     this.title = '',
     this.icon = '',
     this.accent = '',
+    this.colors,
   });
 
   /// The local light widget: it drives this device's own light, has no entity, and is the same tile on any page, any
@@ -123,6 +173,7 @@ class SlotConfig {
       title: json['title'] as String? ?? '',
       icon: json['icon'] as String? ?? '',
       accent: json['accent'] as String? ?? '',
+      colors: SlotColors.fromJson(json['colors']),
     );
   }
 
@@ -133,6 +184,13 @@ class SlotConfig {
         'title': title,
         'icon': icon,
         if (accent.isNotEmpty) 'accent': accent,
+        if (colors != null)
+          'colors': {
+            'bands': [
+              for (final b in colors!.bands) {if (b.at != null) 'at': b.at, 'color': b.color},
+            ],
+            if (colors!.tint) 'tint': true,
+          },
       };
 }
 

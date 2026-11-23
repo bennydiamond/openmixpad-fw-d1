@@ -54,6 +54,7 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	</method>
 	<method name="PreviewWidget">
 		<arg name="slot_json" type="s" direction="in"/>
+		<arg name="entities_json" type="s" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
 	</method>
 	<method name="GetState">
@@ -141,9 +142,9 @@ func (a *API) SetPage(page uint32) (bool, *dbus.Error) {
 	return true, nil
 }
 
-// PreviewWidget shows a draft widget alone on the LCD; an empty string ends the preview.
-func (a *API) PreviewWidget(slotJSON string) (bool, *dbus.Error) {
-	if err := a.d.PreviewWidget(slotJSON); err != nil {
+// PreviewWidget asks the UI to draw a draft widget offscreen, with the state of its entity; an empty slot deletes the picture.
+func (a *API) PreviewWidget(slotJSON, entitiesJSON string) (bool, *dbus.Error) {
+	if err := a.d.PreviewWidget(slotJSON, entitiesJSON); err != nil {
 		return false, busutil.Err("InvalidArgument", "%v", err)
 	}
 	return true, nil

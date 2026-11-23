@@ -331,6 +331,18 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (!isControl) {
+      // A colour rule (set per widget in the web console) colours the icon and value by the entity's number, and the card
+      // too when it asks for a tint. It wins over the accent while the state is a number.
+      final String? ruleKey = entity == null ? null : slot.colors?.colorFor(entity.state);
+      if (ruleKey != null) {
+        return _buildSensorCard(
+          slot,
+          entity,
+          resolveAccentColor(ruleKey, accentColor),
+          slot.colors!.tint,
+          valueColored: true,
+        );
+      }
       return _buildSensorCard(slot, entity, accentColor, hasCustomAccent, isUnlisted: isUnlisted);
     }
 
@@ -389,6 +401,7 @@ class TileSlotPage extends StatelessWidget {
     bool isUnlisted = false,
     bool wrapped = false,
     int revealLeft = 0,
+    bool valueColored = false,
   }) {
     // A password-mode text is masked; a long press reveals it for a few seconds.
     if (!wrapped && !isUnlisted && _isSecretText(entity)) {
@@ -402,6 +415,7 @@ class TileSlotPage extends StatelessWidget {
           isUnlisted: isUnlisted,
           wrapped: true,
           revealLeft: left,
+          valueColored: valueColored,
         ),
       );
     }
@@ -460,7 +474,7 @@ class TileSlotPage extends StatelessWidget {
             MarqueeText(
               text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
               style: TextStyle(
-                color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
+                color: hasCustomAccent || pres.isActiveAlert || valueColored ? accentColor : Colors.white,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),
@@ -529,7 +543,7 @@ class TileSlotPage extends StatelessWidget {
                   maxLines: 1,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: hasCustomAccent || pres.isActiveAlert
+                    color: hasCustomAccent || pres.isActiveAlert || valueColored
                         ? accentColor
                         : (i == pres.valueLines.length - 1 ? Colors.white : Colors.white70),
                     fontSize: i == pres.valueLines.length - 1
@@ -545,7 +559,7 @@ class TileSlotPage extends StatelessWidget {
               text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: hasCustomAccent || pres.isActiveAlert ? accentColor : Colors.white,
+                color: hasCustomAccent || pres.isActiveAlert || valueColored ? accentColor : Colors.white,
                 fontSize: valueFont,
                 fontWeight: FontWeight.w700,
               ),

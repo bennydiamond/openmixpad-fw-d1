@@ -115,6 +115,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // The draft widget of the web console's widget dialog is drawn offscreen (never on the LCD) with the same code as a saved
   // widget. A draft that arrives while one is being drawn replaces the one waiting.
   SlotConfig? _previewPending;
+  Map<String, HaEntityState> _previewEntities = const {};
   bool _previewBusy = false;
   Timer? _videoFramePoll;
   bool _videoZoomInFlight = false;
@@ -515,7 +516,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         }
         if (target == 'preview_widget' || cmd == 'preview_widget') {
           final rawSlot = params['slot'];
-          if (rawSlot is Map<String, dynamic>) _renderPreview(SlotConfig.fromJson(rawSlot));
+          if (rawSlot is Map<String, dynamic>) {
+            // The state of the entity the draft shows comes with it: the UI only holds the states of entities that are on
+            // a page, and a new widget is on none.
+            final ents = <String, HaEntityState>{};
+            final rawEnts = params['entities'];
+            if (rawEnts is Map<String, dynamic>) {
+              rawEnts.forEach((k, v) {
+                if (v is Map<String, dynamic>) ents[k] = HaEntityState.fromJson(v);
+              });
+            }
+            _renderPreview(SlotConfig.fromJson(rawSlot), ents);
+          }
           return;
         }
         if (target == 'preview_clear' || cmd == 'preview_clear') {
@@ -671,8 +683,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   /// Draws [slot] alone, offscreen, the way a page draws a saved widget, and writes the picture to [widgetPreviewPath] for
   /// the web console. The LCD is not touched: nothing here is shown on it, and it does not wake.
-  void _renderPreview(SlotConfig slot) {
+  void _renderPreview(SlotConfig slot, Map<String, HaEntityState> entities) {
     _previewPending = slot;
+    _previewEntities = entities;
     if (_previewBusy) return;
     _previewBusy = true;
     unawaited(_drainPreview());
@@ -683,7 +696,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       while (_previewPending != null && mounted) {
         final slot = _previewPending!;
         _previewPending = null;
-        final png = await renderWidgetToPng(_previewTree(slot), size: kPagePreviewSize);
+        // What the pages know, plus the draft's own entity (which wins).
+        final entities = {..._haEntities, ..._previewEntities};
+        final notifier = ValueNotifier<Map<String, HaEntityState>>(entities);
+        final Uint8List? png;
+        try {
+          png = await renderWidgetToPng(_previewTree(slot, entities, notifier), size: kPagePreviewSize);
+        } finally {
+          notifier.dispose();
+        }
         if (png == null) continue;
         // Written under another name and renamed, so a reader never sees half a picture.
         final tmp = File('$widgetPreviewPath.tmp');
@@ -706,7 +727,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   /// The tree a preview is drawn from: [slot] alone on a page, with what the real pages inherit from the app.
-  Widget _previewTree(SlotConfig slot) {
+  Widget _previewTree(SlotConfig slot, Map<String, HaEntityState> entities, ValueNotifier<Map<String, HaEntityState>> notifier) {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: MediaQuery(
@@ -724,9 +745,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 slots: [slot],
               ),
               mainSwitchBuilder: _buildMainWidget,
-              haEntities: _haEntities,
+              haEntities: entities,
               haConnected: _haConnected,
-              haEntitiesListenable: _haEntitiesNotifier,
+              haEntitiesListenable: notifier,
             ),
           ),
         ),

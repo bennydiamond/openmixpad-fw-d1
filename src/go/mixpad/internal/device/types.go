@@ -116,7 +116,7 @@ type Device interface {
 	SendScreenCommand(command string) error
 	SendScreenClick(x, y int32) error
 	SetUIPage(page uint32) error
-	PreviewWidget(slotJSON string) error
+	PreviewWidget(slotJSON, entitiesJSON string) error
 	SetHAStatus(associated, connected bool)
 	SetHAEntityStates(entitiesJSON string)
 	SetMediaState(volumePct uint32, muted, videoActive bool)

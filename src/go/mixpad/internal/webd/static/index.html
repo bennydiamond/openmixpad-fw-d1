@@ -2555,7 +2555,7 @@
 </main>
 
 <!-- Operating Mode Confirmation Modal -->
-<div id="widgetDialog" class="modal-backdrop" onclick="if(event.target === this) closeWidgetDialog();">
+<div id="widgetDialog" class="modal-backdrop">
   <div class="modal-box wd-box" role="dialog" aria-modal="true" aria-labelledby="wdTitle">
     <div class="modal-header">
       <div id="wdTitle" class="modal-title">Add widget</div>
@@ -4348,6 +4348,10 @@
       title: cur ? (cur.title || '') : '',
       size: cur ? (cur.size || 'small') : 'small',
       accent: cur ? (cur.accent || '') : '',
+      // The colour rule by value (a copy: it is only saved with the widget).
+      colors: cur && cur.colors && Array.isArray(cur.colors.bands)
+        ? { bands: cur.colors.bands.map(b => Object.assign({}, b)), tint: !!cur.colors.tint }
+        : null,
       free,
       groups: {},
       search: '',
@@ -4369,6 +4373,7 @@
   }
   function wdPickDevice() {
     if (!wd) return;
+    wd.colors = null;
     wd.kind = 'device';
     wd.picking = false;
     renderWidgetDialog();
@@ -4392,6 +4397,7 @@
   }
   function wdPickEntity(id) {
     if (!wd) return;
+    if (wd.entity_id !== id) wd.colors = null; // a rule belongs to the entity it was made for
     wd.entity_id = id;
     wd.kind = 'entity';
     wd.picking = false;
@@ -4543,8 +4549,9 @@
             ${wd.kind === 'device' ? '' : `<span style="${lbl}">Name</span>
             <input type="text" maxlength="40" style="width:100%;" placeholder="${escapeHtml(placeholder)}"
               value="${escapeHtml(wd.title)}" oninput="wd.title = this.value; wdPreviewSchedule()" />`}
-            <span style="${lbl}">Accent</span>
-            ${uiAccentSelect(wd.accent, 'wdSetAccent(this.value)')}
+            ${wd.colors ? '' : `<span style="${lbl}">Accent</span>
+            ${uiAccentSelect(wd.accent, 'wdSetAccent(this.value)')}`}
+            ${wdColorsHtml(lbl)}
             ${deviceType}
           </div>
           <div style="flex:0 0 170px;">
@@ -4554,7 +4561,7 @@
               <img id="wdShot" alt="Preview of the widget" style="display:none; width:170px; height:auto;" />
             </div>
             <div id="wdPreviewMsg" style="font-size:10px; color:#fca5a5; margin-top:6px;"></div>
-            <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">Drawn by the screen's own code, offscreen: the LCD is not affected. It shows the entity's current state.</div>
+            <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">The preview is a static image: animations and scrolling text are not shown.</div>
           </div>
         </div>`;
     }
@@ -4629,19 +4636,130 @@
     }
   }
 
+  // ---- Colour by value: the icon and value of a Sensor widget take the colour of the band the entity's number is in. ----
+  const WD_MAX_BANDS = 6;
+  const WD_COLOR_PRESETS = {
+    pm25: { label: 'PM2.5 in \u00b5g/m\u00b3 (US EPA)', bands: [
+      { color: 'emerald' }, { at: 9.1, color: '#FFD60A' }, { at: 35.5, color: 'amber' },
+      { at: 55.5, color: 'rose' }, { at: 125.5, color: 'violet' }, { at: 225.5, color: '#9F1239' }] },
+    battery: { label: 'Battery in %', bands: [{ color: 'rose' }, { at: 21, color: '#FFD60A' }, { at: 41, color: 'emerald' }] },
+    co2: { label: 'CO\u2082 in ppm', bands: [{ color: 'emerald' }, { at: 1000, color: '#FFD60A' }, { at: 1500, color: 'rose' }] },
+    worse_up: { label: 'Higher is worse (edit the numbers)', bands: [{ color: 'emerald' }, { at: 50, color: 'amber' }, { at: 80, color: 'rose' }] },
+    worse_down: { label: 'Lower is worse (edit the numbers)', bands: [{ color: 'rose' }, { at: 20, color: 'amber' }, { at: 50, color: 'emerald' }] },
+  };
+
+  // Only a Sensor card with a number can follow a rule; a rule that already exists stays editable.
+  function wdColorable() {
+    if (!wd || wd.kind !== 'entity' || !wd.entity_id) return false;
+    if (wd.colors) return true;
+    const e = haEntityMap[wd.entity_id];
+    if (!e || !['sensor', 'number', 'input_number', 'air_quality'].includes(uiDomainOf(e.entity_id))) return false;
+    return e.state !== '' && Number.isFinite(Number(e.state));
+  }
+
+  function wdBandColorSelect(i, cur) {
+    const val = (cur || '').toLowerCase();
+    const opts = UI_ACCENT_OPTIONS.filter(o => o.value !== '').slice();
+    if (val && !opts.some(o => o.value === val)) opts.push({ value: val, label: 'Custom ' + val, color: uiAccentColorHex(val) });
+    return `<span style="display:inline-flex; align-items:center; gap:4px;">
+      <span style="width:10px; height:10px; border-radius:50%; background:${uiAccentColorHex(val)}; display:inline-block;"></span>
+      <select style="padding:3px 6px; font-size:11px; width:auto;" onchange="wdBandColor(${i}, this.value)">
+        ${opts.map(o => `<option value="${escapeHtml(o.value)}" ${val === o.value.toLowerCase() ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+      </select></span>`;
+  }
+
+  function wdColorsHtml(lbl) {
+    if (!wdColorable()) return '';
+    const c = wd.colors;
+    const head = `<span style="${lbl}">Colour by value</span>
+      <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+        <input type="checkbox" ${c ? 'checked' : ''} onchange="wdColorsToggle(this.checked)" /> Colour the icon and value by the number
+      </label>`;
+    if (!c) return head;
+    const rows = c.bands.map((b, i) => {
+      const next = c.bands[1];
+      const lead = i === 0
+        ? `<span style="font-size:11px; color:var(--text-secondary); min-width:96px;">${next ? 'Below ' + escapeHtml(String(next.at)) : 'Every value'}</span>`
+        : `<span style="font-size:11px; color:var(--text-secondary);">From</span>
+           <input type="number" step="any" value="${escapeHtml(String(b.at))}" style="width:84px; padding:3px 6px; font-size:11px;" onchange="wdBandAt(${i}, this.value)" />`;
+      return `<div style="display:flex; align-items:center; gap:8px; margin-top:6px;">${lead}${wdBandColorSelect(i, b.color)}
+        ${i > 0 ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:1px 7px;" title="Remove this band" onclick="wdBandRemove(${i})">&times;</button>` : ''}</div>`;
+    }).join('');
+    const presets = Object.keys(WD_COLOR_PRESETS).map(k => `<option value="${k}">${escapeHtml(WD_COLOR_PRESETS[k].label)}</option>`).join('');
+    return `${head}
+      ${rows}
+      <div style="display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" ${c.bands.length >= WD_MAX_BANDS ? 'disabled' : ''} onclick="wdBandAdd()">+ Band</button>
+        <select style="padding:3px 6px; font-size:11px; width:auto; max-width:190px;" onchange="wdColorsPreset(this.value)">
+          <option value="">Start from a preset&hellip;</option>${presets}
+        </select>
+      </div>
+      <label style="display:flex; align-items:center; gap:6px; font-size:12px; margin-top:8px; cursor:pointer;">
+        <input type="checkbox" ${c.tint ? 'checked' : ''} onchange="wd.colors.tint = this.checked; wdPreviewSchedule()" /> Tint the card too
+      </label>
+      <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">A band covers values from its number up to the next band. A state that is not a number keeps the card's own colour. While this is on the accent is hidden and saved as Auto.</div>`;
+  }
+
+  function wdColorsToggle(on) {
+    if (!wd) return;
+    wd.colors = on ? { bands: [{ color: 'emerald' }, { at: 50, color: 'rose' }], tint: false } : null;
+    renderWidgetDialog();
+  }
+  function wdColorsPreset(key) {
+    if (!wd || !WD_COLOR_PRESETS[key]) return;
+    wd.colors = { bands: WD_COLOR_PRESETS[key].bands.map(b => Object.assign({}, b)), tint: !!(wd.colors && wd.colors.tint) };
+    renderWidgetDialog();
+  }
+  function wdBandColor(i, v) {
+    if (!wd || !wd.colors || !wd.colors.bands[i]) return;
+    wd.colors.bands[i].color = v;
+    renderWidgetDialog();
+  }
+  function wdBandAt(i, v) {
+    if (!wd || !wd.colors || !wd.colors.bands[i]) return;
+    const n = parseFloat(v);
+    if (Number.isFinite(n)) {
+      wd.colors.bands[i].at = n;
+      const head = wd.colors.bands[0];
+      const rest = wd.colors.bands.slice(1).sort((a, b) => a.at - b.at);
+      wd.colors.bands = [head].concat(rest);
+    }
+    renderWidgetDialog();
+  }
+  function wdBandAdd() {
+    if (!wd || !wd.colors || wd.colors.bands.length >= WD_MAX_BANDS) return;
+    const last = wd.colors.bands[wd.colors.bands.length - 1];
+    wd.colors.bands.push({ at: last.at == null ? 0 : last.at + 10, color: 'rose' });
+    renderWidgetDialog();
+  }
+  function wdBandRemove(i) {
+    if (!wd || !wd.colors || i < 1) return;
+    wd.colors.bands.splice(i, 1);
+    renderWidgetDialog();
+  }
+
   // The slot as it would be saved: what wdSave stores, and what the preview shows.
   function wdBuildSlot() {
     const isDevice = wd.kind === 'device';
     const page = wdPage(wd.scope);
     const cur = wd.idx == null ? null : page.slots[wd.idx];
     const keepType = cur && !uiIsDeviceWidget(cur) && cur.widget_type !== 'main_switch';
-    return Object.assign({ icon: '' }, cur || {}, {
+    const slot = Object.assign({ icon: '' }, cur || {}, {
       entity_id: isDevice ? '' : wd.entity_id,
       widget_type: isDevice ? wd.deviceType : (keepType ? cur.widget_type : 'sensor'),
       size: wd.size,
       title: (wd.title || '').trim().slice(0, 40),
-      accent: wd.accent || '',
+      // A colour rule decides the colour, so the accent is saved as Auto while it is on (wd.accent is kept for this
+      // dialog, so turning the rule off brings it back).
+      accent: !isDevice && wd.colors ? '' : (wd.accent || ''),
     });
+    if (!isDevice && wd.colors) {
+      slot.colors = { bands: wd.colors.bands.map(b => (b.at == null ? { color: b.color } : { at: b.at, color: b.color })) };
+      if (wd.colors.tint) slot.colors.tint = true;
+    } else {
+      delete slot.colors;
+    }
+    return slot;
   }
 
   function wdSave() {

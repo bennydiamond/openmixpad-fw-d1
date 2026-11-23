@@ -104,8 +104,9 @@ file and a short burst of CPU and GPU work.
 web dialog --POST /api/screen/preview {slot}--> mixpad_webd
     validates the slot with the configuration daemon's own rules (configd.ValidateWidgetSlot)
     deletes the old /tmp/mixpad_preview.png
+    adds the state of the draft's entity (the UI only knows entities that are on a page)
     --D-Bus org.mixpad.UI.PreviewWidget--> mixpad_uid
-    --socket {"cmd":"preview_widget","slot":{...}}--> mixpad_gui
+    --socket {"cmd":"preview_widget","slot":{...},"entities":{...}}--> mixpad_gui
     _renderPreview -> renderWidgetToPng -> writes /tmp/mixpad_preview.png.tmp, renames it
 mixpad_webd (polls up to 4 s for the file) --200--> web dialog --GET /api/screen/preview--> the PNG
 ```
@@ -132,7 +133,7 @@ Details that matter:
   animates (a scrolling name is still, a fan does not spin).
 - **No video.** A camera card shows its placeholder, because the picture comes from the video pipeline and
   the page refresh, which a private tree does not join.
-- **Network images only if they are already on the device.** A person avatar uses the picture file the
+- **The entity's state is the one `mixpad_webd` last had.** It travels with the draft, so a widget that is on no page is drawn with real data. Network images only if they are already on the device. A person avatar uses the picture file the
   entity already carries.
 - **Cost not measured.** Rasterising a 340x640 picture on the RK3326's Mali GPU should be quick, but
   neither the time nor the memory was measured, and it competes with the live UI for the same GPU while it

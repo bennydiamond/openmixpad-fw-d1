@@ -423,14 +423,15 @@ func (m *Manager) SetUIPage(page uint32) error {
 	return nil
 }
 
-// PreviewWidget shows a draft widget alone on the LCD through org.mixpad.UI.PreviewWidget; an empty string ends the
-// preview. There is no fallback: a preview is only useful while the UI daemon is there to show it.
-func (m *Manager) PreviewWidget(slotJSON string) error {
+// PreviewWidget asks the UI to draw a draft widget offscreen through org.mixpad.UI.PreviewWidget. entitiesJSON is the
+// state of the entity the draft shows (a map by entity id, or empty), because the UI only holds the states of entities
+// that are on a page; an empty slotJSON deletes the picture. There is no fallback: a preview is only useful while the UI daemon is there to show it.
+func (m *Manager) PreviewWidget(slotJSON, entitiesJSON string) error {
 	if m.conn == nil {
 		return errors.New("dbus unavailable")
 	}
 	var ok bool
-	call := m.conn.Object(uid.BusName, uid.Path).Call(uid.Iface+".PreviewWidget", 0, slotJSON)
+	call := m.conn.Object(uid.BusName, uid.Path).Call(uid.Iface+".PreviewWidget", 0, slotJSON, entitiesJSON)
 	if call.Err != nil {
 		return fmt.Errorf("ui service unavailable: %w", call.Err)
 	}

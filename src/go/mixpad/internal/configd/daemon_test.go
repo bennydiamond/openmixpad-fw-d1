@@ -704,3 +704,43 @@ func TestUIPagesValidation(t *testing.T) {
 		t.Fatalf("valid hex accent rejected: %v", err)
 	}
 }
+
+func TestUIColorRulesValidation(t *testing.T) {
+	slot := func(widgetType, colors string) []byte {
+		return []byte(`{"widget_type":"` + widgetType + `","size":"small","entity_id":"sensor.x","colors":` + colors + `}`)
+	}
+	ok := []string{
+		`{"bands":[{"color":"emerald"}]}`,
+		`{"bands":[{"color":"emerald"},{"at":12,"color":"#FFD60A"},{"at":35.4,"color":"rose"}],"tint":true}`,
+		`{"bands":[{"color":"rose"},{"at":-5,"color":"sky"},{"at":0,"color":"emerald"}]}`,
+	}
+	for _, c := range ok {
+		if err := ValidateWidgetSlot(slot("sensor", c)); err != nil {
+			t.Errorf("%s rejected: %v", c, err)
+		}
+	}
+	bad := map[string]string{
+		"no bands":            `{"bands":[]}`,
+		"seven bands":         `{"bands":[{"color":"sky"},{"at":1,"color":"sky"},{"at":2,"color":"sky"},{"at":3,"color":"sky"},{"at":4,"color":"sky"},{"at":5,"color":"sky"},{"at":6,"color":"sky"}]}`,
+		"first band has at":   `{"bands":[{"at":1,"color":"sky"}]}`,
+		"later band no at":    `{"bands":[{"color":"sky"},{"color":"rose"}]}`,
+		"at not increasing":   `{"bands":[{"color":"sky"},{"at":5,"color":"rose"},{"at":5,"color":"amber"}]}`,
+		"at decreasing":       `{"bands":[{"color":"sky"},{"at":5,"color":"rose"},{"at":2,"color":"amber"}]}`,
+		"auto is not a color": `{"bands":[{"color":""}]}`,
+		"default not a color": `{"bands":[{"color":"default"}]}`,
+		"unknown color":       `{"bands":[{"color":"neon_green"}]}`,
+		"huge at":             `{"bands":[{"color":"sky"},{"at":1e300,"color":"rose"}]}`,
+	}
+	for name, c := range bad {
+		if err := ValidateWidgetSlot(slot("sensor", c)); err == nil {
+			t.Errorf("%s: %s was accepted", name, c)
+		}
+	}
+	// Only a Sensor widget has colour rules.
+	if err := ValidateWidgetSlot(slot("main_switch", `{"bands":[{"color":"sky"}]}`)); err == nil {
+		t.Error("colors on the local light was accepted")
+	}
+	if err := ValidateWidgetSlot(slot("climate", `{"bands":[{"color":"sky"}]}`)); err == nil {
+		t.Error("colors on a climate widget was accepted")
+	}
+}

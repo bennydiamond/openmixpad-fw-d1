@@ -282,7 +282,7 @@ func TestUIDaemonPreviewWidgetBroadcastsAndClears(t *testing.T) {
 		}
 	}
 
-	if err := d.PreviewWidget(`{"widget_type":"main_switch","size":"small"}`); err != nil {
+	if err := d.PreviewWidget(`{"widget_type":"main_switch","size":"small"}`, ""); err != nil {
 		t.Fatalf("PreviewWidget: %v", err)
 	}
 	m := next("preview_widget")
@@ -290,14 +290,29 @@ func TestUIDaemonPreviewWidgetBroadcastsAndClears(t *testing.T) {
 	if slot["widget_type"] != "main_switch" || slot["size"] != "small" {
 		t.Fatalf("preview slot = %v", m["slot"])
 	}
-	if err := d.PreviewWidget("  "); err != nil {
+	if _, has := m["entities"]; has {
+		t.Errorf("no entity was given, yet the message has %v", m["entities"])
+	}
+	// The state of the entity the draft shows travels with it.
+	if err := d.PreviewWidget(`{"widget_type":"sensor","entity_id":"sensor.a"}`, `{"sensor.a":{"entity_id":"sensor.a","state":"14"}}`); err != nil {
+		t.Fatalf("PreviewWidget with an entity: %v", err)
+	}
+	m = next("preview_widget")
+	ents, _ := m["entities"].(map[string]any)
+	if a, _ := ents["sensor.a"].(map[string]any); a["state"] != "14" {
+		t.Fatalf("preview entities = %v", m["entities"])
+	}
+	if err := d.PreviewWidget(`{"widget_type":"sensor"}`, "[1]"); err == nil {
+		t.Error("expected entities that are not an object to be refused")
+	}
+	if err := d.PreviewWidget("  ", ""); err != nil {
 		t.Fatalf("clearing: %v", err)
 	}
 	next("preview_clear")
-	if err := d.PreviewWidget("not json"); err == nil {
+	if err := d.PreviewWidget("not json", ""); err == nil {
 		t.Error("expected invalid JSON to be refused")
 	}
-	if err := d.PreviewWidget(strings.Repeat("x", 5000)); err == nil {
+	if err := d.PreviewWidget(strings.Repeat("x", 5000), ""); err == nil {
 		t.Error("expected an oversize widget to be refused")
 	}
 }

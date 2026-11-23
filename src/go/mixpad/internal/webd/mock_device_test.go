@@ -15,6 +15,7 @@ type mockDevice struct {
 	lastDimmer   device.DimmerControl         // what SetDimmer last received
 	lastWS       device.WSCommand             // what ExecuteWSCommand last received
 	previews     []string                     // what PreviewWidget received, "" for an end
+	previewEnts  []string                     // the entity states that came with each
 	previewErr   error                        // what PreviewWidget returns
 	previewPNG   []byte                       // written to previewPNGPath when a draft arrives (the UI's part)
 }
@@ -221,8 +222,9 @@ func (m *mockDevice) SetUIPage(page uint32) error {
 	return nil
 }
 
-func (m *mockDevice) PreviewWidget(slotJSON string) error {
+func (m *mockDevice) PreviewWidget(slotJSON, entitiesJSON string) error {
 	m.previews = append(m.previews, slotJSON)
+	m.previewEnts = append(m.previewEnts, entitiesJSON)
 	if slotJSON != "" && m.previewPNG != nil {
 		_ = os.WriteFile(previewPNGPath, m.previewPNG, 0o644)
 	}

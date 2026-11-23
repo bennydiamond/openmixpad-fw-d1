@@ -308,4 +308,79 @@ void main() {
     await show(tester, slot, const HaEntityState(entityId: 'person.me', name: 'Me', state: 'home'));
     expect(hasColorOf(tester, mine), isFalse);
   });
+
+  // Phase 3: bands on another reading, and the climate action.
+  testWidgets('bands follow the reading they name, and win over the colour of the state', (tester) async {
+    const rose = Color(0xFF12AB34);
+    const sky = Color(0xFFAB1234);
+    SlotConfig slot(String entity, String source, {Map<String, String> states = const {}}) => SlotConfig(
+          entityId: entity,
+          widgetType: 'sensor',
+          size: WidgetSize.medium,
+          title: 'x',
+          colors: SlotColors(
+            bands: const [ColorBand(color: '#AB1234'), ColorBand(at: 50, color: '#12AB34')],
+            states: states,
+            source: source,
+          ),
+        );
+    bool shows(WidgetTester t, Color c) =>
+        hasColorOf(t, c) ||
+        paintsColorOf(t, c) ||
+        find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).border != null).evaluate().any((e) {
+          final b = ((e.widget as Container).decoration as BoxDecoration).border;
+          final o = b is Border ? b.top.color : null;
+          return o != null && o.a > 0 && (o.r - c.r).abs() < 0.01 && (o.g - c.g).abs() < 0.01 && (o.b - c.b).abs() < 0.01;
+        });
+
+    final cases = <List<Object>>[
+      ['climate.ecobee', 'current_temperature', 'heat', {'hvac_action': 'heating', 'current_temperature': 61.0, 'temperature': 10.0}],
+      ['fan.living', 'percentage', 'on', {'percentage': 61}],
+      ['humidifier.bed', 'current_humidity', 'on', {'current_humidity': 61, 'action': 'humidifying'}],
+      ['water_heater.tank', 'current_temperature', 'eco', {'current_temperature': 61, 'temperature': 40}],
+      ['cover.garage', 'current_position', 'open', {'current_position': 61}],
+      ['valve.water', 'current_position', 'open', {'current_position': 61, 'reports_position': true}],
+    ];
+    for (final c in cases) {
+      final id = c[0] as String;
+      final attrs = Map<String, dynamic>.from(c[3] as Map);
+      final high = HaEntityState(entityId: id, name: 'x', state: c[2] as String, attributes: attrs);
+      await show(tester, slot(id, c[1] as String), high);
+      expect(hasColorOf(tester, rose) || paintsColorOf(tester, rose) || shows(tester, rose), isTrue, reason: '$id above the band');
+      final low = HaEntityState(entityId: id, name: 'x', state: c[2] as String, attributes: {...attrs, c[1] as String: 5});
+      await show(tester, slot(id, c[1] as String), low);
+      expect(hasColorOf(tester, sky) || paintsColorOf(tester, sky) || shows(tester, sky), isTrue, reason: '$id below the band');
+      // A reading that is missing keeps the card's own colours.
+      final none = HaEntityState(entityId: id, name: 'x', state: c[2] as String, attributes: {...attrs}..remove(c[1] as String));
+      await show(tester, slot(id, c[1] as String), none);
+      expect(hasColorOf(tester, rose) || hasColorOf(tester, sky), isFalse, reason: '$id with no reading');
+    }
+  });
+
+  testWidgets('a climate is coloured by its action, else by its mode', (tester) async {
+    const mine = Color(0xFF12AB34);
+    final slot = SlotConfig(
+      entityId: 'climate.ecobee',
+      widgetType: 'sensor',
+      size: WidgetSize.medium,
+      title: 'x',
+      colors: const SlotColors(states: {'heating': '#12AB34', 'cool': '#12AB34'}),
+    );
+    await show(tester, slot, const HaEntityState(entityId: 'climate.ecobee', name: 'x', state: 'heat_cool', attributes: {'hvac_action': 'heating'}));
+    expect(hasColorOf(tester, mine), isTrue, reason: 'the action wins over the mode');
+    await show(tester, slot, const HaEntityState(entityId: 'climate.ecobee', name: 'x', state: 'cool'));
+    expect(hasColorOf(tester, mine), isTrue, reason: 'no action: the mode');
+    await show(tester, slot, const HaEntityState(entityId: 'climate.ecobee', name: 'x', state: 'unavailable', attributes: {'hvac_action': 'heating'}));
+    expect(hasColorOf(tester, mine), isFalse, reason: 'an outage is never dressed up');
+  });
+
+  test('the reading an air quality card follows comes from its attributes', () {
+    const c = SlotColors(bands: [ColorBand(color: 'emerald'), ColorBand(at: 1000, color: 'rose')], source: 'carbon_dioxide');
+    const e = HaEntityState(entityId: 'air_quality.x', name: 'x', state: '5', attributes: {'carbon_dioxide': 1500});
+    expect(c.bandColorFor(e), 'rose');
+    expect(const SlotColors(bands: [ColorBand(color: 'emerald'), ColorBand(at: 1000, color: 'rose')]).bandColorFor(e), 'emerald',
+        reason: 'no source: the state');
+    const gone = HaEntityState(entityId: 'air_quality.x', name: 'x', state: 'unavailable', attributes: {'carbon_dioxide': 1500});
+    expect(c.bandColorFor(gone), isNull, reason: 'an unavailable entity keeps no colour from a stale reading');
+  });
 }

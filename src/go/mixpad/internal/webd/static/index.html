@@ -4350,7 +4350,7 @@
       accent: cur ? (cur.accent || '') : '',
       // The colour rule by value (a copy: it is only saved with the widget).
       colors: cur && cur.colors
-        ? { bands: (cur.colors.bands || []).map(b => Object.assign({}, b)), states: Object.assign({}, cur.colors.states || {}), tint: !!cur.colors.tint }
+        ? { bands: (cur.colors.bands || []).map(b => Object.assign({}, b)), states: Object.assign({}, cur.colors.states || {}), tint: !!cur.colors.tint, source: cur.colors.source || '' }
         : null,
       free,
       groups: {},
@@ -4667,10 +4667,13 @@
     const dom = wdCatalogue.domains[domain];
     if (!dom) return null;
     const has = wd.colors || {};
+    // The numbers a card shows besides its status (a climate's temperature, a cover's position) that bands can follow.
+    const readings = (dom.readings || []).map(r => Object.assign({}, r));
     let bands = false;
     if (dom.bands) {
       bands = !!(has.bands && has.bands.length) || (!!e && e.state !== '' && Number.isFinite(Number(e.state)));
     }
+    if (readings.length) bands = true;
     let states = null;
     if (dom.states && dom.states.length) {
       states = dom.states.map(s => Object.assign({}, s));
@@ -4684,7 +4687,7 @@
       const keys = opts.concat(keep.filter(k => !opts.includes(k)));
       if (keys.length) states = keys.map(k => ({ key: k, label: k }));
     }
-    return bands || states ? { bands, states, noTint: !!dom.no_tint } : null;
+    return bands || states ? { bands, states, noTint: !!dom.no_tint, readings, stateIsNumber: !!dom.bands } : null;
   }
 
   // Whether the widget will be saved with a colour setting (the accent is hidden and saved as Auto meanwhile).
@@ -4751,7 +4754,17 @@
           ${i > 0 ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:1px 7px;" title="Remove this band" onclick="wdBandRemove(${i})">&times;</button>` : ''}</div>`;
       }).join('');
       const presets = Object.keys(WD_COLOR_PRESETS).map(k => `<option value="${k}">${escapeHtml(WD_COLOR_PRESETS[k].label)}</option>`).join('');
-      body += `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Colour by the number:</div>
+      let source = '';
+      if (kinds.readings.length) {
+        const opts = (kinds.stateIsNumber ? [{ key: 'state', label: 'The state' }] : []).concat(kinds.readings);
+        const curSrc = c.source || (kinds.stateIsNumber ? 'state' : kinds.readings[0].key);
+        source = `<div style="display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap;">
+          <span style="font-size:11px; color:var(--text-secondary);">Colour the number by</span>
+          <select style="padding:3px 6px; font-size:11px; width:auto;" onchange="wdColorsSource(this.value)">
+            ${opts.map(o => `<option value="${escapeHtml(o.key)}" ${curSrc === o.key ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+          </select></div>`;
+      }
+      body += `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Colour by the number:</div>${source}
         ${bands.length ? rows : ''}
         <div style="display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
           ${bands.length ? `<button type="button" class="btn btn-secondary btn-sm" ${bands.length >= WD_MAX_BANDS ? 'disabled' : ''} onclick="wdBandAdd()">+ Band</button>` : ''}
@@ -4769,10 +4782,17 @@
       <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">While colours are set the accent is hidden and saved as Auto. A state that is not a number keeps the card's own colour for bands.</div>`;
   }
 
+  function wdColorsSource(v) {
+    if (!wd || !wd.colors) return;
+    wd.colors.source = v === 'state' ? '' : v;
+    wdPreviewSchedule();
+  }
+
   function wdColorsToggle(on) {
     if (!wd) return;
-    wd.colors = on ? { bands: [], states: {}, tint: false } : null;
+    wd.colors = on ? { bands: [], states: {}, tint: false, source: '' } : null;
     const kinds = wdColourKinds();
+    if (on && kinds && kinds.readings.length && !kinds.stateIsNumber) wd.colors.source = kinds.readings[0].key;
     if (on && kinds && kinds.bands && !kinds.states) wd.colors.bands = [{ color: 'emerald' }, { at: 50, color: 'rose' }];
     renderWidgetDialog();
   }
@@ -4835,6 +4855,7 @@
       if (wd.colors.bands && wd.colors.bands.length) {
         slot.colors.bands = wd.colors.bands.map(b => (b.at == null ? { color: b.color } : { at: b.at, color: b.color }));
       }
+      if (wd.colors.bands && wd.colors.bands.length && wd.colors.source && wd.colors.source !== 'state') slot.colors.source = wd.colors.source;
       if (Object.keys(wd.colors.states || {}).length) slot.colors.states = Object.assign({}, wd.colors.states);
       const kinds = wdColourKinds();
       if (wd.colors.tint && !(kinds && kinds.noTint)) slot.colors.tint = true;

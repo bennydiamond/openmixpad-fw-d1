@@ -74,8 +74,27 @@ def validation_cases(phase: int) -> list[tuple[str, dict[str, Any], bool]]:
             ("cards: unavailable on a lock", _slot("lock.l", {"states": {"unavailable": "rose"}}), False),
             ("cards: tint on a card of its own", _slot("lock.l", {"states": {"locked": "rose"}, "tint": True}), False),
             ("cards: bands on a cover (a later phase)", _slot("cover.c", {"bands": [{"color": "sky"}]}), False),
-            ("cards: climate is not coloured yet", _slot("climate.c", {"states": {"heat": "rose"}}), False),
+            ("cards: weather is never coloured", _slot("weather.w", {"states": {"sunny": "rose"}}), False),
             ("cards: image is not coloured", _slot("image.i", {"states": {"idle": "rose"}}), False),
+        ]
+    if phase >= 3:
+        out += [
+            ("readings: climate current temperature", _slot("climate.c", {"bands": [{"color": "sky"}, {"at": 20, "color": "rose"}], "source": "current_temperature"}), True),
+            ("readings: climate target temperature", _slot("climate.c", {"bands": [{"color": "sky"}], "source": "temperature"}), True),
+            ("readings: climate action and mode", _slot("climate.c", {"states": {"heating": "rose", "heat": "amber"}}), True),
+            ("readings: fan percentage", _slot("fan.f", {"bands": [{"color": "sky"}], "source": "percentage"}), True),
+            ("readings: humidifier humidity", _slot("humidifier.h", {"bands": [{"color": "sky"}], "source": "current_humidity"}), True),
+            ("readings: water heater temperature", _slot("water_heater.w", {"bands": [{"color": "sky"}], "source": "temperature"}), True),
+            ("readings: cover position", _slot("cover.c", {"bands": [{"color": "sky"}], "source": "current_position"}), True),
+            ("readings: valve position", _slot("valve.v", {"bands": [{"color": "sky"}], "source": "current_position"}), True),
+            ("readings: air quality carbon dioxide", _slot("air_quality.a", {"bands": [{"color": "sky"}], "source": "carbon_dioxide"}), True),
+            ("readings: bands need a source on a climate", _slot("climate.c", {"bands": [{"color": "sky"}]}), False),
+            ("readings: state is not a number on a climate", _slot("climate.c", {"bands": [{"color": "sky"}], "source": "state"}), False),
+            ("readings: a reading the cover does not have", _slot("cover.c", {"bands": [{"color": "sky"}], "source": "tilt"}), False),
+            ("readings: source without bands", _slot("fan.f", {"states": {"on": "rose"}, "source": "percentage"}), False),
+            ("readings: tint on a climate", _slot("climate.c", {"states": {"heating": "rose"}, "tint": True}), False),
+            ("readings: a mode on a fan", _slot("fan.f", {"states": {"heating": "rose"}}), False),
+            ("readings: weather has no colour rules", _slot("weather.w", {"bands": [{"color": "sky"}], "source": "temperature"}), False),
         ]
     return out
 

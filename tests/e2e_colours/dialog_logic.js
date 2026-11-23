@@ -40,6 +40,7 @@ const catalogue = `
       sensor: { bands: true, free: true }, number: { bands: true }, air_quality: { bands: true },
       binary_sensor: { bands: false, states: [{key:'on',label:'On'},{key:'off',label:'Off'}] },
       lock: { bands: false, no_tint: true, states: [{key:'locked',label:'Locked'},{key:'jammed',label:'Jammed'}] },
+      climate: { bands: false, no_tint: true, states: [{key:'heating',label:'Heating'}], readings: [{key:'current_temperature',label:'Current temperature'},{key:'temperature',label:'Target temperature'}] },
       update: { bands: false, states: [{key:'on',label:'Update available'},{key:'off',label:'Up to date'},{key:'installing',label:'Installing'}] },
     },
   };`;
@@ -49,11 +50,11 @@ const test = `
   eq(wdColourKinds(), null, 'nothing before the catalogue arrives');
   ${catalogue}
   // which entities offer what
-  eq(wdColourKinds(), { bands: true, states: null, noTint: false }, 'numeric sensor: bands');
+  eq(wdColourKinds(), { bands: true, states: null, noTint: false, readings: [], stateIsNumber: true }, 'numeric sensor: bands');
   wd.entity_id = 'sensor.txt'; eq(wdColourKinds(), null, 'a text sensor with no options: nothing');
   wd.entity_id = 'sensor.mode'; eq(wdColourKinds().states, [{key:'charging',label:'charging'},{key:'idle',label:'idle'}], 'enum sensor: its options');
   eq(wdColourKinds().bands, false, 'enum sensor: no bands');
-  wd.entity_id = 'climate.x'; eq(wdColourKinds(), null, 'a domain not coloured yet: nothing');
+  wd.entity_id = 'todo.x'; eq(wdColourKinds(), null, 'a domain not coloured yet: nothing');
   wd.entity_id = 'binary_sensor.door'; eq(wdColourKinds().states, [{key:'on',label:'Open'},{key:'off',label:'Closed'}], 'door wording');
   wd.entity_id = 'binary_sensor.plain'; eq(wdColourKinds().states, [{key:'on',label:'On'},{key:'off',label:'Off'}], 'no device class: On and Off');
   wd.entity_id = 'lock.front'; eq(wdColourKinds().noTint, true, 'a card of its own has no tint');
@@ -61,6 +62,14 @@ const test = `
   eq(wdBuildSlot().colors, { states: { locked: 'rose' } }, 'a card of its own never saves tint, even if it was on');
   wd.entity_id = 'binary_sensor.plain'; wd.colors = { bands: [], states: { on: 'rose' }, tint: true };
   eq(wdBuildSlot().colors, { states: { on: 'rose' }, tint: true }, 'the Sensor card keeps tint');
+  wd.colors = null;
+  wd.entity_id = 'climate.x'; eq(wdColourKinds().readings.map(r => r.key), ['current_temperature', 'temperature'], 'climate readings');
+  eq(wdColourKinds().stateIsNumber, false, 'a climate state is not a number');
+  eq(wdColourKinds().bands, true, 'a climate always offers bands on a reading');
+  wd.colors = { bands: [{ color: 'sky' }, { at: 20, color: 'rose' }], states: {}, tint: false, source: 'temperature' };
+  eq(wdBuildSlot().colors, { bands: [{ color: 'sky' }, { at: 20, color: 'rose' }], source: 'temperature' }, 'bands save the reading they follow');
+  wd.entity_id = 'sensor.pm'; wd.colors = { bands: [{ color: 'sky' }], states: {}, tint: false, source: 'state' };
+  eq(wdBuildSlot().colors, { bands: [{ color: 'sky' }] }, 'source state is not saved');
   wd.colors = null;
   wd.entity_id = 'update.core'; eq(wdColourKinds().states.length, 3, 'update has three states');
   // a stale key of an enum sensor stays editable
@@ -85,7 +94,7 @@ const test = `
   // states (kind B)
   wd.accent = ''; wd.entity_id = 'binary_sensor.door';
   wdColorsToggle(true);
-  eq(wd.colors, { bands: [], states: {}, tint: false }, 'a state table starts empty');
+  eq(wd.colors, { bands: [], states: {}, tint: false, source: '' }, 'a state table starts empty');
   eq('colors' in wdBuildSlot(), false, 'all Default saves nothing');
   eq(wdColoursActive(), false, 'all Default: the accent stays');
   wdStateColor('on', 'rose'); eq(wdBuildSlot().colors, { states: { on: 'rose' } }, 'one state saved');

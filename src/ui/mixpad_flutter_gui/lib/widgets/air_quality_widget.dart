@@ -8,8 +8,8 @@ import 'tile_slot_view.dart' show TileSlotPage;
 
 /// The colour the widget's colour rule gives [state] (the PM2.5 reading, which is an air quality entity's state), or null
 /// when it has no rule or the state is not a number.
-Color? _ruleColor(SlotColors? colors, String state) {
-  final key = colors?.colorFor(state);
+Color? _ruleColor(SlotColors? colors, HaEntityState? entity) {
+  final key = entity == null ? null : colors?.bandColorFor(entity);
   return key == null ? null : TileSlotPage.resolveAccentColor(key, _kNeutral);
 }
 
@@ -126,7 +126,7 @@ class AirQualityCard extends StatelessWidget {
     final unit = entity?.unit ?? '';
     final head = airHeadline(state, attrs);
     // A colour rule replaces the EPA bands and the accent; it tints the card only when asked to.
-    final rule = isUnlisted ? null : _ruleColor(slot.colors, state);
+    final rule = isUnlisted ? null : _ruleColor(slot.colors, entity);
     final tintOn = hasCustomAccent || (rule != null && slot.colors!.tint);
     final color = isUnlisted
         ? const Color(0xFFFB7185)
@@ -431,7 +431,7 @@ class _AirQualityDetailsPopupState extends State<AirQualityDetailsPopup> {
     final attrs = ent.attributes;
     final unit = ent.unit;
     final head = airHeadline(ent.state, attrs);
-    final color = _ruleColor(widget.colors, ent.state) ??
+    final color = _ruleColor(widget.colors, ent) ??
         (widget.hasCustomAccent
             ? widget.accentColor
             : (head.status.isNotEmpty ? _kOther : airColor(head.key, head.value, unit)));

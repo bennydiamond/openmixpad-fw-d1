@@ -19,7 +19,26 @@ class SlotColors {
   final List<ColorBand> bands;
   final Map<String, String> states;
   final bool tint;
-  const SlotColors({this.bands = const [], this.states = const {}, this.tint = false});
+
+  /// What the bands follow: null or "state" is the entity's state, else the key of a numeric attribute (a climate's
+  /// `current_temperature`, a cover's `current_position`).
+  final String? source;
+  const SlotColors({this.bands = const [], this.states = const {}, this.tint = false, this.source});
+
+  /// The colour name or hex of the band the entity's reading falls in (the state, or the attribute named by [source]), or
+  /// null when there are no bands or the reading is missing or not a number.
+  String? bandColorFor(HaEntityState e) {
+    if (bands.isEmpty) return null;
+    // An outage is never dressed up, even if the entity still carries the last reading.
+    final st = e.state.trim().toLowerCase();
+    if (st == 'unavailable' || st == 'unknown') return null;
+    final src = source;
+    if (src == null || src == 'state') return colorFor(e.state);
+    final v = e.attributes[src];
+    if (v is num) return colorFor(v.toString());
+    if (v is String) return colorFor(v);
+    return null;
+  }
 
   /// The colour name or hex set for [key], or null when none is set (or the key is unavailable or unknown).
   String? stateColorFor(String key) {
@@ -64,7 +83,8 @@ class SlotColors {
       });
     }
     if (bands.isEmpty && states.isEmpty) return null;
-    return SlotColors(bands: bands, states: states, tint: raw['tint'] == true);
+    final src = raw['source'];
+    return SlotColors(bands: bands, states: states, tint: raw['tint'] == true, source: src is String && src.isNotEmpty ? src : null);
   }
 }
 
@@ -208,6 +228,7 @@ class SlotConfig {
               'bands': [
                 for (final b in colors!.bands) {if (b.at != null) 'at': b.at, 'color': b.color},
               ],
+            if (colors!.source != null) 'source': colors!.source,
             if (colors!.states.isNotEmpty) 'states': colors!.states,
             if (colors!.tint) 'tint': true,
           },

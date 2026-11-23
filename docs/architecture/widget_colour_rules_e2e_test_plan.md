@@ -165,8 +165,10 @@ overflow or clipping that a different colour could expose (the picture is looked
 `climate` (the state key is `hvac_action`, else the mode), `fan`, `humidifier`, `water_heater`, `cover`,
 `valve` and `air_quality`: each reading the catalogue lists, bands on it, together with the colours per state
 (B and C on one card: the status colours the icon and the card, the bands colour the number). Reading
-missing, null or not a number: the card's own colour for the number. A `source` that the domain does not
-list is refused.
+missing, null or not a number: the card's own colour. A `source` that the domain does not
+list is refused. As built, the colour of a band or of a state is the card's accent (design §8), so a step expects
+the band's colour somewhere on the card and none of the other bands' colours; each reading is tested just
+below, on, between and above its thresholds, with the reading missing, and unavailable.
 
 ### Phase 4: `geo_location` and `todo` (design §10 step 4)
 

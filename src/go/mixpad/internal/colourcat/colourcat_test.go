@@ -78,7 +78,7 @@ func TestJSONHasWhatTheDialogNeeds(t *testing.T) {
 }
 
 func TestCardsOfTheirOwnHaveNoTint(t *testing.T) {
-	for _, d := range []string{"calendar", "lock", "cover", "valve", "alarm_control_panel", "vacuum", "lawn_mower", "media_player", "person", "device_tracker", "camera"} {
+	for _, d := range []string{"calendar", "lock", "cover", "valve", "alarm_control_panel", "vacuum", "lawn_mower", "media_player", "person", "device_tracker", "camera", "climate", "fan", "humidifier", "water_heater"} {
 		dom, ok := Lookup(d)
 		if !ok || !dom.NoTint || len(dom.States) == 0 {
 			t.Errorf("%s: want a state list and no tint, got %+v (known %v)", d, dom, ok)
@@ -87,6 +87,37 @@ func TestCardsOfTheirOwnHaveNoTint(t *testing.T) {
 	for _, d := range []string{"sensor", "binary_sensor", "update"} {
 		if dom, _ := Lookup(d); dom.NoTint {
 			t.Errorf("%s has a tint option on the generic Sensor card", d)
+		}
+	}
+}
+
+func TestValidSource(t *testing.T) {
+	cases := []struct {
+		domain, source string
+		want           bool
+	}{
+		{"sensor", "", true},
+		{"sensor", "state", true},
+		{"sensor", "current_temperature", false},
+		{"air_quality", "state", true},
+		{"air_quality", "carbon_dioxide", true},
+		{"air_quality", "humidity", false},
+		{"climate", "", false}, // the state of a climate is a word
+		{"climate", "state", false},
+		{"climate", "current_temperature", true},
+		{"climate", "temperature", true},
+		{"fan", "percentage", true},
+		{"humidifier", "current_humidity", true},
+		{"water_heater", "temperature", true},
+		{"cover", "current_position", true},
+		{"cover", "current_tilt_position", false},
+		{"valve", "current_position", true},
+		{"weather", "temperature", false},
+		{"lock", "current_position", false},
+	}
+	for _, c := range cases {
+		if got := ValidSource(c.domain, c.source); got != c.want {
+			t.Errorf("ValidSource(%q, %q) = %v, want %v", c.domain, c.source, got, c.want)
 		}
 	}
 }

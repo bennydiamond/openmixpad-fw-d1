@@ -151,7 +151,9 @@ class TileSlotPage extends StatelessWidget {
     // its accent: icon, status and outline, as it does for a chosen accent. A state with no colour, and unavailable or
     // unknown, are drawn as they always were.
     if (entity != null && !isUnlisted && !isControl && _hasOwnCard(slot)) {
-      final String? own = slot.colors?.stateColorFor(_colourStateKey(entity));
+      // Bands on a reading (a climate's temperature, a cover's position) win when the reading is a number; otherwise the
+      // colour of the state the entity is in.
+      final String? own = slot.colors?.bandColorFor(entity) ?? slot.colors?.stateColorFor(_colourStateKey(entity));
       if (own != null) {
         accentColor = resolveAccentColor(own, accentColor);
         hasCustomAccent = true;
@@ -716,6 +718,15 @@ class TileSlotPage extends StatelessWidget {
   static String _colourStateKey(HaEntityState e) {
     if (e.entityId.startsWith('update.') && e.attributes['in_progress'] == true) return 'installing';
     final String s = e.state.trim().toLowerCase();
+    if (s == 'unavailable' || s == 'unknown') return e.state;
+    // A climate and a humidifier are coloured by what they are doing (the action) when they report it, else by the mode.
+    if (e.entityId.startsWith('climate.') || e.entityId.startsWith('humidifier.')) {
+      final Object? action = e.attributes[e.entityId.startsWith('climate.') ? 'hvac_action' : 'action'];
+      if (action is String && action.isNotEmpty && action.toLowerCase() != 'unknown' && action.toLowerCase() != 'unavailable') {
+        return action;
+      }
+      return e.state;
+    }
     // A person or a tracker is `home`, `not_home`, or in some other zone (whose name is its state): one colour for those.
     if (e.entityId.startsWith('person.') || e.entityId.startsWith('device_tracker.')) {
       if (s == 'home' || s == 'not_home' || s == 'unavailable' || s == 'unknown') return s;
@@ -736,7 +747,11 @@ class TileSlotPage extends StatelessWidget {
       slot.isCalendar ||
       slot.isCamera ||
       slot.isValve ||
-      slot.isCover;
+      slot.isCover ||
+      slot.isClimate ||
+      slot.isFan ||
+      slot.isHumidifier ||
+      slot.isWaterHeater;
 
   static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {
     final dc = (entity?.deviceClass ?? '').toLowerCase();

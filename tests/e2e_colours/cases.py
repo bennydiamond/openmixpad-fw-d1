@@ -298,6 +298,95 @@ def phase2(tier: str = "full") -> list[Case]:
     return [_own_card_case(d, size) for d in OWN_CARDS for size in sizes]
 
 
+# domain: (entity state, base attributes, [(reading, first threshold, second threshold)], [(state key, value, attrs)])
+READINGS: dict[str, tuple[str, dict[str, Any], list[tuple[str, float, float]], list[tuple[str, str, dict[str, Any]]]]] = {
+    "climate": (
+        "heat",
+        {"hvac_modes": ["off", "heat", "cool"], "current_temperature": 20, "temperature": 21, "hvac_action": "idle"},
+        [("current_temperature", 18, 26), ("temperature", 19, 24)],
+        [("heating", "heat", {"hvac_action": "heating"}), ("cooling", "cool", {"hvac_action": "cooling"}), ("idle", "heat", {"hvac_action": "idle"}), ("cool", "cool", {"hvac_action": ""}), ("off", "off", {"hvac_action": "off"})],
+    ),
+    "fan": ("on", {"percentage": 50}, [("percentage", 30, 70)], [("on", "on", {}), ("off", "off", {})]),
+    "humidifier": (
+        "on",
+        {"current_humidity": 45, "humidity": 50, "action": "idle"},
+        [("current_humidity", 30, 60), ("humidity", 40, 55)],
+        [("humidifying", "on", {"action": "humidifying"}), ("drying", "on", {"action": "drying"}), ("idle", "on", {"action": "idle"}), ("off", "off", {"action": "off"})],
+    ),
+    "water_heater": (
+        "eco",
+        {"current_temperature": 45, "temperature": 50, "operation_list": ["eco", "performance", "off"], "operation_mode": "eco"},
+        [("current_temperature", 40, 55), ("temperature", 45, 60)],
+        [("eco", "eco", {"operation_mode": "eco"}), ("performance", "performance", {"operation_mode": "performance"}), ("off", "off", {"operation_mode": "off"})],
+    ),
+    "cover": ("open", {"device_class": "garage", "current_position": 50}, [("current_position", 20, 80)], []),
+    "valve": ("open", {"device_class": "water", "reports_position": True, "current_position": 50}, [("current_position", 20, 80)], []),
+    "air_quality": ("5", {"particulate_matter_2_5": 5, "carbon_dioxide": 600}, [("carbon_dioxide", 800, 1500)], []),
+}
+
+
+def _reading_case(domain: str, size: str, reading: str, t1: float, t2: float) -> Case:
+    state, base, _, _ = READINGS[domain]
+    bands = [{"color": PALETTE[0]}, {"at": t1, "color": PALETTE[1]}, {"at": t2, "color": PALETTE[2]}]
+    colors = {"bands": bands, "source": reading}
+    every = PALETTE[:3]
+
+    def step(label: str, value: float | None, want: int | None) -> Step:
+        attrs = dict(base)
+        if value is None:
+            attrs.pop(reading, None)
+        else:
+            attrs[reading] = value
+        if want is None:
+            return Step(label, state, Expect(absent=every), attrs=attrs)
+        return Step(label, state, Expect(where=PALETTE[want], absent=tuple(c for i, c in enumerate(every) if i != want)), attrs=attrs)
+
+    steps = [
+        step("below-first", t1 - 10, 0),
+        step("just-below", t1 - 0.5, 0),
+        step("at-first", t1, 1),
+        step("between", (t1 + t2) / 2, 1),
+        step("at-second", t2, 2),
+        step("above-last", t2 + 10, 2),
+        step("reading-missing", None, None),
+    ]
+    steps.append(Step("unavailable", "unavailable", Expect(absent=every), attrs=dict(base)))
+    entity = f"{domain}.e2e_{domain}"
+    c = _state_case(f"p3.{domain}.{reading}.{size}", f"{domain}: bands on {reading}", entity, base, size, colors, steps)
+    return c
+
+
+def _status_case(domain: str, size: str) -> Case | None:
+    state, base, _, states = READINGS[domain]
+    if not states:
+        return None
+    chosen = {key: PALETTE[i] for i, (key, _, _) in enumerate(states[: len(PALETTE)])}
+    steps = []
+    for key, value, attrs in states:
+        a = dict(base, **attrs)
+        if key in chosen:
+            steps.append(Step(key, value, Expect(where=chosen[key]), attrs=a))
+        else:
+            steps.append(Step(key, value, Expect(absent=tuple(chosen.values())), attrs=a))
+    steps.append(Step("unavailable", "unavailable", Expect(absent=tuple(chosen.values())), attrs=dict(base, **states[0][2])))
+    entity = f"{domain}.e2e_{domain}"
+    return _state_case(f"p3.{domain}.states.{size}", f"{domain}: colour per state", entity, base, size, _colors(chosen, False), steps)
+
+
+def phase3(tier: str = "full") -> list[Case]:
+    """Bands on another reading (kind C), and the colour of a state, on the cards that show a number beside a status."""
+    cases: list[Case] = []
+    sizes = ("medium",) if tier == "smoke" else SIZES
+    for domain, (_, _, readings, _) in READINGS.items():
+        for size in sizes:
+            for reading, t1, t2 in readings[: 1 if tier == "smoke" else len(readings)]:
+                cases.append(_reading_case(domain, size, reading, t1, t2))
+            sc = _status_case(domain, size)
+            if sc:
+                cases.append(sc)
+    return cases
+
+
 def _colors(states: dict[str, str], tint: bool) -> dict[str, Any]:
     c: dict[str, Any] = {"states": states}
     if tint:

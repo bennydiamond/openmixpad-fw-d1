@@ -265,10 +265,13 @@ func validateUIColors(c *uiColorRules, entityID, prefix string) error {
 		return invalid("%s.colors.tint: %q widgets have no separate tint (a state colour is their accent)", prefix, domain)
 	}
 	if len(c.Bands) > 0 {
-		if !dom.Bands {
+		if !dom.Bands && len(dom.Readings) == 0 {
 			return invalid("%s.colors.bands: %q widgets are not coloured by a number", prefix, domain)
 		}
-		if c.Source != "" && c.Source != "state" {
+		if !colourcat.ValidSource(domain, c.Source) {
+			if c.Source == "" || c.Source == "state" {
+				return invalid("%s.colors.source is needed: the state of a %q widget is not a number, name the reading the bands follow", prefix, domain)
+			}
 			return invalid("%s.colors.source %q is not a reading of %q widgets", prefix, c.Source, domain)
 		}
 		if err := validateUIBands(c.Bands, prefix); err != nil {

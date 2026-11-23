@@ -194,6 +194,16 @@ does for an accent. The catalogue marks them `no_tint`, the dialog hides the che
 `tint: true` on them. The cover paints its colour as the fill behind the text, the lock and the others on the icon and
 status line, which is why the end-to-end test looks for the colour anywhere on the card.
 
+**Bands on another reading (step 3, decided while building it).** The same mechanism: the colour a card is given, by
+the bands of the reading in `source` or by the state, becomes the card's accent, so the icon, the status and the number
+take it together (the earlier idea of colouring the number apart from the icon, in §4 rules 2 to 4, is not built: it
+would need new colour code in every card). **When the reading is a number the bands win, otherwise the colour of the
+state is used**, and a card with neither keeps its own colours. `source` is required on a domain whose state is not a
+number (`climate`, `fan`, `humidifier`, `water_heater`, `cover`, `valve`), and is `state` or an attribute of
+`air_quality`. A `climate` and a `humidifier` are coloured by what they are doing (`hvac_action`, `action`) when they
+report it, else by their mode or state; `unavailable` and `unknown` are never coloured. These cards have no separate tint
+either (`no_tint`); the air quality card keeps its own tint option.
+
 ## 9. The dialog
 
 The colour section is chosen by the entity's domain, from the catalogue:

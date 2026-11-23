@@ -177,6 +177,10 @@ derived states (`open`, `overdue`, `done`), driven by changing the list (items a
 overdue). **`weather` has no colour rules**: a widget of it with `colors` is refused, and its accent still
 works (pictures with each accent).
 
+As run: the `todo` states are read from the dev Home Assistant's real lists, never changed (`todo.shopping_list` has no due
+date, so it is `open`; `todo.chores` has overdue items, so it is `overdue`); `done` and `unavailable` cannot be produced on a real
+list without changing it, so they are covered by the unit tests only. `geo_location` and `weather` use virtual entities.
+
 ## 6. Tests in every phase
 
 - **Domains that must ignore a setting:** every domain not yet supported in the phase, with a setting

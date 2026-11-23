@@ -39,6 +39,10 @@ func TestValidKey(t *testing.T) {
 		{"media_player", "standby", true},
 		{"alarm_control_panel", "armed_custom_bypass", true},
 		{"calendar", "on", true},
+		{"todo", "overdue", true},
+		{"todo", "unavailable", false},
+		{"geo_location", "Emergency Warning", true},
+		{"geo_location", "unknown", false},
 		{"nonsense", "on", false},
 	}
 	for _, c := range cases {
@@ -78,7 +82,7 @@ func TestJSONHasWhatTheDialogNeeds(t *testing.T) {
 }
 
 func TestCardsOfTheirOwnHaveNoTint(t *testing.T) {
-	for _, d := range []string{"calendar", "lock", "cover", "valve", "alarm_control_panel", "vacuum", "lawn_mower", "media_player", "person", "device_tracker", "camera", "climate", "fan", "humidifier", "water_heater"} {
+	for _, d := range []string{"calendar", "lock", "cover", "valve", "alarm_control_panel", "vacuum", "lawn_mower", "media_player", "person", "device_tracker", "camera", "climate", "fan", "humidifier", "water_heater", "todo"} {
 		dom, ok := Lookup(d)
 		if !ok || !dom.NoTint || len(dom.States) == 0 {
 			t.Errorf("%s: want a state list and no tint, got %+v (known %v)", d, dom, ok)

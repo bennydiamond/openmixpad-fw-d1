@@ -204,6 +204,15 @@ number (`climate`, `fan`, `humidifier`, `water_heater`, `cover`, `valve`), and i
 report it, else by their mode or state; `unavailable` and `unknown` are never coloured. These cards have no separate tint
 either (`no_tint`); the air quality card keeps its own tint option.
 
+**The special ones (step 4, decided while building it).** A `geo_location` is drawn by the Sensor card and its state is
+the distance, so bands on the state and the `tint` option work as they do for any number; a colour per alert level is
+added, keyed by the level as the feed writes it (a word that feeds differ in, so the keys are free text, the dialog offers
+the level the entity reports now and lets the person type others). **A level that has a colour wins over the bands; with
+no level, or one with no colour, the bands on the distance apply.** A `todo` list has three derived states (`open`,
+`overdue`, `done`, from the items and the clock, not Home Assistant states) and, like the other cards of their own,
+takes the colour as its accent, with no separate tint and no bands. `weather` keeps only its accent, and a widget of it
+with `colors` is refused.
+
 ## 9. The dialog
 
 The colour section is chosen by the entity's domain, from the catalogue:

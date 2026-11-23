@@ -4682,12 +4682,17 @@
         if (w) states = [{ key: 'on', label: w[0] }, { key: 'off', label: w[1] }];
       }
     } else if (dom.free) {
-      const opts = e && e.attributes && Array.isArray(e.attributes.options) ? e.attributes.options.map(String) : [];
+      let opts = e && e.attributes && Array.isArray(e.attributes.options) ? e.attributes.options.map(String) : [];
+      // A geo location's feed reports an alert level as a word that feeds differ in: the one it reports now is offered, and
+      // the person can add the others by typing them.
+      if (domain === 'geo_location' && e && e.attributes && typeof e.attributes.alert_level === 'string' && e.attributes.alert_level.trim()) {
+        opts = [e.attributes.alert_level.trim()];
+      }
       const keep = Object.keys(has.states || {}); // a setting for an option that has since gone is kept
       const keys = opts.concat(keep.filter(k => !opts.includes(k)));
-      if (keys.length) states = keys.map(k => ({ key: k, label: k }));
+      if (keys.length || domain === 'geo_location') states = keys.map(k => ({ key: k, label: k }));
     }
-    return bands || states ? { bands, states, noTint: !!dom.no_tint, readings, stateIsNumber: !!dom.bands } : null;
+    return bands || states ? { bands, states, noTint: !!dom.no_tint, readings, stateIsNumber: !!dom.bands, addKey: domain === 'geo_location' } : null;
   }
 
   // Whether the widget will be saved with a colour setting (the accent is hidden and saved as Auto meanwhile).
@@ -4739,7 +4744,10 @@
           ${wdColourSelect(cur, `wdStateColor(${JSON.stringify(st.key).replace(/"/g, '&quot;')}, this.value)`, true)}
           ${wdContrastWarning(cur)}</div>`;
       }).join('');
-      body += `<div style="font-size:11px; color:var(--text-secondary); margin-top:6px;">A colour for each state. Default leaves the card's own colour. An unavailable or unknown state is always grey.</div>${rows}`;
+      const add = kinds.addKey ? `<div style="display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap;">
+          <input id="wdAddKey" type="text" maxlength="64" placeholder="Alert level, as the feed writes it" style="width:190px; padding:3px 6px; font-size:11px;" />
+          <button type="button" class="btn btn-secondary btn-sm" onclick="wdAddStateKey()">+ Add level</button></div>` : '';
+      body += `<div style="font-size:11px; color:var(--text-secondary); margin-top:6px;">A colour for each ${kinds.addKey ? 'alert level (the card has no colour for a level that is not listed)' : 'state'}. Default leaves the card's own colour. An unavailable or unknown state is always grey.</div>${rows}${add}`;
     }
     if (kinds.bands) {
       const bands = c.bands || [];
@@ -4794,6 +4802,14 @@
     const kinds = wdColourKinds();
     if (on && kinds && kinds.readings.length && !kinds.stateIsNumber) wd.colors.source = kinds.readings[0].key;
     if (on && kinds && kinds.bands && !kinds.states) wd.colors.bands = [{ color: 'emerald' }, { at: 50, color: 'rose' }];
+    renderWidgetDialog();
+  }
+  function wdAddStateKey() {
+    const input = document.getElementById('wdAddKey');
+    const key = input ? input.value.trim() : '';
+    if (!wd || !wd.colors || !key || /^(unavailable|unknown)$/i.test(key)) return;
+    wd.colors.states = wd.colors.states || {};
+    if (!(key in wd.colors.states)) wd.colors.states[key] = 'amber';
     renderWidgetDialog();
   }
   function wdStateColor(key, v) {

@@ -90,7 +90,10 @@ var domains = map[string]Domain{
 	"water_heater": withReadings(cards(State{"eco", "Eco"}, State{"electric", "Electric"}, State{"performance", "Performance"},
 		State{"high_demand", "High demand"}, State{"heat_pump", "Heat pump"}, State{"gas", "Gas"}, State{"off", "Off"}),
 		Reading{"current_temperature", "Current temperature"}, Reading{"temperature", "Target temperature"}),
-	"camera": cards(State{"idle", "Idle"}, State{"recording", "Recording"}, State{"streaming", "Streaming"}),
+	"todo": cards(State{"open", "Items left"}, State{"overdue", "Overdue"}, State{"done", "All done"}),
+	// A geo location's state is the distance (bands); the feed's alert level is a word that feeds differ in, so its keys are free.
+	"geo_location": {Bands: true, Free: true},
+	"camera":       cards(State{"idle", "Idle"}, State{"recording", "Recording"}, State{"streaming", "Streaming"}),
 }
 
 // BinaryWording is Home Assistant's own wording of on and off for each binary sensor device class.

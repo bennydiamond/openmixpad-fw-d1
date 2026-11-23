@@ -41,6 +41,7 @@ const catalogue = `
       binary_sensor: { bands: false, states: [{key:'on',label:'On'},{key:'off',label:'Off'}] },
       lock: { bands: false, no_tint: true, states: [{key:'locked',label:'Locked'},{key:'jammed',label:'Jammed'}] },
       climate: { bands: false, no_tint: true, states: [{key:'heating',label:'Heating'}], readings: [{key:'current_temperature',label:'Current temperature'},{key:'temperature',label:'Target temperature'}] },
+      geo_location: { bands: true, free: true },
       update: { bands: false, states: [{key:'on',label:'Update available'},{key:'off',label:'Up to date'},{key:'installing',label:'Installing'}] },
     },
   };`;
@@ -50,7 +51,7 @@ const test = `
   eq(wdColourKinds(), null, 'nothing before the catalogue arrives');
   ${catalogue}
   // which entities offer what
-  eq(wdColourKinds(), { bands: true, states: null, noTint: false, readings: [], stateIsNumber: true }, 'numeric sensor: bands');
+  eq(wdColourKinds(), { bands: true, states: null, noTint: false, readings: [], stateIsNumber: true, addKey: false }, 'numeric sensor: bands');
   wd.entity_id = 'sensor.txt'; eq(wdColourKinds(), null, 'a text sensor with no options: nothing');
   wd.entity_id = 'sensor.mode'; eq(wdColourKinds().states, [{key:'charging',label:'charging'},{key:'idle',label:'idle'}], 'enum sensor: its options');
   eq(wdColourKinds().bands, false, 'enum sensor: no bands');
@@ -70,6 +71,10 @@ const test = `
   eq(wdBuildSlot().colors, { bands: [{ color: 'sky' }, { at: 20, color: 'rose' }], source: 'temperature' }, 'bands save the reading they follow');
   wd.entity_id = 'sensor.pm'; wd.colors = { bands: [{ color: 'sky' }], states: {}, tint: false, source: 'state' };
   eq(wdBuildSlot().colors, { bands: [{ color: 'sky' }] }, 'source state is not saved');
+  wd.colors = null;
+  wd.entity_id = 'geo_location.q'; wd.colors = { bands: [], states: { 'Watch': 'amber' }, tint: false, source: '' };
+  eq(wdColourKinds().states, [{ key: 'Watch', label: 'Watch' }], 'a geo location lists the levels already set');
+  eq(wdColourKinds().addKey, true, 'a geo location lets the person type a level');
   wd.colors = null;
   wd.entity_id = 'update.core'; eq(wdColourKinds().states.length, 3, 'update has three states');
   // a stale key of an enum sensor stays editable

@@ -383,4 +383,59 @@ void main() {
     const gone = HaEntityState(entityId: 'air_quality.x', name: 'x', state: 'unavailable', attributes: {'carbon_dioxide': 1500});
     expect(c.bandColorFor(gone), isNull, reason: 'an unavailable entity keeps no colour from a stale reading');
   });
+
+  // Phase 4: the to-do list's derived states, and a geo location's alert level.
+  testWidgets('a to-do list is open, overdue or done, and each has its colour', (tester) async {
+    const mine = Color(0xFF12AB34);
+    final slot = SlotConfig(
+      entityId: 'todo.shopping',
+      widgetType: 'sensor',
+      size: WidgetSize.medium,
+      title: 'Shopping',
+      colors: const SlotColors(states: {'overdue': '#12AB34'}),
+    );
+    final past = DateTime.now().subtract(const Duration(days: 3)).toIso8601String();
+    final soon = DateTime.now().add(const Duration(days: 3)).toIso8601String();
+    HaEntityState todo(String open, List<Map<String, dynamic>> items) =>
+        HaEntityState(entityId: 'todo.shopping', name: 'Shopping', state: open, attributes: {'items': items});
+    await show(tester, slot, todo('2', [{'summary': 'Milk', 'done': false, 'due': past}, {'summary': 'Eggs', 'done': false}]));
+    expect(hasColorOf(tester, mine), isTrue, reason: 'an overdue item makes the list overdue');
+    await show(tester, slot, todo('1', [{'summary': 'Milk', 'done': false, 'due': soon}]));
+    expect(hasColorOf(tester, mine), isFalse, reason: 'items left, none overdue: open (no colour set here)');
+    await show(tester, slot, todo('0', [{'summary': 'Milk', 'done': true, 'due': past}]));
+    expect(hasColorOf(tester, mine), isFalse, reason: 'a done item is never overdue');
+    await show(tester, slot, todo('unavailable', [{'summary': 'Milk', 'done': false, 'due': past}]));
+    expect(hasColorOf(tester, mine), isFalse, reason: 'an outage is never dressed up');
+    final done = SlotConfig(
+      entityId: 'todo.shopping',
+      widgetType: 'sensor',
+      size: WidgetSize.medium,
+      title: 'Shopping',
+      colors: const SlotColors(states: {'done': '#12AB34'}),
+    );
+    await show(tester, done, todo('0', const []));
+    expect(hasColorOf(tester, mine), isTrue, reason: 'a complete list');
+  });
+
+  testWidgets('a geo location is coloured by its alert level, else by the distance', (tester) async {
+    const level = Color(0xFF12AB34);
+    const band = Color(0xFFAB1234);
+    final slot = SlotConfig(
+      entityId: 'geo_location.quake',
+      widgetType: 'sensor',
+      size: WidgetSize.medium,
+      title: 'Quake',
+      colors: const SlotColors(bands: [ColorBand(color: '#AB1234')], states: {'Emergency Warning': '#12AB34'}),
+    );
+    HaEntityState geo(String km, Map<String, dynamic> attrs) =>
+        HaEntityState(entityId: 'geo_location.quake', name: 'Quake', state: km, unit: 'km', attributes: attrs);
+    await show(tester, slot, geo('12.5', {'alert_level': 'Emergency Warning'}));
+    expect(hasColorOf(tester, level), isTrue, reason: 'the alert level wins');
+    await show(tester, slot, geo('12.5', {'alert_level': 'Advice'}));
+    expect(hasColorOf(tester, band), isTrue, reason: 'a level with no colour: the bands on the distance');
+    await show(tester, slot, geo('12.5', {}));
+    expect(hasColorOf(tester, band), isTrue, reason: 'no level at all: the bands');
+    await show(tester, slot, geo('unavailable', {'alert_level': 'Emergency Warning'}));
+    expect(hasColorOf(tester, level), isFalse, reason: 'an outage is never dressed up');
+  });
 }

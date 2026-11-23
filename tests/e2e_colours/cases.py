@@ -387,6 +387,66 @@ def phase3(tier: str = "full") -> list[Case]:
     return cases
 
 
+ACCENTS = ("amber", "sky", "emerald", "rose", "violet", "cyan", "#FF00AA")
+
+
+def phase4(tier: str = "full") -> list[Case]:
+    """geo_location (bands on the distance, a colour per alert level), todo (derived states), weather (accent only)."""
+    cases: list[Case] = []
+    sizes = ("medium",) if tier == "smoke" else SIZES
+    every = PALETTE[:3]
+    geo_attrs = {"unit_of_measurement": "km", "source": "dev", "latitude": 45.5, "longitude": -73.6}
+    for size in sizes:
+        for tint in (False, True):
+            tag = "tint" if tint else "plain"
+            bands = {"bands": [{"color": PALETTE[0]}, {"at": 10, "color": PALETTE[1]}, {"at": 50, "color": PALETTE[2]}]}
+            if tint:
+                bands["tint"] = True
+            steps = [
+                Step("below-first", "4", Expect(where=PALETTE[0], absent=every[1:])),
+                Step("at-first", "10", Expect(where=PALETTE[1], absent=(every[0], every[2]))),
+                Step("at-second", "50", Expect(where=PALETTE[2], absent=every[:2])),
+                Step("above-last", "400", Expect(where=PALETTE[2], absent=every[:2])),
+                Step("unavailable", "unavailable", Expect(absent=every)),
+                Step("unknown", "unknown", Expect(absent=every)),
+            ]
+            cases.append(Case(f"p4.geo.bands.{size}.{tag}", "geo_location: bands on the distance", "geo_location.e2e_geo", geo_attrs, {"widget_type": "sensor", "size": size, "title": "geo", "colors": bands}, steps))
+            levels = {"Advice": PALETTE[0], "Watch and Act": PALETTE[1], "Emergency Warning": PALETTE[2]}
+            colors: dict[str, Any] = {"states": levels}
+            if tint:
+                colors["tint"] = True
+            steps = [Step(name, "12", Expect(where=colour, absent=tuple(c for c in every if c != colour)), attrs=dict(geo_attrs, alert_level=name)) for name, colour in levels.items()]
+            steps += [
+                Step("level-not-set", "12", Expect(absent=every), attrs=dict(geo_attrs, alert_level="Other")),
+                Step("no-level", "12", Expect(absent=every), attrs=dict(geo_attrs)),
+                Step("unavailable", "unavailable", Expect(absent=every), attrs=dict(geo_attrs, alert_level="Advice")),
+            ]
+            cases.append(Case(f"p4.geo.levels.{size}.{tag}", "geo_location: colour per alert level", "geo_location.e2e_geo", geo_attrs, {"widget_type": "sensor", "size": size, "title": "geo", "colors": colors}, steps))
+        # a level wins over the bands; with no level the bands apply
+        both = {"bands": [{"color": PALETTE[0]}, {"at": 50, "color": PALETTE[1]}], "states": {"Emergency Warning": PALETTE[3]}}
+        steps = [
+            Step("level-wins", "5", Expect(where=PALETTE[3], absent=PALETTE[:2]), attrs=dict(geo_attrs, alert_level="Emergency Warning")),
+            Step("no-level-bands", "5", Expect(where=PALETTE[0], absent=(PALETTE[1], PALETTE[3])), attrs=dict(geo_attrs)),
+            Step("no-level-bands-high", "80", Expect(where=PALETTE[1], absent=(PALETTE[0], PALETTE[3])), attrs=dict(geo_attrs)),
+        ]
+        cases.append(Case(f"p4.geo.both.{size}", "geo_location: level and bands", "geo_location.e2e_geo", geo_attrs, {"widget_type": "sensor", "size": size, "title": "geo", "colors": both}, steps))
+        # todo: the real lists of the dev Home Assistant, only read. Shopping list has no due date (open); chores has overdue items.
+        for entity, key, other, label in (("todo.shopping_list", "open", "overdue", "open"), ("todo.chores", "overdue", "open", "overdue")):
+            steps = [Step(label, "", Expect(where=PALETTE[0], absent=(PALETTE[1],)))]
+            slot = {"widget_type": "sensor", "size": size, "title": "todo", "colors": {"states": {key: PALETTE[0], other: PALETTE[1]}}}
+            # the colour set for the state the list is in shows, the one for the other state does not
+            cases.append(Case(f"p4.todo.{label}.{size}", f"todo: {label}", entity, {}, slot, steps, real=True))
+        # a weather card keeps only the accent: every accent, in two conditions
+        for accent in ACCENTS:
+            wsteps = [
+                Step("sunny", "sunny", Expect(where=accent), attrs={"temperature": 21, "humidity": 40, "temperature_unit": "°C"}),
+                Step("rainy", "rainy", Expect(where=accent), attrs={"temperature": 12, "humidity": 80, "temperature_unit": "°C"}),
+            ]
+            slot = {"widget_type": "sensor", "size": size, "title": "weather", "accent": accent}
+            cases.append(Case(f"p4.weather.{accent.lstrip('#')}.{size}", "weather: accent only", "weather.e2e_weather", {"temperature": 21, "temperature_unit": "°C"}, slot, wsteps))
+    return cases
+
+
 def _colors(states: dict[str, str], tint: bool) -> dict[str, Any]:
     c: dict[str, Any] = {"states": states}
     if tint:

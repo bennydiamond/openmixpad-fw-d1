@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pngio
-from engine import Runner, check
+from engine import Runner, check, page_json
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -96,6 +96,21 @@ def validation_cases(phase: int) -> list[tuple[str, dict[str, Any], bool]]:
             ("readings: a mode on a fan", _slot("fan.f", {"states": {"heating": "rose"}}), False),
             ("readings: weather has no colour rules", _slot("weather.w", {"bands": [{"color": "sky"}], "source": "temperature"}), False),
         ]
+    if phase >= 4:
+        out += [
+            ("special: geo location bands on the distance", _slot("geo_location.g", {"bands": [{"color": "sky"}, {"at": 10, "color": "rose"}]}), True),
+            ("special: geo location alert level", _slot("geo_location.g", {"states": {"Emergency Warning": "rose", "Advice": "sky"}}), True),
+            ("special: geo location level and bands and tint", _slot("geo_location.g", {"bands": [{"color": "sky"}], "states": {"Advice": "rose"}, "tint": True}), True),
+            ("special: geo location unavailable level", _slot("geo_location.g", {"states": {"unavailable": "rose"}}), False),
+            ("special: geo location reading", _slot("geo_location.g", {"bands": [{"color": "sky"}], "source": "magnitude"}), False),
+            ("special: todo open, overdue and done", _slot("todo.t", {"states": {"open": "sky", "overdue": "rose", "done": "emerald"}}), True),
+            ("special: todo is not a Home Assistant state", _slot("todo.t", {"states": {"needs_action": "rose"}}), False),
+            ("special: todo has no bands", _slot("todo.t", {"bands": [{"color": "sky"}]}), False),
+            ("special: todo has no tint", _slot("todo.t", {"states": {"done": "rose"}, "tint": True}), False),
+            ("special: weather has no states", _slot("weather.w", {"states": {"sunny": "rose"}}), False),
+            ("special: weather has no bands", _slot("weather.w", {"bands": [{"color": "sky"}]}), False),
+            ("special: weather keeps its accent", {"widget_type": "sensor", "size": "medium", "entity_id": "weather.w", "accent": "violet"}, True),
+        ]
     return out
 
 
@@ -151,7 +166,12 @@ def run_pipeline(r: Runner, entity: str, attrs: dict[str, Any]) -> None:
     dev.call("DELETE", "/api/screen/preview")
     res = dev.call("GET", "/api/screen/preview", raw=True)
     check(r.run, g, "DELETE removes the picture", not res)
-    # the live LCD is untouched by a run of previews
+    # the live LCD is untouched by a run of previews. A page that changes by itself (a name that scrolls) would hide that, so a
+    # plain static widget is on the screen for this check.
+    dev.set_ui_config({"main_page": page_json([{"widget_type": "sensor", "size": "small", "entity_id": entity, "title": "pipeline"}])})
+    dev.home()
+    dev.wake()
+    time.sleep(3)
     before = dev.shot()
     time.sleep(0.5)
     before = dev.shot()

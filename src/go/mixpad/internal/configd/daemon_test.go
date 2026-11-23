@@ -777,6 +777,8 @@ func TestUIColourStatesValidation(t *testing.T) {
 		"water_heater.tank":  {`{"states":{"eco":"emerald","performance":"rose"}}`, `{"bands":[{"color":"sky"},{"at":45,"color":"rose"}],"source":"current_temperature"}`},
 		"cover.garage2":      {`{"bands":[{"color":"rose"},{"at":50,"color":"emerald"}],"source":"current_position"}`},
 		"valve.water2":       {`{"bands":[{"color":"rose"},{"at":50,"color":"emerald"}],"source":"current_position"}`},
+		"geo_location.quake":  {`{"bands":[{"color":"rose"},{"at":50,"color":"emerald"}]}`, `{"states":{"Advice":"sky","Emergency Warning":"rose"},"tint":true}`, `{"bands":[{"color":"rose"},{"at":50,"color":"sky"}],"states":{"Watch and Act":"amber"}}`},
+		"todo.shopping":       {`{"states":{"open":"sky","overdue":"rose","done":"emerald"}}`},
 		"air_quality.co2":    {`{"bands":[{"color":"emerald"},{"at":1000,"color":"rose"}],"source":"carbon_dioxide"}`, `{"bands":[{"color":"emerald"},{"at":10,"color":"rose"}],"source":"state"}`},
 	}
 	for entity, list := range ok {
@@ -797,7 +799,12 @@ func TestUIColourStatesValidation(t *testing.T) {
 		"unknown colour":                     {"binary_sensor.door", `{"states":{"on":"neon"}}`},
 		"neither bands nor states":           {"binary_sensor.door", `{"tint":true}`},
 		"a domain not coloured yet":          {"weather.home", `{"bands":[{"color":"sky"}]}`},
-		"another domain not yet":             {"todo.shopping", `{"states":{"open":"rose"}}`},
+		"another domain not yet":             {"select.mode", `{"states":{"a":"rose"}}`},
+		"a state a todo does not have":       {"todo.shopping", `{"states":{"on":"rose"}}`},
+		"tint on a todo":                     {"todo.shopping", `{"states":{"done":"rose"},"tint":true}`},
+		"bands on a todo":                    {"todo.shopping", `{"bands":[{"color":"sky"}]}`},
+		"unavailable alert level":            {"geo_location.quake", `{"states":{"unavailable":"rose"}}`},
+		"a reading on a geo location":        {"geo_location.quake", `{"bands":[{"color":"sky"}],"source":"magnitude"}`},
 		"a state the lock does not have":     {"lock.front", `{"states":{"on":"rose"}}`},
 		"unavailable on a lock":              {"lock.front", `{"states":{"unavailable":"rose"}}`},
 		"a zone name on a person":            {"person.me", `{"states":{"work":"rose"}}`},

@@ -143,6 +143,8 @@ class Metrics:
     outline: Rgb
     glyph: Rgb | None  # the dominant saturated colour of the icon and value
     glyph_px: int
+    # every saturated colour cluster of the card (the cores of the clusters of at least a few pixels), not only the dominant
+    glyphs: tuple[Rgb, ...] = ()
 
 
 def measure(img: Image, box: Box, scale: float) -> Metrics:
@@ -184,4 +186,15 @@ def measure(img: Image, box: Box, scale: float) -> Metrics:
         mem = sorted(members[k], key=chroma, reverse=True)
         mem = mem[: max(1, len(mem) // 2)]  # the cores of the glyphs, not their blended edges
         glyph = tuple(round(sum(p[i] for p in mem) / len(mem)) for i in range(3))  # type: ignore[assignment]
-    return Metrics(fill, outline, glyph, n)
+    # All the clusters, dark ones too (a dark custom colour such as #FF00AA is darker than a bright built-in one).
+    all_members: dict[Rgb, list[Rgb]] = {}
+    for c in pts:
+        if chroma(c) >= 40 and lum(c) >= 45 and dist(c, fill) > 30:
+            all_members.setdefault((c[0] // 32, c[1] // 32, c[2] // 32), []).append(c)
+    every: list[Rgb] = []
+    for mem in all_members.values():
+        if len(mem) >= max(4, round(5 * scale)):
+            core = sorted(mem, key=chroma, reverse=True)
+            core = core[: max(1, len(core) // 2)]
+            every.append(tuple(round(sum(p[i] for p in core) / len(core)) for i in range(3)))  # type: ignore[arg-type]
+    return Metrics(fill, outline, glyph, n, tuple(every))

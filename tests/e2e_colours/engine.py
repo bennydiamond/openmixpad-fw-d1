@@ -65,6 +65,7 @@ class Case:
     slot: dict[str, Any]  # the widget as saved (with `colors`), without entity_id
     steps: list[Step]
     rule_less: dict[str, Any] | None = None  # the same widget without the setting, for "baseline"
+    real: bool = False  # a real entity of the dev Home Assistant: it is only read, never created, driven or deleted
 
 
 @dataclass
@@ -136,13 +137,16 @@ def judge(m: pngio.Metrics, expect: Expect, baseline: pngio.Metrics | None, lcd:
         glyph_want = colour_rgb(expect.glyph)
     review = False
 
-    def shows(colour: str) -> bool:
+    def shows(colour: str, every: bool = False) -> bool:
         want = colour_rgb(colour)
-        if m.glyph is not None and m.glyph_px >= (6 if lcd else 20) and (_same_hue(m.glyph, want) if lcd else _near(m.glyph, want, gtol)):
+        # `every`: any colour cluster of the card counts (a card has several: the icon, a status line, badges). The check
+        # that a colour is absent looks at the dominant one only, so a blended edge cannot give a false alarm.
+        found = list(m.glyphs) if every else ([m.glyph] if m.glyph is not None and m.glyph_px >= (6 if lcd else 20) else [])
+        if any(_same_hue(g, want) if lcd else _near(g, want, gtol) for g in found):
             return True
         return any(pngio.chroma(p) >= 24 and _same_hue(p, want) for p in (m.fill, m.outline))
 
-    if expect.where and not shows(expect.where):
+    if expect.where and not shows(expect.where, every=True):
         problems.append(f"{expect.where} is not shown on the card (glyph {m.glyph}, fill {m.fill}, outline {m.outline})")
     for colour in expect.absent:
         if shows(colour):
@@ -219,6 +223,7 @@ class Runner:
         self.created: list[str] = []
         self.allow_before: list[str] = []
         self.ui_before: dict[str, str] = {}
+        self.virtual: set[str] = set()
 
     # ---- setup and cleanup ----
     def setup(self, cases: list[Case]) -> None:
@@ -228,10 +233,13 @@ class Runner:
         # an entity that is exposed but on no page, for the preview pipeline checks
         self.ha.set_state("sensor.e2e_pipeline", "0", {"device_class": "battery", "unit_of_measurement": "%"})
         ids.append("sensor.e2e_pipeline")
+        self.virtual = {"sensor.e2e_pipeline"}
         for c in cases:
             if c.entity_id not in ids:
                 ids.append(c.entity_id)
-                self.ha.set_state(c.entity_id, "0", c.entity_attrs)
+                if not c.real:
+                    self.ha.set_state(c.entity_id, "0", c.entity_attrs)
+                    self.virtual.add(c.entity_id)
         self.created = [i for i in ids if i not in self.allow_before]
         if self.created:
             self.ha.set_allowlist(self.allow_before + self.created)
@@ -253,7 +261,8 @@ class Runner:
             if self.created:
                 self.ha.set_allowlist(self.allow_before)
             for i in self.created:
-                self.ha.delete_state(i)
+                if i in self.virtual:  # a real entity is never deleted
+                    self.ha.delete_state(i)
 
     # ---- one scenario ----
     def _save(self, name: str, view: str, png: bytes) -> str:
@@ -294,8 +303,11 @@ class Runner:
     def _step(self, case: Case, index: int, count: int, step: Step) -> None:
         t0 = time.time()
         attrs = step.attrs if step.attrs is not None else case.entity_attrs
-        self.ha.set_state(case.entity_id, step.state, attrs)
-        waited = self.dev.wait_state(case.entity_id, step.state)
+        if case.real:
+            waited = True
+        else:
+            self.ha.set_state(case.entity_id, step.state, attrs)
+            waited = self.dev.wait_state(case.entity_id, step.state)
         time.sleep(0.9)
         name = f"{case.id}.{step.label}".replace(" ", "_").replace("/", "-")
         slot = dict(case.slot, entity_id=case.entity_id)

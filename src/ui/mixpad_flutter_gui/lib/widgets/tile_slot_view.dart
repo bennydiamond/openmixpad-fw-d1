@@ -727,6 +727,20 @@ class TileSlotPage extends StatelessWidget {
       }
       return e.state;
     }
+    // A geo location is coloured by the alert level its feed reports (a word, kept as the feed writes it); with no level it
+    // has no state colour and the bands on the distance apply.
+    if (e.entityId.startsWith('geo_location.')) {
+      final Object? level = e.attributes['alert_level'];
+      return level is String && level.trim().isNotEmpty ? level.trim() : e.state;
+    }
+    // A to-do list has three derived states, not Home Assistant states: items left, overdue ones, or all done.
+    if (e.entityId.startsWith('todo.')) {
+      final List<TodoItem>? items = todoItems(e.attributes);
+      if (todoOpenCount(e) <= 0) return 'done';
+      final DateTime now = DateTime.now();
+      final bool anyOverdue = (items ?? const <TodoItem>[]).any((i) => !i.done && todoDueStatus(i, now) == TodoDue.overdue);
+      return anyOverdue ? 'overdue' : 'open';
+    }
     // A person or a tracker is `home`, `not_home`, or in some other zone (whose name is its state): one colour for those.
     if (e.entityId.startsWith('person.') || e.entityId.startsWith('device_tracker.')) {
       if (s == 'home' || s == 'not_home' || s == 'unavailable' || s == 'unknown') return s;
@@ -751,7 +765,8 @@ class TileSlotPage extends StatelessWidget {
       slot.isClimate ||
       slot.isFan ||
       slot.isHumidifier ||
-      slot.isWaterHeater;
+      slot.isWaterHeater ||
+      slot.isTodo;
 
   static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {
     final dc = (entity?.deviceClass ?? '').toLowerCase();

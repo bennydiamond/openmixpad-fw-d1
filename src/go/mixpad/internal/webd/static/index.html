@@ -4562,7 +4562,7 @@
               <img id="wdShot" alt="Preview of the widget" style="display:none; width:170px; height:auto;" />
             </div>
             <div id="wdPreviewMsg" style="font-size:10px; color:#fca5a5; margin-top:6px;"></div>
-            <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">The preview is a static image: animations and scrolling text are not shown.</div>
+            <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">The preview is a static image: animations and scrolling text are not shown. It shows the state the device last received from Home Assistant, which sends changes only for entities that are on a page: for a new widget that state may be out of date. <button type="button" class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="wdRefreshState()" title="Ask Home Assistant for the current state of every allowed entity, then draw the preview again">&#8635; Refresh state from Home Assistant</button></div>
           </div>
         </div>`;
     }
@@ -4621,6 +4621,14 @@
     clearTimeout(wdPreviewDebounce);
     if (!wd || wd.picking || !wdHasChoice()) return;
     wdPreviewDebounce = setTimeout(wdPreviewPush, 300);
+  }
+
+  // Home Assistant sends changes only for entities that are on a page: ask it for the current state of every allowed
+  // entity (the same request as Sync HA), give it a moment to answer, then draw the preview again.
+  async function wdRefreshState() {
+    await requestHAEntities();
+    clearTimeout(wdPreviewDebounce);
+    wdPreviewDebounce = setTimeout(wdPreviewPush, 1500);
   }
 
   function wdPreviewStart() {

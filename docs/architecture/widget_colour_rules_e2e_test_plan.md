@@ -186,7 +186,7 @@ list without changing it, so they are covered by the unit tests only. `geo_locat
 - **Domains that must ignore a setting:** every domain not yet supported in the phase, with a setting
   injected through the API, must be refused by the validator; where a widget was saved before the phase
   existed, it must draw **pixel-identical** to the same widget without it.
-- **The preview pipeline:** a new entity that is on no page is drawn with its state (Home Assistant streams changes only for entities on a page, so after a change the person, and the test, presses Refresh in the picker first: `POST /api/ha/request_entities`); an entity that is in
+- **The preview pipeline:** a new entity that is on no page is drawn with its state (Home Assistant streams changes only for entities on a page, so after a change the person, and the test, presses *Refresh state from Home Assistant* in the dialog first: `POST /api/ha/request_entities`); an entity that is in
   Home Assistant but not exposed is drawn as unlisted; one that has not been reported returns a picture and
   not an error; several previews in quick succession leave the last one and no stale picture (the 504 and
   the stale-picture guard); `DELETE` removes the picture.

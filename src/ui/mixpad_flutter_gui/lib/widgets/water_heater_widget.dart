@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'climate_widget.dart' show ClimateCard;
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'card_backdrop.dart';
 
 const Color _kEco = Color(0xFF34D399);
 const Color _kHeatPump = Color(0xFF2DD4BF);
@@ -167,11 +168,7 @@ class WaterHeaterCard extends StatelessWidget {
       child: Container(
         key: const Key('water_heater_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
-        ),
+        decoration: cardBackdrop(null),
         padding: slot.size == WidgetSize.small
             ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
             : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),

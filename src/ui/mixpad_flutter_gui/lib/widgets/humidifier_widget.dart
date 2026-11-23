@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'card_backdrop.dart';
 
 const Color _kHumidifying = Color(0xFF38BDF8);
 const Color _kDrying = Color(0xFF2DD4BF); // the same teal the climate card uses for drying
@@ -168,11 +169,7 @@ class HumidifierCard extends StatelessWidget {
       child: Container(
         key: const Key('humidifier_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
-        ),
+        decoration: cardBackdrop(null),
         padding: slot.size == WidgetSize.small
             ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
             : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),

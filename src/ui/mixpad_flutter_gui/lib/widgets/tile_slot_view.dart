@@ -22,6 +22,7 @@ import 'air_quality_widget.dart';
 import 'camera_widget.dart';
 import 'valve_widget.dart';
 import 'water_heater_widget.dart';
+import 'card_backdrop.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -455,22 +456,11 @@ class TileSlotPage extends StatelessWidget {
     final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size, revealLeft: revealLeft);
     // With a colour setting the card is tinted only when the setting says so (not by the built-in alert tint).
     final bool alertTint = (pres.isActiveAlert && !valueColored) || isUnlisted;
-    final Color bgColor = hasCustomAccent
-        ? accentColor.withValues(alpha: 0.14)
-        : (alertTint ? accentColor.withValues(alpha: 0.10) : const Color(0xFF161616));
-    final Color borderColor = hasCustomAccent
-        ? accentColor.withValues(alpha: 0.75)
-        : (alertTint ? accentColor.withValues(alpha: 0.55) : const Color(0xFF262626));
-    final double borderWidth = hasCustomAccent ? 1.5 : 1.0;
 
     if (slot.size == WidgetSize.small) {
       return Container(
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: borderColor, width: borderWidth),
-        ),
+        decoration: cardBackdrop(hasCustomAccent || alertTint ? accentColor : null, strong: hasCustomAccent),
         padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -531,11 +521,7 @@ class TileSlotPage extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(14.0),
-        border: Border.all(color: borderColor, width: borderWidth),
-      ),
+      decoration: cardBackdrop(hasCustomAccent || alertTint ? accentColor : null, strong: hasCustomAccent),
       padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: isLarge ? 14.0 : 10.0),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

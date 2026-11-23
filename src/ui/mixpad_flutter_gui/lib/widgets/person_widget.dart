@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
+import 'card_backdrop.dart';
 
 /// `home` -> Home, `not_home` -> Away, a zone name stays as sent.
 String personStatusLabel(String state) {
@@ -178,11 +179,7 @@ class PersonCard extends StatelessWidget {
       child: Container(
         key: const Key('person_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
-        ),
+        decoration: cardBackdrop(null),
         padding: EdgeInsets.symmetric(
           horizontal: 10.0,
           vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,

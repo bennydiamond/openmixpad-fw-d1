@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/air_quality_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/card_backdrop.dart';
 import 'package:mixpad_flutter_gui/widgets/marquee_text.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 
 const _green = Color(0xFF34D399);
 const _rose = Color(0xFFFB7185);
+
+/// The first colour of a card's backdrop gradient (the card's colour at 16 %, or the neutral grey at 7 %).
+Color backdropOf(BoxDecoration d) => (d.gradient! as LinearGradient).colors.first;
+final Color _plainBackdrop = kCardBackdropNeutral.withValues(alpha: 0.07);
 
 SlotColors _rules({bool tint = false}) => SlotColors.fromJson({
       'bands': [
@@ -141,12 +146,12 @@ void main() {
         entityId: 'sensor.pm', widgetType: 'sensor', size: WidgetSize.small, title: 'PM', colors: _rules(tint: tint));
 
     await show(tester, slot(false), pm('50'));
-    expect(card().color, const Color(0xFF161616));
-    expect((card().border as Border).top.color, const Color(0xFF262626));
+    expect(backdropOf(card()), _plainBackdrop);
+    expect((card().border as Border).top.color, const Color(0xFF26262A));
 
     await show(tester, slot(true), pm('50'));
-    expect(card().color, _rose.withValues(alpha: 0.14));
-    expect((card().border as Border).top.color, _rose.withValues(alpha: 0.75));
+    expect(backdropOf(card()), _rose.withValues(alpha: 0.16));
+    expect((card().border as Border).top.color, _rose.withValues(alpha: 0.72));
   });
 
   testWidgets('an air quality card follows a colour rule instead of the EPA bands', (tester) async {
@@ -225,9 +230,9 @@ void main() {
         .widgetList<Container>(find.byType(Container))
         .firstWhere((c) => c.decoration is BoxDecoration && (c.decoration as BoxDecoration).borderRadius != null)
         .decoration as BoxDecoration;
-    expect(card().color, const Color(0xFF161616));
+    expect(backdropOf(card()), _plainBackdrop);
     await show(tester, slot(tint: true), door('on'));
-    expect(card().color, _rose.withValues(alpha: 0.14));
+    expect(backdropOf(card()), _rose.withValues(alpha: 0.16));
   });
 
   testWidgets('an update has a colour for installing, and an enum sensor for each option', (tester) async {

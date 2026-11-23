@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
+import 'card_backdrop.dart';
 
 /// Human-readable label for Home Assistant `weather` condition states.
 String weatherConditionLabel(String condition) {
@@ -538,21 +539,7 @@ class WeatherCard extends StatelessWidget {
       child: Container(
         key: const Key('weather_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              condColor.withValues(alpha: 0.16),
-              const Color(0xFF141418),
-            ],
-          ),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(
-            color: condColor.withValues(alpha: hasCustomAccent ? 0.72 : 0.42),
-            width: hasCustomAccent ? 1.5 : 1.0,
-          ),
-        ),
+        decoration: cardBackdrop(condColor, strong: hasCustomAccent),
         padding: EdgeInsets.symmetric(
           horizontal: 10.0,
           vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import 'card_backdrop.dart';
 
 String alarmStatusLabel(String state) {
   switch (state.trim().toLowerCase()) {
@@ -141,11 +142,7 @@ class AlarmCard extends StatelessWidget {
     return Container(
       key: const Key('alarm_card'),
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(14.0),
-        border: Border.all(color: borderColor),
-      ),
+      decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
       padding: EdgeInsets.symmetric(
         horizontal: 10.0,
         vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,

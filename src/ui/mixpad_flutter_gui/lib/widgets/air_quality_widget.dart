@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart' show TileSlotPage;
+import 'card_backdrop.dart';
 
 /// The colour the widget's colour rule gives [state] (the PM2.5 reading, which is an air quality entity's state), or null
 /// when it has no rule or the state is not a number.
@@ -174,14 +175,7 @@ class AirQualityCard extends StatelessWidget {
       child: Container(
         key: const Key('air_quality_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: tinted ? color.withValues(alpha: tintOn ? 0.14 : 0.10) : const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(
-            color: tinted ? color.withValues(alpha: tintOn ? 0.75 : 0.55) : const Color(0xFF26262A),
-            width: tintOn ? 1.5 : 1.0,
-          ),
-        ),
+        decoration: cardBackdrop(tinted ? color : null, strong: tintOn),
         padding: slot.size == WidgetSize.small
             ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
             : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),

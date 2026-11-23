@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'calendar_widget.dart' show parseCalendarTime;
 import 'moment_format.dart' show dayLabel;
 import 'marquee_text.dart';
+import 'card_backdrop.dart';
 
 const Color _kAllDone = Color(0xFF34D399);
 const Color _kOpen = Color(0xFF38BDF8);
@@ -186,11 +187,7 @@ class TodoCard extends StatelessWidget {
       child: Container(
         key: const Key('todo_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
-        ),
+        decoration: cardBackdrop(null),
         padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: slot.size == WidgetSize.small ? 6.0 : 10.0),
         child: slot.size == WidgetSize.small
             ? _buildSmall(name, open, color)

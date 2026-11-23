@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
+import 'card_backdrop.dart';
 
 String vacuumStatusLabel(String state) {
   switch (state.trim().toLowerCase()) {
@@ -159,11 +160,7 @@ class VacuumCard extends StatelessWidget {
       child: Container(
         key: const Key('vacuum_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: borderColor),
-        ),
+        decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
         padding: EdgeInsets.symmetric(
           horizontal: 10.0,
           vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,

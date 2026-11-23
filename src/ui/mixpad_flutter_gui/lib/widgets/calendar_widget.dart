@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'moment_format.dart';
+import 'card_backdrop.dart';
 
 
 const Color _kOngoing = Color(0xFF34D399);
@@ -308,11 +309,7 @@ class CalendarCard extends StatelessWidget {
       child: Container(
         key: const Key('calendar_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
-        ),
+        decoration: cardBackdrop(null),
         padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: slot.size == WidgetSize.small ? 6.0 : 10.0),
         child: _buildBody(name: name, event: event, next: next, color: color, now: now),
       ),

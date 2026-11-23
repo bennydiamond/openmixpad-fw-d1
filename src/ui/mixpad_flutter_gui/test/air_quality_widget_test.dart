@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'package:mixpad_flutter_gui/widgets/card_backdrop.dart';
 import 'package:mixpad_flutter_gui/widgets/air_quality_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+
+/// The first colour of a card's backdrop gradient.
+Color backdropOf(BoxDecoration d) => (d.gradient! as LinearGradient).colors.first;
 
 void main() {
   const home = {
@@ -244,19 +248,19 @@ void main() {
     for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
       await tester.pumpWidget(cardHost(size, makeAir(state: '5')));
       await settle(tester);
-      expect(decoration().color, const Color(0xFF161616), reason: 'good air keeps the plain card at $size');
+      expect(backdropOf(decoration()), kCardBackdropNeutral.withValues(alpha: 0.07), reason: 'good air keeps the plain card at $size');
       await tester.pumpWidget(cardHost(size, makeAir(state: '14')));
       await settle(tester);
-      expect(decoration().color, const Color(0xFFFACC15).withValues(alpha: 0.10), reason: 'yellow backdrop at $size');
-      expect((decoration().border! as Border).top.color, const Color(0xFFFACC15).withValues(alpha: 0.55));
+      expect(backdropOf(decoration()), const Color(0xFFFACC15).withValues(alpha: 0.16), reason: 'yellow backdrop at $size');
+      expect((decoration().border! as Border).top.color, const Color(0xFFFACC15).withValues(alpha: 0.42));
       await tester.pumpWidget(cardHost(size, makeAir(state: '100')));
       await settle(tester);
-      expect(decoration().color, const Color(0xFFFB7185).withValues(alpha: 0.10), reason: 'red backdrop at $size');
+      expect(backdropOf(decoration()), const Color(0xFFFB7185).withValues(alpha: 0.16), reason: 'red backdrop at $size');
     }
     // An index is not graded, so it stays plain.
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeAir(state: 'unknown', attrs: const {'air_quality_index': 80})));
     await settle(tester);
-    expect(decoration().color, const Color(0xFF161616));
+    expect(backdropOf(decoration()), kCardBackdropNeutral.withValues(alpha: 0.07));
     expect(airIsDegraded('particulate_matter_2_5', '9', unit), isFalse);
     expect(airIsDegraded('particulate_matter_2_5', '9.1', unit), isTrue);
     expect(airIsDegraded('air_quality_index', '300', ''), isFalse);

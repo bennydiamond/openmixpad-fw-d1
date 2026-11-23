@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'card_backdrop.dart';
 
 const Color _kOpen = Color(0xFF38BDF8);
 const Color _kOpenGas = Color(0xFFFF9500);
@@ -124,11 +125,7 @@ class ValveCard extends StatelessWidget {
     return Container(
       key: const Key('valve_card'),
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: const Color(0xFF161616),
-        borderRadius: BorderRadius.circular(14.0),
-        border: Border.all(color: const Color(0xFF26262A)),
-      ),
+      decoration: cardBackdrop(null),
       padding: slot.size == WidgetSize.small
           ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
           : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),

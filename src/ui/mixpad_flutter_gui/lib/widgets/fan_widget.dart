@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'card_backdrop.dart';
 
 const Color _kOn = Color(0xFF22D3EE); // the same cyan the climate card uses for a fan
 const Color _kOff = Color(0xFF64748B);
@@ -305,11 +306,7 @@ class FanCard extends StatelessWidget {
       child: Container(
         key: const Key('fan_card'),
         width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
-        ),
+        decoration: cardBackdrop(null),
         padding: slot.size == WidgetSize.small
             ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
             : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),

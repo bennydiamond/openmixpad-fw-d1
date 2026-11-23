@@ -39,6 +39,7 @@ src/ui/mixpad_flutter_gui/build/
 tools/*
 !tools/perf/
 !tools/soak/
+!tools/i18n/
 tools/soak/runs/
 tools/perf/bin/
 tools/perf/captures/
@@ -66,3 +67,6 @@ __pycache__/
 
 # End-to-end test reports and pictures (generated; see docs/architecture/widget_colour_rules_e2e_test_plan.md)
 build/e2e/
+
+src/ui/mixpad_flutter_gui/test/l10n_fit_config.json
+build/i18n_fit/

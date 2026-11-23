@@ -178,6 +178,7 @@ in_make() {
 
 in_test() {
 	local what="${1:-all}" rc=0
+	[ $# -eq 0 ] || shift   # what is left (test files, flutter test options) goes to `flutter test`
 	case "$what" in all|go|dart|shell) ;; *) die "unknown test suite: $what (go|dart|shell|all)" ;; esac
 	if [ "$what" = all ] || [ "$what" = go ]; then
 		echo "== Go tests =="
@@ -186,7 +187,7 @@ in_test() {
 	if [ "$what" = all ] || [ "$what" = dart ]; then
 		echo "== Dart tests =="
 		# One file at a time: several tests bind the UI IPC port (127.0.0.1:9090).
-		( enter_app_copy && "$FLUTTER" test --concurrency=1 ) || rc=1
+		( enter_app_copy && "$FLUTTER" test --concurrency=1 "$@" ) || rc=1
 	fi
 	if [ "$what" = all ] || [ "$what" = shell ]; then
 		echo "== Shell script syntax =="

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 
 /// Scrolls [text] forward across its available width and resets to the initial
@@ -15,6 +16,12 @@ class MarqueeText extends StatefulWidget {
     this.active = true,
     this.textAlign = TextAlign.start,
   });
+
+  /// Only for tests: gives the `TextPainter` that decides whether the text overflows the font the test draws with. A test
+  /// engine has no default font of the device's, so without this the decision would be made with another font than the one
+  /// the text is drawn in. Null in the app, where both use the system font.
+  @visibleForTesting
+  static TextStyle Function(TextStyle style)? measureStyleHook;
 
   @override
   State<MarqueeText> createState() => _MarqueeTextState();
@@ -73,7 +80,7 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
           );
         }
         final tp = TextPainter(
-          text: TextSpan(text: widget.text, style: widget.style),
+          text: TextSpan(text: widget.text, style: MarqueeText.measureStyleHook?.call(widget.style) ?? widget.style),
           maxLines: 1,
           textDirection: TextDirection.ltr,
           textScaler: MediaQuery.textScalerOf(context),

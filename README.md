@@ -283,6 +283,7 @@ Detail lives in [`docs/`](docs/), not here.
 | :--- | :--- |
 | How the daemons talk to each other | [`dbus_daemons_and_ipc.md`](docs/architecture/dbus_daemons_and_ipc.md) |
 | The web console and API | [`web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md) |
+| How the LCD UI gets its widgets, and the widget preview (offscreen render) | [`lcd_ui_process_and_widget_preview.md`](docs/architecture/lcd_ui_process_and_widget_preview.md) |
 | Camera video on the LCD: FFmpeg 4.1 limits, the HLS proxy, delay, a newer FFmpeg, two-way audio plan | [`camera_video_and_two_way_audio.md`](docs/architecture/camera_video_and_two_way_audio.md) |
 | Wi-Fi failover, captive portal, BLE provisioning | [`wifi_recovery_and_provisioning.md`](docs/architecture/wifi_recovery_and_provisioning.md) |
 | Updates and recovery | [`software_updates.md`](docs/architecture/software_updates.md), [`deploy/README.md`](deploy/README.md) |

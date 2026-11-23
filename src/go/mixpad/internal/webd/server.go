@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"mixpad/internal/colourcat"
 	"mixpad/internal/configd"
 	"mixpad/internal/device"
 	"mixpad/internal/logx"
@@ -314,6 +315,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/ha/request_icon", s.handleHARequestIcon)
 	s.mux.HandleFunc(hlsPrefix, s.handleHLSProxy) // for the device's own video player (hls_proxy.go)
 	s.mux.HandleFunc("/api/ha/entities", s.handleHAEntities)
+	s.mux.HandleFunc("/api/ha/colour-catalogue", s.handleColourCatalogue)
 	s.mux.HandleFunc("/api/ha/request_entities", s.handleHARequestEntities)
 	s.mux.HandleFunc("/api/device", s.handleInfo)
 	s.mux.HandleFunc("/api/state", s.handleState)
@@ -1293,6 +1295,18 @@ func (s *Server) previewEntityJSON(slot json.RawMessage) string {
 		return ""
 	}
 	return string(b)
+}
+
+// handleColourCatalogue serves what a widget's colours can be set for, per domain (the one list the configuration daemon
+// validates against), so the widget dialog holds no list of states of its own.
+func (s *Server) handleColourCatalogue(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(colourcat.JSON())
 }
 
 // Where the UI writes the picture of a widget preview, and how long a POST waits for it.

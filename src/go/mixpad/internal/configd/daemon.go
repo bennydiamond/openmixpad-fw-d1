@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"mixpad/internal/colourcat"
 	"mixpad/internal/logx"
 	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
@@ -221,12 +222,16 @@ type uiSlotSpec struct {
 	Colors     *uiColorRules `json:"colors,omitempty"`
 }
 
-// uiColorRules colours a Sensor widget by its entity's numeric state: the colour of the band the value falls in. The first
-// band has no "at" (it covers everything below the second); each later one starts at its "at" (the value is at or above
-// it) and "at" strictly increases. With tint the card's outline and background take the colour too.
+// uiColorRules sets the colours of a widget (design: docs/architecture/widget_colour_configuration_design.md). Bands colour
+// the entity's number: the first band has no "at" (it covers everything below the second); each later one starts at its "at"
+// (the value is at or above it) and "at" strictly increases. States colour a state each (`{"on": "rose"}`); the keys must be
+// ones the domain's catalogue lists, and unavailable and unknown never can be. With tint the card's outline and background
+// take the colour too.
 type uiColorRules struct {
-	Bands []uiColorBand `json:"bands"`
-	Tint  bool          `json:"tint,omitempty"`
+	Bands  []uiColorBand     `json:"bands,omitempty"`
+	Source string            `json:"source,omitempty"`
+	States map[string]string `json:"states,omitempty"`
+	Tint   bool              `json:"tint,omitempty"`
 }
 
 type uiColorBand struct {
@@ -236,16 +241,64 @@ type uiColorBand struct {
 
 const maxUIColorBands = 6
 
-func validateUIColors(c *uiColorRules, prefix string) error {
-	if len(c.Bands) < 1 || len(c.Bands) > maxUIColorBands {
+func validUIColour(c string) bool {
+	switch strings.ToLower(strings.TrimSpace(c)) {
+	case "", "default":
+		return false
+	}
+	return isValidAccent(c)
+}
+
+func validateUIColors(c *uiColorRules, entityID, prefix string) error {
+	domain := colourcat.DomainOf(entityID)
+	if domain == "" {
+		domain = "sensor" // a widget with no entity id yet is checked as a Sensor widget
+	}
+	dom, known := colourcat.Lookup(domain)
+	if !known {
+		return invalid("%s.colors: the colours of %q widgets cannot be set", prefix, domain)
+	}
+	if len(c.Bands) == 0 && len(c.States) == 0 {
+		return invalid("%s.colors must have bands or states", prefix)
+	}
+	if len(c.Bands) > 0 {
+		if !dom.Bands {
+			return invalid("%s.colors.bands: %q widgets are not coloured by a number", prefix, domain)
+		}
+		if c.Source != "" && c.Source != "state" {
+			return invalid("%s.colors.source %q is not a reading of %q widgets", prefix, c.Source, domain)
+		}
+		if err := validateUIBands(c.Bands, prefix); err != nil {
+			return err
+		}
+	} else if c.Source != "" {
+		return invalid("%s.colors.source needs bands", prefix)
+	}
+	if len(c.States) > 0 {
+		if len(dom.States) == 0 && !dom.Free {
+			return invalid("%s.colors.states: %q widgets have no states to colour", prefix, domain)
+		}
+		if len(c.States) > colourcat.MaxStates {
+			return invalid("%s.colors.states must have at most %d entries", prefix, colourcat.MaxStates)
+		}
+		for key, colour := range c.States {
+			if !colourcat.ValidKey(domain, key) {
+				return invalid("%s.colors.states[%q] is not a state of %q widgets that can be coloured", prefix, key, domain)
+			}
+			if !validUIColour(colour) {
+				return invalid("%s.colors.states[%q] color %q is invalid", prefix, key, colour)
+			}
+		}
+	}
+	return nil
+}
+
+func validateUIBands(bands []uiColorBand, prefix string) error {
+	if len(bands) > maxUIColorBands {
 		return invalid("%s.colors.bands must have 1 to %d bands", prefix, maxUIColorBands)
 	}
-	for i, b := range c.Bands {
-		switch strings.ToLower(strings.TrimSpace(b.Color)) {
-		case "", "default":
-			return invalid("%s.colors.bands[%d].color must be a color", prefix, i)
-		}
-		if !isValidAccent(b.Color) {
+	for i, b := range bands {
+		if !validUIColour(b.Color) {
 			return invalid("%s.colors.bands[%d].color %q is invalid", prefix, i, b.Color)
 		}
 		if i == 0 {
@@ -257,7 +310,7 @@ func validateUIColors(c *uiColorRules, prefix string) error {
 		if b.At == nil || math.IsNaN(*b.At) || math.IsInf(*b.At, 0) || math.Abs(*b.At) > 1e12 {
 			return invalid("%s.colors.bands[%d].at must be a number", prefix, i)
 		}
-		if i > 1 && *b.At <= *c.Bands[i-1].At {
+		if i > 1 && *b.At <= *bands[i-1].At {
 			return invalid("%s.colors.bands[%d].at must be greater than the one before it", prefix, i)
 		}
 	}
@@ -350,7 +403,7 @@ func validateUIPage(p uiPageSpec, prefix string) error {
 			if s.WidgetType != "sensor" {
 				return invalid("%s.slots[%d].colors is only for a sensor widget", prefix, j)
 			}
-			if err := validateUIColors(s.Colors, fmt.Sprintf("%s.slots[%d]", prefix, j)); err != nil {
+			if err := validateUIColors(s.Colors, s.EntityID, fmt.Sprintf("%s.slots[%d]", prefix, j)); err != nil {
 				return err
 			}
 		}

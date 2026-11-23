@@ -744,3 +744,55 @@ func TestUIColorRulesValidation(t *testing.T) {
 		t.Error("colors on a climate widget was accepted")
 	}
 }
+
+func TestUIColourStatesValidation(t *testing.T) {
+	slot := func(entity, colors string) []byte {
+		return []byte(`{"widget_type":"sensor","size":"small","entity_id":"` + entity + `","colors":` + colors + `}`)
+	}
+	ok := map[string][]string{
+		"binary_sensor.door":  {`{"states":{"on":"rose","off":"emerald"}}`, `{"states":{"on":"#FF6600"},"tint":true}`, `{"states":{"off":"sky"}}`},
+		"input_boolean.guest": {`{"states":{"on":"amber","off":"violet"}}`},
+		"siren.alarm":         {`{"states":{"on":"rose"}}`},
+		"remote.tv":           {`{"states":{"on":"sky","off":"cyan"}}`},
+		"update.core":         {`{"states":{"on":"amber","off":"emerald","installing":"sky"}}`},
+		"sensor.mode":         {`{"states":{"charging":"emerald","idle":"sky","Fully Charged":"cyan"}}`}, // an enum sensor's options
+		"sensor.temp":         {`{"bands":[{"color":"sky"},{"at":20,"color":"rose"}]}`, `{"bands":[{"color":"sky"},{"at":20,"color":"rose"}],"source":"state"}`},
+		"air_quality.home":    {`{"bands":[{"color":"emerald"},{"at":10,"color":"rose"}]}`},
+	}
+	for entity, list := range ok {
+		for _, c := range list {
+			if err := ValidateWidgetSlot(slot(entity, c)); err != nil {
+				t.Errorf("%s %s rejected: %v", entity, c, err)
+			}
+		}
+	}
+	bad := map[string][2]string{
+		"unavailable is never coloured": {"binary_sensor.door", `{"states":{"unavailable":"rose"}}`},
+		"unknown is never coloured":     {"binary_sensor.door", `{"states":{"unknown":"rose"}}`},
+		"not a state of the domain":     {"binary_sensor.door", `{"states":{"open":"rose"}}`},
+		"states on a number":            {"number.n", `{"states":{"on":"rose"}}`},
+		"bands on a binary sensor":      {"binary_sensor.door", `{"bands":[{"color":"sky"}]}`},
+		"default is not a colour":       {"binary_sensor.door", `{"states":{"on":"default"}}`},
+		"empty is not a colour":         {"binary_sensor.door", `{"states":{"on":""}}`},
+		"unknown colour":                {"binary_sensor.door", `{"states":{"on":"neon"}}`},
+		"neither bands nor states":      {"binary_sensor.door", `{"tint":true}`},
+		"a domain not coloured yet":     {"weather.home", `{"bands":[{"color":"sky"}]}`},
+		"another domain not yet":        {"lock.front", `{"states":{"locked":"rose"}}`},
+		"source that is not a reading":  {"sensor.temp", `{"bands":[{"color":"sky"}],"source":"current_temperature"}`},
+		"source without bands":          {"binary_sensor.door", `{"states":{"on":"rose"},"source":"state"}`},
+		"enum key too long":             {"sensor.mode", `{"states":{"` + strings.Repeat("a", 65) + `":"rose"}}`},
+	}
+	for name, c := range bad {
+		if err := ValidateWidgetSlot(slot(c[0], c[1])); err == nil {
+			t.Errorf("%s: %s on %s was accepted", name, c[1], c[0])
+		}
+	}
+	// More than the limit of colours per state.
+	var many []string
+	for i := 0; i < 17; i++ {
+		many = append(many, fmt.Sprintf(`"s%d":"sky"`, i))
+	}
+	if err := ValidateWidgetSlot(slot("sensor.mode", `{"states":{`+strings.Join(many, ",")+`}}`)); err == nil {
+		t.Error("17 states were accepted")
+	}
+}

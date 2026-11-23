@@ -34,13 +34,32 @@ Assistant, the allowlist, the preview path, and the cost on the RK3326.
 - **Device:** the real MixPad, running the build under test. Deploying that build is an explicit step the
   owner has authorised (§9). The preview endpoint writes nothing to the device.
 - **Credentials:** the dev HA sign-in documented in the `scripts/ha.sh` header and the device's web
-  credentials. The access token lives in memory only; neither the report nor any picture contains a token.
+  password, which the tool reads from the environment (`MIXPAD_WEB_PASSWORD`) and never stores. The access
+  tokens live in memory only; neither the report nor any picture contains a secret.
 - **Where it lives:** a Python tool under `tools/e2e/colour_rules/` with a wrapper `scripts/e2e-colours.sh`,
   run on demand. It is **not** part of `scripts/test.sh` (it needs the device and the dev HA).
 - **Cleanup:** it deletes the entities it created, restores the integration's allowlist, and puts the device's
   pages back as it found them (§9).
 
-## 3. How a result is judged
+## 3. Two views of every scenario, both checked
+
+**Every scenario is judged in two places, and both must be as expected**, not one or the other:
+
+1. **The preview in the configuration dialog:** the PNG the dialog shows (`GET /api/screen/preview`, drawn
+   offscreen, 340x640).
+2. **The real LCD:** the same widget placed on a real page, the screen turned to that page, and the picture
+   taken from the display itself (`GET /api/screen/shot`, the kernel's own capture of the panel, 170x320).
+
+They are checked against the same expected colours, and then **against each other** (the colours of the two
+must agree), so a card that is right in the dialog and wrong on the panel (or the other way round) is a
+failure. A scenario passes only when both views pass. The report shows the two pictures side by side.
+
+Because the real LCD needs a saved page, the saved widgets are grouped: a page holds three units, so the
+test saves a page of up to three widgets once, then drives **only the entity's state** through the values, and
+captures both views at each value. Page saves are therefore far fewer than scenarios (the report counts
+them), and the panel is captured only after the display is awake and has settled on the page.
+
+### How a result is judged
 
 The expected colour is computed from the **specification**, never from an earlier picture, so a regression
 cannot become the new "correct" answer. The picture is the 340x640 PNG of `GET /api/screen/preview`, decoded
@@ -66,18 +85,20 @@ One self-contained **HTML file per phase** plus the data behind it, in `build/e2
 
 | File | Contents |
 | :--- | :--- |
-| `report.html` | The report, with every picture embedded, so it can be opened or sent as one file |
+| `report.html` | The report; it refers to the pictures in `png/` (the folder is the report) |
+| `report_single_file.html` | The same with every picture embedded, written when the pictures fit in about 11 MB (so it can be sent as one file) |
 | `results.json` | One record per scenario: the widget JSON, the entity's state, the expected and measured colour, the verdict, the picture's name, the render time |
-| `png/` | Every picture, named by scenario |
+| `png/` | Every picture, named by scenario and view (`<scenario>.preview.png`, `<scenario>.lcd.png`) |
 
 `report.html` has, in this order:
 
 1. **Header:** the phase, the git commit, the build, the device, the HA version, the date.
 2. **Summary:** counts of pass, fail and review per group, the timings (§7), and the earlier phases'
-   regression counts (every phase re-runs the scenarios of the ones before it).
+   regression counts (the smoke tier of each earlier phase is re-run).
 3. **Failures first**, each with its picture, the widget JSON and what was expected.
 4. **Every scenario**, grouped by domain and device class, each as a card: the name, the configuration, the
-   state, expected against measured colour, the verdict and **its picture**.
+   state, expected against measured colour for **each view**, the verdict and **both pictures side by side**
+   (the dialog's preview and the real LCD).
 5. **A contact sheet** of one picture per scenario, to scan quickly.
 6. **Reading notes:** what is not covered (§8) and anything unusual met during the run.
 
@@ -85,7 +106,10 @@ At the end of the work the owner is given the reports; they can also be publishe
 
 ## 5. The phases
 
-Each phase's run **includes the earlier phases' scenarios**.
+Each phase's run is the **full tier of that phase** plus the **smoke tier of every earlier phase** (a sample of each
+of their scenario families, so a later change cannot silently break an earlier one). A full run of every phase
+together closes the work. The tiers exist because the full matrix of one phase already takes over an hour on
+the device.
 
 ### Phase 0: number bands on the Sensor card and the air quality card (built)
 
@@ -112,7 +136,7 @@ and without a unit, `number`, `input_number` (with and without a unit, a decimal
 ### Phase 1: colour per state, on the Sensor card (design §10 step 1)
 
 `binary_sensor` (**every device class**, both states, in both polarities), `input_boolean`, `siren`, `remote`,
-`update` (on, off, installing), `calendar`, and an enum `sensor`.
+`update` (on, off, installing), and an enum `sensor`. (`calendar` has a card of its own: phase 2.)
 
 - Every state of every entity takes its configured colour; every other state keeps the built-in one.
 - `unavailable` and `unknown` stay grey whatever is configured, and **cannot be configured** (refused).
@@ -127,8 +151,8 @@ and without a unit, `number`, `input_number` (with and without a unit, a decimal
 
 ### Phase 2: the multi-state cards (design §10 step 2)
 
-`lock`, `cover`, `valve`, `alarm_control_panel`, `vacuum`, `lawn_mower`, `media_player`, `person` and
-`device_tracker` (`home`, `not_home`, and a zone as `other`), `camera`: **every state of each**, three sizes,
+`calendar`, `lock`, `cover`, `valve`, `alarm_control_panel`, `vacuum`, `lawn_mower`, `media_player`, `person`
+and `device_tracker` (`home`, `not_home`, and a zone as `other`), `camera`: **every state of each**, three sizes,
 tint on and off, and the same unavailable and unknown rule. The domain cards' own layouts are checked for
 overflow or clipping that a different colour could expose (the picture is looked at, not only measured).
 
@@ -152,17 +176,16 @@ works (pictures with each accent).
 - **Domains that must ignore a setting:** every domain not yet supported in the phase, with a setting
   injected through the API, must be refused by the validator; where a widget was saved before the phase
   existed, it must draw **pixel-identical** to the same widget without it.
-- **The preview pipeline:** a new entity that is on no page is drawn with its state; an entity that is in
+- **The preview pipeline:** a new entity that is on no page is drawn with its state (Home Assistant streams changes only for entities on a page, so after a change the person, and the test, presses Refresh in the picker first: `POST /api/ha/request_entities`); an entity that is in
   Home Assistant but not exposed is drawn as unlisted; one that has not been reported returns a picture and
   not an error; several previews in quick succession leave the last one and no stale picture (the 504 and
   the stale-picture guard); `DELETE` removes the picture.
 - **The live LCD is untouched:** a real screenshot (`/api/screen/shot`) before and after a run of previews is
   identical, which is the reason the preview is drawn offscreen.
-- **Saved widgets and the real LCD** (§9): save a widget with a setting, read it back unchanged, put it on a
-  page, compare the real LCD with the preview of the same widget (they must agree on the colours), drive the
-  entity across a threshold or a state and check the LCD follows within the usual update delay, reopen the
-  widget in the dialog and check the setting is there, and that turning it off brings the accent back and
-  choosing another entity drops it. A page of three widgets with three different settings.
+- **Saved widgets** (§9): save a widget with a setting and read it back unchanged; reopen it in the dialog
+  and check the setting is there, that turning it off brings the accent back, and that choosing another
+  entity drops it; a page of three widgets with three different settings. (Comparing the real LCD with the
+  preview is part of every scenario, §3, not a separate test.)
 - **Optional:** drive the dialog itself in a headless browser if one can be run in the build container;
   otherwise the dialog stays covered by the node tests.
 
@@ -191,7 +214,8 @@ That covers:
   after fixes found by the run (the device must run the build being tested).
 - **Creating and deleting entities and changing the allowlist** on the dev Home Assistant (a throwaway
   instance).
-- **Temporarily changing the pages on the device** for the saved-widget tests. The pages (the `ui`
+- **Temporarily changing the pages on the device**, for the real-LCD view of every scenario and the
+  saved-widget tests (the report counts the page saves; each is a small write to the device's flash). The pages (the `ui`
   configuration) are **backed up first, restored at the end** and compared with the backup; if a run is
   interrupted, the next run restores before it starts.
 

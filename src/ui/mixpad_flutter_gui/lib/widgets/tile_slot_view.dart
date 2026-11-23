@@ -333,6 +333,18 @@ class TileSlotPage extends StatelessWidget {
     if (!isControl) {
       // A colour rule (set per widget in the web console) colours the icon and value by the entity's number, and the card
       // too when it asks for a tint. It wins over the accent while the state is a number.
+      // A state colour (binary sensor, switch-like entities, update, enum sensor) wins over bands, and colours the icon and
+      // the value of the state the entity is in.
+      final String? stateKey = entity == null ? null : slot.colors?.stateColorFor(_colourStateKey(entity));
+      if (stateKey != null) {
+        return _buildSensorCard(
+          slot,
+          entity,
+          resolveAccentColor(stateKey, accentColor),
+          slot.colors!.tint,
+          valueColored: true,
+        );
+      }
       final String? ruleKey = entity == null ? null : slot.colors?.colorFor(entity.state);
       if (ruleKey != null) {
         return _buildSensorCard(
@@ -428,12 +440,14 @@ class TileSlotPage extends StatelessWidget {
     final String svgPath = isUnlisted ? '' : (entity?.iconSvg ?? '');
 
     final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size, revealLeft: revealLeft);
+    // With a colour setting the card is tinted only when the setting says so (not by the built-in alert tint).
+    final bool alertTint = (pres.isActiveAlert && !valueColored) || isUnlisted;
     final Color bgColor = hasCustomAccent
         ? accentColor.withValues(alpha: 0.14)
-        : ((pres.isActiveAlert || isUnlisted) ? accentColor.withValues(alpha: 0.10) : const Color(0xFF161616));
+        : (alertTint ? accentColor.withValues(alpha: 0.10) : const Color(0xFF161616));
     final Color borderColor = hasCustomAccent
         ? accentColor.withValues(alpha: 0.75)
-        : ((pres.isActiveAlert || isUnlisted) ? accentColor.withValues(alpha: 0.55) : const Color(0xFF262626));
+        : (alertTint ? accentColor.withValues(alpha: 0.55) : const Color(0xFF262626));
     final double borderWidth = hasCustomAccent ? 1.5 : 1.0;
 
     if (slot.size == WidgetSize.small) {
@@ -685,6 +699,12 @@ class TileSlotPage extends StatelessWidget {
       default:
         return Colors.greenAccent;
     }
+  }
+
+  /// The key a state colour is looked up by: the state, except that an update being installed is `installing`.
+  static String _colourStateKey(HaEntityState e) {
+    if (e.entityId.startsWith('update.') && e.attributes['in_progress'] == true) return 'installing';
+    return e.state;
   }
 
   static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {

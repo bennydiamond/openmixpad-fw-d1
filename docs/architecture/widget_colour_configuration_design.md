@@ -126,7 +126,8 @@ States are Home Assistant's. "Readings" are the numbers a card can be coloured b
 | `sensor`, enum device class | B | the entity's `options` | |
 | `sensor`, timestamp or text | D | | |
 | `binary_sensor` | B | `on`, `off`, worded by device class (§7) | |
-| `input_boolean`, `siren`, `remote`, `calendar` | B | `on`, `off` | |
+| `input_boolean`, `siren`, `remote` | B | `on`, `off` | |
+| `calendar` | B | `on` (an event is happening), `off` (its own card, so it is done with the multi-state cards) | |
 | `update` | B | `on`, `off`, `installing` | |
 | `lock` | B | locked, unlocked, locking, unlocking, jammed, open, opening | |
 | `cover` | B + C | open, closed, opening, closing | `current_position` |
@@ -202,10 +203,11 @@ setting is on (both already built).
 ## 10. Order of work
 
 1. **The format and the catalogue.** Add `source` and `states` to the validator, build the catalogue package
-   and its endpoint, teach the dialog the B table. First users: `binary_sensor`, `input_boolean`, `siren`,
-   `remote`, `update`, `calendar` and the enum `sensor` (all on the Sensor card).
-2. **The multi-state cards:** `lock`, `cover`, `valve`, `alarm_control_panel`, `vacuum`, `lawn_mower`,
-   `media_player`, `person`, `camera`.
+   and its endpoint, teach the dialog the B table. First users, all drawn by the Sensor card: `binary_sensor`,
+   `input_boolean`, `siren`, `remote`, `update` and the enum `sensor`. (`calendar` has a card of its own, so it
+   moves to step 2.)
+2. **The cards of their own:** `calendar`, `lock`, `cover`, `valve`, `alarm_control_panel`, `vacuum`,
+   `lawn_mower`, `media_player`, `person`, `camera`.
 3. **Bands on another reading (C)** for `climate`, `fan`, `humidifier`, `water_heater`, `cover`, `valve` and
    `air_quality`.
 4. **The special ones:** `geo_location` and `todo` (weather has no colour rules).

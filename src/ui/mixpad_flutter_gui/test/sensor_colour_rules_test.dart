@@ -93,6 +93,11 @@ void main() {
       .style
       .color;
 
+  bool hasColorOf(WidgetTester tester, Color c) => find
+      .byWidgetPredicate((w) => (w is Text && w.style?.color == c) || (w is MarqueeText && w.style.color == c) || (w is Icon && w.color == c))
+      .evaluate()
+      .isNotEmpty;
+
   HaEntityState pm(String state) =>
       HaEntityState(entityId: 'sensor.pm', name: 'PM', state: state, unit: 'µg/m³', deviceClass: 'humidity');
 
@@ -162,5 +167,87 @@ void main() {
 
     await show(tester, slot(rule), air);
     expect(hasColor(_rose), isTrue, reason: 'the rule puts 14 in its rose band');
+  });
+
+  test('state colours: a key has its colour, unavailable and unknown never do', () {
+    final c = SlotColors.fromJson({
+      'states': {'on': 'rose', 'off': '#112233', 'unavailable': 'sky', 'unknown': 'sky'},
+      'tint': true,
+    })!;
+    expect(c.stateColorFor('on'), 'rose');
+    expect(c.stateColorFor('off'), '#112233');
+    expect(c.stateColorFor('open'), isNull, reason: 'a state with no entry keeps the card\'s colour');
+    expect(c.stateColorFor('unavailable'), isNull);
+    expect(c.stateColorFor('UNKNOWN'), isNull);
+    expect(c.stateColorFor(''), isNull);
+    expect(SlotColors.fromJson({'states': {}}), isNull);
+    expect(SlotColors.fromJson({'states': {'on': ''}}), isNull);
+    final back = SlotConfig.fromJson(
+      SlotConfig(entityId: 'binary_sensor.d', widgetType: 'sensor', colors: c).toJson(),
+    );
+    expect(back.colors!.states['on'], 'rose');
+    expect(back.colors!.tint, isTrue);
+  });
+
+  testWidgets('a binary sensor takes the colour set for its state, and only for that state', (tester) async {
+    SlotConfig slot({bool tint = false}) => SlotConfig(
+          entityId: 'binary_sensor.door',
+          widgetType: 'sensor',
+          size: WidgetSize.small,
+          title: 'Door',
+          colors: SlotColors(states: const {'on': 'rose', 'off': 'violet'}, tint: tint),
+        );
+    HaEntityState door(String state) =>
+        HaEntityState(entityId: 'binary_sensor.door', name: 'Door', state: state, deviceClass: 'door');
+    const violet = Color(0xFFA78BFA);
+
+    await show(tester, slot(), door('on'));
+    expect(hasColorOf(tester, _rose), isTrue, reason: 'open takes its colour');
+    await show(tester, slot(), door('off'));
+    expect(hasColorOf(tester, violet), isTrue, reason: 'closed takes its colour');
+    // An outage is never dressed up.
+    await show(tester, slot(), door('unavailable'));
+    expect(hasColorOf(tester, _rose), isFalse);
+    expect(hasColorOf(tester, violet), isFalse);
+
+    // Without a tint the card stays plain even though an open door is normally an alert.
+    await show(tester, slot(), door('on'));
+    BoxDecoration card() => tester
+        .widgetList<Container>(find.byType(Container))
+        .firstWhere((c) => c.decoration is BoxDecoration && (c.decoration as BoxDecoration).borderRadius != null)
+        .decoration as BoxDecoration;
+    expect(card().color, const Color(0xFF161616));
+    await show(tester, slot(tint: true), door('on'));
+    expect(card().color, _rose.withValues(alpha: 0.14));
+  });
+
+  testWidgets('an update has a colour for installing, and an enum sensor for each option', (tester) async {
+    final update = SlotConfig(
+      entityId: 'update.core',
+      widgetType: 'sensor',
+      size: WidgetSize.small,
+      title: 'Core',
+      colors: const SlotColors(states: {'installing': 'violet', 'on': 'rose'}),
+    );
+    await show(
+      tester,
+      update,
+      const HaEntityState(entityId: 'update.core', name: 'Core', state: 'on', attributes: {'in_progress': true}),
+    );
+    expect(hasColorOf(tester, const Color(0xFFA78BFA)), isTrue, reason: 'installing wins over on');
+    await show(tester, update, const HaEntityState(entityId: 'update.core', name: 'Core', state: 'on'));
+    expect(hasColorOf(tester, _rose), isTrue);
+
+    final mode = SlotConfig(
+      entityId: 'sensor.mode',
+      widgetType: 'sensor',
+      size: WidgetSize.small,
+      title: 'Mode',
+      colors: const SlotColors(states: {'charging': 'rose'}),
+    );
+    await show(tester, mode, const HaEntityState(entityId: 'sensor.mode', name: 'Mode', state: 'charging'));
+    expect(hasColorOf(tester, _rose), isTrue);
+    await show(tester, mode, const HaEntityState(entityId: 'sensor.mode', name: 'Mode', state: 'idle'));
+    expect(hasColorOf(tester, _rose), isFalse, reason: 'an option with no entry keeps the card\'s own colour');
   });
 }

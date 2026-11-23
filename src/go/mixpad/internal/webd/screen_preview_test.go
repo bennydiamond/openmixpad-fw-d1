@@ -178,3 +178,37 @@ func TestScreenPreviewCarriesTheStateOfItsEntity(t *testing.T) {
 		t.Errorf("the local light must send no entity, got %q", got)
 	}
 }
+
+func TestColourCatalogueIsServed(t *testing.T) {
+	s := newTestServer(t, Options{Device: newMockDevice()})
+	rec := httptest.NewRecorder()
+	s.handleColourCatalogue(rec, httptest.NewRequest(http.MethodGet, "/api/ha/colour-catalogue", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"binary_sensor"`) || !strings.Contains(rec.Body.String(), `"binary_wording"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	s.handleColourCatalogue(rec, httptest.NewRequest(http.MethodPost, "/api/ha/colour-catalogue", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d, want 405", rec.Code)
+	}
+}
+
+func TestScreenPreviewChecksColourStates(t *testing.T) {
+	previewFiles(t)
+	dev := newMockDevice()
+	dev.previewPNG = fakePNG
+	s := newTestServer(t, Options{Device: dev})
+	good := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"on":"rose","off":"emerald"},"tint":true}}}`
+	if rec := previewRequest(t, s, http.MethodPost, good); rec.Code != http.StatusOK {
+		t.Fatalf("a valid state colour: %d %s", rec.Code, rec.Body.String())
+	}
+	for name, body := range map[string]string{
+		"unavailable":        `{"slot":{"widget_type":"sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"unavailable":"rose"}}}}`,
+		"a made-up state":    `{"slot":{"widget_type":"sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"ajar":"rose"}}}}`,
+		"states on a number": `{"slot":{"widget_type":"sensor","size":"small","entity_id":"number.n","colors":{"states":{"on":"rose"}}}}`,
+	} {
+		if rec := previewRequest(t, s, http.MethodPost, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", name, rec.Code)
+		}
+	}
+}

@@ -12,12 +12,22 @@ class ColorBand {
   const ColorBand({this.at, required this.color});
 }
 
-/// A widget's colour rule: the colour of its icon and value follows the entity's numeric state through [bands] (sorted by
-/// `at`, the first without one), and with [tint] the card's outline and background take the colour too.
+/// A widget's colour settings. [bands] colour the icon and value by the entity's numeric state (sorted by `at`, the first
+/// without one); [states] give a colour to each state by its key (`on`, `off`, an enum sensor's option...); with [tint] the
+/// card's outline and background take the colour too. `unavailable` and `unknown` never take a colour.
 class SlotColors {
   final List<ColorBand> bands;
+  final Map<String, String> states;
   final bool tint;
-  const SlotColors({required this.bands, this.tint = false});
+  const SlotColors({this.bands = const [], this.states = const {}, this.tint = false});
+
+  /// The colour name or hex set for [key], or null when none is set (or the key is unavailable or unknown).
+  String? stateColorFor(String key) {
+    final k = key.trim();
+    final l = k.toLowerCase();
+    if (k.isEmpty || l == 'unavailable' || l == 'unknown') return null;
+    return states[k];
+  }
 
   /// The colour name or hex of the band [state] falls in, or null when the state is not a number or there are no bands.
   String? colorFor(String state) {
@@ -34,19 +44,27 @@ class SlotColors {
 
   static SlotColors? fromJson(Object? raw) {
     if (raw is! Map) return null;
-    final list = raw['bands'];
-    if (list is! List) return null;
     final bands = <ColorBand>[];
-    for (final b in list) {
-      if (b is! Map) continue;
-      final color = b['color'];
-      if (color is! String || color.isEmpty) continue;
-      final at = b['at'];
-      bands.add(ColorBand(at: at is num ? at.toDouble() : null, color: color));
+    final list = raw['bands'];
+    if (list is List) {
+      for (final b in list) {
+        if (b is! Map) continue;
+        final color = b['color'];
+        if (color is! String || color.isEmpty) continue;
+        final at = b['at'];
+        bands.add(ColorBand(at: at is num ? at.toDouble() : null, color: color));
+      }
+      bands.sort((a, b) => (a.at ?? double.negativeInfinity).compareTo(b.at ?? double.negativeInfinity));
     }
-    if (bands.isEmpty) return null;
-    bands.sort((a, b) => (a.at ?? double.negativeInfinity).compareTo(b.at ?? double.negativeInfinity));
-    return SlotColors(bands: bands, tint: raw['tint'] == true);
+    final states = <String, String>{};
+    final map = raw['states'];
+    if (map is Map) {
+      map.forEach((k, v) {
+        if (k is String && v is String && v.isNotEmpty) states[k] = v;
+      });
+    }
+    if (bands.isEmpty && states.isEmpty) return null;
+    return SlotColors(bands: bands, states: states, tint: raw['tint'] == true);
   }
 }
 
@@ -186,9 +204,11 @@ class SlotConfig {
         if (accent.isNotEmpty) 'accent': accent,
         if (colors != null)
           'colors': {
-            'bands': [
-              for (final b in colors!.bands) {if (b.at != null) 'at': b.at, 'color': b.color},
-            ],
+            if (colors!.bands.isNotEmpty)
+              'bands': [
+                for (final b in colors!.bands) {if (b.at != null) 'at': b.at, 'color': b.color},
+              ],
+            if (colors!.states.isNotEmpty) 'states': colors!.states,
             if (colors!.tint) 'tint': true,
           },
       };

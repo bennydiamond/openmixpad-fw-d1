@@ -1,0 +1,239 @@
+# Design: language and locale, from Home Assistant first
+
+**Status (2026-11-23): design, reworked after the owner's answers (§1, decisions 2 and 5 to 8).** The first draft of phase L1
+(integration, `mixpad_webd` and UI, unit-tested, not deployed) sends no words for English and keeps the cards' own English; it
+**must be reworked** to this design before it is used (it already asks for the instance's language only; the integration must
+read `language_lcd`). The test plan is
+[`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md). Things below are marked **from the source** (read in this
+repository), **measured** (run on the dev Home Assistant) or **decided** (by the owner).
+
+## 1. Goal and decisions
+
+The device should speak the language of the Home Assistant instance it is paired with, on the LCD and in the web console,
+and a person can override each of the two by hand. **Decided (owner, 2026-11-23):**
+
+1. **By default the LCD and the web console speak the instance's language.**
+2. **Each can be set by hand**, from the *System* pill of the web console: the console's own language, and the LCD's. Setting
+   one never changes the other, and neither changes Home Assistant. **This works for the LCD because the integration can ask
+   Home Assistant for its words in any language, whatever the instance's own language is** (the translation helper takes the
+   language as a parameter; **measured:** the integration's tests read French words on an instance set to English). A short
+   version of this decision was reversed and restored on 2026-11-23: the LCD setting was dropped on the assumption that Home
+   Assistant could only send its own language, which is not so.
+3. **Rely on data fed by Home Assistant wherever Home Assistant has the words**, so there is as little as possible to
+   translate and maintain here. What Home Assistant does not have is centralised in one i18n-style table.
+4. **First step: the integration sends Home Assistant's own state words.** French as our first extra language comes
+   after, for the words that are ours.
+5. **The words Home Assistant sends are volatile**: kept in memory only, never written to the device's storage.
+6. **The web console has its own translations** for everything that is the console's (its menus, dialogs, messages); only
+   what comes from Home Assistant about entities is Home Assistant's.
+7. **The device's English fallback is a permanent copy of Home Assistant's English strings**, stored on the device, so
+   that **there is no difference between the English Home Assistant sends and the fallback**. (This replaces the first
+   draft's "do not send English": English is now sent like any language and the copy is what the device falls back on.)
+8. **`unavailable` and `unknown` are ours**, a few phrases translated in our table (§4, layer 2, and §7).
+
+Out of scope for now: a language per Home Assistant user (see §2), right-to-left scripts, number formatting (decimal comma),
+scripts the LCD's font does not cover (checked in phase L5).
+
+## 2. What Home Assistant has, and who it belongs to
+
+**From the source and measured on the dev instance (2026.10.4):**
+
+- **System-wide**, readable by an integration: `hass.config.language` (`en` on the dev instance), `country`, `time_zone`,
+  `units`. Set in *Settings, System, General*.
+- **Per user**: language, number, date and time format, first weekday are *frontend profile* settings, stored in the
+  user's frontend data. An integration runs on the server, not for a user, so it cannot know them, and a wall panel is not a
+  user. **Only the instance defaults are meaningful for the device.**
+- **Home Assistant ships its translations**: the dev image holds about 47 languages per integration, e.g.
+  `components/lock/translations/fr.json`, and the translation helper
+  (`homeassistant.helpers.translation.async_get_translations(hass, language, category, integrations)`) reads them. A
+  state in the state machine is a raw key (`unlocked`); the frontend translates it, and so can the integration.
+- Entity **names** (`friendly_name`) are built on the server in the instance language, or are what the user typed. They need
+  nothing.
+- **What Home Assistant's backend does not have:** the generic words for `unavailable` and `unknown`. **Measured:** the
+  component translation files carry them only inside a handful of specific domains (6 of the French files), and the generic
+  ones live in the frontend's own bundle, which an integration cannot read. They are ours.
+
+The words the dev instance has for French, **measured**: lock `locked`/`unlocked`/`jammed`... are `Verrouillé`,
+`Déverrouillé`, `Bloqué`; a door sensor `on`/`off` is `Ouvert`/`Fermé` and a motion sensor `Détecté`/`Non détecté`; a climate
+action `heating` is `Chauffe`; weather conditions are translated too.
+
+## 3. Where the LCD's and the web console's text comes from
+
+| Text | Today | Source after this design |
+| :--- | :--- | :--- |
+| Entity names | Home Assistant (`friendly_name`) | unchanged |
+| State words (`Unlocked`, `Docked`, `Armed Away`, `Heating`, a door `Open`) | English label functions in the card code (about 25) | **Home Assistant's words, live** (layer 1); the **permanent copy of its English** (layer 0) as the fallback; the label functions go |
+| Attribute words (a climate's action and mode, a humidifier's action) | the same English functions | the same two sources |
+| Weather conditions (`Sunny`) | English function | the same two sources |
+| Fixed phrases (`Overdue`, `Today`, `Offline`, `No value`, `Unavailable`, `Unknown`, `All done`, `N to do`, `Level:`, `Waiting for HA...`, `Not in HA allowlist`) | English literals in the cards | **our table** (layer 2) |
+| Dates (weekday and month names, 12/24 h clock) | English | **our table** (layer 2), or HA's `country` and `time_zone` for the clock |
+| The web console's own text (all of `index.html`, its toasts and dialogs) | English literals | **our table** (layer 2), served to the page |
+| Entity-related text in the web console (a state's name in the colour editor, the names of domains and device classes in the entity picker) | our English in the page and in `colourcat` | **Home Assistant's words** where it has them (§6), our English otherwise |
+| Messages from the daemons (HTTP error bodies) | English | stay English (they are for developers), except the few the page shows to a person |
+
+## 4. Architecture: layers 0 to 3
+
+```
+ Home Assistant (language L_ha)                          device
+ ┌──────────────────────┐   labels, locale    ┌─────────────────────────────────────────────────┐
+ │ integration          │ ──────────────────▶ │ mixpad_webd (RAM only) ── labels ──▶ UI (RAM)    │
+ │  translations helper │                     │  flash: src/i18n/ha_words.en.json  (layer 0)     │
+ │  (language asked by  │ ◀────────────────── │         src/i18n/en.json, fr.json  (layer 2)     │
+ │   the device)        │  language_lcd       │         config: locale.language_lcd / _web       │
+ └──────────────────────┘                     └─────────────────────────────────────────────────┘
+```
+
+### Layer 0: the permanent copy of Home Assistant's English (phase L1)
+
+**One file, `src/i18n/ha_words.en.json`**: the flat keys Home Assistant itself uses, mapped to its English string,
+for every state and state attribute a card words, for the domains the device draws
+(`component.lock.entity_component._.state.locked` is `Locked`, `component.binary_sensor.entity_component.door.state.on` is
+`Open`, `component.climate.entity_component._.state_attributes.hvac_action.state.heating` is `Heating`, the weather
+conditions, and so on).
+
+- **It is a copy, not a rewrite.** `scripts/i18n.sh sync` reads the English translation files in the Home Assistant image
+  the tests pin (`docker/compose.yaml`) and writes the file; nobody types a word. `scripts/i18n.sh check` fails when the file
+  differs from the pinned image, and `scripts/test.sh` runs it, so a Home Assistant upgrade shows exactly which English
+  words moved. This is what makes "no difference between the English Home Assistant sends and the fallback" a tested fact.
+- **It is on the device permanently**: bundled in the UI (an asset) and embedded in `mixpad_webd`.
+- **The cards lose their English functions.** One lookup replaces the 25: the entity's `labels` from Home Assistant
+  first, then this copy by the same key (device class first, then the domain's `_`, then the attribute), then, for the few
+  words Home Assistant has no key for (`Installing` for an update in progress, a siren's `Sounding`...), our own table
+  (layer 2). If nothing is found the raw state is shown, as today.
+- **English wording changes, once and reviewed.** The copy is Home Assistant's English, which differs in places from what
+  the cards say now: `Armed away` and `Armed night` (lower case) for `Armed Away` and `Armed Night`, `Armed custom bypass` for
+  `Armed Custom`, `Returning to dock` for `Returning` on a vacuum, `Up-to-date` for `Up to date`, and a siren or an input
+  boolean reading `On`/`Off` where the card says `Sounding`/`Silent`. The conversion produces the full table of every changed
+  English text (old and new) for the owner to approve **before** it is merged; an old wording the owner wants to keep is
+  moved to our own table as an override, deliberately and visibly.
+
+### Layer 1: Home Assistant's live words (phase L1)
+
+The integration adds to each entity payload a `labels` map, **in the language the device asked for and in every language,
+English included** (an entity's own words, such as an enum sensor's, exist only in Home Assistant, so English must be sent
+too):
+
+```json
+"labels": { "state": "Verrouillé", "hvac_action": "Chauffe", "hvac_mode": "Chauffage/Climatisation" }
+```
+
+Keys are the attribute names whose value is a word (`state`, `hvac_action`, `action` for a humidifier...); a key is
+**absent** when Home Assistant has no word, never empty.
+
+Where each word is looked up (in the `entity_component` and `entity` categories of the translation helper, **from the
+source** of Home Assistant's `strings.json` layout, **measured** for lock, binary sensor, climate, weather), most specific
+first:
+
+1. `component.<platform>.entity.<domain>.<translation_key>.state.<state>`, from the entity registry's `platform` and
+   `translation_key` (an enum sensor);
+2. `component.<domain>.entity_component.<device_class>.state.<state>` (a door, a motion sensor);
+3. `component.<domain>.entity_component._.state.<state>`;
+4. for an attribute, `component.<domain>.entity_component._.state_attributes.<attribute>.state.<value>`.
+
+A word is used **as Home Assistant writes it**, so the device's words match Home Assistant's own interface exactly. If
+the language has no translation for a key, Home Assistant's own fallback (English) applies, which is the copy's text.
+
+**The language is the one the device asks for**: the integration reads `locale.language_lcd` from the device's
+configuration (it already reads the configuration to know which entities are on pages, and is told when it changes).
+`auto` or empty means the instance's language (`hass.config.language`); any other value is asked of Home Assistant as it
+stands, so an English instance can feed a French LCD. The integration also pushes the instance's locale (`ha.locale`:
+`language`, `country`, `time_zone`, unit names) on connect and when the core configuration changes, so the device knows what
+`auto` means.
+
+### Layer 2: our own strings, centralised (phases L2 and L4)
+
+**One table per language, in one place**: `src/i18n/en.json`, `src/i18n/fr.json`, ... flat keys to strings
+(`"todo.overdue": "Overdue"`, `"todo.count": "{n} to do"`), with `{name}` placeholders and plural forms by a `_one` and
+`_other` suffix where a language needs them. `mixpad_webd` embeds them and serves them: `GET /api/i18n/<lang>`; the web page
+loads the one it needs and has a `t(key, params)` function; the UI process receives its table over the socket as
+`set_strings`. **Adding a language is adding one JSON file**, with no rebuild of the UI and no Dart code to write.
+English is built in and is the fallback **per key**: a key missing from a language shows the English, never a key name.
+
+It holds what Home Assistant cannot give: the fixed phrases of the cards, the dates, the outage phrases (§7), the few state
+words Home Assistant has no key for, and everything the web console says itself.
+
+### Layer 3: which language (phase L3)
+
+Two keys in a new configuration namespace `locale` (owned by the configuration daemon, validated like the others):
+
+| Key | Values | Meaning |
+| :--- | :--- | :--- |
+| `language_lcd` | `auto` (default) or a language code the device has a table for | the LCD's language |
+| `language_web` | `auto` (default) or a language code the device has a table for | the web console's language |
+
+- `auto` is the instance language the integration reports (`ha.locale`), English when the device is not associated with
+  Home Assistant.
+- **The choices offered are the languages the device has a table for** (layer 2: English, then French...), plus *Follow Home
+  Assistant*. Offering only those keeps a manually chosen LCD **in one language**: Home Assistant has its words in about 47
+  languages, but the device's own phrases exist only where a table does. (The API accepts only those codes.)
+- **`auto` can give a mixed screen**: an instance in a language the device has no table for gets Home Assistant's words in that
+  language and our few phrases in English, until a JSON file is added for it, which is the cost of not keeping our own
+  translations.
+- The *System* pill gets a *Language* control with two selectors (*Web console*, *LCD*), each *Follow Home Assistant* or a
+  language; the LCD's language is changed from there only (nothing on the LCD itself, which is for touching a light, not for
+  configuring).
+
+## 5. What is kept where
+
+| What | Where | Lifetime |
+| :--- | :--- | :--- |
+| Home Assistant's words (`labels`) | the integration (memory), `mixpad_webd`'s entity cache (memory, never written: **from the source**, nothing in `ha.go` persists `haEntities`), the UI (memory) | gone when the process stops; rebuilt when Home Assistant reconnects and pushes |
+| The instance locale (`ha.locale`) | `mixpad_webd` (memory) | same |
+| The copy of Home Assistant's English, our tables | flash: in the UI bundle and in the `mixpad_webd` binary | permanent, part of the image |
+| `locale.language_lcd`, `locale.language_web` | the configuration store, like every setting | permanent, survives a reboot |
+| The widget preview picture, scaled avatars | RAM (`/tmp`) | as today |
+
+After a reboot there is no entity state at all until Home Assistant reconnects (the cards say `Waiting for HA...`, as
+today), so **no stale word can be shown from a previous run**. The test plan scans the device's flash for a word after a run
+in another language, to prove nothing was written.
+
+## 6. The web console
+
+- **The console's own text** (menus, dialogs, toasts, the colour editor's labels, the widget dialog) is **ours**:
+  layer 2, one table per language, `t()` in `index.html`.
+- **Entity-related text** in the console can be Home Assistant's: the names of domains and device classes in the entity picker
+  (`component.<domain>.entity_component._.name`, `...<device_class>.name`) and the state names in the colour editor
+  (the same state words as the LCD, which the console now takes from `colourcat` in English only). The integration would send
+  these once per language as a vocabulary (`ha.vocabulary`), and the console uses them over its English. **Decision for the
+  owner:** this is optional (phase L4); Home Assistant names a domain in the singular (`Sensor`) where the picker says
+  `Sensors`.
+- The language of the console is `locale.language_web` (default `auto`), independent of the LCD's.
+
+## 7. `unavailable` and `unknown`
+
+Home Assistant's state machine holds the raw words `unavailable` and `unknown`, and its backend has no generic translation
+for them (§2). The device already treats them specially on purpose: a card in either state is drawn in grey with its own
+text (`Offline`, `No value`, `Unavailable`, `Unknown`, `—`), is never coloured by a colour setting, and is never given a
+word from `labels`. **The safeguard is therefore two small rules, not a gap:** the integration sends no `state` word for an
+entity in either state, and the UI ignores labels for them even if a stale one arrives (so a word describing the old state
+never describes an outage). The few phrases for an outage are **in our table (layer 2)** with a translation per language:
+four or five strings (`Offline`, `Unavailable`, `Unknown`, `No value`, `Not yet`), which is no burden.
+
+## 8. Phases
+
+| Phase | Delivers | Shape |
+| :--- | :--- | :--- |
+| **L1** | The permanent copy of Home Assistant's English (layer 0) and its sync and check script, the single lookup replacing the card label functions, Home Assistant's live words (layer 1, every language), `ha.locale`, the table of English wording changes approved | integration (submodule), `scripts/i18n.sh`, webd, UI |
+| **L2** | Our central table and the cards' fixed phrases, dates and outage phrases from it (English only) | `src/i18n/en.json`, `set_strings`, the literals out of the cards |
+| **L3** | The language settings, `auto` by default, for the LCD and the web console, and the control on the *System* pill | `locale` namespace, the integration reading `language_lcd`, `set_strings` for the chosen language |
+| **L4** | The web console translated, and **French** (layer 2), and the optional vocabulary for the console's entity text | `t()` in `index.html`, `fr.json`, `ha.vocabulary` |
+| **L5** | Layout and font: long words, accents, the preview | tests of clipping in French; font coverage |
+
+Each phase is a working feature on its own, tested end to end ([test plan](localisation_e2e_test_plan.md)) before the next,
+with a report that contains every picture, as for the colour work.
+
+## 9. Risks
+
+- **A word longer than the card.** French words run longer. **Measured (2026-11-23, `scripts/i18n.sh fit fr`, the
+  device's own font, Home Assistant's French and English words, every card at 1u, 2u and 3u):** 58 (word, size) cases out of 489
+  are worse in French than in English, 37 distinct words; **34 are cut with an ellipsis** (the word can never be read in
+  full), **21 scroll** and **3 are drawn smaller** (a chip scales its text down) where the English word fits. The report with every picture is generated into `build/i18n_fit/`. (An
+  earlier remark here that the 1u lock card overflows by 18 px came from a widget test run with the test engine's wide
+  square font, not the device's: it was wrong, and with the real font that card fits.)
+- **English text changes in places** (§4, layer 0), by the owner's decision. They are listed and approved before merging.
+- **The words are Home Assistant's, so they change with Home Assistant.** `scripts/i18n.sh check` makes a change visible at
+  the next version bump; the end-to-end test reads expected words from the instance instead of hard-coding them.
+- **Entities not in the registry** (a state set through the API, as the tests do) have no `translation_key`; layer 1 then
+  uses the domain and device class only.
+- **Size.** `labels` adds a few dozen bytes per entity; the copy is one JSON file of a few tens of kilobytes.
+- **The font.** Not measured: whether the LCD's font draws every accent and every script Home Assistant offers.

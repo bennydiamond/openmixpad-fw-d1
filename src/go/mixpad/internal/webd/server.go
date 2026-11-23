@@ -103,6 +103,8 @@ type Server struct {
 	ha           haTracker // the Home Assistant integration's connections (ha.go)
 	haEntitiesMu sync.RWMutex
 	haEntities   map[string]HAEntityInfo
+	haLocaleMu   sync.RWMutex
+	haLocale     HALocale      // the instance's locale, as the integration last reported it (ha.locale)
 	pictures     pictureStore  // scaled avatars of person entities (picture.go)
 	picBase      haPictureBase // where Home Assistant serves them from
 	media        *media.Manager

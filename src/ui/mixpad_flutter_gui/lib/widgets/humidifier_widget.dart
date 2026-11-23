@@ -20,9 +20,12 @@ String humidifierAction(String state, Map<String, dynamic> attrs) {
   return (attrs['action'] ?? '').toString().trim().toLowerCase();
 }
 
-String humidifierActionLabel(String state, Map<String, dynamic> attrs) {
+String humidifierActionLabel(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
   final s = state.trim().toLowerCase();
   if (s == '' || s == 'unknown' || s == 'unavailable') return 'Unavailable';
+  // The action's word when the entity reports one, else the word for its state (on or off).
+  final word = (humidifierAction(state, attrs).isNotEmpty ? labels['action'] : null) ?? labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (humidifierAction(state, attrs)) {
     case 'humidifying':
       return 'Humidifying';
@@ -82,19 +85,19 @@ String humidifierTargetLine(Map<String, dynamic> attrs) {
 }
 
 /// The 1u card's second line: `45% → 65%` (now to target), `Target 50%`, the humidity alone, or the state.
-String humidifierShortLine(String state, Map<String, dynamic> attrs) {
-  if (!humidifierIsOn(state)) return humidifierActionLabel(state, attrs);
+String humidifierShortLine(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
+  if (!humidifierIsOn(state)) return humidifierActionLabel(state, attrs, labels);
   final current = humidityPercent(attrs['current_humidity']);
   final target = humidityPercent(attrs['humidity']);
   if (current != null && target != null) return '$current% → $target%';
   if (target != null) return 'Target $target%';
   if (current != null) return '$current%';
-  return humidifierActionLabel(state, attrs);
+  return humidifierActionLabel(state, attrs, labels);
 }
 
 /// The last line of the 2u and 3u cards: the action, and the mode after it when there is one (`Humidifying · Eco`).
-String humidifierStatusLine(String state, Map<String, dynamic> attrs) {
-  final label = humidifierActionLabel(state, attrs);
+String humidifierStatusLine(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
+  final label = humidifierActionLabel(state, attrs, labels);
   final mode = humidifierIsOn(state) ? humidifierMode(attrs) : '';
   return mode.isEmpty ? label : '$label · $mode';
 }
@@ -227,7 +230,7 @@ class HumidifierCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 1),
                 MarqueeText(
-                  text: humidifierShortLine(state, attrs),
+                  text: humidifierShortLine(state, attrs, wordsOf(entity)),
                   style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ],
@@ -261,7 +264,7 @@ class HumidifierCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  headline != null ? '$headline%' : humidifierActionLabel(state, attrs),
+                  headline != null ? '$headline%' : humidifierActionLabel(state, attrs, wordsOf(entity)),
                   key: const Key('humidifier_card_headline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -282,7 +285,7 @@ class HumidifierCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   MarqueeText(
                     key: const Key('humidifier_card_status'),
-                    text: humidifierStatusLine(state, attrs),
+                    text: humidifierStatusLine(state, attrs, wordsOf(entity)),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: color, fontSize: large ? 14 : 12, fontWeight: FontWeight.w700),
                   ),
@@ -435,7 +438,7 @@ class _HumidifierDetailsPopupState extends State<HumidifierDetailsPopup> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  humidifierActionLabel(state, attrs),
+                                  humidifierActionLabel(state, attrs, ent.labels),
                                   key: const Key('humidifier_popup_action'),
                                   style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700),
                                 ),

@@ -5,7 +5,10 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 
-String lawnMowerStatusLabel(String state) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String lawnMowerStatusLabel(String state, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (state.trim().toLowerCase()) {
     case 'mowing':
       return 'Mowing';
@@ -159,7 +162,7 @@ class LawnMowerCard extends StatelessWidget {
       );
     }
 
-    final statusLabel = lawnMowerStatusLabel(rawState);
+    final statusLabel = lawnMowerStatusLabel(rawState, wordsOf(entity));
     final icon = lawnMowerStatusIcon(rawState);
 
     final hasDetails = lawnMowerExtraAttributes(entity!.attributes, rawState).isNotEmpty;
@@ -390,7 +393,7 @@ class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
                             Icon(lawnMowerStatusIcon(ent.state), color: statusColor, size: 56),
                             const SizedBox(height: 4),
                             Text(
-                              lawnMowerStatusLabel(ent.state),
+                              lawnMowerStatusLabel(ent.state, ent.labels),
                               style: TextStyle(color: statusColor, fontSize: 20, fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 12),

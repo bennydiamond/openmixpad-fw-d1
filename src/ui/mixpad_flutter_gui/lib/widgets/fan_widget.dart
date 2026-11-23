@@ -9,7 +9,10 @@ import 'card_backdrop.dart';
 const Color _kOn = Color(0xFF22D3EE); // the same cyan the climate card uses for a fan
 const Color _kOff = Color(0xFF64748B);
 
-String fanStatusLabel(String state) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String fanStatusLabel(String state, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (state.trim().toLowerCase()) {
     case 'on':
       return 'On';
@@ -72,8 +75,8 @@ List<({IconData icon, String label})> fanModes(Map<String, dynamic> attrs) {
 }
 
 /// The line under the fan's name on the 1u card, and the big line on the others: `66%`, `Auto`, `On`, `Off`.
-String fanHeadline(String state, Map<String, dynamic> attrs) {
-  if (!fanIsOn(state)) return fanStatusLabel(state);
+String fanHeadline(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
+  if (!fanIsOn(state)) return fanStatusLabel(state, labels);
   final pct = fanPercent(attrs);
   if (pct != null) return '$pct%';
   final preset = fanPreset(attrs);
@@ -337,7 +340,7 @@ class FanCard extends StatelessWidget {
 
   Widget _buildBody({required String name, required Map<String, dynamic> attrs, required Color color}) {
     final state = entity!.state;
-    final headline = fanHeadline(state, attrs);
+    final headline = fanHeadline(state, attrs, wordsOf(entity));
     final preset = fanPreset(attrs);
     final pct = fanIsOn(state) ? fanPercent(attrs) : null;
     if (slot.size == WidgetSize.small) {
@@ -559,7 +562,7 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                                 if (pct == null) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    fanStatusLabel(ent.state),
+                                    fanStatusLabel(ent.state, ent.labels),
                                     key: const Key('fan_popup_state'),
                                     style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700),
                                   ),

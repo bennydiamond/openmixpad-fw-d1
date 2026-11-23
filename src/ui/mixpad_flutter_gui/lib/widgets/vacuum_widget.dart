@@ -5,7 +5,10 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 
-String vacuumStatusLabel(String state) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String vacuumStatusLabel(String state, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (state.trim().toLowerCase()) {
     case 'cleaning':
       return 'Cleaning';
@@ -152,7 +155,7 @@ class VacuumCard extends StatelessWidget {
 
     final attrs = entity!.attributes;
     final fan = (attrs['fan_speed'] ?? '').toString().trim();
-    final statusLabel = vacuumStatusLabel(rawState);
+    final statusLabel = vacuumStatusLabel(rawState, wordsOf(entity));
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -336,7 +339,7 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
     final fanList = attrs['fan_speed_list'] is List
         ? (attrs['fan_speed_list'] as List).map((e) => e.toString()).toList()
         : <String>[];
-    final stateLabel = vacuumStatusLabel(rawState);
+    final stateLabel = vacuumStatusLabel(rawState, ent.labels);
     final details = vacuumExtraAttributes(attrs);
     final extras = <String>[];
     for (final key in ['status', 'error']) {

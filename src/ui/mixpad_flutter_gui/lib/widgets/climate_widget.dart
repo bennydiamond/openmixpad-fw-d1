@@ -6,8 +6,11 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 
-String climateActionLabel(String hvacAction, String hvacMode) {
+String climateActionLabel(String hvacAction, String hvacMode, [Map<String, String> labels = const {}]) {
   final act = hvacAction.trim().toLowerCase();
+  // The action's word when the entity reports an action, else the word for its mode (its state).
+  final word = act.isNotEmpty ? labels['hvac_action'] : labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   if (act.isNotEmpty) {
     switch (act) {
       case 'heating':
@@ -283,7 +286,7 @@ class ClimateCard extends StatelessWidget {
     final curTemp = formatTemp(attrs['current_temperature']);
     final curDisplay = curTemp.isNotEmpty ? '$curTemp$unitSuffix' : '--';
     final targetDisplay = targetText(attrs, unitSuffix);
-    final statusLabel = climateActionLabel(hvacAction, hvacMode);
+    final statusLabel = climateActionLabel(hvacAction, hvacMode, wordsOf(entity));
 
     final metrics = <_ClimateMetric>[];
     if (targetDisplay.isNotEmpty) {
@@ -294,7 +297,7 @@ class ClimateCard extends StatelessWidget {
       metrics.add(_ClimateMetric(Icons.water_drop_outlined, 'Humidity', '$hum%'));
     }
     if (hvacMode.isNotEmpty) {
-      metrics.add(_ClimateMetric(Icons.tune, 'Mode', climateActionLabel('', hvacMode)));
+      metrics.add(_ClimateMetric(Icons.tune, 'Mode', climateActionLabel('', hvacMode, wordsOf(entity))));
     }
     final preset = (attrs['preset_mode'] ?? '').toString().trim();
     if (preset.isNotEmpty && preset.toLowerCase() != 'none') {
@@ -701,7 +704,7 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
       details.add(_ClimateMetric(Icons.water_drop_outlined, 'Humidity', '$hum%'));
     }
     if (hvacMode.isNotEmpty) {
-      details.add(_ClimateMetric(Icons.tune, 'Mode', climateActionLabel('', hvacMode)));
+      details.add(_ClimateMetric(Icons.tune, 'Mode', climateActionLabel('', hvacMode, currentEntity.labels)));
     }
     final preset = (attrs['preset_mode'] ?? '').toString().trim();
     if (preset.isNotEmpty && preset.toLowerCase() != 'none') {
@@ -802,7 +805,7 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                climateActionLabel(hvacAction, hvacMode),
+                                climateActionLabel(hvacAction, hvacMode, currentEntity.labels),
                                 style: TextStyle(color: statusColor, fontSize: 15, fontWeight: FontWeight.w600),
                               ),
                             ],

@@ -253,6 +253,7 @@ type wsCommand struct {
 	HAPort           int               `json:"ha_port,omitempty"`       // ha.hello: where Home Assistant serves its web pages
 	HASSL            bool              `json:"ha_ssl,omitempty"`        // ha.hello: whether that is https
 	Entities         []HAEntityInfo    `json:"entities,omitempty"`      // ha.entities, ha.entity_states
+	Locale           *HALocale         `json:"locale,omitempty"`        // ha.locale: the instance's language, country, time zone
 	EntityID         string            `json:"entity_id,omitempty"`     // ha.stream: the camera
 	StreamURL        string            `json:"url,omitempty"`           // ha.stream: where its stream can be played from
 	StreamError      string            `json:"error,omitempty"`         // ha.stream: why there is no stream

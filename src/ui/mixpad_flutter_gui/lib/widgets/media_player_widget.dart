@@ -6,7 +6,10 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 
-String mediaPlayerStatusLabel(String state) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String mediaPlayerStatusLabel(String state, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (state.trim().toLowerCase()) {
     case 'playing':
       return 'Playing';
@@ -318,7 +321,7 @@ class MediaPlayerCard extends StatelessWidget {
           icon: mediaPlayerStatusIcon(rawState,
               deviceClass: entity!.deviceClass, contentType: _text(attrs, 'media_content_type')),
           statusColor: statusColor,
-          statusLabel: mediaPlayerStatusLabel(rawState),
+          statusLabel: mediaPlayerStatusLabel(rawState, wordsOf(entity)),
           mediaTitle: active ? mediaPlayerHeadline(attrs).primary : '',
           artist: active ? mediaPlayerHeadline(attrs).secondary : '',
           picturePath: entity!.picturePath,
@@ -624,7 +627,7 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                               ),
                               const SizedBox(height: 10),
                               Text(
-                                mediaPlayerStatusLabel(ent.state),
+                                mediaPlayerStatusLabel(ent.state, ent.labels),
                                 style: TextStyle(color: statusColor, fontSize: 18, fontWeight: FontWeight.w700),
                               ),
                               if (mediaTitle.isNotEmpty) ...[

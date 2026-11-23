@@ -595,3 +595,66 @@ func TestHADissociateRemovesHAWidgets(t *testing.T) {
 		t.Fatalf("expected non-HA widget preserved in pages, got %s", uiCfg["pages"])
 	}
 }
+
+func TestHALocaleIsStoredAndReported(t *testing.T) {
+	r := newHARig(t)
+	ha := r.dial()
+	defer ha.Close()
+	res := r.call(ha, map[string]any{"cmd": "ha.associate", "instance_id": "ha-1", "instance_name": "Home"})
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("associate failed: %v", res)
+	}
+	if st := r.s.haStatus(); st["locale"] != nil {
+		t.Fatalf("a device that has been told nothing reports a locale: %v", st["locale"])
+	}
+	res = r.call(ha, map[string]any{"cmd": "ha.locale", "locale": map[string]any{
+		"language": " fr ", "country": "CA", "time_zone": "America/Toronto", "temperature_unit": "°C", "length_unit": "km",
+	}})
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("ha.locale failed: %v", res)
+	}
+	loc, _ := r.s.haStatus()["locale"].(HALocale)
+	if loc.Language != "fr" || loc.Country != "CA" || loc.TimeZone != "America/Toronto" || loc.TemperatureUnit != "°C" {
+		t.Fatalf("locale = %+v", loc)
+	}
+	// A locale with no language is refused and changes nothing.
+	res = r.call(ha, map[string]any{"cmd": "ha.locale", "locale": map[string]any{"country": "US"}})
+	if ok, _ := res["ok"].(bool); ok {
+		t.Fatalf("a locale with no language was accepted: %v", res)
+	}
+	if loc, _ := r.s.haStatus()["locale"].(HALocale); loc.Language != "fr" {
+		t.Fatalf("a refused locale changed the stored one: %+v", loc)
+	}
+}
+
+func TestHAEntityLabelsAreKeptAndReplacedByTheNextState(t *testing.T) {
+	r := newHARig(t)
+	ha := r.dial()
+	defer ha.Close()
+	r.call(ha, map[string]any{"cmd": "ha.associate", "instance_id": "ha-1", "instance_name": "Home"})
+	r.call(ha, map[string]any{"cmd": "ha.entities", "entities": []map[string]any{
+		{"entity_id": "lock.front", "name": "Front", "state": "locked", "labels": map[string]string{"state": "Verrouillé"}},
+	}})
+	get := func() HAEntityInfo {
+		r.s.haEntitiesMu.RLock()
+		defer r.s.haEntitiesMu.RUnlock()
+		return r.s.haEntities["lock.front"]
+	}
+	if got := get().Labels["state"]; got != "Verrouillé" {
+		t.Fatalf("labels after the catalogue = %v", get().Labels)
+	}
+	// The next state brings its own words: the old ones are not kept (they described the old state).
+	r.call(ha, map[string]any{"cmd": "ha.entity_states", "entities": []map[string]any{
+		{"entity_id": "lock.front", "state": "unlocked", "labels": map[string]string{"state": "Déverrouillé"}},
+	}})
+	if got := get().Labels["state"]; got != "Déverrouillé" {
+		t.Fatalf("labels after a state = %v", get().Labels)
+	}
+	// A state with no word clears them: a stale word must never describe a new state.
+	r.call(ha, map[string]any{"cmd": "ha.entity_states", "entities": []map[string]any{
+		{"entity_id": "lock.front", "state": "unavailable"},
+	}})
+	if got := get().Labels; len(got) != 0 {
+		t.Fatalf("labels survived a state with no word: %v", got)
+	}
+}

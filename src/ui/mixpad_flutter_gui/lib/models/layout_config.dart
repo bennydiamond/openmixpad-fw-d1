@@ -349,6 +349,24 @@ class UiLayout {
 /// Where `mixpad_webd` writes the scaled pictures (a RAM disk).
 const String kPictureDir = '/tmp/mixpad_pictures/';
 
+/// An unavailable or unknown entity is never given a word, even if a stale one arrives with it.
+bool _isOutage(Object? state) {
+  final s = state?.toString().trim().toLowerCase() ?? '';
+  return s == 'unavailable' || s == 'unknown';
+}
+
+Map<String, String> _labelsFrom(Object? raw) {
+  if (raw is! Map) return const {};
+  final out = <String, String>{};
+  raw.forEach((k, v) {
+    if (k is String && v is String && v.trim().isNotEmpty) out[k] = v.trim();
+  });
+  return out;
+}
+
+/// The words Home Assistant gave for an entity (none for a missing entity).
+Map<String, String> wordsOf(HaEntityState? e) => e?.labels ?? const {};
+
 class HaEntityState {
   final String entityId;
   final String name;
@@ -360,6 +378,17 @@ class HaEntityState {
   final String iconSvg;
   final Map<String, dynamic> attributes;
   final String lastChanged;
+
+  /// Home Assistant's own words for the state and for the attributes whose value is a word (`state`, `hvac_action`,
+  /// `action`), in the language the device is set to. Empty for English and when Home Assistant has no word: the cards
+  /// then draw their built-in text.
+  final Map<String, String> labels;
+
+  /// The word Home Assistant gave for [key] ("state", "hvac_action"...), or [fallback] (the card's own English).
+  String word(String key, String fallback) {
+    final w = labels[key];
+    return w == null || w.isEmpty ? fallback : w;
+  }
 
   /// The small avatar of a person / device_tracker: a JPEG the device has already scaled and written to a RAM file.
   /// Null when there is none. A new picture has a new path, so the path alone says when to load again.
@@ -376,6 +405,7 @@ class HaEntityState {
     this.iconSvg = '',
     this.attributes = const {},
     this.lastChanged = '',
+    this.labels = const {},
     this.picturePath,
   });
 
@@ -398,6 +428,7 @@ class HaEntityState {
       iconSvg: json['icon_svg']?.toString() ?? '',
       attributes: rawAttrs is Map<String, dynamic> ? rawAttrs : const {},
       lastChanged: json['last_changed']?.toString() ?? '',
+      labels: _isOutage(json['state']) ? const {} : _labelsFrom(json['labels']),
       picturePath: picturePath,
     );
   }

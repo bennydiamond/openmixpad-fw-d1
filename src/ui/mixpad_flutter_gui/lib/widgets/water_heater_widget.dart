@@ -21,8 +21,10 @@ bool _unavailable(String state) {
 
 /// The operation mode as text: `Eco`, `High demand`, `Heat pump`; `Off` when off. A water heater's state is its
 /// operation mode, so there is no separate on and off.
-String waterHeaterModeLabel(String state, Map<String, dynamic> attrs) {
+String waterHeaterModeLabel(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
   if (_unavailable(state)) return 'Unavailable';
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   if (waterHeaterIsOff(state)) return 'Off';
   var mode = (attrs['operation_mode'] ?? '').toString().trim();
   if (mode.isEmpty) mode = state.trim();
@@ -80,19 +82,19 @@ String waterHeaterTargetLine(Map<String, dynamic> attrs, String unit) {
 }
 
 /// The 1u card's second line: `52°C → 55°C`, `Target 55°C`, the temperature alone, or the mode.
-String waterHeaterShortLine(String state, Map<String, dynamic> attrs, String unit) {
-  if (waterHeaterIsOff(state) || _unavailable(state)) return waterHeaterModeLabel(state, attrs);
+String waterHeaterShortLine(String state, Map<String, dynamic> attrs, String unit, [Map<String, String> labels = const {}]) {
+  if (waterHeaterIsOff(state) || _unavailable(state)) return waterHeaterModeLabel(state, attrs, labels);
   final now = waterHeaterNow(attrs, unit);
   final target = waterHeaterTarget(attrs, unit);
   if (now.isNotEmpty && target.isNotEmpty) return '$now → $target';
   if (target.isNotEmpty) return 'Target $target';
   if (now.isNotEmpty) return now;
-  return waterHeaterModeLabel(state, attrs);
+  return waterHeaterModeLabel(state, attrs, labels);
 }
 
 /// The last line of the 2u and 3u cards: the mode, and `Away` after it when away mode is on (`Eco · Away`).
-String waterHeaterStatusLine(String state, Map<String, dynamic> attrs) {
-  final label = waterHeaterModeLabel(state, attrs);
+String waterHeaterStatusLine(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
+  final label = waterHeaterModeLabel(state, attrs, labels);
   final away = !waterHeaterIsOff(state) && !_unavailable(state) && waterHeaterAway(attrs);
   return away ? '$label · Away' : label;
 }
@@ -227,7 +229,7 @@ class WaterHeaterCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 1),
                 MarqueeText(
-                  text: waterHeaterShortLine(state, attrs, unit),
+                  text: waterHeaterShortLine(state, attrs, unit, wordsOf(entity)),
                   style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ],
@@ -261,7 +263,7 @@ class WaterHeaterCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  headline.isNotEmpty ? headline : waterHeaterModeLabel(state, attrs),
+                  headline.isNotEmpty ? headline : waterHeaterModeLabel(state, attrs, wordsOf(entity)),
                   key: const Key('water_heater_card_headline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -282,7 +284,7 @@ class WaterHeaterCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   MarqueeText(
                     key: const Key('water_heater_card_status'),
-                    text: waterHeaterStatusLine(state, attrs),
+                    text: waterHeaterStatusLine(state, attrs, wordsOf(entity)),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: color, fontSize: large ? 14 : 12, fontWeight: FontWeight.w700),
                   ),
@@ -436,7 +438,7 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  waterHeaterModeLabel(state, attrs),
+                                  waterHeaterModeLabel(state, attrs, ent.labels),
                                   key: const Key('water_heater_popup_mode'),
                                   style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700),
                                 ),

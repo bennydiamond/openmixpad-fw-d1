@@ -7,7 +7,10 @@ import 'marquee_text.dart';
 import 'card_backdrop.dart';
 
 /// `home` -> Home, `not_home` -> Away, a zone name stays as sent.
-String personStatusLabel(String state) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String personStatusLabel(String state, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   final s = state.trim();
   switch (s.toLowerCase()) {
     case 'home':
@@ -188,7 +191,7 @@ class PersonCard extends StatelessWidget {
           title: title,
           icon: personStatusIcon(rawState),
           statusColor: statusColor,
-          statusLabel: personStatusLabel(rawState),
+          statusLabel: personStatusLabel(rawState, wordsOf(entity)),
           since: since,
           picturePath: entity!.picturePath,
           battery: personBatteryPercent(entity!.attributes),
@@ -484,7 +487,7 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              personStatusLabel(ent.state),
+                              personStatusLabel(ent.state, ent.labels),
                               textAlign: TextAlign.center,
                               style: TextStyle(color: statusColor, fontSize: 20, fontWeight: FontWeight.w700),
                             ),

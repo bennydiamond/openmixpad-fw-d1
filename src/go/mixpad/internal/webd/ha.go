@@ -26,6 +26,20 @@ type HAEntityInfo struct {
 	IconSVG     string         `json:"icon_svg,omitempty"`
 	Attributes  map[string]any `json:"attributes,omitempty"`
 	LastChanged string         `json:"last_changed,omitempty"`
+	// Labels are Home Assistant's own words for the entity's state and the attributes whose value is a word (`state`,
+	// `hvac_action`, `action`), in the language the device asked for. The integration leaves a key out when it has no word,
+	// and sends none at all for English: the cards then draw their built-in text. The state itself stays the raw key.
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// HALocale is what the integration tells the device about the instance it belongs to (the ha.locale command): the
+// language the device follows by default, and the country, time zone and unit names.
+type HALocale struct {
+	Language        string `json:"language"`
+	Country         string `json:"country,omitempty"`
+	TimeZone        string `json:"time_zone,omitempty"`
+	TemperatureUnit string `json:"temperature_unit,omitempty"`
+	LengthUnit      string `json:"length_unit,omitempty"`
 }
 
 // A device is associated with at most one Home Assistant instance. The integration enrols it (ha.associate), which
@@ -105,7 +119,7 @@ func (s *Server) haStatus() map[string]any {
 		dimCfg, _ = s.dev.GetConfigNamespace("dimmer")
 	}
 	icon, iconSource := device.DimmerIconInfo(dimCfg)
-	return map[string]any{
+	st := map[string]any{
 		"associated":        id != "",
 		"instance_id":       id,
 		"instance_name":     name,
@@ -113,6 +127,17 @@ func (s *Server) haStatus() map[string]any {
 		"light_icon":        icon,
 		"light_icon_source": iconSource,
 	}
+	if loc, ok := s.haLocaleSnapshot(); ok {
+		st["locale"] = loc
+	}
+	return st
+}
+
+// haLocaleSnapshot is the instance's locale as last reported by the integration (false when it has not reported one).
+func (s *Server) haLocaleSnapshot() (HALocale, bool) {
+	s.haLocaleMu.RLock()
+	defer s.haLocaleMu.RUnlock()
+	return s.haLocale, s.haLocale.Language != ""
 }
 
 func (s *Server) broadcastHA() {
@@ -309,6 +334,21 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		}
 		s.mergeHAEntities(cmd.Entities)
 		return map[string]any{"count": len(cmd.Entities)}, nil
+
+	case "ha.locale":
+		if s.haToken() != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
+		}
+		if cmd.Locale == nil || strings.TrimSpace(cmd.Locale.Language) == "" {
+			return nil, errors.New("locale needs a language")
+		}
+		loc := *cmd.Locale
+		loc.Language = strings.TrimSpace(loc.Language)
+		s.haLocaleMu.Lock()
+		s.haLocale = loc
+		s.haLocaleMu.Unlock()
+		s.broadcastHA()
+		return map[string]any{"language": loc.Language}, nil
 
 	case "ha.stream":
 		if s.haToken() != "" && !ws.haAuthed {

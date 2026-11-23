@@ -7,7 +7,10 @@ import 'marquee_text.dart';
 import 'card_backdrop.dart';
 
 /// Human-readable label for Home Assistant `weather` condition states.
-String weatherConditionLabel(String condition) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String weatherConditionLabel(String condition, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (condition.trim().toLowerCase()) {
     case 'clear-night':
       return 'Clear Night';
@@ -531,7 +534,7 @@ class WeatherCard extends StatelessWidget {
     final uv = _formatNum(attrs['uv_index']);
     if (uv.isNotEmpty) metrics.add(_WeatherMetric(Icons.wb_sunny_outlined, uv));
 
-    final condLabel = weatherConditionLabel(condition);
+    final condLabel = weatherConditionLabel(condition, wordsOf(entity));
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -1060,7 +1063,7 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
       condColor: condColor,
       condition: condition,
       primaryText: tempDisplay,
-      condLabel: weatherConditionLabel(condition),
+      condLabel: weatherConditionLabel(condition, currentEntity.labels),
       subText: hiLoText,
       metrics: metrics,
     );
@@ -1112,7 +1115,7 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
       condColor: condColor,
       condition: condition,
       primaryText: primaryText,
-      condLabel: weatherConditionLabel(condition),
+      condLabel: weatherConditionLabel(condition, currentEntity.labels),
       subText: subText,
       metrics: metrics,
     );

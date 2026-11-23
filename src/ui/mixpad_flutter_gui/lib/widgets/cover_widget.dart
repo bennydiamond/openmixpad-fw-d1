@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'tile_slot_view.dart';
 
-String coverStatusLabel(String state) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String coverStatusLabel(String state, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (state.trim().toLowerCase()) {
     case 'open':
       return 'Open';
@@ -153,7 +156,7 @@ class CoverCard extends StatelessWidget {
 
     final rawTilt = attrs['current_tilt_position'];
     final String tiltStr = rawTilt is num ? 'Tilt ${rawTilt.round().clamp(0, 100)}%' : '';
-    final String statusLabel = coverStatusLabel(rawState);
+    final String statusLabel = coverStatusLabel(rawState, wordsOf(entity));
     final String valueLabel = posPct != null ? '$statusLabel • $posPct%' : statusLabel;
     final IconData icon = coverStatusIcon(rawState, dc);
 

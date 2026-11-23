@@ -36,7 +36,7 @@ String cameraStatusLabel(HaEntityState e, DateTime now) {
     final t = parseStateTimestamp(s);
     return t == null ? 'Image' : relativePhrase(t, now);
   }
-  return '${s[0].toUpperCase()}${s.substring(1)}';
+  return e.word('state', '${s[0].toUpperCase()}${s.substring(1)}');
 }
 
 Color cameraColor(HaEntityState e) {

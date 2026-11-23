@@ -14,7 +14,10 @@ String _norm(String state) => state.trim().toLowerCase();
 
 /// `Open`, `Closed`, `Opening`, `Closing`; `Offline` when Home Assistant cannot reach it and `No value` when it has
 /// not reported yet.
-String valveStatusLabel(String state) {
+/// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
+String valveStatusLabel(String state, [Map<String, String> labels = const {}]) {
+  final word = labels['state'];
+  if (word != null && word.isNotEmpty) return word;
   switch (_norm(state)) {
     case 'open':
       return 'Open';
@@ -169,7 +172,7 @@ class ValveCard extends StatelessWidget {
                     Expanded(
                       child: MarqueeText(
                         key: const Key('valve_card_line'),
-                        text: valveStatusLabel(state),
+                        text: valveStatusLabel(state, wordsOf(entity)),
                         style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -196,7 +199,7 @@ class ValveCard extends StatelessWidget {
     final pos = valvePosition(state, attrs);
     // The position is the big number, with the status under it; with no position (offline, moving without one) the
     // status is the headline.
-    final headline = pos != null ? '$pos%' : valveStatusLabel(state);
+    final headline = pos != null ? '$pos%' : valveStatusLabel(state, wordsOf(entity));
     final showStatus = pos != null;
     return LayoutBuilder(
       builder: (context, box) => Align(
@@ -226,7 +229,7 @@ class ValveCard extends StatelessWidget {
                 if (showStatus) ...[
                   const SizedBox(height: 2),
                   Text(
-                    valveStatusLabel(state),
+                    valveStatusLabel(state, wordsOf(entity)),
                     key: const Key('valve_card_status'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

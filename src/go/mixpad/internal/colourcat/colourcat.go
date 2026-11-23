@@ -23,7 +23,15 @@ type Domain struct {
 	States []State `json:"states,omitempty"`
 	// Free: the keys are not a fixed list (an enum sensor's options), only limited in length and characters.
 	Free bool `json:"free,omitempty"`
+	// NoTint: the card has no separate tint option. A state colour is the card's accent: it colours the icon, the status
+	// and the outline the way a chosen accent does, so a widget of this domain may not ask for `tint`.
+	NoTint bool `json:"no_tint,omitempty"`
 }
+
+// cards lists, per domain whose card is its own (not the generic Sensor card), the states the person can colour.
+func cards(states ...State) Domain { return Domain{States: states, NoTint: true} }
+
+var openClose = []State{{"open", "Open"}, {"closed", "Closed"}, {"opening", "Opening"}, {"closing", "Closing"}}
 
 var onOff = []State{{"on", "On"}, {"off", "Off"}}
 
@@ -38,6 +46,24 @@ var domains = map[string]Domain{
 	"siren":         {States: []State{{"on", "Sounding"}, {"off", "Silent"}}},
 	"remote":        {States: onOff},
 	"update":        {States: []State{{"on", "Update available"}, {"off", "Up to date"}, {"installing", "Installing"}}},
+
+	"calendar": cards(State{"on", "Event happening"}, State{"off", "No event"}),
+	"lock": cards(State{"locked", "Locked"}, State{"unlocked", "Unlocked"}, State{"locking", "Locking"}, State{"unlocking", "Unlocking"},
+		State{"jammed", "Jammed"}, State{"open", "Open"}, State{"opening", "Opening"}),
+	"cover": cards(openClose...),
+	"valve": cards(openClose...),
+	"alarm_control_panel": cards(State{"disarmed", "Disarmed"}, State{"armed_home", "Armed home"}, State{"armed_away", "Armed away"},
+		State{"armed_night", "Armed night"}, State{"armed_vacation", "Armed vacation"}, State{"armed_custom_bypass", "Armed custom bypass"},
+		State{"pending", "Pending"}, State{"arming", "Arming"}, State{"disarming", "Disarming"}, State{"triggered", "Triggered"}),
+	"vacuum": cards(State{"cleaning", "Cleaning"}, State{"docked", "Docked"}, State{"idle", "Idle"}, State{"paused", "Paused"},
+		State{"returning", "Returning"}, State{"error", "Error"}),
+	"lawn_mower": cards(State{"mowing", "Mowing"}, State{"docked", "Docked"}, State{"paused", "Paused"}, State{"returning", "Returning"},
+		State{"error", "Error"}),
+	"media_player": cards(State{"playing", "Playing"}, State{"paused", "Paused"}, State{"idle", "Idle"}, State{"buffering", "Buffering"},
+		State{"on", "On"}, State{"standby", "Standby"}, State{"off", "Off"}),
+	"person":         cards(State{"home", "Home"}, State{"not_home", "Away"}, State{"other", "Any other zone"}),
+	"device_tracker": cards(State{"home", "Home"}, State{"not_home", "Away"}, State{"other", "Any other zone"}),
+	"camera":         cards(State{"idle", "Idle"}, State{"recording", "Recording"}, State{"streaming", "Streaming"}),
 }
 
 // BinaryWording is Home Assistant's own wording of on and off for each binary sensor device class.

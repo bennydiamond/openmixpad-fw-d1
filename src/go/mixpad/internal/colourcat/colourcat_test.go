@@ -31,6 +31,14 @@ func TestValidKey(t *testing.T) {
 		{"sensor", "", false},
 		{"number", "on", false}, // no states on a number
 		{"weather", "sunny", false},
+		{"lock", "jammed", true},
+		{"lock", "unavailable", false},
+		{"person", "other", true},
+		{"person", "work", false},
+		{"camera", "recording", true},
+		{"media_player", "standby", true},
+		{"alarm_control_panel", "armed_custom_bypass", true},
+		{"calendar", "on", true},
 		{"nonsense", "on", false},
 	}
 	for _, c := range cases {
@@ -66,5 +74,19 @@ func TestJSONHasWhatTheDialogNeeds(t *testing.T) {
 	}
 	if len(got.Domains["binary_sensor"].States) != 2 || !got.Domains["sensor"].Bands || got.MaxStates != MaxStates || got.BinaryWording["door"][0] != "Open" {
 		t.Errorf("catalogue = %+v", got)
+	}
+}
+
+func TestCardsOfTheirOwnHaveNoTint(t *testing.T) {
+	for _, d := range []string{"calendar", "lock", "cover", "valve", "alarm_control_panel", "vacuum", "lawn_mower", "media_player", "person", "device_tracker", "camera"} {
+		dom, ok := Lookup(d)
+		if !ok || !dom.NoTint || len(dom.States) == 0 {
+			t.Errorf("%s: want a state list and no tint, got %+v (known %v)", d, dom, ok)
+		}
+	}
+	for _, d := range []string{"sensor", "binary_sensor", "update"} {
+		if dom, _ := Lookup(d); dom.NoTint {
+			t.Errorf("%s has a tint option on the generic Sensor card", d)
+		}
 	}
 }

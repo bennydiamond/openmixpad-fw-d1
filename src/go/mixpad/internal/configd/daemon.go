@@ -261,6 +261,9 @@ func validateUIColors(c *uiColorRules, entityID, prefix string) error {
 	if len(c.Bands) == 0 && len(c.States) == 0 {
 		return invalid("%s.colors must have bands or states", prefix)
 	}
+	if c.Tint && dom.NoTint {
+		return invalid("%s.colors.tint: %q widgets have no separate tint (a state colour is their accent)", prefix, domain)
+	}
 	if len(c.Bands) > 0 {
 		if !dom.Bands {
 			return invalid("%s.colors.bands: %q widgets are not coloured by a number", prefix, domain)

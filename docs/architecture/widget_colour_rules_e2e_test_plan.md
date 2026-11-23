@@ -153,7 +153,11 @@ and without a unit, `number`, `input_number` (with and without a unit, a decimal
 
 `calendar`, `lock`, `cover`, `valve`, `alarm_control_panel`, `vacuum`, `lawn_mower`, `media_player`, `person`
 and `device_tracker` (`home`, `not_home`, and a zone as `other`), `camera`: **every state of each**, three sizes,
-tint on and off, and the same unavailable and unknown rule. The domain cards' own layouts are checked for
+and the same unavailable and unknown rule. These cards have **no separate tint** (a state colour is the card's
+accent), so there is no tint on/off pair. A card paints its colour on the glyph, the fill or the outline, so the
+step expects the chosen colour **somewhere on the card** (`Expect.where`), and a state with no colour (and
+unavailable, unknown) expects **none of the chosen colours anywhere** (`Expect.absent`); the colours are picked far
+in hue from every built-in colour so a built-in cannot pass for a chosen one. The domain cards' own layouts are checked for
 overflow or clipping that a different colour could expose (the picture is looked at, not only measured).
 
 ### Phase 3: bands on another reading (design §10 step 3)

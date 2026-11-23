@@ -4684,7 +4684,7 @@
       const keys = opts.concat(keep.filter(k => !opts.includes(k)));
       if (keys.length) states = keys.map(k => ({ key: k, label: k }));
     }
-    return bands || states ? { bands, states } : null;
+    return bands || states ? { bands, states, noTint: !!dom.no_tint } : null;
   }
 
   // Whether the widget will be saved with a colour setting (the accent is hidden and saved as Auto meanwhile).
@@ -4760,10 +4760,12 @@
           </select>
         </div>`;
     }
-    return `${head}${body}
+    // A card of its own has no separate tint: the colour of a state is its accent (icon, status and outline).
+    const tint = kinds.noTint ? '' : `
       <label style="display:flex; align-items:center; gap:6px; font-size:12px; margin-top:8px; cursor:pointer;">
         <input type="checkbox" ${c.tint ? 'checked' : ''} onchange="wd.colors.tint = this.checked; wdPreviewSchedule()" /> Tint the card too
-      </label>
+      </label>`;
+    return `${head}${body}${tint}
       <div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">While colours are set the accent is hidden and saved as Auto. A state that is not a number keeps the card's own colour for bands.</div>`;
   }
 
@@ -4834,7 +4836,8 @@
         slot.colors.bands = wd.colors.bands.map(b => (b.at == null ? { color: b.color } : { at: b.at, color: b.color }));
       }
       if (Object.keys(wd.colors.states || {}).length) slot.colors.states = Object.assign({}, wd.colors.states);
-      if (wd.colors.tint) slot.colors.tint = true;
+      const kinds = wdColourKinds();
+      if (wd.colors.tint && !(kinds && kinds.noTint)) slot.colors.tint = true;
     } else {
       delete slot.colors;
     }

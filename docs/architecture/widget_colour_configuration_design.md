@@ -186,6 +186,14 @@ unchanged.** The 17 domain cards differ in layout and in where their colours are
 its own. The generic Sensor card gets the state table for `binary_sensor`, `update`, `siren`, `remote`,
 `input_boolean` and the enum sensor.
 
+**Cards of their own (step 2, decided while building it).** Each of these cards already derives its icon, its status
+text and its outline from one status colour, and takes a chosen accent in its place. So the colour of a state is
+handed to the card **as its accent** (`hasCustomAccent`), and the card draws it as it draws an accent: no card needed
+new colour code. The consequence is that these cards have **no separate tint option**: their tint is whatever the card
+does for an accent. The catalogue marks them `no_tint`, the dialog hides the checkbox and the validator refuses
+`tint: true` on them. The cover paints its colour as the fill behind the text, the lock and the others on the icon and
+status line, which is why the end-to-end test looks for the colour anywhere on the card.
+
 ## 9. The dialog
 
 The colour section is chosen by the entity's domain, from the catalogue:

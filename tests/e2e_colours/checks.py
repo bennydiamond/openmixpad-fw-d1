@@ -60,6 +60,23 @@ def validation_cases(phase: int) -> list[tuple[str, dict[str, Any], bool]]:
             ("states: source without bands", _slot("binary_sensor.d", {"states": {"on": "rose"}, "source": "state"}), False),
             ("states: more than 16", _slot("sensor.m", {"states": {f"s{i}": "sky" for i in range(17)}}), False),
         ]
+    if phase >= 2:
+        out += [
+            ("cards: lock states", _slot("lock.l", {"states": {"locked": "emerald", "jammed": "#FF0000"}}), True),
+            ("cards: alarm states", _slot("alarm_control_panel.a", {"states": {"armed_custom_bypass": "amber", "triggered": "rose"}}), True),
+            ("cards: media player states", _slot("media_player.m", {"states": {"standby": "sky", "buffering": "amber"}}), True),
+            ("cards: person other zone", _slot("person.p", {"states": {"home": "emerald", "other": "sky"}}), True),
+            ("cards: device tracker other zone", _slot("device_tracker.d", {"states": {"other": "sky"}}), True),
+            ("cards: camera states", _slot("camera.c", {"states": {"recording": "rose"}}), True),
+            ("cards: calendar on", _slot("calendar.c", {"states": {"on": "amber"}}), True),
+            ("cards: a state the domain does not have", _slot("lock.l", {"states": {"on": "rose"}}), False),
+            ("cards: a zone name instead of other", _slot("person.p", {"states": {"work": "rose"}}), False),
+            ("cards: unavailable on a lock", _slot("lock.l", {"states": {"unavailable": "rose"}}), False),
+            ("cards: tint on a card of its own", _slot("lock.l", {"states": {"locked": "rose"}, "tint": True}), False),
+            ("cards: bands on a cover (a later phase)", _slot("cover.c", {"bands": [{"color": "sky"}]}), False),
+            ("cards: climate is not coloured yet", _slot("climate.c", {"states": {"heat": "rose"}}), False),
+            ("cards: image is not coloured", _slot("image.i", {"states": {"idle": "rose"}}), False),
+        ]
     return out
 
 

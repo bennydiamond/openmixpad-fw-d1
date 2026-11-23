@@ -141,11 +141,22 @@ class TileSlotPage extends StatelessWidget {
     final bool isControl = slot.isControl;
     final HaEntityState? entity = slot.entityId.isNotEmpty ? haEntities[slot.entityId] : null;
     final bool isUnlisted = slot.entityId.isNotEmpty && entity == null && haConnected;
-    final bool hasCustomAccent = slot.accent.trim().isNotEmpty && slot.accent.trim().toLowerCase() != 'default';
+    bool hasCustomAccent = slot.accent.trim().isNotEmpty && slot.accent.trim().toLowerCase() != 'default';
     final Color defaultAccent = isUnlisted
         ? const Color(0xFFFB7185)
         : (isControl ? const Color(0xFFFF9500) : _semanticSensorColor(entity));
-    final Color accentColor = resolveAccentColor(slot.accent, defaultAccent);
+    Color accentColor = resolveAccentColor(slot.accent, defaultAccent);
+
+    // A card of its own (lock, cover, vacuum and so on) takes the colour the person gave to the state the entity is in as
+    // its accent: icon, status and outline, as it does for a chosen accent. A state with no colour, and unavailable or
+    // unknown, are drawn as they always were.
+    if (entity != null && !isUnlisted && !isControl && _hasOwnCard(slot)) {
+      final String? own = slot.colors?.stateColorFor(_colourStateKey(entity));
+      if (own != null) {
+        accentColor = resolveAccentColor(own, accentColor);
+        hasCustomAccent = true;
+      }
+    }
 
     if (slot.isWeather) {
       return WeatherCard(
@@ -704,8 +715,28 @@ class TileSlotPage extends StatelessWidget {
   /// The key a state colour is looked up by: the state, except that an update being installed is `installing`.
   static String _colourStateKey(HaEntityState e) {
     if (e.entityId.startsWith('update.') && e.attributes['in_progress'] == true) return 'installing';
+    final String s = e.state.trim().toLowerCase();
+    // A person or a tracker is `home`, `not_home`, or in some other zone (whose name is its state): one colour for those.
+    if (e.entityId.startsWith('person.') || e.entityId.startsWith('device_tracker.')) {
+      if (s == 'home' || s == 'not_home' || s == 'unavailable' || s == 'unknown') return s;
+      return 'other';
+    }
     return e.state;
   }
+
+  /// Whether the slot is drawn by a card of its own that takes a state colour as its accent (the generic Sensor card
+  /// handles the others itself).
+  static bool _hasOwnCard(SlotConfig slot) =>
+      slot.isLock ||
+      slot.isAlarm ||
+      slot.isVacuum ||
+      slot.isLawnMower ||
+      slot.isPerson ||
+      slot.isMediaPlayer ||
+      slot.isCalendar ||
+      slot.isCamera ||
+      slot.isValve ||
+      slot.isCover;
 
   static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {
     final dc = (entity?.deviceClass ?? '').toLowerCase();

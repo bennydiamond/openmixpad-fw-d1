@@ -42,6 +42,10 @@ class Expect:
 
     glyph: str | None = None
     tint: bool | str | None = None
+    # For a card that paints its colour as a fill, an outline or a glyph (the cards of their own): `where` is a colour that
+    # must show somewhere on the card, `absent` are colours that must show nowhere on it.
+    where: str | None = None
+    absent: tuple[str, ...] = ()
 
 
 @dataclass
@@ -131,6 +135,19 @@ def judge(m: pngio.Metrics, expect: Expect, baseline: pngio.Metrics | None, lcd:
     elif expect.glyph:
         glyph_want = colour_rgb(expect.glyph)
     review = False
+
+    def shows(colour: str) -> bool:
+        want = colour_rgb(colour)
+        if m.glyph is not None and m.glyph_px >= (6 if lcd else 20) and (_same_hue(m.glyph, want) if lcd else _near(m.glyph, want, gtol)):
+            return True
+        return any(pngio.chroma(p) >= 24 and _same_hue(p, want) for p in (m.fill, m.outline))
+
+    if expect.where and not shows(expect.where):
+        problems.append(f"{expect.where} is not shown on the card (glyph {m.glyph}, fill {m.fill}, outline {m.outline})")
+    for colour in expect.absent:
+        if shows(colour):
+            problems.append(f"{colour} is shown on a card where no colour was set for this state")
+            break
     if expect.glyph is not None:
         if glyph_want is None and expect.glyph == "baseline":
             if baseline is None:
@@ -309,7 +326,7 @@ class Runner:
 
         lv = self._lcd(name, case, index, count, step, base_m)
         cross = ""
-        if pv.glyph and lv.glyph:
+        if pv.glyph and lv.glyph and step.expect.where is None and not step.expect.absent:
             cross = "pass" if _same_hue(pv.glyph, lv.glyph) else "fail"
         verdict = "pass"
         if "fail" in (pv.verdict, lv.verdict, cross):

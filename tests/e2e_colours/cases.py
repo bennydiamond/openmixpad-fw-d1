@@ -257,6 +257,47 @@ def phase1(tier: str = "full") -> list[Case]:
     return cases
 
 
+# Colours far in hue from every built-in colour of every card, so a built-in is never mistaken for a chosen one.
+PALETTE = ("#FF00AA", "#AAFF00", "#0033FF", "#FF5500")
+
+CAL = {"message": "Meeting", "start_time": "2026-11-23 12:00:00", "end_time": "2026-11-23 13:00:00", "all_day": False}
+# domain: (entity attributes, [(state the entity is put in, the key the colour is saved under)])
+OWN_CARDS: dict[str, tuple[dict[str, Any], list[tuple[str, str]]]] = {
+    "lock": ({}, [(k, k) for k in ("locked", "unlocked", "locking", "unlocking", "jammed", "open", "opening")]),
+    "cover": ({"device_class": "garage"}, [(k, k) for k in ("open", "closed", "opening", "closing")]),
+    "valve": ({"device_class": "water", "reports_position": False}, [(k, k) for k in ("open", "closed", "opening", "closing")]),
+    "alarm_control_panel": ({"code_format": None}, [(k, k) for k in ("disarmed", "armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass", "pending", "arming", "disarming", "triggered")]),
+    "vacuum": ({"battery_level": 80}, [(k, k) for k in ("cleaning", "docked", "idle", "paused", "returning", "error")]),
+    "lawn_mower": ({}, [(k, k) for k in ("mowing", "docked", "paused", "returning", "error")]),
+    "media_player": ({"media_title": "Song", "volume_level": 0.4}, [(k, k) for k in ("playing", "paused", "idle", "buffering", "on", "standby", "off")]),
+    "person": ({}, [("home", "home"), ("not_home", "not_home"), ("Work", "other")]),
+    "device_tracker": ({"source_type": "gps"}, [("home", "home"), ("not_home", "not_home"), ("Gym", "other")]),
+    "camera": ({"entity_picture": ""}, [(k, k) for k in ("idle", "recording", "streaming")]),
+    "calendar": (CAL, [("on", "on"), ("off", "off")]),
+}
+
+
+def _own_card_case(domain: str, size: str) -> Case:
+    attrs, states = OWN_CARDS[domain]
+    chosen = {key: PALETTE[i] for i, (_, key) in enumerate(states[: len(PALETTE)])}
+    steps = []
+    for value, key in states:
+        if key in chosen:
+            steps.append(Step(key, value, Expect(where=chosen[key])))
+        else:
+            steps.append(Step(key, value, Expect(absent=tuple(chosen.values()))))
+    steps.append(Step("unavailable", "unavailable", Expect(absent=tuple(chosen.values()))))
+    steps.append(Step("unknown", "unknown", Expect(absent=tuple(chosen.values()))))
+    entity = f"{domain}.e2e_{domain}"
+    return _state_case(f"p2.{domain}.{size}", f"{domain} card", entity, attrs, size, _colors(chosen, False), steps)
+
+
+def phase2(tier: str = "full") -> list[Case]:
+    """The cards of their own take the colour of a state as their accent (no separate tint)."""
+    sizes = ("medium",) if tier == "smoke" else SIZES
+    return [_own_card_case(d, size) for d in OWN_CARDS for size in sizes]
+
+
 def _colors(states: dict[str, str], tint: bool) -> dict[str, Any]:
     c: dict[str, Any] = {"states": states}
     if tint:

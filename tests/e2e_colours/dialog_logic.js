@@ -39,6 +39,7 @@ const catalogue = `
     domains: {
       sensor: { bands: true, free: true }, number: { bands: true }, air_quality: { bands: true },
       binary_sensor: { bands: false, states: [{key:'on',label:'On'},{key:'off',label:'Off'}] },
+      lock: { bands: false, no_tint: true, states: [{key:'locked',label:'Locked'},{key:'jammed',label:'Jammed'}] },
       update: { bands: false, states: [{key:'on',label:'Update available'},{key:'off',label:'Up to date'},{key:'installing',label:'Installing'}] },
     },
   };`;
@@ -48,13 +49,19 @@ const test = `
   eq(wdColourKinds(), null, 'nothing before the catalogue arrives');
   ${catalogue}
   // which entities offer what
-  eq(wdColourKinds(), { bands: true, states: null }, 'numeric sensor: bands');
+  eq(wdColourKinds(), { bands: true, states: null, noTint: false }, 'numeric sensor: bands');
   wd.entity_id = 'sensor.txt'; eq(wdColourKinds(), null, 'a text sensor with no options: nothing');
   wd.entity_id = 'sensor.mode'; eq(wdColourKinds().states, [{key:'charging',label:'charging'},{key:'idle',label:'idle'}], 'enum sensor: its options');
   eq(wdColourKinds().bands, false, 'enum sensor: no bands');
   wd.entity_id = 'climate.x'; eq(wdColourKinds(), null, 'a domain not coloured yet: nothing');
   wd.entity_id = 'binary_sensor.door'; eq(wdColourKinds().states, [{key:'on',label:'Open'},{key:'off',label:'Closed'}], 'door wording');
   wd.entity_id = 'binary_sensor.plain'; eq(wdColourKinds().states, [{key:'on',label:'On'},{key:'off',label:'Off'}], 'no device class: On and Off');
+  wd.entity_id = 'lock.front'; eq(wdColourKinds().noTint, true, 'a card of its own has no tint');
+  wd.colors = { bands: [], states: { locked: 'rose' }, tint: true };
+  eq(wdBuildSlot().colors, { states: { locked: 'rose' } }, 'a card of its own never saves tint, even if it was on');
+  wd.entity_id = 'binary_sensor.plain'; wd.colors = { bands: [], states: { on: 'rose' }, tint: true };
+  eq(wdBuildSlot().colors, { states: { on: 'rose' }, tint: true }, 'the Sensor card keeps tint');
+  wd.colors = null;
   wd.entity_id = 'update.core'; eq(wdColourKinds().states.length, 3, 'update has three states');
   // a stale key of an enum sensor stays editable
   wd.entity_id = 'sensor.mode'; wd.colors = { bands: [], states: { gone: 'rose' }, tint: false };

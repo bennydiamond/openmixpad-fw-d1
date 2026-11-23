@@ -758,6 +758,18 @@ func TestUIColourStatesValidation(t *testing.T) {
 		"sensor.mode":         {`{"states":{"charging":"emerald","idle":"sky","Fully Charged":"cyan"}}`}, // an enum sensor's options
 		"sensor.temp":         {`{"bands":[{"color":"sky"},{"at":20,"color":"rose"}]}`, `{"bands":[{"color":"sky"},{"at":20,"color":"rose"}],"source":"state"}`},
 		"air_quality.home":    {`{"bands":[{"color":"emerald"},{"at":10,"color":"rose"}]}`},
+		// the cards of their own (phase 2)
+		"lock.front":              {`{"states":{"locked":"emerald","unlocked":"rose","jammed":"#FF0000"}}`},
+		"cover.garage":            {`{"states":{"open":"amber","closed":"emerald","opening":"sky","closing":"cyan"}}`},
+		"valve.water":             {`{"states":{"open":"sky","closed":"violet"}}`},
+		"alarm_control_panel.pad": {`{"states":{"disarmed":"emerald","armed_away":"rose","triggered":"#FF0000","pending":"amber"}}`},
+		"vacuum.robot":            {`{"states":{"cleaning":"sky","docked":"emerald","error":"rose"}}`},
+		"lawn_mower.mower":        {`{"states":{"mowing":"emerald","error":"rose"}}`},
+		"media_player.tv":         {`{"states":{"playing":"emerald","paused":"amber","off":"violet"}}`},
+		"person.me":               {`{"states":{"home":"emerald","not_home":"amber","other":"sky"}}`},
+		"device_tracker.phone":    {`{"states":{"home":"emerald","other":"sky"}}`},
+		"camera.porch":            {`{"states":{"idle":"sky","recording":"rose","streaming":"emerald"}}`},
+		"calendar.family":         {`{"states":{"on":"amber","off":"violet"}}`},
 	}
 	for entity, list := range ok {
 		for _, c := range list {
@@ -767,20 +779,26 @@ func TestUIColourStatesValidation(t *testing.T) {
 		}
 	}
 	bad := map[string][2]string{
-		"unavailable is never coloured": {"binary_sensor.door", `{"states":{"unavailable":"rose"}}`},
-		"unknown is never coloured":     {"binary_sensor.door", `{"states":{"unknown":"rose"}}`},
-		"not a state of the domain":     {"binary_sensor.door", `{"states":{"open":"rose"}}`},
-		"states on a number":            {"number.n", `{"states":{"on":"rose"}}`},
-		"bands on a binary sensor":      {"binary_sensor.door", `{"bands":[{"color":"sky"}]}`},
-		"default is not a colour":       {"binary_sensor.door", `{"states":{"on":"default"}}`},
-		"empty is not a colour":         {"binary_sensor.door", `{"states":{"on":""}}`},
-		"unknown colour":                {"binary_sensor.door", `{"states":{"on":"neon"}}`},
-		"neither bands nor states":      {"binary_sensor.door", `{"tint":true}`},
-		"a domain not coloured yet":     {"weather.home", `{"bands":[{"color":"sky"}]}`},
-		"another domain not yet":        {"lock.front", `{"states":{"locked":"rose"}}`},
-		"source that is not a reading":  {"sensor.temp", `{"bands":[{"color":"sky"}],"source":"current_temperature"}`},
-		"source without bands":          {"binary_sensor.door", `{"states":{"on":"rose"},"source":"state"}`},
-		"enum key too long":             {"sensor.mode", `{"states":{"` + strings.Repeat("a", 65) + `":"rose"}}`},
+		"unavailable is never coloured":  {"binary_sensor.door", `{"states":{"unavailable":"rose"}}`},
+		"unknown is never coloured":      {"binary_sensor.door", `{"states":{"unknown":"rose"}}`},
+		"not a state of the domain":      {"binary_sensor.door", `{"states":{"open":"rose"}}`},
+		"states on a number":             {"number.n", `{"states":{"on":"rose"}}`},
+		"bands on a binary sensor":       {"binary_sensor.door", `{"bands":[{"color":"sky"}]}`},
+		"default is not a colour":        {"binary_sensor.door", `{"states":{"on":"default"}}`},
+		"empty is not a colour":          {"binary_sensor.door", `{"states":{"on":""}}`},
+		"unknown colour":                 {"binary_sensor.door", `{"states":{"on":"neon"}}`},
+		"neither bands nor states":       {"binary_sensor.door", `{"tint":true}`},
+		"a domain not coloured yet":      {"weather.home", `{"bands":[{"color":"sky"}]}`},
+		"another domain not yet":         {"climate.ecobee", `{"states":{"heat":"rose"}}`},
+		"a state the lock does not have": {"lock.front", `{"states":{"on":"rose"}}`},
+		"unavailable on a lock":          {"lock.front", `{"states":{"unavailable":"rose"}}`},
+		"a zone name on a person":        {"person.me", `{"states":{"work":"rose"}}`},
+		"tint on a card of its own":      {"lock.front", `{"states":{"locked":"rose"},"tint":true}`},
+		"bands on a cover (phase 3)":     {"cover.garage", `{"bands":[{"color":"sky"}]}`},
+		"image is not coloured":          {"image.cam", `{"states":{"idle":"rose"}}`},
+		"source that is not a reading":   {"sensor.temp", `{"bands":[{"color":"sky"}],"source":"current_temperature"}`},
+		"source without bands":           {"binary_sensor.door", `{"states":{"on":"rose"},"source":"state"}`},
+		"enum key too long":              {"sensor.mode", `{"states":{"` + strings.Repeat("a", 65) + `":"rose"}}`},
 	}
 	for name, c := range bad {
 		if err := ValidateWidgetSlot(slot(c[0], c[1])); err == nil {

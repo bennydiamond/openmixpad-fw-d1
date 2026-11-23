@@ -98,6 +98,15 @@ void main() {
       .evaluate()
       .isNotEmpty;
 
+  // Some cards (cover, valve) paint their colour as a fill behind the text: look at the painters too.
+  bool paintsColorOf(WidgetTester tester, Color c) => tester.widgetList<CustomPaint>(find.byType(CustomPaint)).any((w) {
+        try {
+          return (w.painter as dynamic).fillColor == c;
+        } catch (_) {
+          return false;
+        }
+      });
+
   HaEntityState pm(String state) =>
       HaEntityState(entityId: 'sensor.pm', name: 'PM', state: state, unit: 'µg/m³', deviceClass: 'humidity');
 
@@ -249,5 +258,54 @@ void main() {
     expect(hasColorOf(tester, _rose), isTrue);
     await show(tester, mode, const HaEntityState(entityId: 'sensor.mode', name: 'Mode', state: 'idle'));
     expect(hasColorOf(tester, _rose), isFalse, reason: 'an option with no entry keeps the card\'s own colour');
+  });
+
+  // Phase 2: the cards of their own take the colour set for the state as their accent.
+  testWidgets('a card of its own takes the colour of the state, and only that state', (tester) async {
+    const mine = Color(0xFF12AB34);
+    // domain, entity id, a state with a colour, a state without one
+    const cases = <List<String>>[
+      ['lock', 'lock.front', 'locked', 'unlocked'],
+      ['cover', 'cover.garage', 'open', 'closed'],
+      ['valve', 'valve.water', 'open', 'closed'],
+      ['alarm_control_panel', 'alarm_control_panel.pad', 'armed_away', 'disarmed'],
+      ['vacuum', 'vacuum.robot', 'cleaning', 'docked'],
+      ['lawn_mower', 'lawn_mower.mower', 'mowing', 'docked'],
+      ['media_player', 'media_player.tv', 'playing', 'paused'],
+      ['person', 'person.me', 'home', 'not_home'],
+      ['camera', 'camera.porch', 'recording', 'idle'],
+      ['calendar', 'calendar.family', 'on', 'off'],
+    ];
+    for (final c in cases) {
+      final slot = SlotConfig(
+        entityId: c[1],
+        widgetType: 'sensor',
+        size: WidgetSize.medium,
+        title: c[0],
+        colors: SlotColors(states: {c[2]: '#12AB34'}),
+      );
+      HaEntityState ent(String state) => HaEntityState(entityId: c[1], name: c[0], state: state);
+      await show(tester, slot, ent(c[2]));
+      expect(hasColorOf(tester, mine) || paintsColorOf(tester, mine), isTrue, reason: '${c[0]} in ${c[2]} takes its colour');
+      await show(tester, slot, ent(c[3]));
+      expect(hasColorOf(tester, mine) || paintsColorOf(tester, mine), isFalse, reason: '${c[0]} in ${c[3]} has no colour set');
+      await show(tester, slot, ent('unavailable'));
+      expect(hasColorOf(tester, mine) || paintsColorOf(tester, mine), isFalse, reason: '${c[0]} unavailable is never dressed up');
+    }
+  });
+
+  testWidgets('a person in any zone but home takes the colour set for "other"', (tester) async {
+    const mine = Color(0xFF12AB34);
+    final slot = SlotConfig(
+      entityId: 'person.me',
+      widgetType: 'sensor',
+      size: WidgetSize.medium,
+      title: 'Me',
+      colors: const SlotColors(states: {'other': '#12AB34'}),
+    );
+    await show(tester, slot, const HaEntityState(entityId: 'person.me', name: 'Me', state: 'Work'));
+    expect(hasColorOf(tester, mine), isTrue);
+    await show(tester, slot, const HaEntityState(entityId: 'person.me', name: 'Me', state: 'home'));
+    expect(hasColorOf(tester, mine), isFalse);
   });
 }

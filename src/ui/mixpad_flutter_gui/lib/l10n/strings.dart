@@ -27,3 +27,17 @@ String t(String key, [Map<String, Object?> params = const {}]) {
 }
 
 String? _find(String key) => _active[key] ?? kStringsEn[key];
+
+/// A state Home Assistant has no word for, written for a person: the outage states (`unavailable`, `unknown`, empty) in the
+/// device's own phrases, any other value as it came.
+String rawStateWord(String state) {
+  switch (state.trim().toLowerCase()) {
+    case '':
+    case 'unknown':
+      return t('state.unknown');
+    case 'unavailable':
+      return t('state.unavailable');
+    default:
+      return state;
+  }
+}

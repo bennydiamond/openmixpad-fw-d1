@@ -15,7 +15,7 @@ String lawnMowerStatusLabel(String state, [Map<String, String> labels = const {}
   if (english != null) return english;
   switch (state.trim().toLowerCase()) {
     default:
-      return state.isEmpty ? t('state.unknown') : state;
+      return rawStateWord(state);
   }
 }
 

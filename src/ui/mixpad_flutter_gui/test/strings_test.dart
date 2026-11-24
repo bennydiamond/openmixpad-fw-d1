@@ -48,4 +48,11 @@ void main() {
       }
     }
   });
+
+  test('an outage state is worded in the device\'s own phrase, any other raw state as it came', () {
+    expect(rawStateWord('unavailable'), t('state.unavailable'));
+    expect(rawStateWord('Unknown'), t('state.unknown'));
+    expect(rawStateWord(''), t('state.unknown'));
+    expect(rawStateWord('mowing_fast'), 'mowing_fast');
+  });
 }

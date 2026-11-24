@@ -56,10 +56,10 @@ IconData vacuumStatusIcon(String state) {
 /// Integration-specific attributes worth showing in the popup, as `attribute key -> label`.
 /// Home Assistant's own vacuum entity sends none of these; only some integrations add them.
 const Map<String, String> vacuumExtraAttributeLabels = {
-  'cleaned_area': 'Cleaned area',
-  'cleaning_time': 'Cleaning time',
-  'current_room': 'Current room',
-  'filter_left': 'Filter left',
+  'cleaned_area': 'vacuum.cleaned_area',
+  'cleaning_time': 'vacuum.cleaning_time',
+  'current_room': 'vacuum.current_room',
+  'filter_left': 'vacuum.filter_left',
 };
 
 /// The known extra attributes present in [attrs] as (label, value) pairs, in the order above.
@@ -76,7 +76,7 @@ List<MapEntry<String, String>> vacuumExtraAttributes(Map<String, dynamic> attrs)
     } else {
       return;
     }
-    if (text.isNotEmpty) out.add(MapEntry(label, text));
+    if (text.isNotEmpty) out.add(MapEntry(t(label), text));
   });
   return out;
 }
@@ -109,7 +109,7 @@ class VacuumCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : vacuumStatusColor(rawState));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Vacuum');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.vacuum'));
 
     final Color bgColor = isAlert ? statusColor.withValues(alpha: 0.14) : const Color(0xFF161616);
     final Color borderColor = isAlert ? statusColor.withValues(alpha: 0.72) : const Color(0xFF26262A);
@@ -249,7 +249,7 @@ class VacuumCard extends StatelessWidget {
         if (fan.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(
-            'Fan: $fan',
+            t('vacuum.fan_value', {'fan': fan}),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
@@ -358,7 +358,7 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('vacuum_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Vacuum',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.vacuum'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -438,7 +438,7 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                                 children: [
                                   const Icon(Icons.air, color: Colors.white70, size: 16),
                                   const SizedBox(width: 4),
-                                  const Text('Fan speed', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                  Text(t('vacuum.fan_speed'), style: TextStyle(color: Colors.white70, fontSize: 12)),
                                   const Spacer(),
                                   if (fan.isNotEmpty)
                                     Text(

@@ -186,11 +186,11 @@ Color calendarStatusColor(CalendarEventStatus s) {
 String calendarStatusLabel(CalendarEventStatus s) {
   switch (s) {
     case CalendarEventStatus.ongoing:
-      return 'Now';
+      return t('calendar.now');
     case CalendarEventStatus.upcoming:
-      return 'Upcoming';
+      return t('calendar.upcoming');
     case CalendarEventStatus.past:
-      return 'Ended';
+      return t('calendar.ended');
   }
 }
 
@@ -201,10 +201,12 @@ String calendarWhenLabel(CalendarEvent e, DateTime now) {
     case CalendarEventStatus.ongoing:
       if (e.allDay) {
         final last = e.over.subtract(const Duration(days: 1));
-        return last.isAfter(DateTime(now.year, now.month, now.day)) ? 'Now · until ${dayLabel(last, now)}' : 'All day today';
+        return last.isAfter(DateTime(now.year, now.month, now.day)) ? t('calendar.now_until_day', {'day': dayLabel(last, now)}) : t('calendar.all_day_today');
       }
       final sameDay = DateTime(e.over.year, e.over.month, e.over.day) == DateTime(now.year, now.month, now.day);
-      return sameDay ? 'Now · until ${_clock(e.over)}' : 'Now · until ${dayLabel(e.over, now)} ${_clock(e.over)}';
+      return sameDay
+          ? t('calendar.now_until_time', {'time': _clock(e.over)})
+          : t('calendar.now_until_day_time', {'day': dayLabel(e.over, now), 'time': _clock(e.over)});
     case CalendarEventStatus.upcoming:
     case CalendarEventStatus.past:
       final day = dayLabel(e.start, now);
@@ -218,7 +220,7 @@ String calendarRangeLabel(CalendarEvent e) {
     final last = e.end == null ? e.start : e.end!.subtract(const Duration(days: 1));
     final sameDay = DateTime(last.year, last.month, last.day) == DateTime(e.start.year, e.start.month, e.start.day) ||
         last.isBefore(e.start);
-    return sameDay ? '${weekdayDateText(e.start)} · All day' : '${weekdayDateText(e.start)} – ${weekdayDateText(last)}';
+    return sameDay ? t('calendar.date_all_day', {'date': weekdayDateText(e.start)}) : '${weekdayDateText(e.start)} – ${weekdayDateText(last)}';
   }
   final end = e.end;
   if (end == null) return '${weekdayDateText(e.start)} · ${_clock(e.start)}';
@@ -231,11 +233,11 @@ String calendarRangeLabel(CalendarEvent e) {
 /// How long ago a past event ended: "Ended 3 h ago", "Ended yesterday", "Ended 5 d ago".
 String calendarEndedAgo(CalendarEvent e, DateTime now) {
   final d = now.difference(e.over);
-  if (d.inMinutes < 1) return 'Just ended';
-  if (d.inMinutes < 60) return 'Ended ${d.inMinutes} min ago';
-  if (d.inHours < 24) return 'Ended ${d.inHours} h ago';
-  if (d.inDays == 1) return 'Ended yesterday';
-  return 'Ended ${d.inDays} d ago';
+  if (d.inMinutes < 1) return t('calendar.just_ended');
+  if (d.inMinutes < 60) return t('calendar.ended_minutes', {'n': d.inMinutes});
+  if (d.inHours < 24) return t('calendar.ended_hours', {'n': d.inHours});
+  if (d.inDays == 1) return t('calendar.ended_yesterday');
+  return t('calendar.ended_days', {'n': d.inDays});
 }
 
 /// Read-only 1u/2u/3u card for Home Assistant `calendar.*` entities: the event in progress, or the next one.
@@ -263,7 +265,7 @@ class CalendarCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Calendar');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.calendar'));
 
     if (isUnlisted || entity == null) {
       final Color c = isUnlisted ? const Color(0xFFFB7185) : _kPast;
@@ -343,8 +345,8 @@ class CalendarCard extends StatelessWidget {
     required Color color,
     required DateTime now,
   }) {
-    final title = event == null ? name : (event.summary.isEmpty ? 'Event' : event.summary);
-    final when = event == null ? 'No upcoming events' : calendarWhenLabel(event, now);
+    final title = event == null ? name : (event.summary.isEmpty ? t('calendar.event') : event.summary);
+    final when = event == null ? t('calendar.no_upcoming') : calendarWhenLabel(event, now);
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
@@ -445,7 +447,7 @@ class CalendarCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   Expanded(
                     child: MarqueeText(
-                      text: 'Next: ${next.summary.isEmpty ? 'Event' : next.summary} · ${calendarWhenLabel(next, now)}',
+                      text: t('calendar.next', {'event': next.summary.isEmpty ? t('calendar.event') : next.summary, 'when': calendarWhenLabel(next, now)}),
                       style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -548,7 +550,7 @@ class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('calendar_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Calendar',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.calendar'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -570,8 +572,8 @@ class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
                   const SizedBox(height: 6),
                   Expanded(
                     child: total == 0
-                        ? const Center(
-                            child: Text('No events', style: TextStyle(color: Colors.white54, fontSize: 14)),
+                        ? Center(
+                            child: Text(t('calendar.no_events'), style: TextStyle(color: Colors.white54, fontSize: 14)),
                           )
                         : Column(
                             children: [
@@ -676,7 +678,7 @@ class _EventPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                event.summary.isEmpty ? 'Event' : event.summary,
+                event.summary.isEmpty ? t('calendar.event') : event.summary,
                 key: const Key('calendar_event_title'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

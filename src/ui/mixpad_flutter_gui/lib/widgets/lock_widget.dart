@@ -74,10 +74,10 @@ class LockCard extends StatelessWidget {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return '';
     final diff = DateTime.now().toUtc().difference(dt.toUtc());
-    if (diff.isNegative || diff.inSeconds < 60) return 'just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
+    if (diff.isNegative || diff.inSeconds < 60) return t('lock.just_now');
+    if (diff.inMinutes < 60) return t('lock.minutes_ago', {'n': diff.inMinutes});
+    if (diff.inHours < 24) return t('lock.hours_ago', {'n': diff.inHours});
+    return t('lock.days_ago', {'n': diff.inDays});
   }
 
   @override
@@ -88,7 +88,7 @@ class LockCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : lockStatusColor(rawState));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Lock');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.lock'));
 
     if (isUnlisted || entity == null) {
       return Container(

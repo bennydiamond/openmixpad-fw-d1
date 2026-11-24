@@ -78,11 +78,11 @@ class TileSlotPage extends StatelessWidget {
       return const SizedBox.shrink();
     }
     if (pageConfig.slots.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
-          'Empty Page\nAdd widgets in Web UI',
+          t('page.empty'),
           textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white38, fontSize: 12),
+          style: const TextStyle(color: Colors.white38, fontSize: 12),
         ),
       );
     }
@@ -374,7 +374,7 @@ class TileSlotPage extends StatelessWidget {
     }
 
     final IconData icon = isUnlisted ? Icons.lock_outline : Icons.toggle_on_outlined;
-    final String badge = isUnlisted ? 'NOT IN ALLOWLIST' : 'CONTROL';
+    final String badge = isUnlisted ? t('sensor.badge_not_in_allowlist') : t('sensor.badge_control');
     final double iconSize = slot.size == WidgetSize.large ? 32 : (slot.size == WidgetSize.medium ? 26 : 20);
     final String title = slot.title.trim();
 
@@ -450,7 +450,7 @@ class TileSlotPage extends StatelessWidget {
         ? slot.title.trim()
         : (entity?.name.trim().isNotEmpty == true
             ? entity!.name.trim()
-            : (isUnlisted ? slot.entityId : 'Sensor'));
+            : (isUnlisted ? slot.entityId : t('name.sensor')));
     final IconData fallbackIcon = isUnlisted ? Icons.lock_outline : _fallbackSensorIcon(entity, slot.icon);
     final String svgPath = isUnlisted ? '' : (entity?.iconSvg ?? '');
 
@@ -824,14 +824,14 @@ class TileSlotPage extends StatelessWidget {
   }) {
     if (isUnlisted) {
       return _SensorPresentation(
-        primaryValue: size == WidgetSize.small ? 'Unlisted' : 'Not in allowlist',
+        primaryValue: size == WidgetSize.small ? t('sensor.unlisted') : t('sensor.not_in_allowlist'),
         unit: '',
-        chip: size == WidgetSize.small ? 'ALLOWLIST' : 'REMOVED FROM HA',
-        details: const ['Removed from Home Assistant allowlist'],
+        chip: size == WidgetSize.small ? t('sensor.chip_allowlist') : t('sensor.chip_removed'),
+        details: [t('sensor.removed_detail')],
       );
     }
     if (entity == null) {
-      return const _SensorPresentation(primaryValue: '—', unit: '', chip: 'SENSOR');
+      return _SensorPresentation(primaryValue: '—', unit: '', chip: t('sensor.chip_sensor'));
     }
     final raw = entity.state.trim();
     final lower = raw.toLowerCase();
@@ -841,7 +841,7 @@ class TileSlotPage extends StatelessWidget {
     final at = now ?? DateTime.now();
     final isMoment = domain == 'button' || domain == 'input_button' || domain == 'event';
     if (isMoment && lower == 'unknown') {
-      return const _SensorPresentation(primaryValue: 'Never', unit: '', chip: 'No event yet');
+      return _SensorPresentation(primaryValue: t('sensor.never'), unit: '', chip: t('sensor.no_event_yet'));
     }
     // `unavailable` means Home Assistant cannot reach the thing (offline). `unknown` only means it has no value yet: a
     // backup that never ran, a sensor that has not reported, nothing scheduled. That is not offline.
@@ -850,7 +850,7 @@ class TileSlotPage extends StatelessWidget {
     }
     final dc = entity.deviceClass.toLowerCase();
     if (lower == 'unknown') {
-      return _SensorPresentation(primaryValue: dc == 'timestamp' ? 'None' : '—', unit: '', chip: t('state.no_value'));
+      return _SensorPresentation(primaryValue: dc == 'timestamp' ? t('sensor.none') : '—', unit: '', chip: t('state.no_value'));
     }
     final attrs = entity.attributes;
     final details = <String>[];
@@ -862,12 +862,12 @@ class TileSlotPage extends StatelessWidget {
       return _SensorPresentation(
         primaryValue: revealLeft > 0 ? raw : '••••••',
         unit: '',
-        chip: revealLeft > 0 ? 'Hides in ${revealLeft}s' : 'Hold to reveal',
+        chip: revealLeft > 0 ? t('sensor.hides_in', {'n': revealLeft}) : t('sensor.hold_to_reveal'),
         isSecret: true,
       );
     }
     if (domain == 'input_boolean') {
-      return _SensorPresentation(primaryValue: entity.stateWord(lower == 'on' ? 'On' : (lower == 'off' ? 'Off' : raw)), unit: '');
+      return _SensorPresentation(primaryValue: entity.stateWord(lower == 'on' ? t('state.on') : (lower == 'off' ? t('state.off') : raw)), unit: '');
     }
     if (domain == 'remote') {
       // A hub with activities (Harmony) names what is running; its "off" activity is `PowerOff`. A remote with none
@@ -876,8 +876,8 @@ class TileSlotPage extends StatelessWidget {
       final running = lower == 'on' && activity.toLowerCase() != 'poweroff';
       return _SensorPresentation(
         primaryValue: running
-            ? (activity.isNotEmpty ? activity : entity.stateWord('On'))
-            : (lower == 'off' ? entity.stateWord('Off') : 'Off'),
+            ? (activity.isNotEmpty ? activity : entity.stateWord(t('state.on')))
+            : (lower == 'off' ? entity.stateWord(t('state.off')) : t('state.off')),
         unit: '',
         isActiveAlert: running,
       );
@@ -902,13 +902,13 @@ class TileSlotPage extends StatelessWidget {
       if (available && installed.isNotEmpty && latest.isNotEmpty) {
         details.add('$installed → $latest');
       } else if (installed.isNotEmpty) {
-        details.add('Version $installed');
+        details.add(t('sensor.version', {'v': installed}));
       }
       if (title.isNotEmpty) details.add(title);
       return _SensorPresentation(
         primaryValue: installing
-            ? (pct is num ? 'Installing ${pct.round().clamp(0, 100)}%' : 'Installing')
-            : entity.stateWord(available ? 'Update available' : 'Up to date'),
+            ? (pct is num ? t('sensor.installing_pct', {'pct': pct.round().clamp(0, 100)}) : t('sensor.installing'))
+            : entity.stateWord(available ? t('sensor.update_available') : t('sensor.up_to_date')),
         unit: '',
         details: details,
         isActiveAlert: available || installing,
@@ -938,9 +938,9 @@ class TileSlotPage extends StatelessWidget {
     if (entity.entityId.startsWith('binary_sensor.')) {
       final isOn = lower == 'on';
       // The word comes from Home Assistant (its wording for this device class, in its language, else the copy of its English).
-      final label = isOn ? 'On' : 'Off';  // the fallback of stateWord below
+      final label = isOn ? t('state.on') : t('state.off');  // the fallback of stateWord below
       if (attrs['battery_level'] != null) {
-        details.add('Battery ${attrs['battery_level']}%');
+        details.add(t('sensor.battery', {'pct': attrs['battery_level']}));
       }
       return _SensorPresentation(
         primaryValue: entity.stateWord(label),
@@ -966,26 +966,26 @@ class TileSlotPage extends StatelessWidget {
     String? chip;
     if (numVal != null) {
       if (dc == 'carbon_dioxide') {
-        chip = numVal < 800 ? 'Good' : (numVal <= 1200 ? 'Moderate' : 'High');
+        chip = numVal < 800 ? t('sensor.chip_good') : (numVal <= 1200 ? t('sensor.chip_moderate') : t('sensor.chip_high'));
       } else if (dc == 'aqi') {
-        chip = numVal <= 50 ? 'Good' : (numVal <= 100 ? 'Moderate' : 'Poor');
+        chip = numVal <= 50 ? t('sensor.chip_good') : (numVal <= 100 ? t('sensor.chip_moderate') : t('sensor.chip_poor'));
       } else if (dc == 'pm25') {
-        chip = numVal <= 12 ? 'Good' : (numVal <= 35 ? 'Moderate' : 'High');
+        chip = numVal <= 12 ? t('sensor.chip_good') : (numVal <= 35 ? t('sensor.chip_moderate') : t('sensor.chip_high'));
       } else if (dc == 'battery' && numVal <= 20) {
-        chip = 'Low';
+        chip = t('sensor.chip_low');
       }
     }
 
     if (attrs['min'] != null && attrs['max'] != null) {
       // A number's min and max are the range it can be set to, not readings: say so.
       details.add(domain == 'number' || domain == 'input_number'
-          ? 'Range ${_trimNumber(attrs['min'])}–${_trimNumber(attrs['max'])}'
-          : 'Min ${attrs['min']} · Max ${attrs['max']}');
+          ? t('sensor.range', {'min': _trimNumber(attrs['min']), 'max': _trimNumber(attrs['max'])})
+          : t('sensor.min_max', {'min': attrs['min'], 'max': attrs['max']}));
     } else if (attrs['battery_level'] != null) {
-      details.add('Battery ${attrs['battery_level']}%');
+      details.add(t('sensor.battery', {'pct': attrs['battery_level']}));
     }
     if (attrs['rain_rate'] != null) {
-      details.add('Rate ${attrs['rain_rate']}');
+      details.add(t('sensor.rate', {'rate': attrs['rain_rate']}));
     }
     if (domain == 'geo_location') {
       // The state is the distance from home (the unit says km or mi); the coordinates are never sent. Feeds differ in
@@ -1000,7 +1000,7 @@ class TileSlotPage extends StatelessWidget {
         if (v.isNotEmpty && v.toLowerCase() != name && !details.contains(v)) details.add(v);
       }
       final magnitude = attrs['magnitude'];
-      if (magnitude is num) details.add('Magnitude ${_trimNumber(magnitude)}');
+      if (magnitude is num) details.add(t('sensor.magnitude', {'m': _trimNumber(magnitude)}));
     }
 
     return _SensorPresentation(

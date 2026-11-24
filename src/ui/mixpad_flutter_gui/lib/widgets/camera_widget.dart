@@ -32,10 +32,10 @@ String cameraStatusLabel(HaEntityState e, DateTime now) {
   final s = e.state.trim();
   final lower = s.toLowerCase();
   if (lower == 'unavailable') return t('state.offline');
-  if (lower.isEmpty || lower == 'unknown') return cameraIsImage(e) ? 'No image yet' : t('state.no_value');
+  if (lower.isEmpty || lower == 'unknown') return cameraIsImage(e) ? t('camera.no_image_yet') : t('state.no_value');
   if (cameraIsImage(e)) {
-    final t = parseStateTimestamp(s);
-    return t == null ? 'Image' : relativePhrase(t, now);
+    final at = parseStateTimestamp(s);
+    return at == null ? t('camera.image') : relativePhrase(at, now);
   }
   return e.word('state', '${s[0].toUpperCase()}${s.substring(1)}');
 }
@@ -124,7 +124,7 @@ class CameraCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : (ent == null ? _kIdle : cameraColor(ent)));
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (ent?.name.isNotEmpty == true ? ent!.name : 'Camera');
+        : (ent?.name.isNotEmpty == true ? ent!.name : t('name.camera'));
 
     if (isUnlisted || ent == null) {
       return Container(
@@ -389,7 +389,7 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
 
   Widget _buildWithEntity(HaEntityState ent) {
     final color = widget.hasCustomAccent ? widget.accentColor : cameraColor(ent);
-    final status = _starting ? 'Starting video…' : cameraStatusLabel(ent, widget.clock());
+    final status = _starting ? t('camera.starting_video') : cameraStatusLabel(ent, widget.clock());
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
@@ -411,7 +411,7 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('camera_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Camera',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.camera'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

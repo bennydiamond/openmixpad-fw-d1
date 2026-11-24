@@ -14,6 +14,7 @@ import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
 import 'widgets/svg_icon.dart';
+import 'l10n/strings.dart';
 
 /// Height of the strip along the bottom of the screen where a swipe up closes the video (the rest of the screen only
 /// zooms and pans it).
@@ -148,7 +149,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _dimmerPopupEdgeSwipe = false;
 
   // Custom Light / Room Entity Name & Icon
-  String _entityName = 'Living Room';
+  String _entityName = t('main.default_light_name');
   String _iconSvg = '';
   bool _isDimmerMode = true;
 
@@ -1160,12 +1161,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                   color: Colors.white12,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(Icons.close, color: Colors.white70, size: 14),
                                     SizedBox(width: 3),
-                                    Text('Close', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                                    Text(t('main.close'), style: TextStyle(color: Colors.white70, fontSize: 11)),
                                   ],
                                 ),
                               ),
@@ -1281,12 +1282,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                         filterQuality: FilterQuality.low,
                                       ),
                                     )
-                                  : const Column(
+                                  : Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
                                         SizedBox(height: 10),
-                                        Text('Connecting...', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                        Text(t('main.connecting'), style: TextStyle(color: Colors.white54, fontSize: 12)),
                                       ],
                                     ),
                             ),
@@ -1616,7 +1617,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           final Color subFg = !visuallyOn
               ? Colors.white54
               : (fill < 0.22 ? activeBorder : activeContrastFg);
-          final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : 'OFF';
+          final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('main.off');
 
           return CustomPaint(
             painter: _CompactDimmerBackdropPainter(
@@ -1803,7 +1804,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                     final int pct = (bright * 100).round();
                                     final String label = _powerState
                                         ? '$pct%'
-                                        : (_isUserDraggingSlider ? 'OFF · $pct%' : 'OFF');
+                                        : (_isUserDraggingSlider ? t('main.off_pct', {'pct': pct}) : t('main.off'));
                                     return Text(
                                       label,
                                       style: TextStyle(
@@ -1956,9 +1957,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Flexible(
+                      Flexible(
                         child: Text(
-                          'Notifications',
+                          t('main.notifications'),
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
                         ),
@@ -1996,10 +1997,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ],
             ),
             const Divider(color: Colors.white24, height: 16),
-            const Expanded(
+            Expanded(
               child: Center(
                 child: Text(
-                  'No new alerts\n\nAll devices normal',
+                  t('main.no_alerts'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white38, fontSize: 12),
                 ),
@@ -2017,9 +2018,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   Widget _buildQuickSettingsSheet() {
     final Color haColor = _haStatusColor();
-    final String haText = _haAssociated ? (_haConnected ? 'Connected' : 'Disconnected') : 'Not paired';
+    final String haText = _haAssociated ? (_haConnected ? t('main.connected') : t('main.disconnected')) : t('main.not_paired');
     final int level = _backlightLevel();
-    final String wifiText = _wifiConnected ? (_wifiSsid.isNotEmpty ? _wifiSsid : 'Connected') : 'Disconnected';
+    final String wifiText = _wifiConnected ? (_wifiSsid.isNotEmpty ? _wifiSsid : t('main.connected')) : t('main.disconnected');
     final String ipText = _deviceIp.isNotEmpty ? _deviceIp : '--';
     final String rssiText = _wifiConnected ? '$_wifiRssi dBm' : '--';
     final String socText = _socTempC != null ? '${_socTempC!.toStringAsFixed(1)}°C' : '--';
@@ -2039,8 +2040,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Quick Settings',
+                    Text(
+                      t('main.quick_settings'),
                       style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
                     ),
                     GestureDetector(
@@ -2050,7 +2051,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   ],
                 ),
                 const Divider(color: Colors.white24, height: 14),
-                Text('IP: $ipText', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                Text(t('main.ip', {'ip': ipText}), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 4),
                 Row(
                   children: [
@@ -2070,7 +2071,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    const Text('RSSI: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(t('main.rssi'), style: TextStyle(color: Colors.white70, fontSize: 12)),
                     Text(
                       rssiText,
                       style: TextStyle(color: _wifiRssiColor(), fontSize: 12, fontWeight: FontWeight.w600),
@@ -2080,7 +2081,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    const Text('SoC: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(t('main.soc'), style: TextStyle(color: Colors.white70, fontSize: 12)),
                     Text(
                       socText,
                       style: TextStyle(color: _socTempColor(), fontSize: 12, fontWeight: FontWeight.w600),
@@ -2116,10 +2117,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                             children: [
                               Row(
                                 mainAxisSize: MainAxisSize.min,
-                                children: const [
+                                children: [
                                   Icon(Icons.brightness_6_outlined, color: Color(0xFFFF9500), size: 13),
                                   SizedBox(width: 3),
-                                  Text('LCD', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                                  Text(t('main.lcd'), style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
                                 ],
                               ),
                               Text('$level/8', style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
@@ -2152,11 +2153,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                     size: 13,
                                   ),
                                   const SizedBox(width: 3),
-                                  const Text('Vol', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                                  Text(t('main.vol'), style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
                                 ],
                               ),
                               Text(
-                                _mediaMuted ? 'Mute' : '$_mediaVolumePct%',
+                                _mediaMuted ? t('main.mute') : '$_mediaVolumePct%',
                                 style: const TextStyle(color: Colors.white70, fontSize: 10.5),
                               ),
                             ],
@@ -2168,11 +2169,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 ),
                 const Spacer(),
             if (_rebooting)
-              const Center(
+              Center(
                 child: Padding(
                   padding: EdgeInsets.symmetric(vertical: 8.0),
                   child: Text(
-                    'Committing & rebooting...',
+                    t('main.committing'),
                     style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -2181,8 +2182,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Save dimmer state & reboot?',
+                  Text(
+                    t('main.confirm_reboot'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 11),
                   ),
@@ -2198,8 +2199,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                               color: Colors.white12,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Text(
-                              'Cancel',
+                            child: Text(
+                              t('main.cancel'),
                               textAlign: TextAlign.center,
                               style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
                             ),
@@ -2222,8 +2223,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                               color: const Color(0xFFDC2626),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Text(
-                              'Reboot',
+                            child: Text(
+                              t('main.reboot'),
                               textAlign: TextAlign.center,
                               style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
                             ),
@@ -2247,11 +2248,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
+                    children: [
                       Icon(Icons.restart_alt, color: Color(0xFFFCA5A5), size: 15),
                       SizedBox(width: 5),
                       Text(
-                        'Reboot Device',
+                        t('main.reboot_device'),
                         style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5, fontWeight: FontWeight.w700),
                       ),
                     ],
@@ -2263,7 +2264,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               child: TextButton.icon(
                 onPressed: _closeQuickSettings,
                 icon: const Icon(Icons.close, color: Colors.white70, size: 16),
-                label: const Text('Close', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                label: Text(t('main.close'), style: TextStyle(color: Colors.white70, fontSize: 12)),
               ),
             ),
           ],
@@ -2293,8 +2294,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   ),
                   child: Column(
                     children: [
-                      const Text(
-                        'Backlight',
+                      Text(
+                        t('main.backlight'),
                         style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 4),
@@ -2379,8 +2380,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: const Color(0x88EF4444), width: 1),
                           ),
-                          child: const Text(
-                            'Turn Off',
+                          child: Text(
+                            t('main.turn_off'),
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 12.5, fontWeight: FontWeight.w700),
                           ),
@@ -2389,7 +2390,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       const SizedBox(height: 4),
                       TextButton(
                         onPressed: _closeBacklightPopup,
-                        child: const Text('Done', style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                        child: Text(t('main.done'), style: TextStyle(color: Colors.white70, fontSize: 12.5)),
                       ),
                     ],
                   ),
@@ -2424,13 +2425,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                     ),
                     child: Column(
                       children: [
-                        const Text(
-                          'Speaker Volume',
+                        Text(
+                          t('main.speaker_volume'),
                           style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          _mediaMuted ? 'MUTED' : '$_mediaVolumePct%',
+                          _mediaMuted ? t('main.muted_upper') : '$_mediaVolumePct%',
                           key: const Key('volume_level_text'),
                           style: TextStyle(
                             color: _mediaMuted ? const Color(0xFFFCA5A5) : const Color(0xFF38BDF8),
@@ -2528,7 +2529,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                               ),
                             ),
                             child: Text(
-                              _mediaMuted ? 'Unmute' : 'Mute',
+                              _mediaMuted ? t('main.unmute') : t('main.mute'),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: _mediaMuted ? const Color(0xFF7DD3FC) : const Color(0xFFFCA5A5),
@@ -2541,7 +2542,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                         const SizedBox(height: 4),
                         TextButton(
                           onPressed: _closeVolumePopup,
-                          child: const Text('Done', style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+                          child: Text(t('main.done'), style: TextStyle(color: Colors.white70, fontSize: 12.5)),
                         ),
                       ],
                     ),

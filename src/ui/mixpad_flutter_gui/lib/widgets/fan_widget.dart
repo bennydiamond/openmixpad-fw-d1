@@ -56,7 +56,7 @@ String fanSpeedText(Map<String, dynamic> attrs) {
   if (pct == null || pct <= 0 || step == null || step < 20) return '';
   final steps = (100 / step).round();
   final speed = (pct / step).ceil().clamp(1, steps);
-  return 'Speed $speed of $steps';
+  return t('fan.speed_of', {'speed': speed, 'steps': steps});
 }
 
 /// True when the fan runs in reverse.
@@ -68,9 +68,9 @@ bool fanIsReverse(Map<String, dynamic> attrs) =>
 List<({IconData icon, String label})> fanModes(Map<String, dynamic> attrs) {
   final out = <({IconData icon, String label})>[];
   final direction = (attrs['direction'] ?? '').toString().trim().toLowerCase();
-  if (direction == 'reverse') out.add((icon: Icons.rotate_left, label: 'Reverse'));
-  if (direction == 'forward') out.add((icon: Icons.rotate_right, label: 'Forward'));
-  if (attrs['oscillating'] == true) out.add((icon: Icons.swap_horiz, label: 'Oscillating'));
+  if (direction == 'reverse') out.add((icon: Icons.rotate_left, label: t('fan.reverse')));
+  if (direction == 'forward') out.add((icon: Icons.rotate_right, label: t('fan.forward')));
+  if (attrs['oscillating'] == true) out.add((icon: Icons.swap_horiz, label: t('fan.oscillating')));
   return out;
 }
 
@@ -269,7 +269,7 @@ class FanCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : fanStatusColor(rawState));
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Fan');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.fan'));
 
     if (isUnlisted || entity == null) {
       return Container(
@@ -514,7 +514,7 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('fan_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Fan',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.fan'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

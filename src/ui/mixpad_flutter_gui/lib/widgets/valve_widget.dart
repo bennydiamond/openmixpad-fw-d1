@@ -88,7 +88,7 @@ class ValveCard extends StatelessWidget {
     final color = isUnlisted ? const Color(0xFFFB7185) : (hasCustomAccent ? accentColor : valveColor(state, dc));
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Valve');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.valve'));
 
     if (isUnlisted || entity == null) {
       return Container(

@@ -80,7 +80,7 @@ String humidifierTargetLine(Map<String, dynamic> attrs) {
   final current = humidityPercent(attrs['current_humidity']);
   final target = humidityPercent(attrs['humidity']);
   if (target == null) return '';
-  return current == null ? 'Target' : 'Target $target%';
+  return current == null ? t('humidifier.target') : t('humidifier.target_value', {'value': target});
 }
 
 /// The 1u card's second line: `45% → 65%` (now to target), `Target 50%`, the humidity alone, or the state.
@@ -89,7 +89,7 @@ String humidifierShortLine(String state, Map<String, dynamic> attrs, [Map<String
   final current = humidityPercent(attrs['current_humidity']);
   final target = humidityPercent(attrs['humidity']);
   if (current != null && target != null) return '$current% → $target%';
-  if (target != null) return 'Target $target%';
+  if (target != null) return t('humidifier.target_value', {'value': target});
   if (current != null) return '$current%';
   return humidifierActionLabel(state, attrs, labels);
 }
@@ -132,7 +132,7 @@ class HumidifierCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : humidifierColor(state, attrs));
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Humidifier');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.humidifier'));
 
     if (isUnlisted || entity == null) {
       return Container(
@@ -386,7 +386,7 @@ class _HumidifierDetailsPopupState extends State<HumidifierDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('humidifier_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Humidifier',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.humidifier'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -443,7 +443,7 @@ class _HumidifierDetailsPopupState extends State<HumidifierDetailsPopup> {
                                 ),
                                 if (current != null) ...[
                                   const SizedBox(height: 10),
-                                  const Text('Humidity now', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                  Text(t('humidifier.humidity_now'), style: TextStyle(color: Colors.white54, fontSize: 12)),
                                   Text(
                                     '$current%',
                                     key: const Key('humidifier_popup_current'),
@@ -452,7 +452,7 @@ class _HumidifierDetailsPopupState extends State<HumidifierDetailsPopup> {
                                 ],
                                 if (target != null) ...[
                                   SizedBox(height: current != null ? 6 : 10),
-                                  const Text('Target', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                  Text(t('humidifier.target'), style: TextStyle(color: Colors.white54, fontSize: 12)),
                                   Text(
                                     '$target%',
                                     key: const Key('humidifier_popup_target'),

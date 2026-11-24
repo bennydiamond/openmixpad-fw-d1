@@ -6,6 +6,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import 'moment_format.dart' show dayParts;
 import '../l10n/strings.dart';
 
 /// Human-readable label for Home Assistant `weather` condition states.
@@ -17,7 +18,7 @@ String weatherConditionLabel(String condition, [Map<String, String> labels = con
   if (english != null) return english;
   switch (condition.trim().toLowerCase()) {
     default:
-      return condition.isEmpty ? 'Weather' : condition;
+      return condition.isEmpty ? t('name.weather') : condition;
   }
 }
 
@@ -446,7 +447,7 @@ class WeatherCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : weatherConditionColor(condition));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Weather');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.weather'));
 
     if (isUnlisted || entity == null) {
       return Container(
@@ -879,17 +880,14 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
   String _forecastDayLabel(Map<String, dynamic> item, int forecastIdx) {
     final rawDt = item['datetime']?.toString() ?? '';
     final dt = DateTime.tryParse(rawDt)?.toLocal();
-    if (dt == null) return forecastIdx == 0 ? 'Next' : 'Day ${forecastIdx + 1}';
+    if (dt == null) return forecastIdx == 0 ? t('weather.next') : t('weather.day_n', {'n': forecastIdx + 1});
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final target = DateTime(dt.year, dt.month, dt.day);
-    final diff = target.difference(today).inDays;
-    if (diff == 0) {
-      return (item['temperature'] == null && item['templow'] != null) ? 'Tonight' : 'Today';
-    }
-    if (diff == 1) return 'Tomorrow';
-    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    return weekdays[(dt.weekday - 1).clamp(0, 6)];
+    // A night-only forecast of today is `Tonight`; every other day is named by the language's own words (Today, Tomorrow,
+    // the weekday), which come from the date package, driven by setUiLocale.
+    if (target == today && item['temperature'] == null && item['templow'] != null) return t('weather.tonight');
+    return dayParts(dt, now).day;
   }
 
   @override
@@ -938,7 +936,7 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                         child: MarqueeText(
                           key: const Key('weather_popup_title'),
                           text: _pageIndex == 0
-                              ? 'Now'
+                              ? t('weather.now')
                               : _forecastDayLabel(widget.forecast[_pageIndex - 1], _pageIndex - 1),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
@@ -1051,13 +1049,13 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
     final String subText;
     if (hiStr.isNotEmpty && loStr.isNotEmpty) {
       primaryText = '$hiStr° / $loStr°';
-      subText = 'High $hiStr$unitSuffix  •  Low $loStr$unitSuffix';
+      subText = t('weather.high_low', {'hi': '$hiStr$unitSuffix', 'lo': '$loStr$unitSuffix'});
     } else if (hiStr.isNotEmpty) {
       primaryText = '$hiStr$unitSuffix';
-      subText = 'High';
+      subText = t('weather.high');
     } else if (loStr.isNotEmpty) {
       primaryText = '$loStr$unitSuffix';
-      subText = 'Low';
+      subText = t('weather.low');
     } else {
       primaryText = '--';
       subText = '';

@@ -1,7 +1,7 @@
 # Design: language and locale, from Home Assistant first
 
 **Status (2026-11-23): design, reworked after the owner's answers (§1, decisions 2 and 5 to 8). Phase L1 is implemented and
-unit-tested (integration, `mixpad_webd`, UI, the generated copy). Phase L2 has its mechanism and its first tranche (§4 layer 2).
+unit-tested (integration, `mixpad_webd`, UI, the generated copy). Phase L2 (English) is complete (§4 layer 2).
 Neither is deployed or run end to end.** The integration asks for the instance's language only; reading `language_lcd` is phase L3. The test plan is
 [`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md). Things below are marked **from the source** (read in this
 repository), **measured** (run on the dev Home Assistant) or **decided** (by the owner).
@@ -65,7 +65,7 @@ action `heating` is `Chauffe`; weather conditions are translated too.
 | Attribute words (a climate's action and mode, a humidifier's action) | the same English functions | the same two sources |
 | Weather conditions (`Sunny`) | English function | the same two sources |
 | Fixed phrases (`Overdue`, `Today`, `Offline`, `No value`, `Unavailable`, `Unknown`, `All done`, `N to do`, `Level:`, `Waiting for HA...`, `Not in HA allowlist`) | English literals in the cards | **our table** (layer 2) |
-| Dates (weekday and month names, 12/24 h clock) | English | **our table** (layer 2), or HA's `country` and `time_zone` for the clock |
+| Dates (weekday and month names, `Today`/`Tomorrow`) | English from the `moment_dart` package | the same package, driven by `setUiLocale` with the language (L3); the clock stays 24 h |
 | The web console's own text (all of `index.html`, its toasts and dialogs) | English literals | **our table** (layer 2), served to the page |
 | Entity-related text in the web console (a state's name in the colour editor, the names of domains and device classes in the entity picker) | our English in the page and in `colourcat` | **Home Assistant's words** where it has them (§6), our English otherwise |
 | Messages from the daemons (HTTP error bodies) | English | stay English (they are for developers), except the few the page shows to a person |
@@ -151,40 +151,25 @@ English is built in and is the fallback **per key**: a key missing from a langua
 It holds what Home Assistant cannot give: the fixed phrases of the cards, the dates, the outage phrases (§7), the few state
 words Home Assistant has no key for, and everything the web console says itself.
 
-**As built (phase L2, first tranche, 2026-11-23).** `src/i18n/en.json` is the table; `scripts/i18n.sh sync` generates from it the
-Dart constant the UI is built with (`lib/l10n/strings_en.g.dart`, never edited), and `lib/l10n/strings.dart` has `t(key, params)`
-(English built in and the fallback per key, `setStrings` to install another language's table, `{name}` values, `_one`/`_other`
-plurals when a table has them, a missing key shown as the key and reported in debug). **Moved so far (11 strings):** the outage
-words (`Offline`, `No value`, `Unavailable`, `Unknown`), the card placeholders (`Waiting for HA...`, `Not in HA allowlist`) and
-the to-do and geo-location phrases (`Overdue`, `Today`, `All done`, `{n} to do`, `Level: {level}`). **Delivering another
-language's table to the UI (`set_strings` from `mixpad_webd`) is phase L3**; until then the UI is English.
+**As built (phase L2, complete in English, 2026-11-23).** `src/i18n/en.json` is the table (178 strings); `scripts/i18n.sh sync`
+generates from it the Dart constant the UI is built with (`lib/l10n/strings_en.g.dart`, never edited), and `lib/l10n/strings.dart`
+has `t(key, params)`: English built in and the fallback per key, `setStrings` to install another language's table, `{name}`
+values, `_one`/`_other` plurals when a table has them, a missing key shown as the key and reported in debug. **Every phrase a card
+or the Quick Settings panel writes is in it**: the default name of each card, the outage words, the placeholders, the labels of
+the popups, the relative times, the calendar and to-do phrases, the Sensor card's chips and details, the weather card's phrases and
+the Quick Settings and reboot texts. **Delivering another language's table to the UI (`set_strings` from `mixpad_webd`) is phase
+L3**; until then the UI is English.
 
-**The rest is deferred, and guarded.** The other English literals in the UI (about 194 phrases: card names, popup labels,
-relative times, calendar phrases, Quick Settings and so on) are listed in `tools/i18n/literals_deferred.txt`.
-`tools/i18n/literals.py check`, run by `scripts/i18n.sh check` and so by `scripts/test.sh`, **fails when a new English literal
-appears that is neither in the table nor on that list**, so the list can only shrink; a phrase moves by being replaced with
-`t('key')` and added to `en.json`. `scripts/i18n.sh fit` re-measures the layout with any language as phrases move.
+**Dates need no table.** The names of days and months and `Today`/`Tomorrow` already come from the `moment_dart` package
+(`lib/widgets/moment_format.dart`, `setUiLocale`), which has many languages; the weather forecast's day names now use it too.
+L3 calls `setUiLocale` with the language the LCD speaks.
 
-### Layer 3: which language (phase L3)
-
-Two keys in a new configuration namespace `locale` (owned by the configuration daemon, validated like the others):
-
-| Key | Values | Meaning |
-| :--- | :--- | :--- |
-| `language_lcd` | `auto` (default) or a language code the device has a table for | the LCD's language |
-| `language_web` | `auto` (default) or a language code the device has a table for | the web console's language |
-
-- `auto` is the instance language the integration reports (`ha.locale`), English when the device is not associated with
-  Home Assistant.
-- **The choices offered are the languages the device has a table for** (layer 2: English, then French...), plus *Follow Home
-  Assistant*. Offering only those keeps a manually chosen LCD **in one language**: Home Assistant has its words in about 47
-  languages, but the device's own phrases exist only where a table does. (The API accepts only those codes.)
-- **`auto` can give a mixed screen**: an instance in a language the device has no table for gets Home Assistant's words in that
-  language and our few phrases in English, until a JSON file is added for it, which is the cost of not keeping our own
-  translations.
-- The *System* pill gets a *Language* control with two selectors (*Web console*, *LCD*), each *Follow Home Assistant* or a
-  language; the LCD's language is changed from there only (nothing on the LCD itself, which is for touching a light, not for
-  configuring).
+**Guarded.** `tools/i18n/literals.py check`, run by `scripts/i18n.sh check` and so by `scripts/test.sh`, fails when (1) a new
+English literal appears in the UI that is neither in the table, nor in `tools/i18n/literals_ignored.txt` (what is not text a
+person reads: widget keys, units, the frame-rate HUD and log lines, the product's name, each group with its reason), nor in
+`tools/i18n/literals_deferred.txt` (empty now: the way to defer a phrase on purpose), (2) the code uses a key the table lacks (a
+typo would show the key on the LCD), or (3) the table holds a key nothing uses. A phrase moves by being replaced with `t('key')`
+and added to `en.json`. `scripts/i18n.sh fit` re-measures the layout with any language.
 
 ## 5. What is kept where
 
@@ -227,7 +212,7 @@ four or five strings (`Offline`, `Unavailable`, `Unknown`, `No value`, `Not yet`
 | Phase | Delivers | Shape |
 | :--- | :--- | :--- |
 | **L1** | The permanent copy of Home Assistant's English (layer 0) and its sync and check script, the single lookup replacing the card label functions, Home Assistant's live words (layer 1, every language), `ha.locale`, the table of English wording changes approved | integration (submodule), `scripts/i18n.sh`, webd, UI |
-| **L2** | Our central table and the cards' fixed phrases, dates and outage phrases from it (English only). **First tranche and the guard done**; the rest of the literals move case by case | `src/i18n/en.json`, `t()`, `tools/i18n/literals.py` |
+| **L2** | Our central table and every phrase of the cards and the Quick Settings panel from it (English only), and the guard. **Done** | `src/i18n/en.json`, `t()`, `tools/i18n/literals.py` |
 | **L3** | The language settings, `auto` by default, for the LCD and the web console, and the control on the *System* pill | `locale` namespace, the integration reading `language_lcd`, `set_strings` for the chosen language |
 | **L4** | The web console translated, and **French** (layer 2), and the optional vocabulary for the console's entity text | `t()` in `index.html`, `fr.json`, `ha.vocabulary` |
 | **L5** | Layout and font: long words, accents, the preview | tests of clipping in French; font coverage |
@@ -254,7 +239,8 @@ with a report that contains every picture, as for the colour work.
      more lines scroll. To be measured on the device with French cards.
   3. The **3u climate Mode chip** shrinks long words instead of scrolling.
   4. Words **Home Assistant does not translate** into a language come in English (its own fallback).
-  5. Our **own phrases** (layer 2) have not been measured: they have no French yet.
+  5. Our **own phrases** (layer 2) have not been measured: they have no French yet. Some are long (`Save dimmer state & reboot?`,
+     `Removed from Home Assistant allowlist`, `Nothing done lately`).
 
 ### English wording changes (taking Home Assistant's English as the fallback; approved 2026-11-23)
 

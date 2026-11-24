@@ -135,7 +135,7 @@ class AirQualityCard extends StatelessWidget {
         : (rule ?? (hasCustomAccent ? accentColor : (head.status.isNotEmpty ? _kOther : airColor(head.key, head.value, unit))));
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Air quality');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.air_quality'));
 
     if (isUnlisted || entity == null) {
       return Container(
@@ -462,7 +462,7 @@ class _AirQualityDetailsPopupState extends State<AirQualityDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('air_quality_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Air quality',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.air_quality'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

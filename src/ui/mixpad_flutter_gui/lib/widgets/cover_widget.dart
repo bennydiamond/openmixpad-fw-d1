@@ -99,7 +99,7 @@ class CoverCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : coverStatusColor(rawState, dc));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Cover');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.cover'));
 
     if (isUnlisted || entity == null) {
       return Container(
@@ -152,7 +152,7 @@ class CoverCard extends StatelessWidget {
     final Color subFg = lightFg ? Colors.white70 : activeContrastFg;
 
     final rawTilt = attrs['current_tilt_position'];
-    final String tiltStr = rawTilt is num ? 'Tilt ${rawTilt.round().clamp(0, 100)}%' : '';
+    final String tiltStr = rawTilt is num ? t('cover.tilt', {'pct': rawTilt.round().clamp(0, 100)}) : '';
     final String statusLabel = coverStatusLabel(rawState, wordsOf(entity));
     final String valueLabel = posPct != null ? '$statusLabel • $posPct%' : statusLabel;
     final IconData icon = coverStatusIcon(rawState, dc);

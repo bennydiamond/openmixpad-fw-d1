@@ -29,7 +29,7 @@ String waterHeaterModeLabel(String state, Map<String, dynamic> attrs, [Map<Strin
   if (word != null && word.isNotEmpty) return word;
   final english = haEnglishWord('water_heater.', '', 'state', state.trim().toLowerCase());
   if (english != null) return english;
-  if (waterHeaterIsOff(state)) return 'Off';
+  if (waterHeaterIsOff(state)) return t('state.off');
   var mode = (attrs['operation_mode'] ?? '').toString().trim();
   if (mode.isEmpty) mode = state.trim();
   mode = mode.replaceAll('_', ' ');
@@ -82,7 +82,7 @@ String waterHeaterHeadline(Map<String, dynamic> attrs, String unit) {
 String waterHeaterTargetLine(Map<String, dynamic> attrs, String unit) {
   final target = waterHeaterTarget(attrs, unit);
   if (target.isEmpty) return '';
-  return waterHeaterNow(attrs, unit).isEmpty ? 'Target' : 'Target $target';
+  return waterHeaterNow(attrs, unit).isEmpty ? t('water_heater.target') : t('water_heater.target_value', {'value': target});
 }
 
 /// The 1u card's second line: `52°C → 55°C`, `Target 55°C`, the temperature alone, or the mode.
@@ -91,7 +91,7 @@ String waterHeaterShortLine(String state, Map<String, dynamic> attrs, String uni
   final now = waterHeaterNow(attrs, unit);
   final target = waterHeaterTarget(attrs, unit);
   if (now.isNotEmpty && target.isNotEmpty) return '$now → $target';
-  if (target.isNotEmpty) return 'Target $target';
+  if (target.isNotEmpty) return t('water_heater.target_value', {'value': target});
   if (now.isNotEmpty) return now;
   return waterHeaterModeLabel(state, attrs, labels);
 }
@@ -100,7 +100,7 @@ String waterHeaterShortLine(String state, Map<String, dynamic> attrs, String uni
 String waterHeaterStatusLine(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
   final label = waterHeaterModeLabel(state, attrs, labels);
   final away = !waterHeaterIsOff(state) && !_unavailable(state) && waterHeaterAway(attrs);
-  return away ? '$label · Away' : label;
+  return away ? t('water_heater.mode_away', {'label': label}) : label;
 }
 
 IconData waterHeaterFallbackIcon(String state) =>
@@ -135,7 +135,7 @@ class WaterHeaterCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : waterHeaterColor(state, attrs));
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Water heater');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.water_heater'));
 
     if (isUnlisted || entity == null) {
       return Container(
@@ -391,7 +391,7 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('water_heater_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Water heater',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.water_heater'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -448,7 +448,7 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                                 ),
                                 if (now.isNotEmpty) ...[
                                   const SizedBox(height: 10),
-                                  const Text('Temperature now', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                  Text(t('water_heater.temperature_now'), style: TextStyle(color: Colors.white54, fontSize: 12)),
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: Text(
@@ -460,7 +460,7 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                                 ],
                                 if (target.isNotEmpty) ...[
                                   SizedBox(height: now.isNotEmpty ? 6 : 10),
-                                  const Text('Target', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                  Text(t('water_heater.target'), style: TextStyle(color: Colors.white54, fontSize: 12)),
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: Text(
@@ -486,13 +486,13 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(color: color),
                                     ),
-                                    child: const Row(
+                                    child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.directions_walk, color: Colors.white, size: 13),
-                                        SizedBox(width: 4),
+                                        const Icon(Icons.directions_walk, color: Colors.white, size: 13),
+                                        const SizedBox(width: 4),
                                         Text(
-                                          'Away mode',
+                                          t('water_heater.away_mode'),
                                           style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                                         ),
                                       ],

@@ -81,7 +81,7 @@ String todoDueText(TodoItem item, DateTime now) {
   if (due == null) return '';
   final day = dayLabel(due, now);
   final when = item.dueAllDay ? day : '$day ${_two(due.hour)}:${_two(due.minute)}';
-  return todoDueStatus(item, now) == TodoDue.overdue ? 'Overdue · $when' : 'Due $when';
+  return todoDueStatus(item, now) == TodoDue.overdue ? t('todo.overdue_when', {'when': when}) : t('todo.due', {'when': when});
 }
 
 /// A short badge for the card: only what needs attention, `Overdue` or `Today`; '' for anything else.
@@ -142,7 +142,7 @@ class TodoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'To-do list');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.todo'));
 
     if (isUnlisted || entity == null) {
       final Color c = isUnlisted ? _kOverdue : Colors.white38;
@@ -309,7 +309,7 @@ class TodoCard extends StatelessWidget {
                 SizedBox(
                   height: _kCardMore,
                   child: Text(
-                    '+$more more',
+                    t('todo.more', {'n': more}),
                     key: const Key('todo_card_more'),
                     style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w600),
                   ),
@@ -437,7 +437,7 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
       if (done.isNotEmpty)
         _TodoPage(
           key: const Key('todo_page_done'),
-          heading: 'Done',
+          heading: t('todo.done'),
           total: done.length,
           items: done,
           now: now,
@@ -467,7 +467,7 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('todo_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'To-do list',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.todo'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -591,7 +591,7 @@ class _TodoPage extends StatelessWidget {
                 Expanded(
                   child: Center(
                     child: Text(
-                      done ? 'Nothing done lately' : 'Nothing to do',
+                      done ? t('todo.nothing_done') : t('todo.nothing_to_do'),
                       key: const Key('todo_page_empty'),
                       style: const TextStyle(color: Colors.white54, fontSize: 14),
                     ),
@@ -608,7 +608,7 @@ class _TodoPage extends StatelessWidget {
                           SizedBox(
                             height: _kPopupMore,
                             child: Text(
-                              '+$more more',
+                              t('todo.more', {'n': more}),
                               key: const Key('todo_popup_more'),
                               style: const TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w600),
                             ),

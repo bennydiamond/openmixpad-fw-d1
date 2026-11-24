@@ -88,7 +88,7 @@ class AlarmCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : alarmStatusColor(rawState));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Alarm');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.alarm'));
 
     final Color bgColor = isAlert ? statusColor.withValues(alpha: 0.14) : const Color(0xFF161616);
     final Color borderColor =

@@ -72,7 +72,7 @@ bool mediaPlayerIsActive(String state) {
 
 /// Volume as "NN%", "Muted" when muted, or '' when the player does not say.
 String mediaPlayerVolumeText(Map<String, dynamic> attrs) {
-  if (attrs['is_volume_muted'] == true) return 'Muted';
+  if (attrs['is_volume_muted'] == true) return t('media.muted');
   final v = attrs['volume_level'];
   if (v is! num) return '';
   return '${(v * 100).round().clamp(0, 100)}%';
@@ -82,7 +82,7 @@ String mediaPlayerVolumeText(Map<String, dynamic> attrs) {
 /// player does not report them. Home Assistant sends `shuffle` as a bool and `repeat` as `off`, `all` or `one`.
 List<({IconData icon, String label})> mediaPlayerModes(Map<String, dynamic> attrs) {
   final out = <({IconData icon, String label})>[];
-  if (attrs['shuffle'] == true) out.add((icon: Icons.shuffle, label: 'Shuffle'));
+  if (attrs['shuffle'] == true) out.add((icon: Icons.shuffle, label: t('media.shuffle')));
   final repeat = (attrs['repeat'] ?? '').toString().trim().toLowerCase();
   switch (repeat) {
     case '':
@@ -90,11 +90,11 @@ List<({IconData icon, String label})> mediaPlayerModes(Map<String, dynamic> attr
     case 'false':
       break;
     case 'all':
-      out.add((icon: Icons.repeat, label: 'Repeat all'));
+      out.add((icon: Icons.repeat, label: t('media.repeat_all')));
     case 'one':
-      out.add((icon: Icons.repeat_one, label: 'Repeat one'));
+      out.add((icon: Icons.repeat_one, label: t('media.repeat_one')));
     default:
-      out.add((icon: Icons.repeat, label: 'Repeat'));
+      out.add((icon: Icons.repeat, label: t('media.repeat')));
   }
   return out;
 }
@@ -258,7 +258,7 @@ class MediaPlayerCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : mediaPlayerStatusColor(rawState));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Media player');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.media_player'));
 
     if (isUnlisted || entity == null) {
       final Color bgColor = isUnlisted ? statusColor.withValues(alpha: 0.14) : const Color(0xFF161616);
@@ -558,7 +558,7 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('media_player_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Media player',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.media_player'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -670,10 +670,11 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                                               Icon(modes[i].icon, color: Colors.white, size: 13),
                                               const SizedBox(width: 4),
                                               Text(
-                                                modes.length > 1 && modes[i].label.startsWith('Repeat ')
-                                                    ? modes[i].label.substring('Repeat '.length).replaceFirstMapped(
-                                                        RegExp(r'^.'), (m) => m[0]!.toUpperCase())
-                                                    : modes[i].label,
+                                                modes.length > 1 && modes[i].label == t('media.repeat_all')
+                                                    ? t('media.repeat_all_short')
+                                                    : (modes.length > 1 && modes[i].label == t('media.repeat_one')
+                                                        ? t('media.repeat_one_short')
+                                                        : modes[i].label),
                                                 style: const TextStyle(
                                                     color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
                                               ),
@@ -686,9 +687,9 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                                 ),
                                 const SizedBox(height: 12),
                               ],
-                              if (plan.volume) _row('Volume', volume, 'media_popup_volume'),
-                              if (plan.source) _row('Source', source, 'media_popup_source'),
-                              if (plan.app) _row('App', app, 'media_popup_app'),
+                              if (plan.volume) _row(t('media.volume'), volume, 'media_popup_volume'),
+                              if (plan.source) _row(t('media.source'), source, 'media_popup_source'),
+                              if (plan.app) _row(t('media.app'), app, 'media_popup_app'),
                             ],
                           );
                         },

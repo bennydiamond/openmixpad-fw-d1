@@ -129,11 +129,10 @@ two must give the same word.
 
 - **Table integrity (script, no device):** every key used by a card or by the page is in `src/i18n/en.json`; no key in the
   table is unused (allow-list for the ones the daemons use); every placeholder is used; plural forms are complete.
-- **No literal left (guarded now, finished by moving the deferred phrases):** `tools/i18n/literals.py check` (run by
-  `scripts/test.sh`) fails on any English phrase in the UI that is neither in the table nor on the deferred list; the list
-  (about 194 phrases at the first tranche) shrinks as phrases move, and the phase is finished when it is empty or every
-  remaining phrase is justified.
-- **Outage phrases:** `Offline`, `Unavailable`, `Unknown`, `No value`, `Not yet` are in the table with a value per language, and every card in an outage state draws them (a picture of each card in each outage state).
+- **No literal left (done, and guarded):** `tools/i18n/literals.py check` (run by `scripts/test.sh`) finds no English phrase in the
+  UI that is not in the table, ignored with a reason (`literals_ignored.txt`) or deferred (the list is empty); it also fails on a
+  key the code uses and the table lacks, and on a table key nothing uses. A deliberately added literal, and a deliberately
+  misspelled key, make it fail (tested).
 - **Behaviour (device):** every fixed phrase appears as before, in every card and size: `Overdue`, `Today`, `Offline`,
   `No value`, `All done`, `N to do` (with N = 0, 1, many), `Level: x`, `Waiting for HA...`, `Not in HA allowlist`, the clock
   and the dates (12 and 24 h from `ha_locale`'s country where it decides, else as now). **Every picture identical to the one

@@ -56,10 +56,10 @@ IconData lawnMowerStatusIcon(String state) {
 /// Integration-specific attributes worth showing in the popup, as `attribute key -> label`.
 /// Home Assistant's own lawn mower entity sends none of these; only some integrations add them.
 const Map<String, String> lawnMowerExtraAttributeLabels = {
-  'mowed_area': 'Mowed area',
-  'mowing_time': 'Mowing time',
-  'current_zone': 'Current zone',
-  'next_start': 'Next start',
+  'mowed_area': 'lawn_mower.mowed_area',
+  'mowing_time': 'lawn_mower.mowing_time',
+  'current_zone': 'lawn_mower.current_zone',
+  'next_start': 'lawn_mower.next_start',
 };
 
 /// Known extra attributes present in [attrs] as (label, value) pairs, then `status` and `error` text
@@ -67,6 +67,7 @@ const Map<String, String> lawnMowerExtraAttributeLabels = {
 /// skipped. No unit is added: Home Assistant does not send one.
 List<MapEntry<String, String>> lawnMowerExtraAttributes(Map<String, dynamic> attrs, String state) {
   final out = <MapEntry<String, String>>[];
+  final tr = t; // the loops below name a local `t`
   String? scalar(dynamic v) {
     if (v is num) {
       return v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
@@ -77,12 +78,12 @@ List<MapEntry<String, String>> lawnMowerExtraAttributes(Map<String, dynamic> att
 
   lawnMowerExtraAttributeLabels.forEach((key, label) {
     final t = scalar(attrs[key]);
-    if (t != null) out.add(MapEntry(label, t));
+    if (t != null) out.add(MapEntry(tr(label), t));
   });
   for (final key in ['status', 'error']) {
     final t = scalar(attrs[key]);
     if (t != null && t.toLowerCase() != state.trim().toLowerCase()) {
-      out.add(MapEntry(key == 'status' ? 'Status' : 'Error', t));
+      out.add(MapEntry(key == 'status' ? tr('lawn_mower.status') : tr('lawn_mower.error'), t));
     }
   }
   return out;
@@ -117,7 +118,7 @@ class LawnMowerCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : lawnMowerStatusColor(rawState));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Lawn mower');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.lawn_mower'));
 
     final Color bgColor = isAlert ? statusColor.withValues(alpha: 0.14) : const Color(0xFF161616);
     final Color borderColor =
@@ -346,7 +347,7 @@ class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('lawn_mower_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Lawn mower',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.lawn_mower'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

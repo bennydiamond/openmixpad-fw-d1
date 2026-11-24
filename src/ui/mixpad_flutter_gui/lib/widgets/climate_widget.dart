@@ -26,7 +26,7 @@ String climateActionLabel(String hvacAction, String hvacMode, [Map<String, Strin
   final mode = hvacMode.trim().toLowerCase();
   switch (mode) {
     default:
-      return mode.isEmpty ? 'Climate' : mode;
+      return mode.isEmpty ? t('name.climate') : mode;
   }
 }
 
@@ -225,7 +225,7 @@ class ClimateCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : climateStatusColor(hvacAction, hvacMode));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Climate');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.climate'));
 
     if (isUnlisted || entity == null) {
       return Container(
@@ -268,22 +268,22 @@ class ClimateCard extends StatelessWidget {
 
     final metrics = <_ClimateMetric>[];
     if (targetDisplay.isNotEmpty) {
-      metrics.add(_ClimateMetric(Icons.track_changes, 'Target', targetDisplay));
+      metrics.add(_ClimateMetric(Icons.track_changes, t('climate.target'), targetDisplay));
     }
     final hum = formatTemp(attrs['current_humidity']);
     if (hum.isNotEmpty) {
-      metrics.add(_ClimateMetric(Icons.water_drop_outlined, 'Humidity', '$hum%'));
+      metrics.add(_ClimateMetric(Icons.water_drop_outlined, t('climate.humidity'), '$hum%'));
     }
     if (hvacMode.isNotEmpty) {
-      metrics.add(_ClimateMetric(Icons.tune, 'Mode', climateActionLabel('', hvacMode, wordsOf(entity))));
+      metrics.add(_ClimateMetric(Icons.tune, t('climate.mode'), climateActionLabel('', hvacMode, wordsOf(entity))));
     }
     final preset = (attrs['preset_mode'] ?? '').toString().trim();
     if (preset.isNotEmpty && preset.toLowerCase() != 'none') {
-      metrics.add(_ClimateMetric(Icons.auto_awesome, 'Preset', preset));
+      metrics.add(_ClimateMetric(Icons.auto_awesome, t('climate.preset'), preset));
     }
     final fan = (attrs['fan_mode'] ?? '').toString().trim();
     if (fan.isNotEmpty) {
-      metrics.add(_ClimateMetric(Icons.air, 'Fan', fan));
+      metrics.add(_ClimateMetric(Icons.air, t('climate.fan'), fan));
     }
 
     return GestureDetector(
@@ -342,7 +342,7 @@ class ClimateCard extends StatelessWidget {
     required List<_ClimateMetric> metrics,
   }) {
     if (slot.size == WidgetSize.small) {
-      final humMetric = metrics.where((m) => m.label == 'Humidity').firstOrNull;
+      final humMetric = metrics.where((m) => m.label == t('climate.humidity')).firstOrNull;
       return Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -454,7 +454,7 @@ class ClimateCard extends StatelessWidget {
                           if (targetDisplay.isNotEmpty) ...[
                             const SizedBox(height: 2),
                             Text(
-                              'Target $targetDisplay',
+                              t('climate.target_value', {'value': targetDisplay}),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
@@ -669,26 +669,26 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
 
     final details = <_ClimateMetric>[];
     if (targetDisplay.isNotEmpty) {
-      details.add(_ClimateMetric(Icons.track_changes, 'Target', targetDisplay));
+      details.add(_ClimateMetric(Icons.track_changes, t('climate.target'), targetDisplay));
     }
     final hum = ClimateCard.formatTemp(attrs['current_humidity']);
     if (hum.isNotEmpty) {
-      details.add(_ClimateMetric(Icons.water_drop_outlined, 'Humidity', '$hum%'));
+      details.add(_ClimateMetric(Icons.water_drop_outlined, t('climate.humidity'), '$hum%'));
     }
     if (hvacMode.isNotEmpty) {
-      details.add(_ClimateMetric(Icons.tune, 'Mode', climateActionLabel('', hvacMode, currentEntity.labels)));
+      details.add(_ClimateMetric(Icons.tune, t('climate.mode'), climateActionLabel('', hvacMode, currentEntity.labels)));
     }
     final preset = (attrs['preset_mode'] ?? '').toString().trim();
     if (preset.isNotEmpty && preset.toLowerCase() != 'none') {
-      details.add(_ClimateMetric(Icons.auto_awesome, 'Preset', preset));
+      details.add(_ClimateMetric(Icons.auto_awesome, t('climate.preset'), preset));
     }
     final fan = (attrs['fan_mode'] ?? '').toString().trim();
     if (fan.isNotEmpty) {
-      details.add(_ClimateMetric(Icons.air, 'Fan', fan));
+      details.add(_ClimateMetric(Icons.air, t('climate.fan'), fan));
     }
     final swing = (attrs['swing_mode'] ?? '').toString().trim();
     if (swing.isNotEmpty) {
-      details.add(_ClimateMetric(Icons.swap_vert, 'Swing', swing));
+      details.add(_ClimateMetric(Icons.swap_vert, t('climate.swing'), swing));
     }
 
     return Listener(
@@ -714,7 +714,7 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('climate_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Climate',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.climate'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),

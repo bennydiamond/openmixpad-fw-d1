@@ -49,13 +49,13 @@ IconData personStatusIcon(String state) {
 
 /// How long ago [iso] was, as `now`, `12 min`, `3 h` or `2 d`; empty when [iso] cannot be parsed.
 String personSinceLabel(String iso, DateTime now) {
-  final t = DateTime.tryParse(iso);
-  if (t == null) return '';
-  final d = now.difference(t);
+  final at = DateTime.tryParse(iso);
+  if (at == null) return '';
+  final d = now.difference(at);
   if (d.isNegative || d.inMinutes < 1) return 'now';
-  if (d.inMinutes < 60) return '${d.inMinutes} min';
-  if (d.inHours < 24) return '${d.inHours} h';
-  return '${d.inDays} d';
+  if (d.inMinutes < 60) return t('person.minutes', {'n': d.inMinutes});
+  if (d.inHours < 24) return t('person.hours', {'n': d.inHours});
+  return t('person.days', {'n': d.inDays});
 }
 
 /// Battery percentage (0-100) from the `battery_level` attribute that trackers can carry, or null when absent.
@@ -138,7 +138,7 @@ class PersonCard extends StatelessWidget {
         : (hasCustomAccent ? accentColor : personStatusColor(rawState));
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
-        : (entity?.name.isNotEmpty == true ? entity!.name : 'Person');
+        : (entity?.name.isNotEmpty == true ? entity!.name : t('name.person'));
 
     if (isUnlisted || entity == null) {
       final Color bgColor =
@@ -302,7 +302,7 @@ class PersonCard extends StatelessWidget {
         if (since.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(
-            since == 'now' ? 'Just now' : 'For $since',
+            since == 'now' ? t('person.just_now') : t('person.for_since', {'since': since}),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
@@ -311,7 +311,7 @@ class PersonCard extends StatelessWidget {
         if (battery != null) ...[
           const SizedBox(height: 2),
           Text(
-            'Battery $battery%',
+            t('person.battery_value', {'pct': battery}),
             key: const Key('person_card_battery'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -443,7 +443,7 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                       Expanded(
                         child: MarqueeText(
                           key: const Key('person_popup_title'),
-                          text: widget.title.isNotEmpty ? widget.title : 'Person',
+                          text: widget.title.isNotEmpty ? widget.title : t('name.person'),
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -493,12 +493,12 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                             ),
                             const SizedBox(height: 12),
                             if (since.isNotEmpty)
-                              _row('Since', since == 'now' ? 'Just now' : '$since ago', 'person_popup_since'),
+                              _row(t('person.since'), since == 'now' ? t('person.just_now') : t('person.since_ago', {'since': since}), 'person_popup_since'),
                             if (battery != null)
-                              _row('Battery', '$battery%', 'person_popup_battery',
+                              _row(t('person.battery'), '$battery%', 'person_popup_battery',
                                   valueColor: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white),
-                            if (source.isNotEmpty) _row('Source', source, 'person_popup_source', scroll: true),
-                            if (accuracy.isNotEmpty) _row('GPS accuracy', accuracy, 'person_popup_accuracy'),
+                            if (source.isNotEmpty) _row(t('person.source'), source, 'person_popup_source', scroll: true),
+                            if (accuracy.isNotEmpty) _row(t('person.gps_accuracy'), accuracy, 'person_popup_accuracy'),
                           ],
                         ),
                       ),

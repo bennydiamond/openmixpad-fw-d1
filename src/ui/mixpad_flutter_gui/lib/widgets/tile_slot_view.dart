@@ -866,7 +866,7 @@ class TileSlotPage extends StatelessWidget {
       );
     }
     if (domain == 'input_boolean') {
-      return _SensorPresentation(primaryValue: entity.word('state', lower == 'on' ? 'On' : (lower == 'off' ? 'Off' : raw)), unit: '');
+      return _SensorPresentation(primaryValue: entity.stateWord(lower == 'on' ? 'On' : (lower == 'off' ? 'Off' : raw)), unit: '');
     }
     if (domain == 'remote') {
       // A hub with activities (Harmony) names what is running; its "off" activity is `PowerOff`. A remote with none
@@ -875,8 +875,8 @@ class TileSlotPage extends StatelessWidget {
       final running = lower == 'on' && activity.toLowerCase() != 'poweroff';
       return _SensorPresentation(
         primaryValue: running
-            ? (activity.isNotEmpty ? activity : entity.word('state', 'On'))
-            : (lower == 'off' ? entity.word('state', 'Off') : 'Off'),
+            ? (activity.isNotEmpty ? activity : entity.stateWord('On'))
+            : (lower == 'off' ? entity.stateWord('Off') : 'Off'),
         unit: '',
         isActiveAlert: running,
       );
@@ -885,9 +885,7 @@ class TileSlotPage extends StatelessWidget {
       // `on` means it is sounding: a state worth noticing, tinted like an alert.
       final sounding = lower == 'on';
       return _SensorPresentation(
-        primaryValue: sounding
-            ? entity.word('state', 'Sounding')
-            : (lower == 'off' ? entity.word('state', 'Silent') : raw),
+        primaryValue: entity.stateWord(raw),
         unit: '',
         isActiveAlert: sounding,
       );
@@ -909,7 +907,7 @@ class TileSlotPage extends StatelessWidget {
       return _SensorPresentation(
         primaryValue: installing
             ? (pct is num ? 'Installing ${pct.round().clamp(0, 100)}%' : 'Installing')
-            : entity.word('state', available ? 'Update available' : 'Up to date'),
+            : entity.stateWord(available ? 'Update available' : 'Up to date'),
         unit: '',
         details: details,
         isActiveAlert: available || installing,
@@ -938,21 +936,13 @@ class TileSlotPage extends StatelessWidget {
 
     if (entity.entityId.startsWith('binary_sensor.')) {
       final isOn = lower == 'on';
-      final label = switch (dc) {
-        'garage_door' || 'door' || 'window' || 'opening' => isOn ? 'Open' : 'Closed',
-        'lock' => isOn ? 'Unlocked' : 'Locked',
-        'motion' || 'occupancy' || 'presence' => isOn ? 'Detected' : 'Clear',
-        'moisture' => isOn ? 'Wet' : 'Dry',
-        'smoke' || 'gas' || 'carbon_monoxide' || 'problem' || 'safety' || 'tamper' => isOn ? 'Alert' : 'OK',
-        'battery' => isOn ? 'Low' : 'Normal',
-        'connectivity' => isOn ? 'Connected' : 'Offline',
-        _ => isOn ? 'On' : 'Off',
-      };
+      // The word comes from Home Assistant (its wording for this device class, in its language, else the copy of its English).
+      final label = isOn ? 'On' : 'Off';  // the fallback of stateWord below
       if (attrs['battery_level'] != null) {
         details.add('Battery ${attrs['battery_level']}%');
       }
       return _SensorPresentation(
-        primaryValue: entity.word('state', label),
+        primaryValue: entity.stateWord(label),
         unit: '',
         isActiveAlert: isOn,
         details: details,
@@ -961,7 +951,7 @@ class TileSlotPage extends StatelessWidget {
 
     final numVal = double.tryParse(raw);
     // A state that is a word (an enum sensor's option) is shown as Home Assistant words it, when it has a word for it.
-    String formatted = numVal == null ? entity.word('state', raw) : raw;
+    String formatted = numVal == null ? entity.stateWord(raw) : raw;
     if (numVal != null) {
       if (numVal == numVal.roundToDouble() && !raw.contains('.')) {
         formatted = numVal.toInt().toString();

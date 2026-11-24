@@ -66,7 +66,7 @@ void main() {
 
       expect(find.byKey(const Key('weather_card')), findsOneWidget);
       expect(find.text('18.5°C'), findsOneWidget);
-      expect(find.text('Partly Cloudy'), findsOneWidget);
+      expect(find.text('Partly cloudy'), findsOneWidget);
       expect(find.text('H:22°  L:9°'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }

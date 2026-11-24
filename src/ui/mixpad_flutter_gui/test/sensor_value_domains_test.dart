@@ -320,7 +320,7 @@ void main() {
 
     const current = {'installed_version': '1.0.0', 'latest_version': '1.0.0', 'in_progress': false};
     await show(tester, ent('update.app', 'off', current));
-    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.text('Up-to-date'), findsOneWidget);
     expect(find.text('Version 1.0.0'), findsOneWidget);
     expect(find.text('Off'), findsNothing);
 

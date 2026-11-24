@@ -1,20 +1,16 @@
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'tile_slot_view.dart';
+import 'marquee_text.dart';
+import '../l10n/ha_words.dart';
 
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
 String coverStatusLabel(String state, [Map<String, String> labels = const {}]) {
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('cover.', '', 'state', state.trim().toLowerCase());
+  if (english != null) return english;
   switch (state.trim().toLowerCase()) {
-    case 'open':
-      return 'Open';
-    case 'closed':
-      return 'Closed';
-    case 'opening':
-      return 'Opening';
-    case 'closing':
-      return 'Closing';
     default:
       return state.isEmpty ? 'Unknown' : state;
   }
@@ -212,10 +208,8 @@ class CoverCard extends StatelessWidget {
                   style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 1),
-                Text(
-                  valueLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                MarqueeText(
+                  text: valueLabel,
                   style: TextStyle(color: subFg, fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ],
@@ -241,10 +235,8 @@ class CoverCard extends StatelessWidget {
           style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
-        Text(
-          valueLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        MarqueeText(
+          text: valueLabel,
           style: TextStyle(color: subFg, fontSize: valueFont, fontWeight: FontWeight.w700),
         ),
         if (tiltStr.isNotEmpty) ...[

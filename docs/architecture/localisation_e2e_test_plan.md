@@ -185,8 +185,9 @@ browser) and the LCD capture for each row. **API:** `PUT /api/config` for the `l
   scrolled in French where English fits, with pictures. L5 re-runs it after the cards change, adds our own phrases
   (layer 2) once their French exists, and decides each divergence.
 - **Every card, every size, in `fr` and `de`** (the longest words), with every state of the domain: no text is cut so that
-  the word cannot be read; a word that overflows scrolls like a name does, or ellipsises, and the report flags every card
-  where the state word is ellipsised on `small`, for the owner to decide on a shorter form.
+  the word cannot be read: a status line wider than its card **scrolls** one way like every other long text (decided
+  2026-11-23), and the report lists every word that scrolls or is drawn smaller in French where English fits, for the owner
+  to decide on a shorter form case by case (design §9).
 - **The preview agrees with the LCD** in French (the same words, the same cuts).
 - **Glyphs:** every accented letter that appears in `fr.json` and in Home Assistant's French and German words for the states is
   drawn (no tofu box): render the table's characters on a test card and look for the missing-glyph shape.

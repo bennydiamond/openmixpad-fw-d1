@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 const Color _kOn = Color(0xFF22D3EE); // the same cyan the climate card uses for a fan
 const Color _kOff = Color(0xFF64748B);
@@ -13,11 +14,9 @@ const Color _kOff = Color(0xFF64748B);
 String fanStatusLabel(String state, [Map<String, String> labels = const {}]) {
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('fan.', '', 'state', state.trim().toLowerCase());
+  if (english != null) return english;
   switch (state.trim().toLowerCase()) {
-    case 'on':
-      return 'On';
-    case 'off':
-      return 'Off';
     case '':
     case 'unknown':
     case 'unavailable':

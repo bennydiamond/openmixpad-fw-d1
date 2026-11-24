@@ -5,48 +5,25 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 String climateActionLabel(String hvacAction, String hvacMode, [Map<String, String> labels = const {}]) {
   final act = hvacAction.trim().toLowerCase();
   // The action's word when the entity reports an action, else the word for its mode (its state).
   final word = act.isNotEmpty ? labels['hvac_action'] : labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = act.isNotEmpty
+      ? haEnglishWord('climate.', '', 'hvac_action', act)
+      : haEnglishWord('climate.', '', 'state', hvacMode.trim().toLowerCase());
+  if (english != null) return english;
   if (act.isNotEmpty) {
     switch (act) {
-      case 'heating':
-        return 'Heating';
-      case 'preheating':
-        return 'Preheating';
-      case 'cooling':
-        return 'Cooling';
-      case 'drying':
-        return 'Drying';
-      case 'fan':
-        return 'Fan';
-      case 'idle':
-        return 'Idle';
-      case 'off':
-        return 'Off';
       default:
         return act[0].toUpperCase() + act.substring(1);
     }
   }
   final mode = hvacMode.trim().toLowerCase();
   switch (mode) {
-    case 'heat_cool':
-      return 'Heat / Cool';
-    case 'fan_only':
-      return 'Fan Only';
-    case 'heat':
-      return 'Heat';
-    case 'cool':
-      return 'Cool';
-    case 'auto':
-      return 'Auto';
-    case 'dry':
-      return 'Dry';
-    case 'off':
-      return 'Off';
     default:
       return mode.isEmpty ? 'Climate' : mode;
   }
@@ -416,10 +393,8 @@ class ClimateCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  statusLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: MarqueeText(
+                  text: statusLabel,
                   style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -490,12 +465,10 @@ class ClimateCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  '$title • $statusLabel',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
+                MarqueeText(
+                  text: '$title • $statusLabel',
                   style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w600),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ),
@@ -540,10 +513,8 @@ class ClimateCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                statusLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              MarqueeText(
+                text: statusLabel,
                 style: TextStyle(color: statusColor, fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 2),

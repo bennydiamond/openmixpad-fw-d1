@@ -5,6 +5,12 @@ import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/vacuum_widget.dart';
 
 void main() {
+  // Not pumpAndSettle: in a test the font is wide, so the status line overflows and its marquee never stops.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
   HaEntityState makeVacuum({String state = 'cleaning'}) {
     return HaEntityState(
       entityId: 'vacuum.test_vacuum',
@@ -65,7 +71,7 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.byKey(const Key('vacuum_card')));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.byKey(const Key('vacuum_details_popup')), findsOneWidget);
     expect(find.byKey(const Key('vacuum_popup_fan')), findsOneWidget);
@@ -76,7 +82,7 @@ void main() {
     expect(find.text('Kitchen'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('vacuum_popup_close')));
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(find.byKey(const Key('vacuum_details_popup')), findsNothing);
   });
 
@@ -108,7 +114,7 @@ void main() {
 
   test('vacuum status helpers map key states', () {
     expect(vacuumStatusLabel('docked'), 'Docked');
-    expect(vacuumStatusLabel('returning'), 'Returning');
+    expect(vacuumStatusLabel('returning'), 'Returning to dock'); // Home Assistant's own English
     expect(vacuumStatusLabel('error'), 'Error');
     expect(vacuumStatusColor('docked'), const Color(0xFF94A3B8));
     expect(vacuumStatusColor('cleaning'), const Color(0xFF34D399));

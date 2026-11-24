@@ -1,0 +1,72 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mixpad_flutter_gui/l10n/ha_words.dart';
+import 'package:mixpad_flutter_gui/l10n/ha_words_en.g.dart';
+import 'package:mixpad_flutter_gui/models/layout_config.dart';
+
+/// The device's permanent copy of Home Assistant's English words, and how a word is looked up in it.
+void main() {
+  test('the copy holds Home Assistant\'s own words, none empty', () {
+    expect(kHaWordsEn.length, greaterThan(150));
+    for (final e in kHaWordsEn.entries) {
+      expect(e.value.trim(), isNotEmpty, reason: e.key);
+      expect(e.key, startsWith('component.'), reason: e.key);
+    }
+  });
+
+  test('a state is looked up by device class first, then by the domain', () {
+    expect(haEnglishWord('lock.front', '', 'state', 'locked'), 'Locked');
+    expect(haEnglishWord('binary_sensor.d', 'door', 'state', 'on'), 'Open');
+    expect(haEnglishWord('binary_sensor.d', 'door', 'state', 'off'), 'Closed');
+    expect(haEnglishWord('binary_sensor.m', 'motion', 'state', 'on'), 'Detected');
+    expect(haEnglishWord('binary_sensor.m', 'motion', 'state', 'off'), 'Clear');
+    expect(haEnglishWord('binary_sensor.x', '', 'state', 'on'), 'On', reason: 'no device class: the domain\'s words');
+    expect(haEnglishWord('binary_sensor.x', 'no_such_class', 'state', 'on'), 'On', reason: 'a class with no words: the domain\'s');
+    expect(haEnglishWord('weather.home', '', 'state', 'partlycloudy'), 'Partly cloudy');
+  });
+
+  test('an attribute whose value is a word is looked up in the domain\'s attribute words', () {
+    expect(haEnglishWord('climate.c', '', 'hvac_action', 'heating'), 'Heating');
+    expect(haEnglishWord('climate.c', '', 'state', 'heat_cool'), 'Heat/Cool');
+    expect(haEnglishWord('humidifier.h', '', 'action', 'humidifying'), 'Humidifying');
+  });
+
+  test('nothing is invented: no word, no entry, an outage, a bare id', () {
+    expect(haEnglishWord('lock.front', '', 'state', 'no_such_state'), isNull);
+    expect(haEnglishWord('nodomain', '', 'state', 'locked'), isNull);
+    expect(haEnglishWord('lock.front', '', 'state', ''), isNull);
+    expect(haEnglishWord('lock.front', '', 'state', 'unavailable'), isNull);
+    expect(haEnglishWord('lock.front', '', 'state', 'unknown'), isNull);
+    expect(haEnglishWord('person.me', '', 'state', 'Work'), isNull, reason: 'a zone keeps its own name');
+  });
+
+  test('an entity\'s word: Home Assistant\'s live one, else the copy, else the fallback; never for an outage', () {
+    const live = HaEntityState(entityId: 'lock.front', state: 'locked', labels: {'state': 'Verrouillé'});
+    expect(live.stateWord('x'), 'Verrouillé');
+    const plain = HaEntityState(entityId: 'lock.front', state: 'locked');
+    expect(plain.stateWord('x'), 'Locked');
+    const none = HaEntityState(entityId: 'sensor.mode', state: 'charging');
+    expect(none.stateWord('charging'), 'charging');
+    const gone = HaEntityState(entityId: 'lock.front', state: 'unavailable', labels: {'state': 'Verrouillé'});
+    expect(gone.stateWord('Offline'), 'Offline');
+    expect(gone.labels, isEmpty);
+    expect(HaEntityState.fromJson({'entity_id': 'lock.front', 'state': 'unknown', 'labels': {'state': 'x'}}).labels, isEmpty);
+  });
+
+  test('the two wordings we keep in English replace Home Assistant\'s English only', () {
+    // the copy and the lookup
+    expect(haEnglishWord('siren.s', '', 'state', 'on'), 'Sounding');
+    expect(haEnglishWord('siren.s', '', 'state', 'off'), 'Silent');
+    expect(haEnglishWord('binary_sensor.p', 'presence', 'state', 'on'), 'Detected');
+    expect(haEnglishWord('binary_sensor.p', 'presence', 'state', 'off'), 'Clear');
+    expect(haEnglishWord('binary_sensor.p', '', 'state', 'on'), 'On', reason: 'only the presence class is reworded');
+    // an English instance sends Home Assistant\'s English: ours replaces it; another language's word is kept
+    const siren = HaEntityState(entityId: 'siren.s', state: 'on', labels: {'state': 'On'});
+    expect(siren.stateWord('x'), 'Sounding');
+    const sirenFr = HaEntityState(entityId: 'siren.s', state: 'on', labels: {'state': 'Activé'});
+    expect(sirenFr.stateWord('x'), 'Activé');
+    const presenceFr = HaEntityState(entityId: 'binary_sensor.p', deviceClass: 'presence', state: 'off', labels: {'state': 'Absent'});
+    expect(presenceFr.stateWord('x'), 'Absent');
+    const presence = HaEntityState(entityId: 'binary_sensor.p', deviceClass: 'presence', state: 'off', labels: {'state': 'Away'});
+    expect(presence.stateWord('x'), 'Clear');
+  });
+}

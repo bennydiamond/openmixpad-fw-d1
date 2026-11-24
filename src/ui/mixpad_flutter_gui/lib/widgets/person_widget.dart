@@ -5,18 +5,17 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 /// `home` -> Home, `not_home` -> Away, a zone name stays as sent.
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
 String personStatusLabel(String state, [Map<String, String> labels = const {}]) {
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('person.', '', 'state', state.trim().toLowerCase());
+  if (english != null) return english;
   final s = state.trim();
   switch (s.toLowerCase()) {
-    case 'home':
-      return 'Home';
-    case 'not_home':
-      return 'Away';
     case '':
     case 'unknown':
     case 'unavailable':

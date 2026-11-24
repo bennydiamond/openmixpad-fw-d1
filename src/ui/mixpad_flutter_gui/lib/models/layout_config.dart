@@ -1,3 +1,5 @@
+import '../l10n/ha_words.dart';
+
 enum SlotLayout { widgets, full1, split2, stacked3, testSlider }
 
 enum WidgetSize { small, medium, large }
@@ -349,12 +351,6 @@ class UiLayout {
 /// Where `mixpad_webd` writes the scaled pictures (a RAM disk).
 const String kPictureDir = '/tmp/mixpad_pictures/';
 
-/// An unavailable or unknown entity is never given a word, even if a stale one arrives with it.
-bool _isOutage(Object? state) {
-  final s = state?.toString().trim().toLowerCase() ?? '';
-  return s == 'unavailable' || s == 'unknown';
-}
-
 Map<String, String> _labelsFrom(Object? raw) {
   if (raw is! Map) return const {};
   final out = <String, String>{};
@@ -379,10 +375,26 @@ class HaEntityState {
   final Map<String, dynamic> attributes;
   final String lastChanged;
 
-  /// Home Assistant's own words for the state and for the attributes whose value is a word (`state`, `hvac_action`,
-  /// `action`), in the language the device is set to. Empty for English and when Home Assistant has no word: the cards
-  /// then draw their built-in text.
-  final Map<String, String> labels;
+  final Map<String, String> _live;
+
+  /// Home Assistant's own words for the state and for the attributes whose value is a word (`state`, `hvac_action`, `action`),
+  /// in the language the device is set to, as it sent them with the entity. Never any for an unavailable or unknown entity: an
+  /// outage is not given a word, even if a stale one arrives. (The cards fall back on the device's copy of Home Assistant's
+  /// English, `haEnglishWord`, when there is none.)
+  Map<String, String> get labels {
+    final s = state.trim().toLowerCase();
+    if (s.isEmpty || s == 'unavailable' || s == 'unknown') return const {};
+    return _live;
+  }
+
+  /// The word for the state: Home Assistant's live one, else the copy of its English for this domain and device class, else
+  /// [fallback].
+  String stateWord(String fallback) {
+    final value = state.trim().toLowerCase();
+    final live = labels['state'];
+    if (live != null && live.isNotEmpty) return keepOurWording(entityId, deviceClass, 'state', value, live);
+    return haEnglishWord(entityId, deviceClass, 'state', value) ?? fallback;
+  }
 
   /// The word Home Assistant gave for [key] ("state", "hvac_action"...), or [fallback] (the card's own English).
   String word(String key, String fallback) {
@@ -405,9 +417,9 @@ class HaEntityState {
     this.iconSvg = '',
     this.attributes = const {},
     this.lastChanged = '',
-    this.labels = const {},
+    Map<String, String> labels = const {},
     this.picturePath,
-  });
+  }) : _live = labels;
 
   factory HaEntityState.fromJson(Map<String, dynamic> json) {
     final rawAttrs = json['attributes'];
@@ -428,7 +440,7 @@ class HaEntityState {
       iconSvg: json['icon_svg']?.toString() ?? '',
       attributes: rawAttrs is Map<String, dynamic> ? rawAttrs : const {},
       lastChanged: json['last_changed']?.toString() ?? '',
-      labels: _isOutage(json['state']) ? const {} : _labelsFrom(json['labels']),
+      labels: _labelsFrom(json['labels']),
       picturePath: picturePath,
     );
   }

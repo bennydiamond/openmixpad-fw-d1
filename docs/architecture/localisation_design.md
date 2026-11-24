@@ -1,9 +1,8 @@
 # Design: language and locale, from Home Assistant first
 
-**Status (2026-11-23): design, reworked after the owner's answers (§1, decisions 2 and 5 to 8).** The first draft of phase L1
-(integration, `mixpad_webd` and UI, unit-tested, not deployed) sends no words for English and keeps the cards' own English; it
-**must be reworked** to this design before it is used (it already asks for the instance's language only; the integration must
-read `language_lcd`). The test plan is
+**Status (2026-11-23): design, reworked after the owner's answers (§1, decisions 2 and 5 to 8). Phase L1 is implemented and
+unit-tested (integration, `mixpad_webd`, UI, the generated copy); it is not deployed and has not been run end to end.** It asks
+for the instance's language only; reading `language_lcd` is phase L3. The test plan is
 [`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md). Things below are marked **from the source** (read in this
 repository), **measured** (run on the dev Home Assistant) or **decided** (by the owner).
 
@@ -222,12 +221,98 @@ four or five strings (`Offline`, `Unavailable`, `Unknown`, `No value`, `Not yet`
 Each phase is a working feature on its own, tested end to end ([test plan](localisation_e2e_test_plan.md)) before the next,
 with a report that contains every picture, as for the colour work.
 
-## 9. Risks
+## 9. Decisions taken while building L1, and the corner cases deferred (2026-11-23)
 
-- **A word longer than the card.** French words run longer. **Measured (2026-11-23, `scripts/i18n.sh fit fr`, the
-  device's own font, Home Assistant's French and English words, every card at 1u, 2u and 3u):** 58 (word, size) cases out of 489
-  are worse in French than in English, 37 distinct words; **34 are cut with an ellipsis** (the word can never be read in
-  full), **21 scroll** and **3 are drawn smaller** (a chip scales its text down) where the English word fits. The report with every picture is generated into `build/i18n_fit/`. (An
+**The goal is to limit custom changes to get localisation going; corner cases are identified now and tackled afterwards.**
+
+- **A word that is too wide scrolls.** The status line of the cards that used to cut a word with an ellipsis (alarm, climate,
+  cover, lock, media player, vacuum, weather) now uses the same one-way scrolling line as every other long text on the LCD
+  (`MarqueeText`), so every word can be read in full. Measured with `scripts/i18n.sh fit fr`: **no word is cut any more**;
+  the cases where French is worse than English are **53 that scroll** and **3 that are drawn smaller** (the climate Mode chip
+  at 3u scales `Chauffage`, `Climatisation` and `Déshumidification` down).
+- **Deferred corner cases** (all listed with pictures by `scripts/i18n.sh fit <language>`, which also takes any other
+  language Home Assistant has):
+  1. **Shorten the words.** *Owner's suggestion:* where a Home Assistant word is long (`Activée (présence)`,
+     `À la station d'accueil`, `Mise en mémoire tampon`, `Ventilation uniquement`), a short form in our own table, used instead
+     of Home Assistant's for that key. It is an override beside the live words, deliberate and visible, added case by case after
+     the scrolling is judged on the device.
+  2. A **scrolling line costs CPU** (about 75 % of a core in the guide's worst case, three scrolling cards); French makes
+     more lines scroll. To be measured on the device with French cards.
+  3. The **3u climate Mode chip** shrinks long words instead of scrolling.
+  4. Words **Home Assistant does not translate** into a language come in English (its own fallback).
+  5. Our **own phrases** (layer 2) have not been measured: they have no French yet.
+
+### English wording changes (taking Home Assistant's English as the fallback; approved 2026-11-23)
+
+The cards used their own English; they now draw Home Assistant's English words (the copy), so these texts change. Everything not
+listed is the same word. **Kept in English by the owner's decision (2026-11-23):** a siren says `Sounding`/`Silent` and a presence sensor
+`Detected`/`Clear`, not Home Assistant's `On`/`Off` and `Home`/`Away` (`kOurEnglishWording` in `lib/l10n/ha_words.dart`, under
+Home Assistant's own keys). They replace **only Home Assistant's English** for that key: in another language the card shows the
+word Home Assistant sent. When the central table of our own strings exists (phase L2) they move into it.
+
+| Domain / device class | State | Was | Now (Home Assistant's) |
+| :--- | :--- | :--- | :--- |
+| alarm_control_panel | `armed` | armed | Armed |
+| alarm_control_panel | `armed_away` | Armed Away | Armed away |
+| alarm_control_panel | `armed_custom_bypass` | Armed Custom | Armed custom bypass |
+| alarm_control_panel | `armed_home` | Armed Home | Armed home |
+| alarm_control_panel | `armed_night` | Armed Night | Armed night |
+| alarm_control_panel | `armed_vacation` | Armed Vacation | Armed vacation |
+| alarm_control_panel | `disarming` | disarming | Disarming |
+| binary_sensor / battery_charging | `off` | Off | Not charging |
+| binary_sensor / battery_charging | `on` | On | Charging |
+| binary_sensor / carbon_monoxide | `off` | OK | Clear |
+| binary_sensor / carbon_monoxide | `on` | Alert | Detected |
+| binary_sensor / cold | `off` | Off | Normal |
+| binary_sensor / cold | `on` | On | Cold |
+| binary_sensor / connectivity | `off` | Offline | Disconnected |
+| binary_sensor / gas | `off` | OK | Clear |
+| binary_sensor / gas | `on` | Alert | Detected |
+| binary_sensor / glass_break | `off` | Off | Clear |
+| binary_sensor / glass_break | `on` | On | Glass break detected |
+| binary_sensor / heat | `off` | Off | Normal |
+| binary_sensor / heat | `on` | On | Hot |
+| binary_sensor / light | `off` | Off | No light |
+| binary_sensor / light | `on` | On | Light detected |
+| binary_sensor / moving | `off` | Off | Not moving |
+| binary_sensor / moving | `on` | On | Moving |
+| binary_sensor / plug | `off` | Off | Unplugged |
+| binary_sensor / plug | `on` | On | Plugged in |
+| binary_sensor / problem | `on` | Alert | Problem |
+| binary_sensor / running | `off` | Off | Not running |
+| binary_sensor / running | `on` | On | Running |
+| binary_sensor / safety | `off` | OK | Safe |
+| binary_sensor / safety | `on` | Alert | Unsafe |
+| binary_sensor / smoke | `off` | OK | Clear |
+| binary_sensor / smoke | `on` | Alert | Detected |
+| binary_sensor / sound | `off` | Off | Clear |
+| binary_sensor / sound | `on` | On | Detected |
+| binary_sensor / tamper | `off` | OK | Clear |
+| binary_sensor / tamper | `on` | Alert | Tampering detected |
+| binary_sensor / update | `off` | Off | Up-to-date |
+| binary_sensor / update | `on` | On | Update available |
+| binary_sensor / vibration | `off` | Off | Clear |
+| binary_sensor / vibration | `on` | On | Detected |
+| climate | `fan_only` | Fan Only | Fan only |
+| climate | `heat_cool` | Heat / Cool | Heat/Cool |
+| cover | `stopped` | stopped | Stopped |
+| update | `off` | Up to date | Up-to-date |
+| vacuum | `off` | off | Off |
+| vacuum | `on` | on | On |
+| vacuum | `returning` | Returning | Returning to dock |
+| valve | `stopped` | stopped | Stopped |
+| weather | `clear-night` | Clear Night | Clear, night |
+| weather | `lightning-rainy` | Thunderstorm | Lightning, rainy |
+| weather | `partlycloudy` | Partly Cloudy | Partly cloudy |
+| weather | `snowy-rainy` | Sleet | Snowy, rainy |
+| weather | `windy-variant` | Windy | Windy, cloudy |
+
+## 10. Risks
+
+- **A word longer than the card.** French words run longer. **Measured before the cards scrolled (2026-11-23,
+  `scripts/i18n.sh fit fr`, the device's own font, Home Assistant's French and English words, every card at 1u, 2u and 3u):**
+  58 (word, size) cases out of 489 were worse in French than in English, 37 distinct words: 34 cut with an ellipsis, 21
+  scrolling, 3 drawn smaller. **After making the status lines scroll (§9): 53 scroll and 3 are drawn smaller, none is cut.** The report with every picture is generated into `build/i18n_fit/`. (An
   earlier remark here that the 1u lock card overflows by 18 px came from a widget test run with the test engine's wide
   square font, not the device's: it was wrong, and with the real font that card fits.)
 - **English text changes in places** (§4, layer 0), by the owner's decision. They are listed and approved before merging.

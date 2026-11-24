@@ -66,7 +66,7 @@ void main() {
   // (entity id, state, attributes, built-in English, the word Home Assistant gives)
   final cases = <List<Object>>[
     ['lock.front', 'unlocked', <String, dynamic>{}, 'Unlocked', 'Déverrouillé'],
-    ['alarm_control_panel.pad', 'armed_away', <String, dynamic>{}, 'Armed Away', 'Armé absent'],
+    ['alarm_control_panel.pad', 'armed_away', <String, dynamic>{}, 'Armed away', 'Armé absent'],
     ['vacuum.robot', 'docked', <String, dynamic>{}, 'Docked', 'À la base'],
     ['lawn_mower.mower', 'mowing', <String, dynamic>{}, 'Mowing', 'Tonte'],
     ['media_player.tv', 'playing', <String, dynamic>{}, 'Playing', 'Lecture'],

@@ -4,24 +4,15 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
 String vacuumStatusLabel(String state, [Map<String, String> labels = const {}]) {
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('vacuum.', '', 'state', state.trim().toLowerCase());
+  if (english != null) return english;
   switch (state.trim().toLowerCase()) {
-    case 'cleaning':
-      return 'Cleaning';
-    case 'docked':
-      return 'Docked';
-    case 'paused':
-      return 'Paused';
-    case 'idle':
-      return 'Idle';
-    case 'returning':
-      return 'Returning';
-    case 'error':
-      return 'Error';
     default:
       return state.isEmpty ? 'Unknown' : state;
   }
@@ -223,10 +214,8 @@ class VacuumCard extends StatelessWidget {
                   style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 1),
-                Text(
-                  statusLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                MarqueeText(
+                  text: statusLabel,
                   style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ],
@@ -252,10 +241,8 @@ class VacuumCard extends StatelessWidget {
           style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
-        Text(
-          statusLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        MarqueeText(
+          text: statusLabel,
           style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
         ),
         if (fan.isNotEmpty) ...[

@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 const Color _kHumidifying = Color(0xFF38BDF8);
 const Color _kDrying = Color(0xFF2DD4BF); // the same teal the climate card uses for drying
@@ -24,17 +25,14 @@ String humidifierActionLabel(String state, Map<String, dynamic> attrs, [Map<Stri
   final s = state.trim().toLowerCase();
   if (s == '' || s == 'unknown' || s == 'unavailable') return 'Unavailable';
   // The action's word when the entity reports one, else the word for its state (on or off).
-  final word = (humidifierAction(state, attrs).isNotEmpty ? labels['action'] : null) ?? labels['state'];
+  final action = humidifierAction(state, attrs);
+  final word = (action.isNotEmpty ? labels['action'] : null) ?? labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = action.isNotEmpty
+      ? haEnglishWord('humidifier.', '', 'action', action)
+      : haEnglishWord('humidifier.', '', 'state', s);
+  if (english != null) return english;
   switch (humidifierAction(state, attrs)) {
-    case 'humidifying':
-      return 'Humidifying';
-    case 'drying':
-      return 'Drying';
-    case 'idle':
-      return 'Idle';
-    case 'off':
-      return 'Off';
     case '':
       return 'On';
     default:

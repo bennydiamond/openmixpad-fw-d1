@@ -3,6 +3,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 const Color _kOpen = Color(0xFF38BDF8);
 const Color _kOpenGas = Color(0xFFFF9500);
@@ -18,15 +19,9 @@ String _norm(String state) => state.trim().toLowerCase();
 String valveStatusLabel(String state, [Map<String, String> labels = const {}]) {
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('valve.', '', 'state', state.trim().toLowerCase());
+  if (english != null) return english;
   switch (_norm(state)) {
-    case 'open':
-      return 'Open';
-    case 'closed':
-      return 'Closed';
-    case 'opening':
-      return 'Opening';
-    case 'closing':
-      return 'Closing';
     case 'unavailable':
       return 'Offline';
     case '':

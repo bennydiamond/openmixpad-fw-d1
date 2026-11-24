@@ -1,26 +1,16 @@
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'card_backdrop.dart';
+import 'marquee_text.dart';
+import '../l10n/ha_words.dart';
 
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
 String lockStatusLabel(String state, [Map<String, String> labels = const {}]) {
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('lock.', '', 'state', state.trim().toLowerCase());
+  if (english != null) return english;
   switch (state.trim().toLowerCase()) {
-    case 'locked':
-      return 'Locked';
-    case 'unlocked':
-      return 'Unlocked';
-    case 'locking':
-      return 'Locking';
-    case 'unlocking':
-      return 'Unlocking';
-    case 'jammed':
-      return 'Jammed';
-    case 'open':
-      return 'Open';
-    case 'opening':
-      return 'Opening';
     default:
       return state.isEmpty ? 'Unknown' : state;
   }
@@ -242,10 +232,8 @@ class LockCard extends StatelessWidget {
             children: [
               Icon(icon, color: statusColor, size: iconSize),
               const SizedBox(height: 6),
-              Text(
-                statusLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              MarqueeText(
+                text: statusLabel,
                 style: TextStyle(color: statusColor, fontSize: statusFont, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 2),

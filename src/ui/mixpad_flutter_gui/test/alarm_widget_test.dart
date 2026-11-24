@@ -54,7 +54,7 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('alarm_card')), findsOneWidget);
-      expect(find.text('Armed Away'), findsOneWidget);
+      expect(find.text('Armed away'), findsOneWidget);
       if (size != WidgetSize.small) {
         expect(find.text('By Alice'), findsOneWidget);
       }
@@ -64,7 +64,7 @@ void main() {
 
   test('alarmStatusLabel and alarmStatusColor map key states', () {
     expect(alarmStatusLabel('disarmed'), 'Disarmed');
-    expect(alarmStatusLabel('armed_home'), 'Armed Home');
+    expect(alarmStatusLabel('armed_home'), 'Armed home');
     expect(alarmStatusLabel('triggered'), 'Triggered');
     expect(alarmStatusColor('disarmed'), const Color(0xFF34D399));
     expect(alarmStatusColor('triggered'), const Color(0xFFFB7185));

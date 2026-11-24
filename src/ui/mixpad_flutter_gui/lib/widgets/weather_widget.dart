@@ -5,43 +5,16 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 /// Human-readable label for Home Assistant `weather` condition states.
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
 String weatherConditionLabel(String condition, [Map<String, String> labels = const {}]) {
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('weather.', '', 'state', condition.trim().toLowerCase());
+  if (english != null) return english;
   switch (condition.trim().toLowerCase()) {
-    case 'clear-night':
-      return 'Clear Night';
-    case 'cloudy':
-      return 'Cloudy';
-    case 'exceptional':
-      return 'Exceptional';
-    case 'fog':
-      return 'Fog';
-    case 'hail':
-      return 'Hail';
-    case 'lightning':
-      return 'Lightning';
-    case 'lightning-rainy':
-      return 'Thunderstorm';
-    case 'partlycloudy':
-      return 'Partly Cloudy';
-    case 'pouring':
-      return 'Pouring';
-    case 'rainy':
-      return 'Rainy';
-    case 'snowy':
-      return 'Snowy';
-    case 'snowy-rainy':
-      return 'Sleet';
-    case 'sunny':
-      return 'Sunny';
-    case 'windy':
-      return 'Windy';
-    case 'windy-variant':
-      return 'Windy';
     default:
       return condition.isEmpty ? 'Weather' : condition;
   }
@@ -640,10 +613,8 @@ class WeatherCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  condLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: MarqueeText(
+                  text: condLabel,
                   style: TextStyle(color: condColor, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -708,12 +679,10 @@ class WeatherCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  condLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
+                MarqueeText(
+                  text: condLabel,
                   style: TextStyle(color: condColor, fontSize: 14, fontWeight: FontWeight.w600),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ),
@@ -757,10 +726,8 @@ class WeatherCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                condLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              MarqueeText(
+                text: condLabel,
                 style: TextStyle(color: condColor, fontSize: 15, fontWeight: FontWeight.w600),
               ),
               if (hiLoText.isNotEmpty) ...[
@@ -1161,10 +1128,8 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  condLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                MarqueeText(
+                  text: condLabel,
                   style: TextStyle(color: condColor, fontSize: 15, fontWeight: FontWeight.w600),
                 ),
                 if (subText.isNotEmpty) ...[

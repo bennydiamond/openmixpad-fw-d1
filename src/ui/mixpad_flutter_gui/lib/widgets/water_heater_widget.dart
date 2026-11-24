@@ -6,6 +6,7 @@ import 'climate_widget.dart' show ClimateCard;
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import '../l10n/ha_words.dart';
 
 const Color _kEco = Color(0xFF34D399);
 const Color _kHeatPump = Color(0xFF2DD4BF);
@@ -25,6 +26,8 @@ String waterHeaterModeLabel(String state, Map<String, dynamic> attrs, [Map<Strin
   if (_unavailable(state)) return 'Unavailable';
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
+  final english = haEnglishWord('water_heater.', '', 'state', state.trim().toLowerCase());
+  if (english != null) return english;
   if (waterHeaterIsOff(state)) return 'Off';
   var mode = (attrs['operation_mode'] ?? '').toString().trim();
   if (mode.isEmpty) mode = state.trim();

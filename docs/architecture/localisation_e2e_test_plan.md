@@ -214,3 +214,39 @@ browser) and the LCD capture for each row. **API:** `PUT /api/config` for the `l
 - Per-user languages: not representable on the device (design §2).
 - Number formatting (decimal comma) and right-to-left scripts: out of scope for now.
 - Whether Home Assistant's French is good French.
+
+## 11. Results of the run on the feature branch (2026-11-24)
+
+Dev Home Assistant 2026.10.4 (`scripts/ha.sh`), the real device, headless Chromium. Reports with pictures (not committed, they are
+build output): `build/e2e/i18n/l3/report.html` (`tests/e2e_i18n/run.py`) and `build/e2e/i18n/web/` (`tests/e2e_i18n/web_console.py`).
+
+| Run | Result |
+| :--- | :--- |
+| Instance languages `en`, `fr`, `de`: every state of 25 virtual entities (24 domains, device classes included): the word the device holds equals the word the instance itself gives; the card's picture shows it (OCR with accents folded); `unavailable`/`unknown` carry no word and the card says them in the LCD's language | **369 of 369 checks pass** |
+| Settings: LCD by hand in French over an English instance (words and phrases French); it survives a change of the instance's language; the instance's own language is untouched; web and LCD independent; back to `auto` follows again; four invalid values refused and nothing changed; German instance (no device table): German words, English phrases | pass (in the 369) |
+| Storage: eight French words only Home Assistant sends are absent from `/userdata` and `/orb_data` after the run in French | pass |
+| Restore: instance language, device settings, allowlist, pages, no virtual entity left, each read back | pass |
+| Web console in French, all 11 tabs: texts of the page without a translation | **0** (the 778+ texts of the page, 757 translated, 59 identical) |
+| `scripts/test.sh` (Go, Dart, Python, `i18n.sh check`) and `scripts/lint.sh` | pass |
+
+**What the run found and fixed:** the lock, cover, alarm, lawn mower and vacuum cards printed the raw words `unavailable` and
+`unknown` in an outage (also in English, before this work); they now say the device's own phrase (`rawStateWord`). The
+browser run found 30 dynamic texts the extractor could not see (the first version of its filter dropped any text with a
+`{0}` followed by a space); all are in the table now.
+
+**Not run, and why:**
+
+- **`xx-test`, a language Home Assistant has no file for:** Home Assistant refuses a language code it does not know (RFC 5646
+  check), so it cannot be set on an instance; `de` covers "Home Assistant words with no device table".
+- **Restart of `mixpad_webd`, the UI and a reboot** with the volatility check: the words are held in `mixpad_webd`'s memory and
+  `mixpad_uid` replays the table, covered by unit tests; no service was restarted by the run.
+- **Not-associated device:** the dev instance stayed associated; the unit tests cover `auto` without an instance language (English).
+- **The LCD capture of every state:** the run reads the preview picture (the same widgets, drawn offscreen) for each state and
+  puts the entities on the device's pages for the data checks; an LCD capture per state was not taken.
+- **OCR is English-only:** a French word is matched by its unaccented spelling. French pictures need a person's eye; the
+  pictures are in the report.
+- **Our own phrases in French on every card and size** were not measured one by one: the Home Assistant words were
+  (`scripts/i18n.sh fit fr`, design §9); a long phrase scrolls like any other (design §9). Glyphs: every character of `fr.json` and
+  of Home Assistant's French state words is in the device's font; only the web console's symbols (`⚙`, `↻`, emoji) are not, and
+  those are browser-only, like the English page.
+

@@ -1,8 +1,9 @@
 # Design: language and locale, from Home Assistant first
 
-**Status (2026-11-23): design, reworked after the owner's answers (§1, decisions 2 and 5 to 8). Phase L1 is implemented and
-unit-tested (integration, `mixpad_webd`, UI, the generated copy). Phase L2 (English) is complete (§4 layer 2).
-Neither is deployed or run end to end.** The integration asks for the instance's language only; reading `language_lcd` is phase L3. The test plan is
+**Status (2026-11-24): implemented and run end to end on the feature branch `feature/localisation` (phases L1 to L5), waiting for the
+owner's review.** The LCD and the web console each speak `auto` (the instance's language) or a language set by hand; French is
+the first extra language (written by the assistant, to be reviewed by a French speaker). Results and what was not tested:
+[`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md), section 11. The test plan is
 [`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md). Things below are marked **from the source** (read in this
 repository), **measured** (run on the dev Home Assistant) or **decided** (by the owner).
 
@@ -187,14 +188,26 @@ in another language, to prove nothing was written.
 
 ## 6. The web console
 
-- **The console's own text** (menus, dialogs, toasts, the colour editor's labels, the widget dialog) is **ours**:
-  layer 2, one table per language, `t()` in `index.html`.
-- **Entity-related text** in the console can be Home Assistant's: the names of domains and device classes in the entity picker
-  (`component.<domain>.entity_component._.name`, `...<device_class>.name`) and the state names in the colour editor
-  (the same state words as the LCD, which the console now takes from `colourcat` in English only). The integration would send
-  these once per language as a vocabulary (`ha.vocabulary`), and the console uses them over its English. **Decision for the
-  owner:** this is optional (phase L4); Home Assistant names a domain in the singular (`Sensor`) where the picker says
-  `Sensors`.
+**Decided and built (phase L4): the page keeps its English at its source and is translated in the browser, gettext style.**
+`static/i18n.js` reads `GET /api/locale`, fetches `GET /api/i18n/web/<language>` (a table keyed by the page's own English text)
+and swaps text in place: at load, and again whenever the page changes (a `MutationObserver`), so the dialogs and toasts the
+page builds are translated too. English is the page's own language: nothing is fetched. A text with no entry stays English.
+
+- **Units:** a text node, an attribute a person reads (`title`, `placeholder`, `aria-label`, `alt`), or an element that mixes text
+  with simple inline markup, whose whole content is one sentence written `<b>..</b>`; the translation keeps the page's inline
+  elements (and their handlers) in order. A text with a value in it is a template (`{0} components installed`), and a value
+  that is itself a text of the page is translated inside it. `alert`, `confirm` and `prompt` are wrapped.
+- **The table** is `src/i18n/web.<language>.json`. `tools/i18n/web_strings.py` lists the page's texts the way the browser sees them
+  (it was checked equal to Chromium on the static page), and `check` (run by `scripts/i18n.sh check`, so by `scripts/test.sh`)
+  fails when a language lacks one, holds a stale one or changes a placeholder. Texts the same in every language are in
+  `tools/i18n/web_identical.txt`; the few the scan cannot see (a lone word in capitals) are in `web_extra.txt`.
+- **Entity-derived text** (names, states in the entity list) is Home Assistant's, not translated here. Language names are shown in
+  their own language (`français`, `English`) on purpose.
+- **Not done, optional (decided):** a Home Assistant vocabulary for the entity picker's group names (Home Assistant names a domain
+  in the singular where the picker says `Sensors`). Text produced by the device's daemons (log lines, zone names, paths, version
+  strings) stays as it is.
+- **Test:** `tests/e2e_i18n/web_console.py` opens every tab in headless Chromium in a language and lists the page's texts that were
+  not translated; zero are missing in French.
 - The language of the console is `locale.language_web` (default `auto`), independent of the LCD's.
 
 ## 7. `unavailable` and `unknown`

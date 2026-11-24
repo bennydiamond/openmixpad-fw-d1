@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "src" / "go" / "mixpad" / "internal" / "webd" / "static" / "index.html"
 I18N = ROOT / "src" / "i18n"
+EXTRA = Path(__file__).with_name("web_extra.txt")  # texts the scan cannot see (a lone word in capitals, a word with a hyphen)
 IDENTICAL = Path(__file__).with_name("web_identical.txt")  # texts that are the same in every language (brands, units, protocols)
 ATTRS = {"title", "placeholder", "aria-label", "alt"}
 WORDS = re.compile(r"[A-Za-z]{2,}")
@@ -298,9 +299,9 @@ def script_texts(js: str) -> set[str]:
         flat = norm(text)
         words = re.sub(r"\{\d+\}", "", flat).strip()
         if (
-            re.search(r"[A-Za-z]{3,}\s+[A-Za-z]{2,}", words) or re.match(r"^[A-Z][a-z]{2,}", words)
+            re.search(r"[A-Za-z]{3,}\s+[A-Za-z]{2,}", words) or re.match(r"^[A-Z][a-z]{2,}|^[A-Z][a-z]+-[A-Z][a-z]+", words)
         ) and not re.fullmatch(r"[a-z0-9_\-./:#\[\]=,\s]+", flat):
-            if not re.search(r"[;{}]\s|=>|function|\bvar\b|\bconst\b|rgba?\(|\d+px\b|^#|^\.|\bfont-|\bdisplay:|\bcolor:|^https?:|^/", flat):
+            if not re.search(r"[;{}]\s|=>|function|\bvar\b|\bconst\b|rgba?\(|\d+px\b|^#|^\.|\bfont-|\bdisplay:|\bcolor:|^https?:|^/", words):
                 out.add(flat)
     return out
 
@@ -312,6 +313,8 @@ def msgids() -> list[str]:
     from_markup(body, out)
     for script in re.findall(r"<script[^>]*>(.*?)</script>", page, re.S):
         out |= script_texts(script)
+    if EXTRA.exists():
+        out |= {line.strip() for line in EXTRA.read_text().splitlines() if line.strip() and not line.startswith("#")}
     return sorted(out)
 
 

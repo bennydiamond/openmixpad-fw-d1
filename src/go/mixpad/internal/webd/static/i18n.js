@@ -135,7 +135,8 @@
     if (out !== undefined) return out;
     for (var i = 0; i < templates.length; i++) {
       var m = templates[i].re.exec(core);
-      if (m) return templates[i].to.replace(/\{(\d+)\}/g, function (_, n) { return m[+n + 1]; });
+      // a value that is itself one of the page's texts ("Home Assistant is connected now." in "{0} Instance id: {1}") is translated too
+      if (m) return templates[i].to.replace(/\{(\d+)\}/g, function (_, n) { var v = m[+n + 1]; var t = exact.get(v); return t !== undefined ? t : v; });
     }
     return undefined;
   }

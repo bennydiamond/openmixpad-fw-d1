@@ -58,3 +58,4 @@ mixpad_webd
 mixpad_wifi_failover
 rsyslog
 thermal_zone1
+{0} Mbps

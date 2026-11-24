@@ -1,0 +1,12 @@
+# Texts of the web console that the scan of tools/i18n/web_strings.py cannot see: a lone word in capitals, a word with a hyphen.
+# One per line, as the page shows it.
+MUTED
+PRESSED
+To-do lists
+DSP {0}
+RAM {0}/{1} MB free
+SoC: {0}°C
+Last: {0}
+PL7211 Healthy
+PL7211: {0}
+-- Choose a Network --

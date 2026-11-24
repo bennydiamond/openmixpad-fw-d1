@@ -6,6 +6,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 /// Human-readable label for Home Assistant `weather` condition states.
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
@@ -471,7 +472,7 @@ class WeatherCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: condColor, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

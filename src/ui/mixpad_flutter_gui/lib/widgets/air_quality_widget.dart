@@ -6,6 +6,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart' show TileSlotPage;
 import 'card_backdrop.dart';
+import '../l10n/strings.dart';
 
 /// The colour the widget's colour rule gives [state] (the PM2.5 reading, which is an air quality entity's state), or null
 /// when it has no rule or the state is not a number.
@@ -54,7 +55,7 @@ String? airNumberText(Object? raw) {
 /// nothing to show.
 ({String key, String label, String value, String status}) airHeadline(String state, Map<String, dynamic> attrs) {
   final s = state.trim().toLowerCase();
-  if (s == 'unavailable') return (key: '', label: '', value: '', status: 'Offline');
+  if (s == 'unavailable') return (key: '', label: '', value: '', status: t('state.offline'));
   // Home Assistant defines the state of an air quality entity as its PM2.5 reading.
   final fromState = airNumberText(state);
   if (fromState != null) return (key: 'particulate_matter_2_5', label: 'PM2.5', value: fromState, status: '');
@@ -62,7 +63,7 @@ String? airNumberText(Object? raw) {
     final v = airNumberText(attrs[key]);
     if (v != null) return (key: key, label: label, value: v, status: '');
   }
-  return (key: '', label: '', value: '', status: s.isEmpty || s == 'unknown' ? 'No value' : state.trim());
+  return (key: '', label: '', value: '', status: s.isEmpty || s == 'unknown' ? t('state.no_value') : state.trim());
 }
 
 /// The other readings the entity reports, as `(label, text)` in the usual order, leaving out the headline's own. The
@@ -159,7 +160,7 @@ class AirQualityCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

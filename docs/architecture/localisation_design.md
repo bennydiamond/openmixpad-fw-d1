@@ -1,8 +1,8 @@
 # Design: language and locale, from Home Assistant first
 
 **Status (2026-11-23): design, reworked after the owner's answers (§1, decisions 2 and 5 to 8). Phase L1 is implemented and
-unit-tested (integration, `mixpad_webd`, UI, the generated copy); it is not deployed and has not been run end to end.** It asks
-for the instance's language only; reading `language_lcd` is phase L3. The test plan is
+unit-tested (integration, `mixpad_webd`, UI, the generated copy). Phase L2 has its mechanism and its first tranche (§4 layer 2).
+Neither is deployed or run end to end.** The integration asks for the instance's language only; reading `language_lcd` is phase L3. The test plan is
 [`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md). Things below are marked **from the source** (read in this
 repository), **measured** (run on the dev Home Assistant) or **decided** (by the owner).
 
@@ -151,6 +151,20 @@ English is built in and is the fallback **per key**: a key missing from a langua
 It holds what Home Assistant cannot give: the fixed phrases of the cards, the dates, the outage phrases (§7), the few state
 words Home Assistant has no key for, and everything the web console says itself.
 
+**As built (phase L2, first tranche, 2026-11-23).** `src/i18n/en.json` is the table; `scripts/i18n.sh sync` generates from it the
+Dart constant the UI is built with (`lib/l10n/strings_en.g.dart`, never edited), and `lib/l10n/strings.dart` has `t(key, params)`
+(English built in and the fallback per key, `setStrings` to install another language's table, `{name}` values, `_one`/`_other`
+plurals when a table has them, a missing key shown as the key and reported in debug). **Moved so far (11 strings):** the outage
+words (`Offline`, `No value`, `Unavailable`, `Unknown`), the card placeholders (`Waiting for HA...`, `Not in HA allowlist`) and
+the to-do and geo-location phrases (`Overdue`, `Today`, `All done`, `{n} to do`, `Level: {level}`). **Delivering another
+language's table to the UI (`set_strings` from `mixpad_webd`) is phase L3**; until then the UI is English.
+
+**The rest is deferred, and guarded.** The other English literals in the UI (about 194 phrases: card names, popup labels,
+relative times, calendar phrases, Quick Settings and so on) are listed in `tools/i18n/literals_deferred.txt`.
+`tools/i18n/literals.py check`, run by `scripts/i18n.sh check` and so by `scripts/test.sh`, **fails when a new English literal
+appears that is neither in the table nor on that list**, so the list can only shrink; a phrase moves by being replaced with
+`t('key')` and added to `en.json`. `scripts/i18n.sh fit` re-measures the layout with any language as phrases move.
+
 ### Layer 3: which language (phase L3)
 
 Two keys in a new configuration namespace `locale` (owned by the configuration daemon, validated like the others):
@@ -213,7 +227,7 @@ four or five strings (`Offline`, `Unavailable`, `Unknown`, `No value`, `Not yet`
 | Phase | Delivers | Shape |
 | :--- | :--- | :--- |
 | **L1** | The permanent copy of Home Assistant's English (layer 0) and its sync and check script, the single lookup replacing the card label functions, Home Assistant's live words (layer 1, every language), `ha.locale`, the table of English wording changes approved | integration (submodule), `scripts/i18n.sh`, webd, UI |
-| **L2** | Our central table and the cards' fixed phrases, dates and outage phrases from it (English only) | `src/i18n/en.json`, `set_strings`, the literals out of the cards |
+| **L2** | Our central table and the cards' fixed phrases, dates and outage phrases from it (English only). **First tranche and the guard done**; the rest of the literals move case by case | `src/i18n/en.json`, `t()`, `tools/i18n/literals.py` |
 | **L3** | The language settings, `auto` by default, for the LCD and the web console, and the control on the *System* pill | `locale` namespace, the integration reading `language_lcd`, `set_strings` for the chosen language |
 | **L4** | The web console translated, and **French** (layer 2), and the optional vocabulary for the console's entity text | `t()` in `index.html`, `fr.json`, `ha.vocabulary` |
 | **L5** | Layout and font: long words, accents, the preview | tests of clipping in French; font coverage |

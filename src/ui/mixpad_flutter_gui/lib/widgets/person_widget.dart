@@ -6,6 +6,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 /// `home` -> Home, `not_home` -> Away, a zone name stays as sent.
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
@@ -19,7 +20,7 @@ String personStatusLabel(String state, [Map<String, String> labels = const {}]) 
     case '':
     case 'unknown':
     case 'unavailable':
-      return 'Unknown';
+      return t('state.unknown');
     default:
       return s;
   }
@@ -166,7 +167,7 @@ class PersonCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

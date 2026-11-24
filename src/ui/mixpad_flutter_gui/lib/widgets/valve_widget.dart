@@ -4,6 +4,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 const Color _kOpen = Color(0xFF38BDF8);
 const Color _kOpenGas = Color(0xFFFF9500);
@@ -23,10 +24,10 @@ String valveStatusLabel(String state, [Map<String, String> labels = const {}]) {
   if (english != null) return english;
   switch (_norm(state)) {
     case 'unavailable':
-      return 'Offline';
+      return t('state.offline');
     case '':
     case 'unknown':
-      return 'No value';
+      return t('state.no_value');
     default:
       return state.trim();
   }
@@ -112,7 +113,7 @@ class ValveCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

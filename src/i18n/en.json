@@ -1,0 +1,13 @@
+{
+ "card.not_in_allowlist": "Not in HA allowlist",
+ "card.waiting_for_ha": "Waiting for HA...",
+ "geo.level": "Level: {level}",
+ "state.no_value": "No value",
+ "state.offline": "Offline",
+ "state.unavailable": "Unavailable",
+ "state.unknown": "Unknown",
+ "todo.all_done": "All done",
+ "todo.count": "{n} to do",
+ "todo.overdue": "Overdue",
+ "todo.today": "Today"
+}

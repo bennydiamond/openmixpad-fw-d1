@@ -10,6 +10,7 @@ import 'marquee_text.dart';
 import 'moment_format.dart';
 import 'svg_icon.dart';
 import 'timestamp_format.dart';
+import '../l10n/strings.dart';
 
 const Color _kStreaming = Color(0xFF38BDF8);
 const Color _kRecording = Color(0xFFFB7185);
@@ -30,8 +31,8 @@ const int kCameraStreamWaitSeconds = 8;
 String cameraStatusLabel(HaEntityState e, DateTime now) {
   final s = e.state.trim();
   final lower = s.toLowerCase();
-  if (lower == 'unavailable') return 'Offline';
-  if (lower.isEmpty || lower == 'unknown') return cameraIsImage(e) ? 'No image yet' : 'No value';
+  if (lower == 'unavailable') return t('state.offline');
+  if (lower.isEmpty || lower == 'unknown') return cameraIsImage(e) ? 'No image yet' : t('state.no_value');
   if (cameraIsImage(e)) {
     final t = parseStateTimestamp(s);
     return t == null ? 'Image' : relativePhrase(t, now);
@@ -148,7 +149,7 @@ class CameraCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

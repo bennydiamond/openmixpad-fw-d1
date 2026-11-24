@@ -23,6 +23,7 @@ import 'camera_widget.dart';
 import 'valve_widget.dart';
 import 'water_heater_widget.dart';
 import 'card_backdrop.dart';
+import '../l10n/strings.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -845,11 +846,11 @@ class TileSlotPage extends StatelessWidget {
     // `unavailable` means Home Assistant cannot reach the thing (offline). `unknown` only means it has no value yet: a
     // backup that never ran, a sensor that has not reported, nothing scheduled. That is not offline.
     if (raw.isEmpty || lower == 'unavailable') {
-      return const _SensorPresentation(primaryValue: '—', unit: '', chip: 'Offline');
+      return _SensorPresentation(primaryValue: '—', unit: '', chip: t('state.offline'));
     }
     final dc = entity.deviceClass.toLowerCase();
     if (lower == 'unknown') {
-      return _SensorPresentation(primaryValue: dc == 'timestamp' ? 'None' : '—', unit: '', chip: 'No value');
+      return _SensorPresentation(primaryValue: dc == 'timestamp' ? 'None' : '—', unit: '', chip: t('state.no_value'));
     }
     final attrs = entity.attributes;
     final details = <String>[];
@@ -992,7 +993,7 @@ class TileSlotPage extends StatelessWidget {
       // under it, what kind of event it is, its status and its magnitude. The feed's name is not shown, and neither is
       // a line that only repeats the entity's name (a feed often names an event by its category).
       final alert = _plainText(attrs['alert_level']);
-      if (alert.isNotEmpty) chip = 'Level: $alert';
+      if (alert.isNotEmpty) chip = t('geo.level', {'level': alert});
       final name = entity.name.trim().toLowerCase();
       for (final key in const ['category', 'type', 'event_type', 'status']) {
         final v = _plainText(attrs[key]);

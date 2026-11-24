@@ -6,6 +6,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 String climateActionLabel(String hvacAction, String hvacMode, [Map<String, String> labels = const {}]) {
   final act = hvacAction.trim().toLowerCase();
@@ -250,7 +251,7 @@ class ClimateCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

@@ -3,6 +3,7 @@ import '../models/layout_config.dart';
 import 'card_backdrop.dart';
 import 'marquee_text.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 /// [labels] are Home Assistant's own words for the entity (empty: the built-in English below).
 String alarmStatusLabel(String state, [Map<String, String> labels = const {}]) {
@@ -12,7 +13,7 @@ String alarmStatusLabel(String state, [Map<String, String> labels = const {}]) {
   if (english != null) return english;
   switch (state.trim().toLowerCase()) {
     default:
-      return state.isEmpty ? 'Unknown' : state;
+      return state.isEmpty ? t('state.unknown') : state;
   }
 }
 
@@ -116,7 +117,7 @@ class AlarmCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

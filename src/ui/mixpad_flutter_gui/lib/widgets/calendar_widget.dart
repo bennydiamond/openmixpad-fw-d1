@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'moment_format.dart';
 import 'card_backdrop.dart';
+import '../l10n/strings.dart';
 
 
 const Color _kOngoing = Color(0xFF34D399);
@@ -288,7 +289,7 @@ class CalendarCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

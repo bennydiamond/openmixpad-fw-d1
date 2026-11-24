@@ -6,6 +6,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 const Color _kOn = Color(0xFF22D3EE); // the same cyan the climate card uses for a fan
 const Color _kOff = Color(0xFF64748B);
@@ -20,7 +21,7 @@ String fanStatusLabel(String state, [Map<String, String> labels = const {}]) {
     case '':
     case 'unknown':
     case 'unavailable':
-      return 'Unavailable';
+      return t('state.unavailable');
     default:
       return state;
   }
@@ -293,7 +294,7 @@ class FanCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

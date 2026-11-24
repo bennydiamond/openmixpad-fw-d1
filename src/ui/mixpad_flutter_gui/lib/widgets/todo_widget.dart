@@ -6,6 +6,7 @@ import 'calendar_widget.dart' show parseCalendarTime;
 import 'moment_format.dart' show dayLabel;
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import '../l10n/strings.dart';
 
 const Color _kAllDone = Color(0xFF34D399);
 const Color _kOpen = Color(0xFF38BDF8);
@@ -87,9 +88,9 @@ String todoDueText(TodoItem item, DateTime now) {
 String todoDueBadge(TodoItem item, DateTime now) {
   switch (todoDueStatus(item, now)) {
     case TodoDue.overdue:
-      return 'Overdue';
+      return t('todo.overdue');
     case TodoDue.today:
-      return 'Today';
+      return t('todo.today');
     case TodoDue.later:
     case TodoDue.none:
       return '';
@@ -97,7 +98,7 @@ String todoDueBadge(TodoItem item, DateTime now) {
 }
 
 /// The count line of the 1u card and the badge of the others: `3 to do`, `All done`.
-String todoCountText(int open) => open <= 0 ? 'All done' : '$open to do';
+String todoCountText(int open) => open <= 0 ? t('todo.all_done') : t('todo.count', {'n': open});
 
 Color todoStatusColor(int open, bool anyOverdue) => open <= 0 ? _kAllDone : (anyOverdue ? _kOverdue : _kOpen);
 
@@ -167,7 +168,7 @@ class TodoCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],
@@ -285,7 +286,7 @@ class TodoCard extends StatelessWidget {
               children: [
                 Icon(Icons.task_alt, color: _kAllDone, size: slot.size == WidgetSize.large ? 56 : 40),
                 const SizedBox(height: 6),
-                const Text('All done', style: TextStyle(color: _kAllDone, fontSize: 16, fontWeight: FontWeight.w700)),
+                Text(t('todo.all_done'), style: TextStyle(color: _kAllDone, fontSize: 16, fontWeight: FontWeight.w700)),
               ],
             ),
           );

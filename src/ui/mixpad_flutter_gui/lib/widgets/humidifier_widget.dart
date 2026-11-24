@@ -6,6 +6,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 const Color _kHumidifying = Color(0xFF38BDF8);
 const Color _kDrying = Color(0xFF2DD4BF); // the same teal the climate card uses for drying
@@ -23,7 +24,7 @@ String humidifierAction(String state, Map<String, dynamic> attrs) {
 
 String humidifierActionLabel(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
   final s = state.trim().toLowerCase();
-  if (s == '' || s == 'unknown' || s == 'unavailable') return 'Unavailable';
+  if (s == '' || s == 'unknown' || s == 'unavailable') return t('state.unavailable');
   // The action's word when the entity reports one, else the word for its state (on or off).
   final action = humidifierAction(state, attrs);
   final word = (action.isNotEmpty ? labels['action'] : null) ?? labels['state'];
@@ -156,7 +157,7 @@ class HumidifierCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

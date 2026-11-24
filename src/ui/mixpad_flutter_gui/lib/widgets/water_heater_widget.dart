@@ -7,6 +7,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
+import '../l10n/strings.dart';
 
 const Color _kEco = Color(0xFF34D399);
 const Color _kHeatPump = Color(0xFF2DD4BF);
@@ -23,7 +24,7 @@ bool _unavailable(String state) {
 /// The operation mode as text: `Eco`, `High demand`, `Heat pump`; `Off` when off. A water heater's state is its
 /// operation mode, so there is no separate on and off.
 String waterHeaterModeLabel(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
-  if (_unavailable(state)) return 'Unavailable';
+  if (_unavailable(state)) return t('state.unavailable');
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
   final english = haEnglishWord('water_heater.', '', 'state', state.trim().toLowerCase());
@@ -159,7 +160,7 @@ class WaterHeaterCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              isUnlisted ? 'Not in HA allowlist' : 'Waiting for HA...',
+              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
               style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],

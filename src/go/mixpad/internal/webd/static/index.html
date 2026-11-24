@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MixPad D1 — Control &amp; Configuration Console</title>
 <link rel="icon" type="image/svg+xml" href="/dark_icon.svg">
+<script src="/i18n.js"></script>
 <style>
   :root {
     --bg-base: #090d16;
@@ -2337,6 +2338,24 @@
     <div class="tab-panel" id="tab-system">
       <div class="card-header">
         <div>
+          <div class="card-title">Language</div>
+          <div class="card-subtitle">By default the console and the LCD speak the language of the Home Assistant instance. Choose a language to override it.</div>
+        </div>
+      </div>
+      <div class="form-grid" style="margin-bottom:16px;">
+        <div class="field">
+          <label><span class="label-text">Web console</span></label>
+          <select id="cfg_lang_web" onchange="saveLanguage('language_web', this.value)"></select>
+        </div>
+        <div class="field">
+          <label><span class="label-text">LCD</span></label>
+          <select id="cfg_lang_lcd" onchange="saveLanguage('language_lcd', this.value)"></select>
+        </div>
+      </div>
+      <div class="metric-sub" id="langStatus" style="margin-bottom:20px;"></div>
+
+      <div class="card-header">
+        <div>
           <div class="card-title">System Clock, Timezone &amp; Power</div>
           <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/system.json</code>) &amp; <code>/etc/localtime</code></div>
         </div>
@@ -2623,7 +2642,7 @@
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
     if (name === 'screen') { startScreenPolling(); loadHAEntities(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
-    if (name === 'system') loadSystemTime();
+    if (name === 'system') { loadSystemTime(); loadLocale(); }
     if (name === 'homeassistant') loadHAStatus();
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
@@ -3489,6 +3508,39 @@
   }
 
   // API Actions
+  // The languages of the console and of the LCD: "auto" follows the Home Assistant instance, or a language the device has a table for.
+  async function loadLocale() {
+    try {
+      const loc = await (await fetch('/api/locale', { cache: 'no-store' })).json();
+      const name = (code) => {
+        try { return new Intl.DisplayNames([code], { type: 'language' }).of(code); } catch (_) { return code; }
+      };
+      const inst = loc.instance_language || '';
+      const known = loc.languages.includes(inst.toLowerCase().replace('_', '-')) || loc.languages.includes(inst.toLowerCase().split(/[-_]/)[0]);
+      const follow = !inst ? 'Follow Home Assistant' : (known ? `Follow Home Assistant (${name(inst)})` : `Follow Home Assistant (${name(inst)}, shown in English)`);
+      const fill = (id, which) => {
+        const sel = document.getElementById(id);
+        sel.innerHTML = `<option value="auto">${escapeHtml(follow)}</option>` +
+          loc.languages.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(name(l))}</option>`).join('');
+        sel.value = loc[which].setting;
+      };
+      fill('cfg_lang_web', 'web');
+      fill('cfg_lang_lcd', 'lcd');
+      document.getElementById('langStatus').textContent = `Web console: ${name(loc.web.language)} • LCD: ${name(loc.lcd.language)}`;
+    } catch (_) { /* the device did not answer: leave the controls as they are */ }
+  }
+
+  async function saveLanguage(key, value) {
+    try {
+      await apiPost('/api/config/locale', { [key]: value });
+      showToast('Language saved');
+      if (key === 'language_web') setTimeout(() => location.reload(), 400); else loadLocale();
+    } catch (e) {
+      showToast(e.message, true);
+      loadLocale();
+    }
+  }
+
   async function apiPost(url, body) {
     const res = await fetch(url, {
       method: 'POST',

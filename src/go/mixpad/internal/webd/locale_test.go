@@ -3,6 +3,7 @@ package webd
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -90,12 +91,38 @@ func TestWebTableIsServedForALanguageWeHave(t *testing.T) {
 	if st := getJSON(t, r.ts.URL+"/api/i18n/web/fr", &out); st != 200 || out.Language != "fr" {
 		t.Fatalf("fr: status %d, %+v", st, out)
 	}
-	if st := getJSON(t, r.ts.URL+"/api/i18n/web/en", &out); st != 200 || len(out.Strings) != 0 {
-		t.Fatalf("English is the page's own language: status %d, %d strings", st, len(out.Strings))
+	var en struct {
+		Strings map[string]string
+	}
+	if st := getJSON(t, r.ts.URL+"/api/i18n/web/en", &en); st != 200 || len(en.Strings) != 0 {
+		t.Fatalf("English is the page's own language: status %d, %d strings", st, len(en.Strings))
 	}
 	for _, bad := range []string{"de", "xx", "..%2Ffr", "FR"} {
 		if st := getJSON(t, r.ts.URL+"/api/i18n/web/"+bad, nil); st != http.StatusNotFound {
 			t.Errorf("/api/i18n/web/%s = %d, want 404", bad, st)
+		}
+	}
+}
+
+func TestTheTranslatorIsServedWithThePage(t *testing.T) {
+	r := newHARig(t)
+	for _, path := range []string{"/i18n.js", "/"} {
+		resp, err := http.Get(r.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := make([]byte, 1<<20)
+		n, _ := resp.Body.Read(body)
+		resp.Body.Close()
+		text := string(body[:n])
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s = %d", path, resp.StatusCode)
+		}
+		if path == "/i18n.js" && !strings.Contains(text, "/api/i18n/web/") {
+			t.Fatalf("/i18n.js is not the translator: %.80s", text)
+		}
+		if path == "/" && !strings.Contains(text, `src="/i18n.js"`) {
+			t.Fatal("the page does not load the translator")
 		}
 	}
 }

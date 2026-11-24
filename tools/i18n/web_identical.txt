@@ -1,0 +1,60 @@
+# Texts of the web console that are written the same in every language (paths, units, protocol and product names).
+# One per line, exactly as tools/i18n/web_strings.py prints them.
+# One per line, exactly as tools/i18n/web_strings.py prints them.
+# Texts of the web console that are written the same in every language (paths, units, protocol and product names).
+-- MHz
+-- Mbps
+-- dBm
+-- lx
+-- ms
+0..5000 ms
+0.pool.ntp.org 1.pool.ntp.org
+150..800 ms
+250..1500 ms
+40..1000 ms
+500..5000 ms
+Content-Type
+D Term (dT/dt)
+DSP --
+Error e(t)
+Escape
+Etc/GMT+5
+Fetch /api/sensors
+GET /api/button
+GET /api/config
+GET /api/dimmer
+GET /api/display
+GET /api/info
+GET /api/screen
+GET /api/sensors
+GET /api/wifi/scan
+GET /api/wifi/status
+GET /metrics
+LCD
+Live WS
+MAC: --
+OpenMixPad
+OpenMixPad-XXXXXX
+Quality: --%
+RAM -- MB
+RSSI: -- dBm
+SSID: --
+SoC: --°C
+Target: 65.0 °C
+Wi-Fi: --
+XR24 / RGB32
+cpufreq cap
+devfreq cap
+https://updates.example.com/mixpad-update.json
+kmsgrab (DRM)
+mixpad-d1
+mixpad_buttond
+mixpad_configd
+mixpad_dimmer_coordinator
+mixpad_dimmerd
+mixpad_drm_view
+mixpad_power_key
+mixpad_webd
+mixpad_wifi_failover
+rsyslog
+thermal_zone1

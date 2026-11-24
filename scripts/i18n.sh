@@ -97,6 +97,7 @@ case "$what" in
 			[ -f "$MIXPAD_ROOT/src/i18n/$(basename "$f")" ] || die "$f has no source in src/i18n: run scripts/i18n.sh sync"
 		done
 		python3 -I "$MIXPAD_ROOT/tools/i18n/literals.py" check || die "a new English literal in the UI"
+		python3 -I "$MIXPAD_ROOT/tools/i18n/web_strings.py" check || die "the web console texts and a language file disagree"
 		echo "the copy of Home Assistant's English words is current ($(grep -c '": "' "$COPY") words)"
 		;;
 esac

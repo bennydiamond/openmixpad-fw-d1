@@ -205,6 +205,24 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 				})
 			}()
 
+			// Watch configd for the LCD's language, and for the Home Assistant instance's language it follows by default
+			go func() {
+				_ = configd.WatchNamespace(conn, "locale", logger, func(values map[string]string, fromSync bool) {
+					if v, ok := values["language_lcd"]; ok {
+						d.SetLanguageSetting(v)
+					}
+				})
+			}()
+			go func() {
+				_ = configd.WatchNamespace(conn, "ha_link", logger, func(values map[string]string, fromSync bool) {
+					lang := ""
+					if strings.TrimSpace(values["instance_id"]) != "" {
+						lang = values["instance_language"]
+					}
+					d.SetInstanceLanguage(lang)
+				})
+			}()
+
 			// Watch configd for UI page layout updates
 			go func() {
 				_ = configd.WatchNamespace(conn, "ui", logger, func(values map[string]string, fromSync bool) {

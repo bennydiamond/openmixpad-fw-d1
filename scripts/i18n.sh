@@ -18,6 +18,7 @@ COPY="$MIXPAD_ROOT/src/i18n/ha_words.en.json"
 DART_COPY="$MIXPAD_ROOT/src/ui/mixpad_flutter_gui/lib/l10n/ha_words_en.g.dart"
 OWN_JSON="$MIXPAD_ROOT/src/i18n/en.json"
 OWN_DART="$MIXPAD_ROOT/src/ui/mixpad_flutter_gui/lib/l10n/strings_en.g.dart"
+GO_DATA="$MIXPAD_ROOT/src/go/mixpad/internal/i18n/data"
 
 # dart_table JSON-FILE: the same words as a Dart constant (the UI has no asset to load and no async start).
 dart_table() {
@@ -75,6 +76,7 @@ case "$what" in
 		cp "$tmp" "$COPY"
 		dart_table "$COPY" kHaWordsEn "Home Assistant's English translations" "The device's permanent English fallback for its words (layer 0)" >"$DART_COPY"
 		dart_table "$OWN_JSON" kStringsEn "src/i18n/en.json" "The device's own English strings, the fallback for every language (layer 2)" >"$OWN_DART"
+		mkdir -p "$GO_DATA" && rm -f "$GO_DATA"/*.json && cp "$MIXPAD_ROOT"/src/i18n/*.json "$GO_DATA"/ && rm -f "$GO_DATA/ha_words.en.json"
 		echo "wrote $COPY and $DART_COPY ($(grep -c '": "' "$COPY") words)"
 		;;
 	check)
@@ -87,6 +89,13 @@ case "$what" in
 		if ! dart_table "$OWN_JSON" kStringsEn "src/i18n/en.json" "The device's own English strings, the fallback for every language (layer 2)" | diff -u "$OWN_DART" - >&2; then
 			die "the Dart table of our strings is not the one built from src/i18n/en.json: run scripts/i18n.sh sync"
 		fi
+		for f in "$MIXPAD_ROOT"/src/i18n/*.json; do
+			[ "$(basename "$f")" = ha_words.en.json ] && continue
+			cmp -s "$f" "$GO_DATA/$(basename "$f")" || die "$GO_DATA/$(basename "$f") is not a copy of src/i18n/$(basename "$f"): run scripts/i18n.sh sync"
+		done
+		for f in "$GO_DATA"/*.json; do
+			[ -f "$MIXPAD_ROOT/src/i18n/$(basename "$f")" ] || die "$f has no source in src/i18n: run scripts/i18n.sh sync"
+		done
 		python3 -I "$MIXPAD_ROOT/tools/i18n/literals.py" check || die "a new English literal in the UI"
 		echo "the copy of Home Assistant's English words is current ($(grep -c '": "' "$COPY") words)"
 		;;

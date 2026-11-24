@@ -20,6 +20,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"mixpad/internal/i18n"
 	"mixpad/internal/media"
 	"mixpad/internal/pl7211"
 	"mixpad/internal/sysreboot"
@@ -76,6 +77,10 @@ type Daemon struct {
 	doublePressBrightness int    // target brightness % (1..100) for double-press ON on 1u/2u main dimmer tile
 	layoutPages           string // JSON array of custom pages from configd ui.pages
 	mainPage              string // JSON object of Page 0 (switch mode) from configd ui.main_page
+	langSetting           string // configd locale.language_lcd: "auto" or a language code
+	langInstance          string // the Home Assistant instance's language (configd ha_link.instance_language), "" when not associated
+	langStrings           []byte // the set_strings message for the language in use (nil until a language other than English is needed)
+	lang                  string // the language in use
 	haAssociated          bool
 	haConnected           bool
 	haEntityStates        string
@@ -339,6 +344,51 @@ func (d *Daemon) SetLayoutPages(pagesJSON string) {
 	d.mu.Unlock()
 
 	d.broadcast(map[string]any{"cmd": "set_layout", "pages": json.RawMessage(pagesJSON)})
+}
+
+// SetLanguageSetting records configd's locale.language_lcd and, if the language the LCD speaks changes, sends it to the UI.
+func (d *Daemon) SetLanguageSetting(setting string) {
+	d.mu.Lock()
+	d.langSetting = setting
+	d.mu.Unlock()
+	d.applyLanguage()
+}
+
+// SetInstanceLanguage records the language of the Home Assistant instance the device is associated with ("" when it is not),
+// which is what "auto" follows.
+func (d *Daemon) SetInstanceLanguage(lang string) {
+	d.mu.Lock()
+	d.langInstance = lang
+	d.mu.Unlock()
+	d.applyLanguage()
+}
+
+// applyLanguage works out the language the LCD speaks and, when it changes, builds the table the UI is given and broadcasts it.
+// The table is also replayed to a client that connects later (the UI restarts). The UI starts in English, so English is only
+// sent after another language, to switch back.
+func (d *Daemon) applyLanguage() {
+	d.mu.Lock()
+	lang := i18n.Resolve(d.langSetting, d.langInstance)
+	if lang == d.lang {
+		d.mu.Unlock()
+		return
+	}
+	first := d.lang == ""
+	d.lang = lang
+	msg, _ := json.Marshal(map[string]any{"cmd": "set_strings", "language": lang, "strings": i18n.LCDTable(lang)})
+	d.langStrings = msg
+	d.mu.Unlock()
+	if first && lang == i18n.Default {
+		return // the UI is in English already: nothing to say
+	}
+	d.broadcast(json.RawMessage(msg))
+}
+
+// Language is the language the LCD speaks (empty until the first setting arrives).
+func (d *Daemon) Language() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lang
 }
 
 // SetMainPage records the ui.main_page JSON object and broadcasts it to every UI client.
@@ -800,6 +850,8 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		currDoublePress := d.doublePressBrightness
 		currLayout := d.layoutPages
 		currMainPage := d.mainPage
+		currStrings := d.langStrings
+		currLang := d.lang
 		currHAAssoc := d.haAssociated
 		currHAConn := d.haConnected
 		currEntityStates := d.haEntityStates
@@ -823,6 +875,9 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		if currMainPage != "" {
 			_ = client.enc.Encode(map[string]any{"cmd": "set_main_page", "main_page": json.RawMessage(currMainPage)})
+		}
+		if len(currStrings) > 0 && currLang != "" && currLang != i18n.Default {
+			_ = client.enc.Encode(json.RawMessage(currStrings))
 		}
 		if currHAAssoc || currHAConn {
 			_ = client.enc.Encode(map[string]any{"cmd": "ha_status", "associated": currHAAssoc, "connected": currHAConn})

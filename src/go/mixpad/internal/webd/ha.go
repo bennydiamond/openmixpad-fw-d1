@@ -173,7 +173,7 @@ func (s *Server) hasValidHAToken(r *http.Request) bool {
 }
 
 func (s *Server) haClear() error {
-	if err := s.dev.SetConfigNamespace("ha_link", map[string]string{"instance_id": "", "instance_name": "", "ha_token": ""}); err != nil {
+	if err := s.dev.SetConfigNamespace("ha_link", map[string]string{"instance_id": "", "instance_name": "", "ha_token": "", "instance_language": ""}); err != nil {
 		return err
 	}
 	s.stripHAWidgetsFromUI()
@@ -347,6 +347,7 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		s.haLocaleMu.Lock()
 		s.haLocale = loc
 		s.haLocaleMu.Unlock()
+		s.rememberInstanceLanguage(loc.Language)
 		s.broadcastHA()
 		return map[string]any{"language": loc.Language}, nil
 

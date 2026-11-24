@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 import 'package:mixpad_flutter_gui/main.dart';
+import 'package:mixpad_flutter_gui/widgets/moment_format.dart';
 import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
 import 'package:mixpad_flutter_gui/widgets/svg_icon.dart';
 import 'package:mixpad_flutter_gui/widgets/switch_mode_button.dart';
@@ -270,6 +272,37 @@ void main() {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
       expect(received.where((m) => m.containsKey('mode')), isEmpty);
       expect(find.byType(SwitchModeButton), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('speaks the language the daemon sends, and goes back to English', (tester) async {
+      addTearDown(() {
+        setStrings(const {});
+        setUiLocale('en');
+      });
+      await startApp(tester);
+      await push(tester, {
+        'cmd': 'set_main_page',
+        'main_page': {'id': 'page_0', 'title': '', 'layout': 'widgets', 'justify': 'top', 'slots': <Object>[]},
+      });
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Light', 'mode': 'switch'});
+      expect(find.text('Empty Page\nAdd widgets in Web UI'), findsOneWidget);
+
+      await push(tester, {
+        'cmd': 'set_strings',
+        'language': 'fr',
+        'strings': {'page.empty': 'Page vide\nAjoutez des widgets dans l\u2019interface web'},
+      });
+      expect(find.text('Empty Page\nAdd widgets in Web UI'), findsNothing);
+      expect(find.text('Page vide\nAjoutez des widgets dans l\u2019interface web'), findsOneWidget);
+      expect(uiLanguageCode, 'fr', reason: 'dates and weekdays follow the language too');
+
+      // a table that lacks a key leaves that key in English; a message with no strings changes nothing
+      await push(tester, {'cmd': 'set_strings', 'language': 'en', 'strings': <String, String>{}});
+      expect(find.text('Empty Page\nAdd widgets in Web UI'), findsOneWidget);
+      expect(uiLanguageCode, 'en');
+      await push(tester, {'cmd': 'set_strings', 'language': 'fr'});
+      expect(uiLanguageCode, 'en');
       await finish(tester);
     });
 

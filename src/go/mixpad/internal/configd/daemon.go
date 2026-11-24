@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"mixpad/internal/colourcat"
+	"mixpad/internal/i18n"
 	"mixpad/internal/logx"
 	"mixpad/internal/persistconf"
 	"mixpad/internal/pl7211"
@@ -158,11 +160,21 @@ var namespaces = map[string]NamespaceSpec{
 	// web console), and kept apart from the update intervals above so that resetting those never drops the link.
 	"ha_link": {
 		File: "ha_link.json",
-		Keys: []string{"instance_id", "instance_name", "ha_token"},
+		Keys: []string{"instance_id", "instance_name", "ha_token", "instance_language"},
 		Defaults: func() map[string]string {
-			return map[string]string{"instance_id": "", "instance_name": "", "ha_token": ""}
+			return map[string]string{"instance_id": "", "instance_name": "", "ha_token": "", "instance_language": ""}
 		},
 		Validate: validateHALink,
+	},
+	// Which language the LCD and the web console speak: "auto" follows the Home Assistant instance's language
+	// (ha_link.instance_language), or a language the device has a table for (docs/architecture/localisation_design.md).
+	"locale": {
+		File: "locale.json",
+		Keys: []string{"language_lcd", "language_web"},
+		Defaults: func() map[string]string {
+			return map[string]string{"language_lcd": i18n.Auto, "language_web": i18n.Auto}
+		},
+		Validate: validateLocale,
 	},
 	"mqtt": {
 		File: "mqtt.json",
@@ -206,7 +218,7 @@ var namespaces = map[string]NamespaceSpec{
 }
 
 // NamespaceOrder returns the ordered list of supported namespaces.
-var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "mqtt", "syslog", "ui"}
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "locale", "mqtt", "syslog", "ui"}
 
 const defaultUIPagesJSON = `[{"id":"page_1","title":"Favorites","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"medium","title":"Porch Light","icon":"lightbulb"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Thermostat","icon":"thermostat"}]},{"id":"page_2","title":"Sensors","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"small","title":"Garage Door","icon":"garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Outdoor Temp","icon":"wb_sunny"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Living Fan","icon":"mode_fan"}]},{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
 
@@ -730,8 +742,28 @@ func validateHALink(m map[string]string) error {
 	if id == "" && name != "" {
 		return invalid("ha_link.instance_name needs an instance_id")
 	}
+	lang := m["instance_language"]
+	if lang != "" && !instanceLanguageRe.MatchString(lang) {
+		return invalid("ha_link.instance_language %q is not a language code (fr, pt-BR)", lang)
+	}
+	if id == "" && lang != "" {
+		return invalid("ha_link.instance_language needs an instance_id")
+	}
 	if err := checkPrintableMaxLen(m["ha_token"], 128, "ha_link.ha_token"); err != nil {
 		return err
+	}
+	return nil
+}
+
+var instanceLanguageRe = regexp.MustCompile(`^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})?$`)
+
+// validateLocale: each language setting is "auto" or a language the device has a table for.
+func validateLocale(m map[string]string) error {
+	for _, key := range []string{"language_lcd", "language_web"} {
+		v := m[key]
+		if !i18n.ValidSetting(v) {
+			return invalid("locale.%s %q is not auto or a language the device has a table for (%s)", key, v, strings.Join(i18n.Languages(), ", "))
+		}
 	}
 	return nil
 }

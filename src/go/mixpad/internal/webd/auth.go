@@ -374,6 +374,9 @@ func (s *Server) withWebAuth(next http.Handler) http.Handler {
 		if p == "/healthz" ||
 			p == "/api/health" ||
 			p == "/api/info" ||
+			p == "/api/locale" ||
+			strings.HasPrefix(p, "/api/i18n/web/") ||
+			p == "/i18n.js" ||
 			p == "/api/auth/status" ||
 			p == "/api/auth/login" ||
 			p == "/api/auth/logout" ||

@@ -339,6 +339,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/thermal", s.handleThermal)
 
 	// Configuration & Syslog REST endpoints
+	s.mux.HandleFunc("/api/locale", s.handleLocale)
+	s.mux.HandleFunc("/api/i18n/web/", s.handleI18NWeb)
 	s.mux.HandleFunc("/api/config", s.handleConfigRoot)
 	s.mux.HandleFunc("/api/config/", s.handleConfig)
 	s.mux.HandleFunc("/api/logs", s.handleLogs)

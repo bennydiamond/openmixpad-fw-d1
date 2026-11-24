@@ -316,3 +316,109 @@ func TestUIDaemonPreviewWidgetBroadcastsAndClears(t *testing.T) {
 		t.Error("expected an oversize widget to be refused")
 	}
 }
+
+func TestUIDaemonSendsTheLCDsLanguage(t *testing.T) {
+	sockPath := filepath.Join(t.TempDir(), "test_ui_lang.sock")
+	d := New(Options{UnixPath: sockPath})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond)
+
+	// A client reads its connection in the background, so that waiting for a message never breaks the decoder.
+	type client struct {
+		conn net.Conn
+		msgs chan map[string]any
+	}
+	dial := func() *client {
+		conn, err := net.Dial("unix", sockPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &client{conn: conn, msgs: make(chan map[string]any, 64)}
+		go func() {
+			dec := json.NewDecoder(conn)
+			for {
+				var m map[string]any
+				if dec.Decode(&m) != nil {
+					return
+				}
+				c.msgs <- m
+			}
+		}()
+		t.Cleanup(func() { conn.Close() })
+		return c
+	}
+	next := func(c *client) map[string]any {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case m := <-c.msgs:
+				if m["cmd"] == "set_strings" {
+					return m
+				}
+			case <-deadline:
+				t.Fatal("no set_strings message")
+			}
+		}
+	}
+	none := func(c *client, what string) {
+		t.Helper()
+		deadline := time.After(300 * time.Millisecond)
+		for {
+			select {
+			case m := <-c.msgs:
+				if m["cmd"] == "set_strings" {
+					t.Fatalf("%s: a set_strings was sent: %v", what, m["language"])
+				}
+			case <-deadline:
+				return
+			}
+		}
+	}
+	c := dial()
+
+	// English is what the UI starts in: following an instance with no language, or one in English, says nothing
+	d.SetLanguageSetting("auto")
+	d.SetInstanceLanguage("")
+	d.SetInstanceLanguage("en")
+	none(c, "English at the start")
+	if d.Language() != "en" {
+		t.Fatalf("language = %q", d.Language())
+	}
+
+	// auto follows the instance: French, then the table for the UI
+	d.SetInstanceLanguage("fr")
+	m := next(c)
+	strs, _ := m["strings"].(map[string]any)
+	if m["language"] != "fr" || strs["state.offline"] != "Hors ligne" || strs["todo.count"] != "{n} à faire" {
+		t.Fatalf("set_strings = %v (%d strings)", m["language"], len(strs))
+	}
+	// the LCD's own setting wins over the instance
+	d.SetLanguageSetting("en")
+	if m := next(c); m["language"] != "en" {
+		t.Fatalf("back to English: %v", m["language"])
+	}
+	d.SetLanguageSetting("en") // repeated: nothing to say
+	none(c, "a repeated setting")
+	d.SetLanguageSetting("auto")
+	if m := next(c); m["language"] != "fr" {
+		t.Fatalf("auto again: %v", m["language"])
+	}
+	// an instance in a language with no table: English
+	d.SetInstanceLanguage("de")
+	if m := next(c); m["language"] != "en" {
+		t.Fatalf("no table for de: %v", m["language"])
+	}
+
+	// a UI that starts later is told the language in use, unless that is English
+	d.SetInstanceLanguage("fr")
+	next(c)
+	if m := next(dial()); m["language"] != "fr" {
+		t.Fatalf("late client: %v", m["language"])
+	}
+	d.SetInstanceLanguage("")
+	next(c)
+	none(dial(), "a late client when the language is English")
+}

@@ -581,7 +581,7 @@ func TestHALinkSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if link["instance_id"] != "" || link["instance_name"] != "" || link["ha_token"] != "" || len(link) != 3 {
+	if link["instance_id"] != "" || link["instance_name"] != "" || link["ha_token"] != "" || link["instance_language"] != "" || len(link) != 4 {
 		t.Fatalf("a new device is not associated: %v", link)
 	}
 
@@ -777,8 +777,8 @@ func TestUIColourStatesValidation(t *testing.T) {
 		"water_heater.tank":  {`{"states":{"eco":"emerald","performance":"rose"}}`, `{"bands":[{"color":"sky"},{"at":45,"color":"rose"}],"source":"current_temperature"}`},
 		"cover.garage2":      {`{"bands":[{"color":"rose"},{"at":50,"color":"emerald"}],"source":"current_position"}`},
 		"valve.water2":       {`{"bands":[{"color":"rose"},{"at":50,"color":"emerald"}],"source":"current_position"}`},
-		"geo_location.quake":  {`{"bands":[{"color":"rose"},{"at":50,"color":"emerald"}]}`, `{"states":{"Advice":"sky","Emergency Warning":"rose"},"tint":true}`, `{"bands":[{"color":"rose"},{"at":50,"color":"sky"}],"states":{"Watch and Act":"amber"}}`},
-		"todo.shopping":       {`{"states":{"open":"sky","overdue":"rose","done":"emerald"}}`},
+		"geo_location.quake": {`{"bands":[{"color":"rose"},{"at":50,"color":"emerald"}]}`, `{"states":{"Advice":"sky","Emergency Warning":"rose"},"tint":true}`, `{"bands":[{"color":"rose"},{"at":50,"color":"sky"}],"states":{"Watch and Act":"amber"}}`},
+		"todo.shopping":      {`{"states":{"open":"sky","overdue":"rose","done":"emerald"}}`},
 		"air_quality.co2":    {`{"bands":[{"color":"emerald"},{"at":1000,"color":"rose"}],"source":"carbon_dioxide"}`, `{"bands":[{"color":"emerald"},{"at":10,"color":"rose"}],"source":"state"}`},
 	}
 	for entity, list := range ok {
@@ -833,5 +833,64 @@ func TestUIColourStatesValidation(t *testing.T) {
 	}
 	if err := ValidateWidgetSlot(slot("sensor.mode", `{"states":{`+strings.Join(many, ",")+`}}`)); err == nil {
 		t.Error("17 states were accepted")
+	}
+}
+
+// The instance's language is kept with the association: only with an instance, and as a language code.
+func TestHALinkInstanceLanguage(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
+	if err := d.Set("ha_link", map[string]string{"instance_id": "abc", "instance_name": "Maison", "instance_language": "fr"}); err != nil {
+		t.Fatalf("a language with an instance was refused: %v", err)
+	}
+	if err := d.Set("ha_link", map[string]string{"instance_language": "pt-BR"}); err != nil {
+		t.Fatalf("pt-BR was refused: %v", err)
+	}
+	for name, lang := range map[string]string{"a word": "french", "a path": "../fr", "too long": "fr-abcdefghij", "a digit": "f1"} {
+		if err := d.Set("ha_link", map[string]string{"instance_language": lang}); err == nil {
+			t.Errorf("%s: %q was accepted", name, lang)
+		}
+	}
+	// clearing the association clears the language, and a language needs an instance
+	if err := d.Set("ha_link", map[string]string{"instance_id": "", "instance_name": "", "instance_language": ""}); err != nil {
+		t.Fatalf("clearing was refused: %v", err)
+	}
+	if err := d.Set("ha_link", map[string]string{"instance_language": "fr"}); err == nil {
+		t.Error("a language with no instance was accepted")
+	}
+}
+
+// Which language the LCD and the web console speak: auto by default, or a language the device has a table for.
+func TestLocaleSetting(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
+	loc, err := d.GetNamespace("locale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loc["language_lcd"] != "auto" || loc["language_web"] != "auto" || len(loc) != 2 {
+		t.Fatalf("a new device follows Home Assistant: %v", loc)
+	}
+	for _, ok := range []map[string]string{{"language_lcd": "fr"}, {"language_web": "fr"}, {"language_lcd": "en", "language_web": "auto"}, {"language_lcd": "auto"}} {
+		if err := d.Set("locale", ok); err != nil {
+			t.Errorf("%v was refused: %v", ok, err)
+		}
+	}
+	if err := d.Set("locale", map[string]string{"language_lcd": "fr", "language_web": "en"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, bad := range map[string]map[string]string{
+		"a language with no table": {"language_lcd": "de"},
+		"an empty setting":         {"language_web": ""},
+		"a regional variant":       {"language_lcd": "fr-CA"},
+		"an upper-case code":       {"language_lcd": "FR"},
+		"a path":                   {"language_web": "../fr"},
+		"an unknown key":           {"language_other": "fr"},
+	} {
+		if err := d.Set("locale", bad); err == nil {
+			t.Errorf("%s: %v was accepted", name, bad)
+		}
+	}
+	loc, _ = d.GetNamespace("locale")
+	if loc["language_lcd"] != "fr" || loc["language_web"] != "en" {
+		t.Fatalf("a refused change altered the setting: %v", loc)
 	}
 }

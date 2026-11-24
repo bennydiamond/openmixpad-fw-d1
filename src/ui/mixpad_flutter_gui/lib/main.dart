@@ -13,6 +13,7 @@ import 'widgets/dimmer_slider.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
+import 'widgets/moment_format.dart' show setUiLocale;
 import 'widgets/svg_icon.dart';
 import 'l10n/strings.dart';
 
@@ -533,6 +534,22 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         }
         if (target == 'preview_clear' || cmd == 'preview_clear') {
           _clearPreview();
+          return;
+        }
+        if (target == 'set_strings' || cmd == 'set_strings') {
+          // The table of the language the LCD speaks (our own phrases over English) and the language of dates and weekdays.
+          final raw = params['strings'];
+          if (raw is Map) {
+            final table = <String, String>{
+              for (final e in raw.entries)
+                if (e.key is String && e.value is String) e.key as String: e.value as String,
+            };
+            final language = params['language']?.toString() ?? 'en';
+            setState(() {
+              setStrings(table);
+              setUiLocale(language);
+            });
+          }
           return;
         }
         if (target == 'set_layout' || cmd == 'set_layout') {

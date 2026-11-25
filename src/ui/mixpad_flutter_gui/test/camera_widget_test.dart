@@ -123,6 +123,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the shared gradient backdrop is drawn where no picture covers it: the 1u card, and a larger card with no picture yet', (tester) async {
+    BoxDecoration backdrop() => (tester.widget<Container>(find.byKey(const Key('camera_card'))).decoration! as BoxDecoration);
+    for (final c in [
+      (WidgetSize.small, makeCam(), true),
+      (WidgetSize.small, makeCam(picture: '/tmp/mixpad_pictures/camera.door-a1.jpg'), true),
+      (WidgetSize.medium, makeCam(), true),
+      (WidgetSize.large, makeCam(picture: '/tmp/mixpad_pictures/camera.door-a1.jpg'), false),
+    ]) {
+      await tester.pumpWidget(cardHost(c.$1, c.$2));
+      await settle(tester);
+      expect(backdrop().gradient != null, c.$3, reason: '${c.$1} picture ${c.$2.picturePath}');
+    }
+  });
+
   testWidgets('2u and 3u fill the card with the snapshot, the name and status at the bottom', (tester) async {
     for (final size in [WidgetSize.medium, WidgetSize.large]) {
       await tester.pumpWidget(cardHost(size, makeCam(picture: '/tmp/mixpad_pictures/camera.door-a1.jpg')));

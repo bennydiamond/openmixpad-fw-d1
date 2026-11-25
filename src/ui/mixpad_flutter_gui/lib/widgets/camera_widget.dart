@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import '../services/video_state.dart';
+import 'card_backdrop.dart';
 import 'marquee_text.dart';
 import 'moment_format.dart';
 import 'svg_icon.dart';
@@ -165,11 +166,15 @@ class CameraCard extends StatelessWidget {
         key: const Key('camera_card'),
         width: double.infinity,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: const Color(0xFF161616),
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFF26262A)),
-        ),
+        // The shared backdrop, where nothing covers it: the 1u card (a thumbnail beside the text) and a larger card with no picture
+        // yet. A larger card with a picture is covered by it and stays flat, so nothing is painted twice.
+        decoration: slot.size == WidgetSize.small || (ent.picturePath ?? '').isEmpty
+            ? cardBackdrop(color)
+            : BoxDecoration(
+                color: const Color(0xFF161616),
+                borderRadius: BorderRadius.circular(14.0),
+                border: Border.all(color: const Color(0xFF26262A)),
+              ),
         child: slot.size == WidgetSize.small
             ? _small(ent, name, status, color)
             : _large(ent, name, status, color),

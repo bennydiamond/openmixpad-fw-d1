@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/weather_widget.dart';
+import 'support/ha_text.dart';
 
 void main() {
   HaEntityState makeWeather({
@@ -66,7 +67,7 @@ void main() {
 
       expect(find.byKey(const Key('weather_card')), findsOneWidget);
       expect(find.text('18.5°C'), findsOneWidget);
-      expect(find.text('Partly cloudy'), findsOneWidget);
+      expect(find.text(haWord('weather', 'partlycloudy')), findsOneWidget);
       expect(find.text('H:22°  L:9°'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
@@ -104,7 +105,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('11°C'), findsOneWidget);
-    expect(find.text('Rainy'), findsOneWidget);
+    expect(find.text(haWord('weather', 'rainy')), findsOneWidget);
     expect(find.byIcon(Icons.water_drop_outlined), findsNothing);
     expect(find.byIcon(Icons.air), findsNothing);
     expect(tester.takeException(), isNull);

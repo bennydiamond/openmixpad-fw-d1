@@ -68,7 +68,7 @@ action `heating` is `Chauffe`; weather conditions are translated too.
 | Fixed phrases (`Overdue`, `Today`, `Offline`, `No value`, `Unavailable`, `Unknown`, `All done`, `N to do`, `Level:`, `Waiting for HA...`, `Not in HA allowlist`) | English literals in the cards | **our table** (layer 2) |
 | Dates (weekday and month names, `Today`/`Tomorrow`) | English from the `moment_dart` package | the same package, driven by `setUiLocale` with the language (L3); the clock stays 24 h |
 | The web console's own text (all of `index.html`, its toasts and dialogs) | English literals | **our table** (layer 2), served to the page |
-| Entity-related text in the web console (a state's name in the colour editor, the names of domains and device classes in the entity picker) | our English in the page and in `colourcat` | **Home Assistant's words** where it has them (§6), our English otherwise |
+| Entity-related text in the web console (a state's name in the colour editor, the names of domains and device classes in the entity picker) | our English in the page; Home Assistant's words in `colourcat` | **Home Assistant's words** where it has them (§6), our English otherwise |
 | Messages from the daemons (HTTP error bodies) | English | stay English (they are for developers), except the few the page shows to a person |
 
 ## 4. Architecture: layers 0 to 3
@@ -262,6 +262,17 @@ listed is the same word. **Kept in English by the owner's decision (2026-11-23):
 `Detected`/`Clear`, not Home Assistant's `On`/`Off` and `Home`/`Away` (`src/i18n/ha_words.en.overrides.json`, under Home Assistant's own keys; `scripts/i18n.sh sync` builds
 `kOurEnglishWording` from it and `check` fails on a key Home Assistant's English lacks). They replace **only Home Assistant's English** for that key: in another language the card shows the
 word Home Assistant sent. They stay a separate file so that `ha_words.en.json` remains an exact copy of the pinned image.
+
+**No state word is typed twice** (a rule for the code and for the tests):
+- *Go:* package `hawords` embeds the same two files (`scripts/i18n.sh sync` copies them; `check` compares) and finds a word the way
+  `ha_words.dart` does. The colour editor's state names and its binary sensor wording (`colourcat`) come from it, so the editor
+  says `Sounding` and `Detected` like the card. A state Home Assistant has no word for keeps a label of its own, or names one of
+  our phrases in `en.json` (`Phrase`); `colourcat` fails at start if a state has neither.
+- *Dart tests:* the expected English word is `haWord(domain, state)` (`test/support/ha_text.dart`), our phrases are `t('key')`,
+  and a "word sent in another language" is `sentWord(english)`, never a real translation. A few literals stay in
+  `ha_words_test.dart` to pin the lookup rules.
+- *A Home Assistant bump:* `scripts/i18n.sh sync` prints the words added, removed and changed, flags a long one (18 characters or
+  more) and an overridden key that changed; `check` fails on an override equal to Home Assistant's own word.
 
 | Domain / device class | State | Was | Now (Home Assistant's) |
 | :--- | :--- | :--- | :--- |

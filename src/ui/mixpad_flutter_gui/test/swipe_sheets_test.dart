@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mixpad_flutter_gui/main.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   testWidgets('swipe up opens Quick Settings and swipe down closes it', (WidgetTester tester) async {
@@ -16,17 +17,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     // Bottom sheet starts off-screen (bottom: -320).
-    expect(tester.getTopLeft(find.text('Quick Settings')).dy, greaterThan(320));
+    expect(tester.getTopLeft(find.text(t('main.quick_settings'))).dy, greaterThan(320));
 
     // Swipe up from bottom edge (y = 312 -> 262) to open Quick Settings.
     await tester.dragFrom(const Offset(130, 312), const Offset(0, -50));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('Quick Settings')).dy, lessThan(40));
+    expect(tester.getTopLeft(find.text(t('main.quick_settings'))).dy, lessThan(40));
 
     // Swipe down anywhere on Quick Settings (y = 100 -> 180) to dismiss it.
     await tester.dragFrom(const Offset(130, 100), const Offset(0, 80));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('Quick Settings')).dy, greaterThan(320));
+    expect(tester.getTopLeft(find.text(t('main.quick_settings'))).dy, greaterThan(320));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));
@@ -44,19 +45,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     // Top shade starts off-screen (top: -320).
-    expect(tester.getBottomLeft(find.text('Notifications')).dy, lessThan(0));
+    expect(tester.getBottomLeft(find.text(t('main.notifications'))).dy, lessThan(0));
 
     // Swipe down from top edge (y = 8 -> 68) to open Notifications.
     await tester.dragFrom(const Offset(130, 8), const Offset(0, 60));
     await tester.pumpAndSettle();
-    expect(tester.getBottomLeft(find.text('Notifications')).dy, greaterThan(0));
+    expect(tester.getBottomLeft(find.text(t('main.notifications'))).dy, greaterThan(0));
     expect(find.byKey(const Key('notif_ha_status_icon')), findsOneWidget);
     expect(find.byKey(const Key('notif_wifi_status_icon')), findsOneWidget);
 
     // Swipe up anywhere on Notifications (y = 200 -> 120) to dismiss it.
     await tester.dragFrom(const Offset(130, 200), const Offset(0, -80));
     await tester.pumpAndSettle();
-    expect(tester.getBottomLeft(find.text('Notifications')).dy, lessThan(0));
+    expect(tester.getBottomLeft(find.text(t('main.notifications'))).dy, lessThan(0));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));
@@ -82,7 +83,7 @@ void main() {
     expect(find.textContaining('Display:'), findsNothing);
     expect(find.textContaining('RSSI:'), findsOneWidget);
     expect(find.textContaining('SoC:'), findsOneWidget);
-    expect(find.text('Disconnected'), findsOneWidget);
+    expect(find.text(t('main.disconnected')), findsOneWidget);
     expect(find.text('LCD'), findsOneWidget);
     expect(find.byKey(const Key('quick_volume_btn')), findsOneWidget);
 
@@ -102,7 +103,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('75%'), findsOneWidget);
 
-    await tester.tap(find.text('Done'));
+    await tester.tap(find.text(t('main.done')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('backlight_off_btn')), findsNothing);
 
@@ -130,18 +131,18 @@ void main() {
 
     await tester.tap(find.byKey(const Key('volume_mute_btn')));
     await tester.pumpAndSettle();
-    expect(find.text('MUTED'), findsOneWidget);
+    expect(find.text(t('main.muted_upper')), findsOneWidget);
 
     // Pressing a volume arrow while muted should unmute
     await tester.tap(find.byKey(const Key('volume_up_btn')));
     await tester.pumpAndSettle();
-    expect(find.text('MUTED'), findsNothing);
+    expect(find.text(t('main.muted_upper')), findsNothing);
     expect(find.text('85%'), findsNWidgets(2));
 
     // Mute again, let popup auto-close, then verify mute icon appears in Notifications drawer
     await tester.tap(find.byKey(const Key('volume_mute_btn')));
     await tester.pumpAndSettle();
-    expect(find.text('MUTED'), findsOneWidget);
+    expect(find.text(t('main.muted_upper')), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();

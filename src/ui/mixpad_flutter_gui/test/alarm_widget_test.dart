@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/alarm_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
 
 void main() {
   HaEntityState makeAlarm({
@@ -54,7 +55,7 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('alarm_card')), findsOneWidget);
-      expect(find.text('Armed away'), findsOneWidget);
+      expect(find.text(haWord('alarm_control_panel', 'armed_away')), findsOneWidget);
       if (size != WidgetSize.small) {
         expect(find.text('By Alice'), findsOneWidget);
       }
@@ -63,9 +64,9 @@ void main() {
   });
 
   test('alarmStatusLabel and alarmStatusColor map key states', () {
-    expect(alarmStatusLabel('disarmed'), 'Disarmed');
-    expect(alarmStatusLabel('armed_home'), 'Armed home');
-    expect(alarmStatusLabel('triggered'), 'Triggered');
+    expect(alarmStatusLabel('disarmed'), haWord('alarm_control_panel', 'disarmed'));
+    expect(alarmStatusLabel('armed_home'), haWord('alarm_control_panel', 'armed_home'));
+    expect(alarmStatusLabel('triggered'), haWord('alarm_control_panel', 'triggered'));
     expect(alarmStatusColor('disarmed'), const Color(0xFF34D399));
     expect(alarmStatusColor('triggered'), const Color(0xFFFB7185));
     expect(alarmStatusColor('armed_away'), const Color(0xFFFF9500));

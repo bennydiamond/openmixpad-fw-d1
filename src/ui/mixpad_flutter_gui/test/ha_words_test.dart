@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/l10n/ha_words.dart';
 import 'package:mixpad_flutter_gui/l10n/ha_words_en.g.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 /// The device's permanent copy of Home Assistant's English words, and how a word is looked up in it.
 void main() {
@@ -47,7 +48,7 @@ void main() {
     const none = HaEntityState(entityId: 'sensor.mode', state: 'charging');
     expect(none.stateWord('charging'), 'charging');
     const gone = HaEntityState(entityId: 'lock.front', state: 'unavailable', labels: {'state': 'Verrouillé'});
-    expect(gone.stateWord('Offline'), 'Offline');
+    expect(gone.stateWord(t('state.offline')), t('state.offline'));
     expect(gone.labels, isEmpty);
     expect(HaEntityState.fromJson({'entity_id': 'lock.front', 'state': 'unknown', 'labels': {'state': 'x'}}).labels, isEmpty);
   });

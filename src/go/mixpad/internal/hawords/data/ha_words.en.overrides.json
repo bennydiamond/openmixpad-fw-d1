@@ -1,0 +1,7 @@
+{
+ "_comment": "OVERRIDES of Home Assistant's English words, NOT a translation: the LCD cards have very little room, and a bare 'On'/'Off' or 'Home'/'Away' does not say what the card means (a siren is 'Sounding', a presence sensor 'Detected'). Keyed by Home Assistant's own key in ha_words.en.json (every key here must exist there). Used only where Home Assistant's word arrives in English; a word in another language is shown as Home Assistant sent it. Decided by the owner 2026-11-23. Edit here, then run scripts/i18n.sh sync.",
+ "component.binary_sensor.entity_component.presence.state.off": "Clear",
+ "component.binary_sensor.entity_component.presence.state.on": "Detected",
+ "component.siren.entity_component._.state.off": "Silent",
+ "component.siren.entity_component._.state.on": "Sounding"
+}

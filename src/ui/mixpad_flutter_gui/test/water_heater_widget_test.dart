@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/water_heater_widget.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   HaEntityState makeHeater({String state = 'eco', Map<String, dynamic> attrs = const {}, String unit = '°C'}) {
@@ -55,10 +57,10 @@ void main() {
 
   test('what a water heater reports, and what is made of it', () {
     expect(waterHeaterModeLabel('eco', {'operation_mode': 'eco'}), 'Eco');
-    expect(waterHeaterModeLabel('high_demand', {'operation_mode': 'high_demand'}), 'High demand');
-    expect(waterHeaterModeLabel('heat_pump', {}), 'Heat pump', reason: 'the state is the mode when the attribute is missing');
+    expect(waterHeaterModeLabel('high_demand', {'operation_mode': 'high_demand'}), haWord('water_heater', 'high_demand'));
+    expect(waterHeaterModeLabel('heat_pump', {}), haWord('water_heater', 'heat_pump'), reason: 'the state is the mode when the attribute is missing');
     expect(waterHeaterModeLabel('off', {'operation_mode': 'eco'}), 'Off', reason: 'off wins over a stale mode');
-    expect(waterHeaterModeLabel('unavailable', {}), 'Unavailable');
+    expect(waterHeaterModeLabel('unavailable', {}), t('state.unavailable'));
 
     expect(waterHeaterColor('eco', {}), const Color(0xFF34D399));
     expect(waterHeaterColor('heat_pump', {}), const Color(0xFF2DD4BF));
@@ -84,7 +86,7 @@ void main() {
     expect(waterHeaterHeadline(withNow, '°C'), '48.5°C');
     expect(waterHeaterHeadline(targetOnly, '°C'), '48.3°C', reason: 'no temperature now: the target is the big number');
     expect(waterHeaterTargetLine(withNow, '°C'), 'Target 55°C');
-    expect(waterHeaterTargetLine(targetOnly, '°C'), 'Target');
+    expect(waterHeaterTargetLine(targetOnly, '°C'), t('water_heater.target'));
     expect(waterHeaterTargetLine({}, '°C'), '');
 
     expect(waterHeaterShortLine('eco', withNow, '°C'), '48.5°C → 55°C');
@@ -94,7 +96,7 @@ void main() {
     expect(waterHeaterShortLine('off', withNow, '°C'), 'Off');
 
     expect(waterHeaterStatusLine('eco', withNow), 'Eco · Away');
-    expect(waterHeaterStatusLine('high_demand', targetOnly), 'High demand');
+    expect(waterHeaterStatusLine('high_demand', targetOnly), haWord('water_heater', 'high_demand'));
     expect(waterHeaterStatusLine('off', withNow), 'Off', reason: 'away mode means nothing for a heater that is off');
   });
 
@@ -119,8 +121,8 @@ void main() {
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeHeater(state: 'high_demand', attrs: targetOnly)));
     await tester.pump();
     expect(find.text('48.3°C'), findsOneWidget);
-    expect(find.text('Target'), findsOneWidget);
-    expect(find.text('High demand'), findsOneWidget);
+    expect(find.text(t('water_heater.target')), findsOneWidget);
+    expect(find.text(haWord('water_heater', 'high_demand')), findsOneWidget);
 
     await tester.pumpWidget(cardHost(WidgetSize.small, makeHeater(state: 'high_demand', attrs: targetOnly)));
     await tester.pump();

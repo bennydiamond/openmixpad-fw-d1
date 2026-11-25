@@ -7,6 +7,8 @@ import 'package:mixpad_flutter_gui/services/video_state.dart';
 import 'package:mixpad_flutter_gui/widgets/camera_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/moment_format.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   final now = DateTime(2026, 11, 22, 12, 0);
@@ -91,16 +93,16 @@ void main() {
   }
 
   test('what a camera or an image says it is doing', () {
-    expect(cameraStatusLabel(makeCam(state: 'streaming'), now), 'Streaming');
-    expect(cameraStatusLabel(makeCam(state: 'idle'), now), 'Idle');
-    expect(cameraStatusLabel(makeCam(state: 'recording'), now), 'Recording');
-    expect(cameraStatusLabel(makeCam(state: 'unavailable'), now), 'Offline');
-    expect(cameraStatusLabel(makeCam(state: 'unknown'), now), 'No value');
+    expect(cameraStatusLabel(makeCam(state: 'streaming'), now), haWord('camera', 'streaming'));
+    expect(cameraStatusLabel(makeCam(state: 'idle'), now), haWord('camera', 'idle'));
+    expect(cameraStatusLabel(makeCam(state: 'recording'), now), haWord('camera', 'recording'));
+    expect(cameraStatusLabel(makeCam(state: 'unavailable'), now), t('state.offline'));
+    expect(cameraStatusLabel(makeCam(state: 'unknown'), now), t('state.no_value'));
     // An image's state is when it last changed.
     final img = makeCam(id: 'image.map', state: '2026-11-22 11:55:00');
     expect(cameraStatusLabel(img, now), '5 minutes ago');
-    expect(cameraStatusLabel(makeCam(id: 'image.map', state: 'unknown'), now), 'No image yet');
-    expect(cameraStatusLabel(makeCam(id: 'image.map', state: 'garbage'), now), 'Image');
+    expect(cameraStatusLabel(makeCam(id: 'image.map', state: 'unknown'), now), t('camera.no_image_yet'));
+    expect(cameraStatusLabel(makeCam(id: 'image.map', state: 'garbage'), now), t('camera.image'));
     expect(cameraColor(makeCam(state: 'recording')), const Color(0xFFFB7185));
     expect(cameraColor(makeCam(state: 'streaming')), const Color(0xFF38BDF8));
     expect(cameraColor(makeCam(state: 'idle')), const Color(0xFF94A3B8));
@@ -114,7 +116,7 @@ void main() {
     expect(find.byKey(const Key('camera_picture')), findsNothing, reason: 'no snapshot yet: the icon');
     expect(find.byKey(const Key('camera_icon')), findsOneWidget);
     expect(find.text('Front door'), findsOneWidget);
-    expect(find.text('Streaming'), findsOneWidget);
+    expect(find.text(haWord('camera', 'streaming')), findsOneWidget);
     await tester.pumpWidget(cardHost(WidgetSize.small, makeCam(picture: '/tmp/mixpad_pictures/camera.door-a1.jpg')));
     await settle(tester);
     expect(find.byKey(const Key('camera_picture')), findsOneWidget);
@@ -127,7 +129,7 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('camera_picture')), findsOneWidget, reason: '$size');
       expect(find.text('Front door'), findsOneWidget, reason: '$size');
-      expect(find.text('Streaming'), findsOneWidget, reason: '$size');
+      expect(find.text(haWord('camera', 'streaming')), findsOneWidget, reason: '$size');
       final card = tester.getRect(find.byKey(const Key('camera_card')));
       final name = tester.getCenter(find.byKey(const Key('camera_card_name')));
       expect(name.dy, greaterThan(card.center.dy), reason: 'the labels sit at the bottom of the card at $size');
@@ -146,7 +148,7 @@ void main() {
     expect(find.text('5 minutes ago'), findsOneWidget);
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeCam(), unlisted: true));
     await settle(tester);
-    expect(find.text('Not in HA allowlist'), findsOneWidget);
+    expect(find.text(t('card.not_in_allowlist')), findsOneWidget);
   });
 
   testWidgets('tapping the card opens the snapshot as a viewport; it closes with the button, a swipe up or after 12 s',
@@ -263,7 +265,7 @@ void main() {
     await tester.tap(find.byKey(const Key('camera_card')));
     await settle(tester);
     expect(asked, ['camera.door'], reason: 'the stream is asked for at once, when the card is tapped');
-    expect(find.text('Starting video…'), findsOneWidget);
+    expect(find.text(t('camera.starting_video')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('camera_popup_close')));
     await settle(tester);
@@ -272,7 +274,7 @@ void main() {
     await tester.tap(find.byKey(const Key('camera_card')));
     await settle(tester);
     expect(asked, ['camera.door'], reason: 'an image has no stream to ask for');
-    expect(find.text('Starting video…'), findsNothing);
+    expect(find.text(t('camera.starting_video')), findsNothing);
     expect(find.byKey(const Key('camera_details_popup')), findsOneWidget, reason: 'the snapshot popup opens');
   });
 
@@ -284,12 +286,12 @@ void main() {
     await tester.tap(find.byKey(const Key('camera_card')));
     await settle(tester);
     expect(find.byKey(const Key('camera_popup_status')), findsOneWidget);
-    expect(find.text('Starting video…'), findsOneWidget);
+    expect(find.text(t('camera.starting_video')), findsOneWidget);
     await tester.pump(const Duration(seconds: kCameraStreamWaitSeconds - 1));
-    expect(find.text('Starting video…'), findsOneWidget, reason: 'still waiting just before the limit');
+    expect(find.text(t('camera.starting_video')), findsOneWidget, reason: 'still waiting just before the limit');
     await tester.pump(const Duration(seconds: 2));
-    expect(find.text('Starting video…'), findsNothing, reason: 'no video came: the snapshot stays');
-    expect(find.descendant(of: find.byKey(const Key('camera_details_popup')), matching: find.text('Streaming')), findsOneWidget);
+    expect(find.text(t('camera.starting_video')), findsNothing, reason: 'no video came: the snapshot stays');
+    expect(find.descendant(of: find.byKey(const Key('camera_details_popup')), matching: find.text(haWord('camera', 'streaming'))), findsOneWidget);
     expect(find.byKey(const Key('camera_details_popup')), findsOneWidget);
   });
 

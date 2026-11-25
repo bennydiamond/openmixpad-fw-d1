@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/media_player_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   HaEntityState makePlayer({
@@ -57,9 +59,9 @@ void main() {
       expect(find.text('Kitchen'), findsOneWidget);
       if (size == WidgetSize.small) {
         expect(find.text('Blue in Green'), findsOneWidget); // the track replaces the state while it plays
-        expect(find.text('Playing'), findsNothing);
+        expect(find.text(haWord('media_player', 'playing')), findsNothing);
       } else {
-        expect(find.text('Playing'), findsOneWidget);
+        expect(find.text(haWord('media_player', 'playing')), findsOneWidget);
         expect(find.text('Blue in Green'), findsOneWidget);
         expect(find.text('Miles Davis'), findsOneWidget);
       }
@@ -70,7 +72,7 @@ void main() {
   testWidgets('the state is shown, never the stale track, when paused or off', (tester) async {
     await tester.pumpWidget(host(WidgetSize.small, makePlayer(state: 'paused')));
     await tester.pump();
-    expect(find.text('Paused'), findsOneWidget);
+    expect(find.text(haWord('media_player', 'paused')), findsOneWidget);
     expect(find.text('Blue in Green'), findsNothing);
 
     await tester.pumpWidget(host(WidgetSize.medium, makePlayer(state: 'off')));
@@ -134,7 +136,7 @@ void main() {
 
     await openPopup(makePlayer(extra: {'shuffle': true, 'repeat': 'all'}));
     expect(find.byKey(const Key('media_popup_modes')), findsOneWidget);
-    expect(find.text('Shuffle'), findsOneWidget);
+    expect(find.text(t('media.shuffle')), findsOneWidget);
     expect(find.text('All'), findsOneWidget); // "Repeat all" shortens when shuffle is on too
     await tester.pump(const Duration(seconds: 13)); // let the inactivity timer close it
 
@@ -149,10 +151,10 @@ void main() {
 
   test('mediaPlayerModes lists what is switched on', () {
     List<String> labels(Map<String, dynamic> a) => mediaPlayerModes(a).map((m) => m.label).toList();
-    expect(labels({'shuffle': true, 'repeat': 'one'}), ['Shuffle', 'Repeat one']);
-    expect(labels({'shuffle': false, 'repeat': 'all'}), ['Repeat all']);
-    expect(labels({'shuffle': true, 'repeat': 'off'}), ['Shuffle']);
-    expect(labels({'repeat': 'on'}), ['Repeat']);
+    expect(labels({'shuffle': true, 'repeat': 'one'}), [t('media.shuffle'), t('media.repeat_one')]);
+    expect(labels({'shuffle': false, 'repeat': 'all'}), [t('media.repeat_all')]);
+    expect(labels({'shuffle': true, 'repeat': 'off'}), [t('media.shuffle')]);
+    expect(labels({'repeat': 'on'}), [t('media.repeat')]);
     expect(labels({}), isEmpty);
   });
 
@@ -266,9 +268,9 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Shuffle'), findsOneWidget);
+      expect(find.text(t('media.shuffle')), findsOneWidget);
       expect(find.text('One'), findsOneWidget); // "Repeat one" shortens when both are on
-      final shuffleY = tester.getCenter(find.text('Shuffle')).dy;
+      final shuffleY = tester.getCenter(find.text(t('media.shuffle'))).dy;
       expect(tester.getCenter(find.text('One')).dy, closeTo(shuffleY, 1), reason: 'same line at $width px');
       expect(tester.getSize(find.byKey(const Key('media_popup_modes'))).width, lessThanOrEqualTo(width));
       expect(tester.takeException(), isNull);
@@ -293,7 +295,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Repeat all'), findsOneWidget);
+    expect(find.text(t('media.repeat_all')), findsOneWidget);
     await tester.pump(const Duration(seconds: 13));
   });
 
@@ -343,13 +345,13 @@ void main() {
       ),
     );
     await tester.pump();
-    final label = tester.widget<Text>(find.text('Source'));
+    final label = tester.widget<Text>(find.text(t('media.source')));
     final painter = TextPainter(
-      text: TextSpan(text: 'Source', style: label.style),
+      text: TextSpan(text: t('media.source'), style: label.style),
       textDirection: TextDirection.ltr,
     )..layout();
     // The theme adds a little letter spacing, so the Text is a touch wider than the bare painter, never narrower.
-    expect(tester.getSize(find.text('Source')).width, greaterThanOrEqualTo(painter.width - 0.5),
+    expect(tester.getSize(find.text(t('media.source'))).width, greaterThanOrEqualTo(painter.width - 0.5),
         reason: 'label not truncated');
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 13));
@@ -382,8 +384,8 @@ void main() {
   });
 
   test('media player helpers', () {
-    expect(mediaPlayerStatusLabel('playing'), 'Playing');
-    expect(mediaPlayerStatusLabel('unavailable'), 'Unavailable');
+    expect(mediaPlayerStatusLabel('playing'), haWord('media_player', 'playing'));
+    expect(mediaPlayerStatusLabel('unavailable'), t('state.unavailable'));
     expect(mediaPlayerStatusColor('playing'), const Color(0xFF34D399));
     expect(mediaPlayerStatusColor('paused'), const Color(0xFFFF9500));
     expect(mediaPlayerStatusColor('buffering'), const Color(0xFF38BDF8));
@@ -392,7 +394,7 @@ void main() {
     expect(mediaPlayerIsActive('playing'), isTrue);
     expect(mediaPlayerIsActive('idle'), isFalse);
     expect(mediaPlayerVolumeText({'volume_level': 0.456}), '46%');
-    expect(mediaPlayerVolumeText({'volume_level': 0.5, 'is_volume_muted': true}), 'Muted');
+    expect(mediaPlayerVolumeText({'volume_level': 0.5, 'is_volume_muted': true}), t('media.muted'));
     expect(mediaPlayerVolumeText({}), '');
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/lock_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
 
 void main() {
   HaEntityState makeLock({
@@ -57,14 +58,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.byKey(const Key('lock_card')), findsOneWidget);
-      expect(find.text('Locked'), findsOneWidget);
+      expect(find.text(haWord('lock', 'locked')), findsOneWidget);
       expect(find.text('Keypad'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });
 
   testWidgets('LockCard shows unlocked and jammed states clearly', (tester) async {
-    for (final entry in [('unlocked', 'Unlocked'), ('jammed', 'Jammed')]) {
+    for (final entry in [('unlocked', haWord('lock', 'unlocked')), ('jammed', haWord('lock', 'jammed'))]) {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

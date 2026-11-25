@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/fan_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   // The turning part around the fan icon (the page has other rotating things, so look only at this one).
@@ -91,10 +92,10 @@ void main() {
     expect(fanSpeedText({'percentage': 50}), '');
 
     // The direction when the fan reports one, then oscillating when it is on.
-    expect(fanModes(full).map((m) => m.label).toList(), ['Reverse', 'Oscillating']);
-    expect(fanModes({'oscillating': false, 'direction': 'forward'}).map((m) => m.label).toList(), ['Forward']);
-    expect(fanModes({'oscillating': true, 'direction': 'forward'}).map((m) => m.label).toList(), ['Forward', 'Oscillating']);
-    expect(fanModes({'oscillating': true}).map((m) => m.label).toList(), ['Oscillating']);
+    expect(fanModes(full).map((m) => m.label).toList(), [t('fan.reverse'), t('fan.oscillating')]);
+    expect(fanModes({'oscillating': false, 'direction': 'forward'}).map((m) => m.label).toList(), [t('fan.forward')]);
+    expect(fanModes({'oscillating': true, 'direction': 'forward'}).map((m) => m.label).toList(), [t('fan.forward'), t('fan.oscillating')]);
+    expect(fanModes({'oscillating': true}).map((m) => m.label).toList(), [t('fan.oscillating')]);
     expect(fanModes({'percentage': 50}), isEmpty, reason: 'a fan that reports neither has no tags');
     expect(fanIsReverse({'direction': 'reverse'}), isTrue);
     expect(fanIsReverse({'direction': 'forward'}), isFalse);
@@ -104,7 +105,7 @@ void main() {
     expect(fanHeadline('on', {'preset_mode': 'auto'}), 'auto');
     expect(fanHeadline('on', {}), 'On');
     expect(fanHeadline('off', {'percentage': 66}), 'Off', reason: 'a fan that is off shows off, whatever it last said');
-    expect(fanHeadline('unavailable', {}), 'Unavailable');
+    expect(fanHeadline('unavailable', {}), t('state.unavailable'));
     expect(fanStatusColor('on'), const Color(0xFF22D3EE));
     expect(fanStatusColor('off'), const Color(0xFF64748B));
     expect(fanStatusIcon('on'), Icons.toys);
@@ -188,8 +189,8 @@ void main() {
       } else {
         expect(find.text('auto'), findsOneWidget, reason: 'the preset sits under the speed');
         expect(find.byKey(const Key('fan_card_tags')), findsOneWidget);
-        expect(find.text('Reverse'), findsOneWidget);
-        expect(find.text('Oscillating'), findsOneWidget);
+        expect(find.text(t('fan.reverse')), findsOneWidget);
+        expect(find.text(t('fan.oscillating')), findsOneWidget);
       }
       expect(tester.takeException(), isNull, reason: '$size');
     }
@@ -198,13 +199,13 @@ void main() {
   testWidgets('the direction tag is always there when reported, oscillating only when on; none when off or neither', (tester) async {
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeFan(attrs: const {'percentage': 33, 'direction': 'forward', 'oscillating': false})));
     await tester.pump();
-    expect(find.text('Forward'), findsOneWidget);
-    expect(find.text('Oscillating'), findsNothing);
+    expect(find.text(t('fan.forward')), findsOneWidget);
+    expect(find.text(t('fan.oscillating')), findsNothing);
 
     await tester.pumpWidget(cardHost(WidgetSize.large, makeFan(attrs: const {'percentage': 33, 'oscillating': true})));
     await tester.pump();
-    expect(find.text('Oscillating'), findsOneWidget);
-    expect(find.text('Forward'), findsNothing, reason: 'this fan reports no direction');
+    expect(find.text(t('fan.oscillating')), findsOneWidget);
+    expect(find.text(t('fan.forward')), findsNothing, reason: 'this fan reports no direction');
 
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeFan(attrs: const {'percentage': 33})));
     await tester.pump();
@@ -221,23 +222,23 @@ void main() {
 
     await tester.pumpWidget(cardHost(WidgetSize.large, makeFan(attrs: full)));
     await tester.pump();
-    expect(fontOf('Reverse'), 14);
-    expect(fontOf('Oscillating'), 14);
-    expect(tester.getCenter(find.text('Oscillating')).dy, greaterThan(tester.getCenter(find.text('Reverse')).dy + 10),
+    expect(fontOf(t('fan.reverse')), 14);
+    expect(fontOf(t('fan.oscillating')), 14);
+    expect(tester.getCenter(find.text(t('fan.oscillating'))).dy, greaterThan(tester.getCenter(find.text(t('fan.reverse'))).dy + 10),
         reason: 'one under the other');
     expect(tester.getSize(find.byKey(const Key('fan_card_tags'))).width, lessThanOrEqualTo(170));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeFan(attrs: full)));
     await tester.pump();
-    expect(fontOf('Reverse'), 11);
-    expect(tester.getCenter(find.text('Oscillating')).dy, greaterThan(tester.getCenter(find.text('Reverse')).dy + 8));
+    expect(fontOf(t('fan.reverse')), 11);
+    expect(tester.getCenter(find.text(t('fan.oscillating'))).dy, greaterThan(tester.getCenter(find.text(t('fan.reverse'))).dy + 8));
     expect(tester.takeException(), isNull);
 
     // A single tag: no stacking, the same size.
     await tester.pumpWidget(cardHost(WidgetSize.large, makeFan(attrs: const {'percentage': 50, 'oscillating': true})));
     await tester.pump();
-    expect(fontOf('Oscillating'), 14);
+    expect(fontOf(t('fan.oscillating')), 14);
     expect(tester.takeException(), isNull);
   });
 
@@ -284,11 +285,11 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.text('Speed 2 of 3'), findsOneWidget);
     expect(find.byKey(const Key('fan_popup_preset')), findsOneWidget);
-    expect(find.text('Oscillating'), findsOneWidget);
-    expect(find.text('Reverse'), findsOneWidget);
+    expect(find.text(t('fan.oscillating')), findsOneWidget);
+    expect(find.text(t('fan.reverse')), findsOneWidget);
     // Two tags are stacked and large, as on the 3u card.
-    expect(tester.widget<Text>(find.text('Reverse')).style!.fontSize, 13);
-    expect(tester.getCenter(find.text('Oscillating')).dy, greaterThan(tester.getCenter(find.text('Reverse')).dy + 10));
+    expect(tester.widget<Text>(find.text(t('fan.reverse'))).style!.fontSize, 13);
+    expect(tester.getCenter(find.text(t('fan.oscillating'))).dy, greaterThan(tester.getCenter(find.text(t('fan.reverse'))).dy + 10));
     final box = tester.getSize(find.byKey(const Key('fan_popup_modes')));
     expect(box.width, lessThanOrEqualTo(170), reason: 'the pills never wider than the popup');
     expect(tester.takeException(), isNull);

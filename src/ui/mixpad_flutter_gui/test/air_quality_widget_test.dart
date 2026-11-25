@@ -4,6 +4,7 @@ import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/card_backdrop.dart';
 import 'package:mixpad_flutter_gui/widgets/air_quality_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 /// The first colour of a card's backdrop gradient.
 Color backdropOf(BoxDecoration d) => (d.gradient! as LinearGradient).colors.first;
@@ -66,8 +67,8 @@ void main() {
     final idx = airHeadline('unknown', {'air_quality_index': 31});
     expect((idx.label, idx.value), ('AQI', '31'));
     expect(airHeadline('unknown', {'air_quality_index': 31}).value, '31', reason: 'the index when the state is empty');
-    expect(airHeadline('unknown', {}).status, 'No value');
-    expect(airHeadline('unavailable', home).status, 'Offline');
+    expect(airHeadline('unknown', {}).status, t('state.no_value'));
+    expect(airHeadline('unavailable', home).status, t('state.offline'));
 
     expect(airOtherReadings(home, unit, 'particulate_matter_2_5'), [('PM10', '23 µg/m³'), ('N2O', '100')]);
     expect(airOtherReadings({'air_quality_index': 40, 'carbon_dioxide': 800}, 'ppm', ''), [('AQI', '40'), ('CO2', '800')]);
@@ -98,7 +99,7 @@ void main() {
         reason: 'the number comes before what it is');
     await tester.pumpWidget(cardHost(WidgetSize.small, makeAir(state: 'unavailable')));
     await settle(tester);
-    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text(t('state.offline')), findsOneWidget);
     expect(find.byKey(const Key('air_quality_card_value')), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -142,13 +143,13 @@ void main() {
     for (final size in [WidgetSize.medium, WidgetSize.large]) {
       await tester.pumpWidget(cardHost(size, makeAir(state: 'unknown', attrs: const {})));
       await settle(tester);
-      expect(find.text('No value'), findsOneWidget, reason: '$size');
+      expect(find.text(t('state.no_value')), findsOneWidget, reason: '$size');
       expect(find.byKey(const Key('air_quality_reading_0')), findsNothing, reason: '$size');
       expect(tester.takeException(), isNull);
     }
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeAir(), unlisted: true));
     await settle(tester);
-    expect(find.text('Not in HA allowlist'), findsOneWidget);
+    expect(find.text(t('card.not_in_allowlist')), findsOneWidget);
   });
 
   testWidgets('a plain PM2.5 sensor uses the same bands for its colour', (tester) async {

@@ -404,9 +404,9 @@ void main() {
       expect(find.text('Room'), findsOneWidget);
       // A control widget is the device's own light, working like the main light tile: not an inert card.
       expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget);
-      expect(find.text('CONTROL'), findsNothing);
+      expect(find.text(t('sensor.badge_control')), findsNothing);
       expect(find.text('Temp'), findsOneWidget);
-      expect(find.text('SENSOR'), findsOneWidget);
+      expect(find.text(t('sensor.chip_sensor')), findsOneWidget);
 
       // Page with no name omits the header and gives full height to widgets
       await push(tester, {

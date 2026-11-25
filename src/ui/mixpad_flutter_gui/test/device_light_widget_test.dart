@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   Widget host(String widgetType, {Widget Function(SlotConfig slot)? builder}) {
@@ -37,7 +38,7 @@ void main() {
       }));
       await tester.pump();
       expect(find.text('light tile'), findsOneWidget, reason: type);
-      expect(find.text('CONTROL'), findsNothing, reason: type);
+      expect(find.text(t('sensor.badge_control')), findsNothing, reason: type);
       await tester.tap(find.byKey(const Key('light_tile')));
       expect(taps, 1, reason: type);
     }

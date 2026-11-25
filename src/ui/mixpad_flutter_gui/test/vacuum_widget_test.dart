@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/vacuum_widget.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   // Not pumpAndSettle: in a test the font is wide, so the status line overflows and its marquee never stops.
@@ -57,9 +59,9 @@ void main() {
 
       expect(find.byKey(const Key('vacuum_card')), findsOneWidget);
       if (size == WidgetSize.small) {
-        expect(find.text('Cleaning'), findsOneWidget);
+        expect(find.text(haWord('vacuum', 'cleaning')), findsOneWidget);
       } else {
-        expect(find.text('Cleaning'), findsOneWidget);
+        expect(find.text(haWord('vacuum', 'cleaning')), findsOneWidget);
         expect(find.text('Fan: Turbo'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
@@ -77,7 +79,7 @@ void main() {
     expect(find.byKey(const Key('vacuum_popup_fan')), findsOneWidget);
     expect(find.text('Quiet'), findsOneWidget);
     expect(find.text('Stuck on rug'), findsOneWidget);
-    expect(find.text('Cleaned area'), findsOneWidget);
+    expect(find.text(t('vacuum.cleaned_area')), findsOneWidget);
     expect(find.text('1.32'), findsOneWidget);
     expect(find.text('Kitchen'), findsOneWidget);
 
@@ -113,9 +115,9 @@ void main() {
   });
 
   test('vacuum status helpers map key states', () {
-    expect(vacuumStatusLabel('docked'), 'Docked');
-    expect(vacuumStatusLabel('returning'), 'Returning to dock'); // Home Assistant's own English
-    expect(vacuumStatusLabel('error'), 'Error');
+    expect(vacuumStatusLabel('docked'), haWord('vacuum', 'docked'));
+    expect(vacuumStatusLabel('returning'), haWord('vacuum', 'returning')); // Home Assistant's own English
+    expect(vacuumStatusLabel('error'), haWord('vacuum', 'error'));
     expect(vacuumStatusColor('docked'), const Color(0xFF94A3B8));
     expect(vacuumStatusColor('cleaning'), const Color(0xFF34D399));
     expect(vacuumStatusColor('returning'), const Color(0xFF38BDF8));

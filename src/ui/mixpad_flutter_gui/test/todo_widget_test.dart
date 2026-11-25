@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/todo_widget.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   final now = DateTime(2026, 11, 21, 12, 0);
@@ -104,10 +105,10 @@ void main() {
     expect(todoDueText(one('2026-11-21 09:00'), now), 'Overdue · Today 09:00');
     expect(todoDueText(one('2026-11-25'), now), 'Due Wed');
     expect(todoDueText(todoItems({'items': [item('x')]})!.single, now), '');
-    expect(todoDueBadge(one('2026-11-20'), now), 'Overdue');
-    expect(todoDueBadge(one('2026-11-21'), now), 'Today');
+    expect(todoDueBadge(one('2026-11-20'), now), t('todo.overdue'));
+    expect(todoDueBadge(one('2026-11-21'), now), t('todo.today'));
     expect(todoDueBadge(one('2026-11-25'), now), '');
-    expect(todoCountText(0), 'All done');
+    expect(todoCountText(0), t('todo.all_done'));
     expect(todoCountText(3), '3 to do');
     expect(todoStatusColor(0, false), const Color(0xFF34D399));
     expect(todoStatusColor(2, true), const Color(0xFFFB7185));
@@ -132,7 +133,7 @@ void main() {
 
     await tester.pumpWidget(cardHost(WidgetSize.small, makeTodo(items: [item('Old', done: true)])));
     await tester.pump();
-    expect(find.text('All done'), findsOneWidget);
+    expect(find.text(t('todo.all_done')), findsOneWidget);
   });
 
   testWidgets('2u and 3u list the open items that fit, then how many more', (tester) async {
@@ -180,8 +181,8 @@ void main() {
     await tester.pump();
     expect(shown(), 6);
     expect(find.byKey(const Key('todo_card_more')), findsNothing);
-    expect(find.text('Overdue'), findsOneWidget);
-    expect(find.text('Today'), findsOneWidget);
+    expect(find.text(t('todo.overdue')), findsOneWidget);
+    expect(find.text(t('todo.today')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -194,7 +195,7 @@ void main() {
 
     await tester.pumpWidget(cardHost(WidgetSize.large, makeTodo(items: [])));
     await tester.pump();
-    expect(find.text('All done'), findsWidgets);
+    expect(find.text(t('todo.all_done')), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -237,7 +238,7 @@ void main() {
 
     await tester.pumpWidget(popupHost(makeTodo(items: [])));
     await settle(tester);
-    expect(find.text('Nothing to do'), findsOneWidget);
+    expect(find.text(t('todo.nothing_to_do')), findsOneWidget);
     await tester.pump(const Duration(seconds: 13));
   });
 

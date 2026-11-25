@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mixpad_flutter_gui/main.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   testWidgets('asleep screen absorbs first wake tap without toggling dimmer, then allows normal taps',
@@ -151,12 +152,12 @@ void main() {
     // last session's frame), and the buffer was blanked when the overlay opened.
     await tester.pump(const Duration(milliseconds: 250));
     expect(resets, greaterThanOrEqualTo(1));
-    expect(find.text('Connecting...'), findsOneWidget);
+    expect(find.text(t('main.connecting')), findsOneWidget);
     expect(find.byType(Texture), findsNothing);
     framesShown = 3;
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byType(Texture), findsOneWidget);
-    expect(find.text('Connecting...'), findsNothing);
+    expect(find.text(t('main.connecting')), findsNothing);
 
     // Single tap (or double tap) on the video feed enters zoomed mode centered via hardware RGA source crop.
     await tester.tapAt(const Offset(85, 160));
@@ -238,7 +239,7 @@ void main() {
     // The old picture is not shown again while the new stream is still opening.
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byType(Texture), findsNothing);
-    expect(find.text('Connecting...'), findsOneWidget);
+    expect(find.text(t('main.connecting')), findsOneWidget);
     await tester.tap(find.byKey(const Key('video_close_btn')));
     await tester.pump(const Duration(milliseconds: 50));
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));

@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/valve_widget.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   HaEntityState makeValve({String state = 'open', Map<String, dynamic> attrs = const {}, String deviceClass = 'water'}) {
@@ -46,12 +48,12 @@ void main() {
   }
 
   test('what a valve reports, and what is made of it', () {
-    expect(valveStatusLabel('open'), 'Open');
-    expect(valveStatusLabel('closed'), 'Closed');
-    expect(valveStatusLabel('opening'), 'Opening');
-    expect(valveStatusLabel('closing'), 'Closing');
-    expect(valveStatusLabel('unavailable'), 'Offline');
-    expect(valveStatusLabel('unknown'), 'No value');
+    expect(valveStatusLabel('open'), haWord('valve', 'open'));
+    expect(valveStatusLabel('closed'), haWord('valve', 'closed'));
+    expect(valveStatusLabel('opening'), haWord('valve', 'opening'));
+    expect(valveStatusLabel('closing'), haWord('valve', 'closing'));
+    expect(valveStatusLabel('unavailable'), t('state.offline'));
+    expect(valveStatusLabel('unknown'), t('state.no_value'));
     expect(valvePosition('open', {'current_position': 70}), 70);
     expect(valvePosition('open', {'current_position': 69.6}), 70);
     expect(valvePosition('open', {'current_position': 140}), 100);
@@ -70,7 +72,7 @@ void main() {
     await tester.pumpWidget(cardHost(WidgetSize.small, makeValve(attrs: const {'current_position': 70})));
     await settle(tester);
     expect(find.byKey(const Key('valve_card')), findsOneWidget);
-    expect(find.text('Open'), findsOneWidget);
+    expect(find.text(haWord('valve', 'open')), findsOneWidget);
     expect(find.text('70%'), findsOneWidget);
     // The state and the percentage share one line, under the name.
     final line = tester.getCenter(find.byKey(const Key('valve_card_line'))).dy;
@@ -79,7 +81,7 @@ void main() {
     // An on/off valve has no percentage.
     await tester.pumpWidget(cardHost(WidgetSize.small, makeValve(state: 'closed')));
     await settle(tester);
-    expect(find.text('Closed'), findsOneWidget);
+    expect(find.text(haWord('valve', 'closed')), findsOneWidget);
     expect(find.byKey(const Key('valve_card_percent')), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -91,17 +93,17 @@ void main() {
       await settle(tester);
       expect(find.text('30%'), findsOneWidget, reason: '$size');
       expect(find.byKey(const Key('valve_card_status')), findsOneWidget, reason: '$size');
-      expect(find.text('Open'), findsOneWidget, reason: '$size');
+      expect(find.text(haWord('valve', 'open')), findsOneWidget, reason: '$size');
 
       await tester.pumpWidget(cardHost(size, makeValve(state: 'closed')));
       await settle(tester);
-      expect(find.text('Closed'), findsOneWidget, reason: '$size');
+      expect(find.text(haWord('valve', 'closed')), findsOneWidget, reason: '$size');
       expect(find.textContaining('%'), findsNothing, reason: 'no percentage for an on/off valve at $size');
       expect(find.byKey(const Key('valve_card_status')), findsNothing, reason: '$size');
 
       await tester.pumpWidget(cardHost(size, makeValve(state: 'unavailable', attrs: const {'current_position': 30})));
       await settle(tester);
-      expect(find.text('Offline'), findsOneWidget, reason: '$size');
+      expect(find.text(t('state.offline')), findsOneWidget, reason: '$size');
       expect(find.text('30%'), findsNothing, reason: '$size');
       expect(tester.takeException(), isNull, reason: 'no overflow at $size');
     }
@@ -111,7 +113,7 @@ void main() {
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeValve(), unlisted: true));
     await settle(tester);
     expect(find.byKey(const Key('valve_card')), findsOneWidget);
-    expect(find.text('Not in HA allowlist'), findsOneWidget);
+    expect(find.text(t('card.not_in_allowlist')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
 
 void main() {
   HaEntityState makeClimate({
@@ -63,7 +64,7 @@ void main() {
 
       expect(find.byKey(const Key('climate_card')), findsOneWidget);
       expect(find.text('20.5°C'), findsOneWidget);
-      expect(find.textContaining('Heating'), findsWidgets);
+      expect(find.textContaining(haWord('climate', 'heating', attribute: 'hvac_action')), findsWidgets);
       expect(tester.takeException(), isNull);
     }
   });
@@ -94,7 +95,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byKey(const Key('climate_details_popup')), findsOneWidget);
-    expect(find.text('Cooling'), findsOneWidget);
+    expect(find.text(haWord('climate', 'cooling', attribute: 'hvac_action')), findsOneWidget);
 
     // Live update while popup is open (e.g. setpoint & mode changed in HA)
     final updated = makeClimate(
@@ -104,7 +105,7 @@ void main() {
     );
     notifier.value = {entity.entityId: updated};
     await tester.pump();
-    expect(find.text('Heating'), findsOneWidget);
+    expect(find.text(haWord('climate', 'heating', attribute: 'hvac_action')), findsOneWidget);
     expect(find.text('19.5°C'), findsOneWidget);
     expect(find.text('23°C'), findsOneWidget);
 

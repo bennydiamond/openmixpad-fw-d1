@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/svg_icon.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   testWidgets('sensor widgets render HA state, semantic labels, SVG icon, and accent', (tester) async {
@@ -68,8 +70,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('642 ppm'), findsOneWidget);
-    expect(find.text('Good'), findsOneWidget);
-    expect(find.text('Open'), findsOneWidget);
+    expect(find.text(t('sensor.chip_good')), findsOneWidget);
+    expect(find.text(haWord('binary_sensor', 'on', deviceClass: 'garage_door')), findsOneWidget);
     expect(find.text('12.4 mm'), findsOneWidget);
     expect(find.byType(LightIcon), findsNWidgets(3));
   });
@@ -146,11 +148,11 @@ void main() {
     await tester.pump();
 
     expect(find.text('Secret Temp'), findsOneWidget);
-    expect(find.text('Unlisted'), findsOneWidget);
-    expect(find.text('ALLOWLIST'), findsOneWidget);
+    expect(find.text(t('sensor.unlisted')), findsOneWidget);
+    expect(find.text(t('sensor.chip_allowlist')), findsOneWidget);
     expect(find.text('Secret Power'), findsOneWidget);
-    expect(find.text('Not in allowlist'), findsOneWidget);
-    expect(find.text('REMOVED FROM HA'), findsOneWidget);
+    expect(find.text(t('sensor.not_in_allowlist')), findsOneWidget);
+    expect(find.text(t('sensor.chip_removed')), findsOneWidget);
   });
 
   testWidgets('sensor widgets preserve HA decimal precision (e.g. 0.03 A, 3.14 W)', (tester) async {

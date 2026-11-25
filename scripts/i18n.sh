@@ -9,6 +9,7 @@
 #                            which of Home Assistant's words in LANG (default fr) a card clips or scrolls where the English
 #                            word fits, drawn with the device's own font; report in build/i18n_fit/report.html
 #
+# The Go side (state names of the colour editor) reads the same copy from src/go/mixpad/internal/hawords/data.
 # The copy is generated, never typed: see docs/architecture/localisation_design.md (layer 0).
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -22,6 +23,7 @@ OVR_NOTE="Our English wording in place of Home Assistant's, for the LCD's limite
 OWN_JSON="$MIXPAD_ROOT/src/i18n/en.json"
 OWN_DART="$MIXPAD_ROOT/src/ui/mixpad_flutter_gui/lib/l10n/strings_en.g.dart"
 GO_DATA="$MIXPAD_ROOT/src/go/mixpad/internal/i18n/data"
+GO_HA_DATA="$MIXPAD_ROOT/src/go/mixpad/internal/hawords/data"
 
 # dart_table JSON-FILE: the same words as a Dart constant (the UI has no asset to load and no async start).
 dart_table() {
@@ -78,11 +80,30 @@ run_in ha python3 tools/i18n/ha_words.py >"$tmp"
 case "$what" in
 	sync)
 		mkdir -p "$(dirname "$COPY")" "$(dirname "$DART_COPY")"
+		# what a new Home Assistant version changed, before the copy is replaced (a word that is long may need an override)
+		[ -f "$COPY" ] && python3 -I - "$COPY" "$tmp" "$OVR_JSON" <<'PY'
+import json, sys
+old, new, ours = (json.load(open(p)) for p in sys.argv[1:4])
+long_word = 18  # characters: where a card starts to scroll or shrink
+added = {k: v for k, v in new.items() if k not in old}
+removed = {k: v for k, v in old.items() if k not in new}
+changed = {k: (old[k], new[k]) for k in new if k in old and old[k] != new[k]}
+for k, v in added.items():
+    print(f"  added    {k}: {v!r}" + ("   (LONG: consider an override)" if len(v) > long_word else ""))
+for k, v in removed.items():
+    print(f"  removed  {k}: {v!r}" + ("   (src/i18n/ha_words.en.overrides.json has this key: remove it)" if k in ours else ""))
+for k, (a, b) in changed.items():
+    note = "   (we override this key: check our wording still fits)" if k in ours else ("   (LONG: consider an override)" if len(b) > long_word else "")
+    print(f"  changed  {k}: {a!r} -> {b!r}{note}")
+if not (added or removed or changed):
+    print("  Home Assistant's English words: no change")
+PY
 		cp "$tmp" "$COPY"
 		dart_table "$COPY" kHaWordsEn "Home Assistant's English translations" "The device's permanent English fallback for its words (layer 0)" >"$DART_COPY"
 		dart_table "$OWN_JSON" kStringsEn "src/i18n/en.json" "The device's own English strings, the fallback for every language (layer 2)" >"$OWN_DART"
 		dart_table "$OVR_JSON" kOurEnglishWording "src/i18n/ha_words.en.overrides.json" "$OVR_NOTE" >"$OVR_DART"
 		mkdir -p "$GO_DATA" && rm -f "$GO_DATA"/*.json && cp "$MIXPAD_ROOT"/src/i18n/*.json "$GO_DATA"/ && rm -f "$GO_DATA"/ha_words.*.json
+		mkdir -p "$GO_HA_DATA" && cp "$COPY" "$OVR_JSON" "$GO_HA_DATA"/
 		echo "wrote $COPY and $DART_COPY ($(grep -c '": "' "$COPY") words)"
 		;;
 	check)
@@ -102,7 +123,8 @@ case "$what" in
 import json, sys
 words, ours = (json.load(open(p)) for p in sys.argv[1:3])
 bad = [k for k in ours if not k.startswith("_") and k not in words]
-sys.exit("unknown key(s): " + ", ".join(bad) if bad else 0)
+same = [k for k, v in ours.items() if not k.startswith("_") and words.get(k) == v]
+sys.exit("unknown key(s): " + ", ".join(bad) if bad else "an override equal to Home Assistant's own word (remove it): " + ", ".join(same) if same else 0)
 PY
 		for f in "$MIXPAD_ROOT"/src/i18n/*.json; do
 			case "$(basename "$f")" in ha_words.*) continue ;; esac
@@ -110,6 +132,9 @@ PY
 		done
 		for f in "$GO_DATA"/*.json; do
 			[ -f "$MIXPAD_ROOT/src/i18n/$(basename "$f")" ] || die "$f has no source in src/i18n: run scripts/i18n.sh sync"
+		done
+		for f in "$COPY" "$OVR_JSON"; do
+			cmp -s "$f" "$GO_HA_DATA/$(basename "$f")" || die "$GO_HA_DATA/$(basename "$f") is not a copy of src/i18n/$(basename "$f"): run scripts/i18n.sh sync"
 		done
 		python3 -I "$MIXPAD_ROOT/tools/i18n/literals.py" check || die "a new English literal in the UI"
 		python3 -I "$MIXPAD_ROOT/tools/i18n/web_strings.py" check || die "the web console texts and a language file disagree"

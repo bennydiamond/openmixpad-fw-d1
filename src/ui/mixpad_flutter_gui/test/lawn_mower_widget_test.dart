@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/lawn_mower_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   HaEntityState makeMower({String state = 'mowing', Map<String, dynamic> attributes = const {}}) {
@@ -40,7 +42,7 @@ void main() {
     await tester.tap(find.byKey(const Key('lawn_mower_card')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('lawn_mower_details_popup')), findsOneWidget);
-    expect(find.text('Mowed area'), findsOneWidget);
+    expect(find.text(t('lawn_mower.mowed_area')), findsOneWidget);
     expect(find.text('12.5'), findsOneWidget);
     expect(find.text('Edge cutting'), findsOneWidget);
     await tester.tap(find.byKey(const Key('lawn_mower_popup_close')));
@@ -102,15 +104,15 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('lawn_mower_card')), findsOneWidget);
-      expect(find.text('Mowing'), findsOneWidget);
+      expect(find.text(haWord('lawn_mower', 'mowing')), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });
 
   test('lawnMowerStatusLabel and lawnMowerStatusColor map key states', () {
-    expect(lawnMowerStatusLabel('docked'), 'Docked');
-    expect(lawnMowerStatusLabel('mowing'), 'Mowing');
-    expect(lawnMowerStatusLabel('error'), 'Error');
+    expect(lawnMowerStatusLabel('docked'), haWord('lawn_mower', 'docked'));
+    expect(lawnMowerStatusLabel('mowing'), haWord('lawn_mower', 'mowing'));
+    expect(lawnMowerStatusLabel('error'), haWord('lawn_mower', 'error'));
     expect(lawnMowerStatusColor('docked'), const Color(0xFF94A3B8));
     expect(lawnMowerStatusColor('mowing'), const Color(0xFF34D399));
     expect(lawnMowerStatusColor('paused'), const Color(0xFFFF9500));

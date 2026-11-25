@@ -125,3 +125,39 @@ func TestValidSource(t *testing.T) {
 		}
 	}
 }
+
+func TestStateNamesAreHomeAssistantsWordsWithOurWordingOverThem(t *testing.T) {
+	label := func(domain, key string) string {
+		for _, s := range domains[domain].States {
+			if s.Key == key {
+				return s.Label
+			}
+		}
+		return ""
+	}
+	for _, c := range []struct{ domain, key, want string }{
+		{"lock", "locked", "Locked"},
+		{"cover", "opening", "Opening"},
+		{"vacuum", "returning", "Returning to dock"},
+		{"update", "off", "Up-to-date"},
+		{"siren", "on", "Sounding"}, // our wording (src/i18n/ha_words.en.overrides.json), the same as on the LCD
+		{"climate", "heating", "Heating"},
+		{"climate", "heat", "Mode: Heat"},
+		{"humidifier", "humidifying", "Humidifying"},
+		{"person", "other", "Any other zone"}, // Home Assistant has no word for it: ours
+	} {
+		if got := label(c.domain, c.key); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.domain, c.key, got, c.want)
+		}
+	}
+	for name, d := range domains {
+		for _, s := range d.States {
+			if s.Label == "" {
+				t.Errorf("%s %s has no words", name, s.Key)
+			}
+		}
+	}
+	if BinaryWording["presence"] != [2]string{"Detected", "Clear"} {
+		t.Errorf("presence: %v", BinaryWording["presence"])
+	}
+}

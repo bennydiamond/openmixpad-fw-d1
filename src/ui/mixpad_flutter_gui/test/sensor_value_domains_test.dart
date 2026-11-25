@@ -5,6 +5,8 @@ import 'package:mixpad_flutter_gui/widgets/marquee_text.dart';
 import 'package:mixpad_flutter_gui/widgets/moment_format.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/timestamp_format.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   final now = DateTime(2026, 11, 21, 12, 0); // a Saturday
@@ -36,7 +38,7 @@ void main() {
 
   test('absolute text: names for the near days, the weekday and the date for the others', () {
     expect(absoluteStateText('18:30:00', now), '18:30');
-    expect(absoluteStateText('2026-11-21', now), 'Today');
+    expect(absoluteStateText('2026-11-21', now), t('todo.today'));
     expect(absoluteStateText('2026-11-22', now), 'Tomorrow');
     expect(absoluteStateText('2026-11-20', now), 'Yesterday');
     expect(absoluteStateText('2026-11-21 18:30:00', now), 'Today 18:30');
@@ -110,21 +112,21 @@ void main() {
   testWidgets('an event or a button that has never fired says Never, not Offline', (tester) async {
     for (final id in ['event.doorbell', 'button.push', 'input_button.go']) {
       await show(tester, ent(id, 'unknown'));
-      expect(find.text('Never'), findsOneWidget, reason: id);
-      expect(find.text('Offline'), findsNothing, reason: id);
+      expect(find.text(t('sensor.never')), findsOneWidget, reason: id);
+      expect(find.text(t('state.offline')), findsNothing, reason: id);
     }
     // Unavailable is offline, for everything: Home Assistant cannot reach it.
     await show(tester, ent('event.doorbell', 'unavailable'));
-    expect(find.text('Offline'), findsOneWidget);
-    expect(find.text('Never'), findsNothing);
+    expect(find.text(t('state.offline')), findsOneWidget);
+    expect(find.text(t('sensor.never')), findsNothing);
     await show(tester, ent('sensor.x', 'unavailable'));
-    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text(t('state.offline')), findsOneWidget);
   });
 
   testWidgets('unknown is "no value", not offline; a timestamp sensor with no value says None', (tester) async {
     await show(tester, ent('sensor.x', 'unknown'));
-    expect(find.text('No value'), findsOneWidget);
-    expect(find.text('Offline'), findsNothing);
+    expect(find.text(t('state.no_value')), findsOneWidget);
+    expect(find.text(t('state.offline')), findsNothing);
     expect(find.text('—'), findsOneWidget);
 
     // A backup that never ran: the sensor has the timestamp device class and the state unknown.
@@ -136,8 +138,8 @@ void main() {
     );
     for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
       await show(tester, backup, size: size);
-      expect(find.text('None'), findsOneWidget, reason: '$size');
-      expect(find.text('Offline'), findsNothing, reason: '$size');
+      expect(find.text(t('sensor.none')), findsOneWidget, reason: '$size');
+      expect(find.text(t('state.offline')), findsNothing, reason: '$size');
     }
   });
 
@@ -210,7 +212,7 @@ void main() {
       await show(tester, secret, size: size);
       expect(find.text('abc'), findsNothing, reason: 'the secret stays off the screen at $size');
       expect(find.text('••••••'), findsOneWidget, reason: '$size');
-      expect(find.text('Hold to reveal'), findsOneWidget, reason: '$size');
+      expect(find.text(t('sensor.hold_to_reveal')), findsOneWidget, reason: '$size');
     }
 
     await show(tester, secret);
@@ -228,7 +230,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('abc'), findsNothing, reason: 'hidden again after 10 s');
     expect(find.text('••••••'), findsOneWidget);
-    expect(find.text('Hold to reveal'), findsOneWidget);
+    expect(find.text(t('sensor.hold_to_reveal')), findsOneWidget);
 
     // A second long press starts the ten seconds again.
     await tester.longPress(find.byKey(const Key('sensor_secret_card')));
@@ -251,7 +253,7 @@ void main() {
     await tester.pump();
     expect(find.text('Hides in 30s'), findsOneWidget);
     await tester.pump(const Duration(seconds: 31));
-    expect(find.text('Hold to reveal'), findsOneWidget);
+    expect(find.text(t('sensor.hold_to_reveal')), findsOneWidget);
   });
 
   testWidgets('ordinary text is shown as it is, without a length range or a reveal', (tester) async {
@@ -259,7 +261,7 @@ void main() {
     expect(find.text('Hello world'), findsOneWidget);
     expect(find.textContaining('Min 0'), findsNothing, reason: 'a text\'s min and max are length limits');
     expect(find.textContaining('Range'), findsNothing);
-    expect(find.text('Hold to reveal'), findsNothing);
+    expect(find.text(t('sensor.hold_to_reveal')), findsNothing);
     expect(find.byKey(const Key('sensor_secret_card')), findsNothing);
   });
 
@@ -309,10 +311,10 @@ void main() {
       'in_progress': false,
     };
     await show(tester, ent('update.bulb', 'on', waiting), size: WidgetSize.small);
-    expect(find.text('Update available'), findsOneWidget);
+    expect(find.text(haWord('update', 'on')), findsOneWidget);
     expect(find.text('On'), findsNothing);
     await show(tester, ent('update.bulb', 'on', waiting));
-    expect(find.text('Update available'), findsOneWidget);
+    expect(find.text(haWord('update', 'on')), findsOneWidget);
     expect(find.text('1.93.3 → 1.94.2'), findsOneWidget);
     await show(tester, ent('update.bulb', 'on', waiting), size: WidgetSize.large);
     expect(find.text('1.93.3 → 1.94.2'), findsOneWidget);
@@ -320,19 +322,19 @@ void main() {
 
     const current = {'installed_version': '1.0.0', 'latest_version': '1.0.0', 'in_progress': false};
     await show(tester, ent('update.app', 'off', current));
-    expect(find.text('Up-to-date'), findsOneWidget);
+    expect(find.text(haWord('update', 'off')), findsOneWidget);
     expect(find.text('Version 1.0.0'), findsOneWidget);
     expect(find.text('Off'), findsNothing);
 
     await show(tester, ent('update.bulb', 'on', {...waiting, 'in_progress': true, 'update_percentage': 42}));
     expect(find.text('Installing 42%'), findsOneWidget);
     await show(tester, ent('update.bulb', 'on', {...waiting, 'in_progress': true}));
-    expect(find.text('Installing'), findsOneWidget);
+    expect(find.text(t('sensor.installing')), findsOneWidget);
 
     await show(tester, ent('update.bulb', 'unavailable'));
-    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text(t('state.offline')), findsOneWidget);
     await show(tester, ent('update.bulb', 'unknown'));
-    expect(find.text('No value'), findsOneWidget);
+    expect(find.text(t('state.no_value')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -346,7 +348,7 @@ void main() {
       expect(find.text('Off'), findsNothing, reason: '$size');
     }
     await show(tester, ent('siren.siren', 'unavailable'));
-    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text(t('state.offline')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -397,7 +399,7 @@ void main() {
     expect(find.text('dev'), findsNothing);
     expect(find.textContaining('Level'), findsNothing);
     await show(tester, ent('geo_location.waterspout', 'unavailable'));
-    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text(t('state.offline')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -416,7 +418,7 @@ void main() {
       expect(find.text('Off'), findsOneWidget, reason: '$size');
     }
     await show(tester, ent('remote.hub', 'unavailable'));
-    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text(t('state.offline')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

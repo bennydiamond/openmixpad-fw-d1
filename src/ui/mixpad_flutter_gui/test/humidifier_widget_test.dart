@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/humidifier_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   HaEntityState makeHum({String state = 'on', Map<String, dynamic> attrs = const {}}) {
@@ -62,12 +64,12 @@ void main() {
     expect(humidityPercent(null), isNull);
     expect(humidityPercent('n/a'), isNull);
 
-    expect(humidifierActionLabel('on', {'action': 'humidifying'}), 'Humidifying');
-    expect(humidifierActionLabel('on', {'action': 'drying'}), 'Drying');
-    expect(humidifierActionLabel('on', {'action': 'idle'}), 'Idle');
+    expect(humidifierActionLabel('on', {'action': 'humidifying'}), haWord('humidifier', 'humidifying', attribute: 'action'));
+    expect(humidifierActionLabel('on', {'action': 'drying'}), haWord('humidifier', 'drying', attribute: 'action'));
+    expect(humidifierActionLabel('on', {'action': 'idle'}), haWord('humidifier', 'idle', attribute: 'action'));
     expect(humidifierActionLabel('on', {}), 'On', reason: 'on, and it does not say what it is doing');
     expect(humidifierActionLabel('off', {'action': 'humidifying'}), 'Off', reason: 'off wins over a stale action');
-    expect(humidifierActionLabel('unavailable', {}), 'Unavailable');
+    expect(humidifierActionLabel('unavailable', {}), t('state.unavailable'));
 
     expect(humidifierColor('on', {'action': 'humidifying'}), const Color(0xFF38BDF8));
     expect(humidifierColor('on', {'action': 'drying'}), const Color(0xFF2DD4BF));
@@ -83,7 +85,7 @@ void main() {
     expect(humidifierHeadline(hygrostat), 50, reason: 'no humidity now: the target is the big number');
     expect(humidifierHeadline({}), isNull);
     expect(humidifierTargetLine(humidifying), 'Target 65%');
-    expect(humidifierTargetLine(hygrostat), 'Target');
+    expect(humidifierTargetLine(hygrostat), t('humidifier.target'));
     expect(humidifierTargetLine({}), '');
 
     expect(humidifierShortLine('on', humidifying), '45% → 65%');
@@ -95,7 +97,7 @@ void main() {
 
     expect(humidifierStatusLine('on', humidifying), 'Humidifying · Eco');
     expect(humidifierStatusLine('on', hygrostat), 'On · Home');
-    expect(humidifierStatusLine('on', drying), 'Drying');
+    expect(humidifierStatusLine('on', drying), haWord('humidifier', 'drying', attribute: 'action'));
     expect(humidifierStatusLine('off', humidifying), 'Off', reason: 'a device that is off has no mode to show');
   });
 
@@ -120,14 +122,14 @@ void main() {
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeHum(attrs: hygrostat)));
     await tester.pump();
     expect(find.text('50%'), findsOneWidget);
-    expect(find.text('Target'), findsOneWidget);
+    expect(find.text(t('humidifier.target')), findsOneWidget);
     expect(find.text('On · Home'), findsOneWidget);
 
     await tester.pumpWidget(cardHost(WidgetSize.large, makeHum(attrs: drying)));
     await tester.pump();
     expect(find.text('59%'), findsOneWidget);
     expect(find.text('Target 54%'), findsOneWidget);
-    expect(find.text('Drying'), findsOneWidget);
+    expect(find.text(haWord('humidifier', 'drying', attribute: 'action')), findsOneWidget);
 
     for (final size in [WidgetSize.small, WidgetSize.medium]) {
       await tester.pumpWidget(cardHost(size, makeHum(state: 'off', attrs: humidifying)));
@@ -142,7 +144,7 @@ void main() {
     await tester.pumpWidget(popupHost(makeHum(attrs: humidifying)));
     await settle(tester);
     expect(find.byKey(const Key('humidifier_popup_action')), findsOneWidget);
-    expect(find.text('Humidifying'), findsOneWidget);
+    expect(find.text(haWord('humidifier', 'humidifying', attribute: 'action')), findsOneWidget);
     expect(find.text('45%'), findsOneWidget);
     expect(find.text('65%'), findsOneWidget);
     expect(find.byKey(const Key('humidifier_popup_mode')), findsOneWidget);

@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"mixpad/internal/hawords"
+	"mixpad/internal/i18n"
 )
 
 // Reading is a number a card shows besides its status: the key of the attribute Home Assistant reports it in, and the
@@ -16,10 +19,16 @@ type Reading struct {
 	Label string `json:"label"`
 }
 
-// State is one state a colour can be given to: the key Home Assistant uses and the words the dialog shows.
+// State is one state a colour can be given to: the key Home Assistant uses and the words the dialog shows. A state's words are
+// Home Assistant's own, from the device's copy (package hawords), with our wording over them: only a state Home Assistant has no
+// word for carries a Label of its own (an `other` zone, the items left on a list). Mode: the state is a climate's mode, worded
+// "Mode: " + Home Assistant's word, to tell it from the action of the same name.
 type State struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
+	// Phrase: the key of one of our own phrases (src/i18n/en.json) that is the words, instead of a Label typed here.
+	Phrase string `json:"-"`
+	Mode   bool   `json:"-"`
 }
 
 // Domain says what can be coloured on the widgets of one Home Assistant domain.
@@ -43,9 +52,10 @@ func cards(states ...State) Domain { return Domain{States: states, NoTint: true}
 
 func withReadings(d Domain, r ...Reading) Domain { d.Readings = r; return d }
 
-var openClose = []State{{"open", "Open"}, {"closed", "Closed"}, {"opening", "Opening"}, {"closing", "Closing"}}
+// openClose and onOff are keys only: init gives each domain its own copy with the words Home Assistant has for that domain.
+var openClose = []State{{Key: "open"}, {Key: "closed"}, {Key: "opening"}, {Key: "closing"}}
 
-var onOff = []State{{"on", "On"}, {"off", "Off"}}
+var onOff = []State{{Key: "on"}, {Key: "off"}}
 
 // domains holds every domain whose widgets can be coloured so far. A domain is added when its card follows the colours.
 var domains = map[string]Domain{
@@ -59,73 +69,70 @@ var domains = map[string]Domain{
 		Reading{"nitrogen_oxide", "N2O"}, Reading{"sulphur_dioxide", "SO2"}),
 	"binary_sensor": {States: onOff},
 	"input_boolean": {States: onOff},
-	"siren":         {States: []State{{"on", "Sounding"}, {"off", "Silent"}}},
+	"siren":         {States: []State{{Key: "on"}, {Key: "off"}}},
 	"remote":        {States: onOff},
-	"update":        {States: []State{{"on", "Update available"}, {"off", "Up to date"}, {"installing", "Installing"}}},
+	"update":        {States: []State{{Key: "on"}, {Key: "off"}, {Key: "installing", Phrase: "sensor.installing"}}},
 
-	"calendar": cards(State{"on", "Event happening"}, State{"off", "No event"}),
-	"lock": cards(State{"locked", "Locked"}, State{"unlocked", "Unlocked"}, State{"locking", "Locking"}, State{"unlocking", "Unlocking"},
-		State{"jammed", "Jammed"}, State{"open", "Open"}, State{"opening", "Opening"}),
+	"calendar": cards(State{Key: "on", Label: "Event happening"}, State{Key: "off", Label: "No event"}),
+	"lock": cards(State{Key: "locked"}, State{Key: "unlocked"}, State{Key: "locking"}, State{Key: "unlocking"},
+		State{Key: "jammed"}, State{Key: "open"}, State{Key: "opening"}),
 	"cover": withReadings(cards(openClose...), Reading{"current_position", "Position (%)"}),
 	"valve": withReadings(cards(openClose...), Reading{"current_position", "Position (%)"}),
-	"alarm_control_panel": cards(State{"disarmed", "Disarmed"}, State{"armed_home", "Armed home"}, State{"armed_away", "Armed away"},
-		State{"armed_night", "Armed night"}, State{"armed_vacation", "Armed vacation"}, State{"armed_custom_bypass", "Armed custom bypass"},
-		State{"pending", "Pending"}, State{"arming", "Arming"}, State{"disarming", "Disarming"}, State{"triggered", "Triggered"}),
-	"vacuum": cards(State{"cleaning", "Cleaning"}, State{"docked", "Docked"}, State{"idle", "Idle"}, State{"paused", "Paused"},
-		State{"returning", "Returning"}, State{"error", "Error"}),
-	"lawn_mower": cards(State{"mowing", "Mowing"}, State{"docked", "Docked"}, State{"paused", "Paused"}, State{"returning", "Returning"},
-		State{"error", "Error"}),
-	"media_player": cards(State{"playing", "Playing"}, State{"paused", "Paused"}, State{"idle", "Idle"}, State{"buffering", "Buffering"},
-		State{"on", "On"}, State{"standby", "Standby"}, State{"off", "Off"}),
-	"person":         cards(State{"home", "Home"}, State{"not_home", "Away"}, State{"other", "Any other zone"}),
-	"device_tracker": cards(State{"home", "Home"}, State{"not_home", "Away"}, State{"other", "Any other zone"}),
-	"climate": withReadings(cards(State{"heating", "Heating"}, State{"cooling", "Cooling"}, State{"drying", "Drying"}, State{"fan", "Fan"},
-		State{"idle", "Idle"}, State{"off", "Off"}, State{"preheating", "Preheating"}, State{"defrosting", "Defrosting"},
-		State{"heat", "Mode: heat"}, State{"cool", "Mode: cool"}, State{"heat_cool", "Mode: heat/cool"}, State{"auto", "Mode: auto"},
-		State{"dry", "Mode: dry"}, State{"fan_only", "Mode: fan only"}),
+	"alarm_control_panel": cards(State{Key: "disarmed"}, State{Key: "armed_home"}, State{Key: "armed_away"},
+		State{Key: "armed_night"}, State{Key: "armed_vacation"}, State{Key: "armed_custom_bypass"},
+		State{Key: "pending"}, State{Key: "arming"}, State{Key: "disarming"}, State{Key: "triggered"}),
+	"vacuum": cards(State{Key: "cleaning"}, State{Key: "docked"}, State{Key: "idle"}, State{Key: "paused"},
+		State{Key: "returning"}, State{Key: "error"}),
+	"lawn_mower": cards(State{Key: "mowing"}, State{Key: "docked"}, State{Key: "paused"}, State{Key: "returning"},
+		State{Key: "error"}),
+	"media_player": cards(State{Key: "playing"}, State{Key: "paused"}, State{Key: "idle"}, State{Key: "buffering"},
+		State{Key: "on"}, State{Key: "standby"}, State{Key: "off"}),
+	"person":         cards(State{Key: "home"}, State{Key: "not_home"}, State{Key: "other", Label: "Any other zone"}),
+	"device_tracker": cards(State{Key: "home"}, State{Key: "not_home"}, State{Key: "other", Label: "Any other zone"}),
+	"climate": withReadings(cards(State{Key: "heating"}, State{Key: "cooling"}, State{Key: "drying"}, State{Key: "fan"},
+		State{Key: "idle"}, State{Key: "off"}, State{Key: "preheating"}, State{Key: "defrosting"},
+		State{Key: "heat", Mode: true}, State{Key: "cool", Mode: true}, State{Key: "heat_cool", Mode: true}, State{Key: "auto", Mode: true},
+		State{Key: "dry", Mode: true}, State{Key: "fan_only", Mode: true}),
 		Reading{"current_temperature", "Current temperature"}, Reading{"temperature", "Target temperature"}),
-	"fan": withReadings(cards(State{"on", "On"}, State{"off", "Off"}), Reading{"percentage", "Speed (%)"}),
-	"humidifier": withReadings(cards(State{"humidifying", "Humidifying"}, State{"drying", "Drying"}, State{"idle", "Idle"}, State{"off", "Off"},
-		State{"on", "On"}), Reading{"current_humidity", "Current humidity"}, Reading{"humidity", "Target humidity"}),
-	"water_heater": withReadings(cards(State{"eco", "Eco"}, State{"electric", "Electric"}, State{"performance", "Performance"},
-		State{"high_demand", "High demand"}, State{"heat_pump", "Heat pump"}, State{"gas", "Gas"}, State{"off", "Off"}),
+	"fan": withReadings(cards(State{Key: "on"}, State{Key: "off"}), Reading{"percentage", "Speed (%)"}),
+	"humidifier": withReadings(cards(State{Key: "humidifying"}, State{Key: "drying"}, State{Key: "idle"}, State{Key: "off"},
+		State{Key: "on"}), Reading{"current_humidity", "Current humidity"}, Reading{"humidity", "Target humidity"}),
+	"water_heater": withReadings(cards(State{Key: "eco"}, State{Key: "electric"}, State{Key: "performance"},
+		State{Key: "high_demand"}, State{Key: "heat_pump"}, State{Key: "gas"}, State{Key: "off"}),
 		Reading{"current_temperature", "Current temperature"}, Reading{"temperature", "Target temperature"}),
-	"todo": cards(State{"open", "Items left"}, State{"overdue", "Overdue"}, State{"done", "All done"}),
+	"todo": cards(State{Key: "open", Label: "Items left"}, State{Key: "overdue", Phrase: "todo.overdue"}, State{Key: "done", Phrase: "todo.all_done"}),
 	// A geo location's state is the distance (bands); the feed's alert level is a word that feeds differ in, so its keys are free.
 	"geo_location": {Bands: true, Free: true},
-	"camera":       cards(State{"idle", "Idle"}, State{"recording", "Recording"}, State{"streaming", "Streaming"}),
+	"camera":       cards(State{Key: "idle"}, State{Key: "recording"}, State{Key: "streaming"}),
 }
 
-// BinaryWording is Home Assistant's own wording of on and off for each binary sensor device class.
-var BinaryWording = map[string][2]string{
-	"battery":          {"Low", "Normal"},
-	"battery_charging": {"Charging", "Not charging"},
-	"carbon_monoxide":  {"Detected", "Clear"},
-	"cold":             {"Cold", "Normal"},
-	"connectivity":     {"Connected", "Disconnected"},
-	"door":             {"Open", "Closed"},
-	"garage_door":      {"Open", "Closed"},
-	"gas":              {"Detected", "Clear"},
-	"heat":             {"Hot", "Normal"},
-	"light":            {"Light detected", "No light"},
-	"lock":             {"Unlocked", "Locked"},
-	"moisture":         {"Wet", "Dry"},
-	"motion":           {"Detected", "Clear"},
-	"moving":           {"Moving", "Not moving"},
-	"occupancy":        {"Detected", "Clear"},
-	"opening":          {"Open", "Closed"},
-	"plug":             {"Plugged in", "Unplugged"},
-	"power":            {"Power detected", "No power"},
-	"presence":         {"Home", "Away"},
-	"problem":          {"Problem", "OK"},
-	"running":          {"Running", "Not running"},
-	"safety":           {"Unsafe", "Safe"},
-	"smoke":            {"Detected", "Clear"},
-	"sound":            {"Detected", "Clear"},
-	"tamper":           {"Tampering detected", "Clear"},
-	"update":           {"Update available", "Up to date"},
-	"vibration":        {"Detected", "Clear"},
-	"window":           {"Open", "Closed"},
+// BinaryWording is Home Assistant's own wording of on and off for each binary sensor device class it has words for, with our
+// wording over it (package hawords): nothing is typed here.
+var BinaryWording = hawords.BinaryClasses()
+
+// init gives every state its words. Each domain gets a copy of its states, because openClose and onOff are shared by several.
+func init() {
+	for name, d := range domains {
+		states := make([]State, len(d.States))
+		for i, s := range d.States {
+			if s.Phrase != "" {
+				s.Label = i18n.LCDTable(i18n.Default)[s.Phrase]
+			}
+			if s.Label == "" {
+				word, ok := hawords.StateWord(name, s.Key)
+				if !ok {
+					panic("colourcat: Home Assistant has no word for " + name + " " + s.Key + ": give the state a Label")
+				}
+				s.Label = word
+				if s.Mode {
+					s.Label = "Mode: " + word
+				}
+			}
+			states[i] = s
+		}
+		d.States = states
+		domains[name] = d
+	}
 }
 
 // MaxStates is the most colours one widget can set per state.

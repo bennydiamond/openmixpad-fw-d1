@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/calendar_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   final now = DateTime(2026, 11, 21, 12, 0); // a Saturday
@@ -88,14 +89,14 @@ void main() {
     expect(calendarWhenLabel(at(DateTime(2026, 12, 3, 9), DateTime(2026, 12, 3, 10)), now), 'Thu Dec 3, 2026 09:00');
     expect(calendarWhenLabel(at(DateTime(2026, 11, 20, 9), DateTime(2026, 11, 20, 10)), now), 'Yesterday 09:00');
     expect(calendarWhenLabel(at(DateTime(2026, 11, 22), DateTime(2026, 11, 23), true), now), 'Tomorrow');
-    expect(calendarWhenLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 22), true), now), 'All day today');
+    expect(calendarWhenLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 22), true), now), t('calendar.all_day_today'));
 
     expect(calendarRangeLabel(at(DateTime(2026, 11, 21, 19, 2), DateTime(2026, 11, 21, 20, 2))), 'Sat Nov 21, 2026 · 19:02 – 20:02');
     expect(calendarRangeLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 22), true)), 'Sat Nov 21, 2026 · All day');
     expect(calendarRangeLabel(at(DateTime(2026, 11, 21), DateTime(2026, 11, 24), true)), 'Sat Nov 21, 2026 – Mon Nov 23, 2026');
 
     expect(calendarEndedAgo(at(DateTime(2026, 11, 21, 8), DateTime(2026, 11, 21, 9)), now), 'Ended 3 h ago');
-    expect(calendarEndedAgo(at(DateTime(2026, 11, 20, 8), DateTime(2026, 11, 20, 9)), now), 'Ended yesterday');
+    expect(calendarEndedAgo(at(DateTime(2026, 11, 20, 8), DateTime(2026, 11, 20, 9)), now), t('calendar.ended_yesterday'));
     expect(calendarEndedAgo(at(DateTime(2026, 11, 16, 8), DateTime(2026, 11, 16, 9)), now), 'Ended 5 d ago');
   });
 
@@ -298,7 +299,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('No upcoming events'), findsOneWidget);
+    expect(find.text(t('calendar.no_upcoming')), findsOneWidget);
     await tester.tap(find.byKey(const Key('calendar_card')));
     await settle(tester);
     expect(find.byKey(const Key('calendar_details_popup')), findsNothing);
@@ -320,7 +321,7 @@ void main() {
     await settle(tester);
     expect(tester.widget<Text>(find.textContaining(' / 6')).data, '4 / 6');
     expect(find.text('Dentist'), findsOneWidget); // ended at 09:00 this morning: dimmed, to the left of the running one
-    expect(find.text('Ended'), findsOneWidget);
+    expect(find.text(t('calendar.ended')), findsOneWidget);
     expect(find.byKey(const Key('calendar_event_page_past')), findsOneWidget);
     expect(find.byKey(const Key('calendar_event_ended')), findsOneWidget);
     final title = tester.widget<Text>(find.byKey(const Key('calendar_event_title')));
@@ -346,7 +347,7 @@ void main() {
     }
     expect(find.text('6 / 6'), findsOneWidget);
     expect(find.text('Holiday'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text(t('calendar.upcoming')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 13));
   });
@@ -391,12 +392,12 @@ void main() {
     await settle(tester);
     expect(find.text('1 / 1'), findsOneWidget);
     expect(find.text('Solo'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text(t('calendar.upcoming')), findsOneWidget);
     await tester.pump(const Duration(seconds: 13));
 
     await tester.pumpWidget(popupHost(makeCalendar()));
     await settle(tester);
-    expect(find.text('No events'), findsOneWidget);
+    expect(find.text(t('calendar.no_events')), findsOneWidget);
     await tester.pump(const Duration(seconds: 13));
   });
 }

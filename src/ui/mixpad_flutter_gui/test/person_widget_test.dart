@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/person_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'support/ha_text.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   HaEntityState makePerson({String state = 'home', String entityId = 'person.alice', String? picturePath, Map<String, dynamic>? extra}) {
@@ -48,7 +50,7 @@ void main() {
       await tester.pumpWidget(host(size, makePerson()));
       await tester.pump();
       expect(find.byKey(const Key('person_card')), findsOneWidget);
-      expect(find.text('Home'), findsOneWidget);
+      expect(find.text(haWord('person', 'home')), findsOneWidget);
       if (size != WidgetSize.small) {
         expect(find.text('For 3 h'), findsOneWidget);
       }
@@ -160,10 +162,10 @@ void main() {
   });
 
   test('person helpers map states, colors and elapsed time', () {
-    expect(personStatusLabel('home'), 'Home');
-    expect(personStatusLabel('not_home'), 'Away');
+    expect(personStatusLabel('home'), haWord('person', 'home'));
+    expect(personStatusLabel('not_home'), haWord('person', 'not_home'));
     expect(personStatusLabel('Work'), 'Work');
-    expect(personStatusLabel('unavailable'), 'Unknown');
+    expect(personStatusLabel('unavailable'), t('state.unknown'));
     expect(personStatusColor('home'), const Color(0xFF34D399));
     expect(personStatusColor('not_home'), const Color(0xFF94A3B8));
     expect(personStatusColor('Work'), const Color(0xFF38BDF8));

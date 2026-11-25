@@ -411,6 +411,7 @@ class MediaPlayerCard extends StatelessWidget {
         const SizedBox(height: 4),
         MarqueeText(
           text: statusLabel,
+          textAlign: TextAlign.center,
           style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
         ),
         if (mediaTitle.isNotEmpty) ...[

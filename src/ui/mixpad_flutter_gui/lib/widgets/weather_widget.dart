@@ -730,6 +730,7 @@ class WeatherCard extends StatelessWidget {
               const SizedBox(height: 2),
               MarqueeText(
                 text: condLabel,
+                textAlign: TextAlign.center,
                 style: TextStyle(color: condColor, fontSize: 15, fontWeight: FontWeight.w600),
               ),
               if (hiLoText.isNotEmpty) ...[
@@ -1129,6 +1130,7 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                 const SizedBox(height: 2),
                 MarqueeText(
                   text: condLabel,
+                  textAlign: TextAlign.center,
                   style: TextStyle(color: condColor, fontSize: 15, fontWeight: FontWeight.w600),
                 ),
                 if (subText.isNotEmpty) ...[

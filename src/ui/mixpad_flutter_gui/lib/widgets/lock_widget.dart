@@ -235,6 +235,7 @@ class LockCard extends StatelessWidget {
               const SizedBox(height: 6),
               MarqueeText(
                 text: statusLabel,
+                textAlign: TextAlign.center,
                 style: TextStyle(color: statusColor, fontSize: statusFont, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 2),

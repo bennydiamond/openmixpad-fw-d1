@@ -516,6 +516,7 @@ class ClimateCard extends StatelessWidget {
               const SizedBox(height: 2),
               MarqueeText(
                 text: statusLabel,
+                textAlign: TextAlign.center,
                 style: TextStyle(color: statusColor, fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 2),

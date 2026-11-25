@@ -238,6 +238,7 @@ class CoverCard extends StatelessWidget {
         const SizedBox(height: 4),
         MarqueeText(
           text: valueLabel,
+          textAlign: TextAlign.center,
           style: TextStyle(color: subFg, fontSize: valueFont, fontWeight: FontWeight.w700),
         ),
         if (tiltStr.isNotEmpty) ...[

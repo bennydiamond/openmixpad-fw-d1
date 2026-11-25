@@ -346,6 +346,7 @@
  "Login failed": "Échec de la connexion",
  "Loop Active (1000ms tick)": "Boucle active (pas de 1000 ms)",
  "Loop active (uptime {0}s)": "Boucle active (en marche depuis {0} s)",
+ "Temperature in °C (edit the numbers)": "Température en °C (modifiez les nombres)",
  "Lower is worse (edit the numbers)": "Plus c’est bas, pire c’est (modifiez les nombres)",
  "Lower phase-cut limit (1..1023). Prevents bulb flicker or buzz at low levels.": "Limite basse du découpage de phase (1..1023). Évite le scintillement ou le bourdonnement de l’ampoule à bas niveau.",
  "MUTED": "COUPÉ",

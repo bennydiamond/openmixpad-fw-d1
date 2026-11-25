@@ -84,6 +84,13 @@ PRESETS: dict[str, list[dict[str, Any]]] = {
     ],
     "battery": [{"color": "rose"}, {"at": 21, "color": "#FFD60A"}, {"at": 41, "color": "emerald"}],
     "co2": [{"color": "emerald"}, {"at": 1000, "color": "#FFD60A"}, {"at": 1500, "color": "rose"}],
+    "temperature": [
+        {"color": "violet"},
+        {"at": 0, "color": "sky"},
+        {"at": 16, "color": "emerald"},
+        {"at": 24, "color": "amber"},
+        {"at": 30, "color": "rose"},
+    ],
     "worse_up": [{"color": "emerald"}, {"at": 50, "color": "amber"}, {"at": 80, "color": "rose"}],
     "worse_down": [{"color": "rose"}, {"at": 20, "color": "amber"}, {"at": 50, "color": "emerald"}],
 }

@@ -262,5 +262,7 @@ The owner's review led to these changes, each committed on its own; `scripts/tes
 | The status word of the 2u and 3u cards is centered again (a regression of phase L5: the scrolling line aligned its text at the start) | UI README | a widget test of seven domains at two sizes; the preview picture; the owner's eyes on the LCD |
 | The 1u camera card, and a larger one with no picture, draw the shared gradient backdrop | UI README | a widget test of four cases; **not yet looked at on the LCD** (no camera was on a page) |
 
-**Not re-run after these changes:** the full `tests/e2e_i18n/run.py` (369 checks). It was updated to expect the French short forms
-on the pictures, but the last complete run is the one of 2026-11-24. Run it again before merging.
+**Full run after these changes (2026-11-25, on `main`):** `tests/e2e_i18n/run.py` passed 369 of 369 checks
+(`build/e2e/i18n/l3/report.html`), and the harness's own restore checks passed (instance language, language settings, allowlist,
+virtual entities, device pages). `tests/e2e_i18n/web_console.py fr` found no page text without a French translation. The dev
+instance had been left in French and was put back to English before the run (`run.py --restore`).

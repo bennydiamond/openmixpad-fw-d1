@@ -1,7 +1,7 @@
 # Design: language and locale, from Home Assistant first
 
-**Status (2026-11-24): implemented and run end to end on the feature branch `feature/localisation` (phases L1 to L5), waiting for the
-owner's review.** The LCD and the web console each speak `auto` (the instance's language) or a language set by hand; French is
+**Status (2026-11-25): implemented and run end to end on the feature branch `feature/localisation` (phases L1 to L5), reviewed by the
+owner, with the review's changes made (e2e plan §11, "After the review").** The LCD and the web console each speak `auto` (the instance's language) or a language set by hand; French is
 the first extra language (written by the assistant, to be reviewed by a French speaker). Results and what was not tested:
 [`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md), section 11. The test plan is
 [`localisation_e2e_test_plan.md`](localisation_e2e_test_plan.md). Things below are marked **from the source** (read in this

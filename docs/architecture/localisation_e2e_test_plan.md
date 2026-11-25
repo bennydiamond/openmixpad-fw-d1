@@ -250,3 +250,17 @@ browser run found 30 dynamic texts the extractor could not see (the first versio
   of Home Assistant's French state words is in the device's font; only the web console's symbols (`⚙`, `↻`, emoji) are not, and
   those are browser-only, like the English page.
 
+### After the review (2026-11-25)
+
+The owner's review led to these changes, each committed on its own; `scripts/test.sh` and `scripts/lint.sh` pass after each.
+
+| Change | Where it is described | How it was checked |
+| :--- | :--- | :--- |
+| Our English wording for four Home Assistant words (siren `Sounding`/`Silent`, presence `Detected`/`Clear`) is a file, `src/i18n/ha_words.en.overrides.json`, built into the UI by `sync` and applied once, in the entity's `labels`, so every card and the editor's preview agree | design §9 | unit tests (every path: `labels`, `stateWord`, `word()`; another language and an outage untouched) |
+| No state word typed twice: the colour editor's state names and binary wording (`colourcat`) come from the same copy and overrides (package `hawords`); the Dart tests read words from the copy (`haWord`) and from `en.json` (`t()`); `sync` reports what a Home Assistant bump changed | design §9 | Go and Dart tests; the editor now says `Detected` for presence, `Up-to-date`, `Returning to dock`, `Mode: Heat` |
+| French short forms for six long words (`Présence`, `Absence`, `Vacances`, `À la base`, `Chargement`, `En lecture`), `src/i18n/ha_words.fr.overrides.json`; in French they replace whatever Home Assistant sent for the key | design §9, deferred case 1 | `scripts/i18n.sh fit fr` measures them (all fit; `Chargement` 123 of 132 px on the large media card); on the device, with the LCD in French, the preview pictures of the alarm, vacuum and media cards read them (OCR), and the owner looked at the real LCD |
+| The status word of the 2u and 3u cards is centered again (a regression of phase L5: the scrolling line aligned its text at the start) | UI README | a widget test of seven domains at two sizes; the preview picture; the owner's eyes on the LCD |
+| The 1u camera card, and a larger one with no picture, draw the shared gradient backdrop | UI README | a widget test of four cases; **not yet looked at on the LCD** (no camera was on a page) |
+
+**Not re-run after these changes:** the full `tests/e2e_i18n/run.py` (369 checks). It was updated to expect the French short forms
+on the pictures, but the last complete run is the one of 2026-11-24. Run it again before merging.

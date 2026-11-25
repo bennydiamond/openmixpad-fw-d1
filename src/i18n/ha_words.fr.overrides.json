@@ -1,0 +1,9 @@
+{
+ "_comment": "OVERRIDES of Home Assistant's French words, NOT a translation: a few of Home Assistant's French words are much longer than its English ones and make a card scroll where the English fits (measured with scripts/i18n.sh fit fr). A short form replaces the word for that key, whatever Home Assistant sent in French. Keyed by Home Assistant's own key in ha_words.en.json (every key here must exist there). The words are written by the project, not by Home Assistant: a French speaker should review them. Edit here, then run scripts/i18n.sh sync.",
+ "component.alarm_control_panel.entity_component._.state.armed_away": "Absence",
+ "component.alarm_control_panel.entity_component._.state.armed_home": "Présence",
+ "component.alarm_control_panel.entity_component._.state.armed_vacation": "Vacances",
+ "component.media_player.entity_component._.state.buffering": "Chargement",
+ "component.media_player.entity_component._.state.playing": "En lecture",
+ "component.vacuum.entity_component._.state.docked": "À la base"
+}

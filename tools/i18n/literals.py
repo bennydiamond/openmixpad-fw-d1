@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 UI = ROOT / "src" / "ui" / "mixpad_flutter_gui" / "lib"
 DEFERRED = Path(__file__).with_name("literals_deferred.txt")
 IGNORED = Path(__file__).with_name("literals_ignored.txt")
-SKIP_FILES = {"strings_en.g.dart", "ha_words_en.g.dart", "ha_words_overrides_en.g.dart"}
+SKIP_FILES = {"strings_en.g.dart", "ha_words_en.g.dart", "ha_words_overrides.g.dart"}
 LITERAL = re.compile(r"(?<![A-Za-z0-9_$.\]])'((?:[^'\\]|\\.)*)'")
 
 

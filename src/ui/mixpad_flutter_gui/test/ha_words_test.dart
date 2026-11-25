@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/l10n/ha_words.dart';
 import 'package:mixpad_flutter_gui/l10n/ha_words_en.g.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'support/ha_text.dart';
 import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 /// The device's permanent copy of Home Assistant's English words, and how a word is looked up in it.
@@ -84,5 +85,24 @@ void main() {
     expect(e('siren.s', '', 'on', {'state': 'Activée'}).labels['state'], 'Activée');
     expect(e('binary_sensor.d', 'door', 'on', {'state': 'Open'}).labels['state'], 'Open');
     expect(e('siren.s', '', 'unavailable', {'state': 'On'}).labels, isEmpty);
+  });
+
+  test('in another language our short form replaces whatever Home Assistant sent for that key, and only for that language', () {
+    HaEntityState e(String id, String state, String sent) => HaEntityState(entityId: id, state: state, labels: {'state': sent});
+    try {
+      setWordLanguage('fr');
+      expect(e('alarm_control_panel.a', 'armed_home', 'Activée (présence)').labels['state'], 'Présence');
+      expect(e('alarm_control_panel.a', 'armed_away', 'Activée (absence)').stateWord('x'), 'Absence');
+      expect(e('vacuum.v', 'docked', 'À la station d\'accueil').labels['state'], 'À la base');
+      expect(e('media_player.m', 'playing', 'Lecture en cours').labels['state'], 'En lecture');
+      expect(e('lock.l', 'locked', 'Verrouillé').labels['state'], 'Verrouillé', reason: 'no override for the key: as sent');
+      expect(e('siren.s', 'on', 'Activé').labels['state'], 'Activé', reason: 'the English override is not applied to French words');
+      setWordLanguage('de');
+      expect(e('alarm_control_panel.a', 'armed_home', 'Zuhause scharf').labels['state'], 'Zuhause scharf');
+      setWordLanguage('en');
+      expect(e('alarm_control_panel.a', 'armed_home', haWord('alarm_control_panel', 'armed_home')).labels['state'], haWord('alarm_control_panel', 'armed_home'));
+    } finally {
+      setWordLanguage('en');
+    }
   });
 }

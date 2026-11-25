@@ -15,6 +15,7 @@ import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
 import 'widgets/moment_format.dart' show setUiLocale;
 import 'widgets/svg_icon.dart';
+import 'l10n/ha_words.dart' show setWordLanguage;
 import 'l10n/strings.dart';
 
 /// Height of the strip along the bottom of the screen where a swipe up closes the video (the rest of the screen only
@@ -548,6 +549,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             setState(() {
               setStrings(table);
               setUiLocale(language);
+              setWordLanguage(language);
             });
           }
           return;

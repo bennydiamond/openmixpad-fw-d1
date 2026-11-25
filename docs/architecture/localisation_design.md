@@ -244,10 +244,15 @@ with a report that contains every picture, as for the colour work.
   at 3u scales `Chauffage`, `Climatisation` and `Déshumidification` down).
 - **Deferred corner cases** (all listed with pictures by `scripts/i18n.sh fit <language>`, which also takes any other
   language Home Assistant has):
-  1. **Shorten the words.** *Owner's suggestion:* where a Home Assistant word is long (`Activée (présence)`,
-     `À la station d'accueil`, `Mise en mémoire tampon`, `Ventilation uniquement`), a short form in our own table, used instead
-     of Home Assistant's for that key. It is an override beside the live words, deliberate and visible, added case by case after
-     the scrolling is judged on the device.
+  1. **Shorten the words (done for six, 2026-11-25).** *Owner's suggestion:* where a Home Assistant word is long, a short form
+     of ours is used instead for that key: `src/i18n/ha_words.fr.overrides.json` (the same kind of file as the English one,
+     with a `_comment`; `scripts/i18n.sh sync` builds it into `ha_words_overrides.g.dart`, `check` fails on a key Home Assistant's
+     English lacks). `Armed home/away/vacation` read `Présence`/`Absence`/`Vacances`, a docked vacuum `À la base`, a buffering
+     media player `Chargement`, a playing one `En lecture`; `scripts/i18n.sh fit fr` measures the short forms (all fit; `Chargement`
+     is the tightest, 123 of 132 px on the large media card). In French the short form replaces whatever Home Assistant sent for
+     that key (the device holds no copy of Home Assistant's French to compare with), where the English override replaces only
+     Home Assistant's English. The words are ours, so they need a French speaker's review. More are added case by case from
+     the `fit` report, after the scrolling is judged on the device.
   2. A **scrolling line costs CPU** (about 75 % of a core in the guide's worst case, three scrolling cards); French makes
      more lines scroll. To be measured on the device with French cards.
   3. The **3u climate Mode chip** shrinks long words instead of scrolling.

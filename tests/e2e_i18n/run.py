@@ -60,18 +60,29 @@ class Run:
         return bool(ok)
 
 
-def expected_word(tr: dict[str, str], e: Entity, state: str, attrs: dict | None = None) -> str | None:
-    """The word the instance gives for a state, by the design's order: the action attribute, then the device class, then the domain."""
+def expected_key(tr: dict[str, str], e: Entity, state: str, attrs: dict | None = None) -> str | None:
+    """The key of the word the instance gives for a state, by the design's order: the action attribute, then the device class, then the domain."""
     d = dom(e)
     if e.action_attr and attrs and attrs.get(e.action_attr):
         key = f"component.{d}.entity_component._.state_attributes.{e.action_attr}.state.{attrs[e.action_attr]}"
         if key in tr:
-            return tr[key]
+            return key
     for cls in ([e.dc] if e.dc else []) + ["_"]:
         key = f"component.{d}.entity_component.{cls}.state.{state}"
         if key in tr:
-            return tr[key]
+            return key
     return None
+
+
+def expected_word(tr: dict[str, str], e: Entity, state: str, attrs: dict | None = None) -> str | None:
+    key = expected_key(tr, e, state, attrs)
+    return None if key is None else tr[key]
+
+
+def our_wording(language: str) -> dict[str, str]:
+    """Our wording over Home Assistant's words for a language (src/i18n/ha_words.<language>.overrides.json): what the card draws in its place."""
+    path = ROOT / "src" / "i18n" / f"ha_words.{language}.overrides.json"
+    return {k: v for k, v in json.loads(path.read_text()).items() if not k.startswith("_")} if path.exists() else {}
 
 
 def our_words(language: str) -> dict[str, str]:
@@ -189,7 +200,9 @@ class Harness:
                     if skip_ours:
                         self.run.add(group, f"picture of {e.entity_id} {state}: the card's own wording (shown for a person)", True, "", rel)
                     else:
-                        self.run.add(group, f"picture of {e.entity_id} {state} shows “{want}”", ocr.contains(text, want), f"OCR: {text.strip()[:120]!r}", rel)
+                        # the integration sends Home Assistant's word; the card draws our short form where we have chosen one
+                        shown = our_wording(want_lcd).get(expected_key(tr, e, state, attrs) or "", want)
+                        self.run.add(group, f"picture of {e.entity_id} {state} shows “{shown}”", ocr.contains(text, shown), f"OCR: {text.strip()[:120]!r}", rel)
         # an outage carries no word, and the card says it in the LCD's language
         lock = next(e for e in entities if e.entity_id == "lock.e2e_lock")
         for state in OUTAGE:

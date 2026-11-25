@@ -69,4 +69,19 @@ void main() {
     const presence = HaEntityState(entityId: 'binary_sensor.p', deviceClass: 'presence', state: 'off', labels: {'state': 'Away'});
     expect(presence.stateWord('x'), 'Clear');
   });
+
+  test('our wording replaces Home Assistant\'s English everywhere a card reads the state, and nothing in another language', () {
+    HaEntityState e(String id, String cls, String state, Map<String, String> labels) =>
+        HaEntityState(entityId: id, deviceClass: cls, state: state, labels: labels);
+    // the integration's English word, and no word at all (the copy): the same wording
+    expect(e('siren.s', '', 'on', {'state': 'On'}).labels['state'], 'Sounding');
+    expect(e('siren.s', '', 'on', {'state': 'On'}).stateWord('x'), 'Sounding');
+    expect(e('siren.s', '', 'off', const {}).stateWord('x'), 'Silent');
+    expect(e('binary_sensor.p', 'presence', 'on', {'state': 'Home'}).word('state', 'x'), 'Detected');
+    expect(e('binary_sensor.p', 'presence', 'off', {'state': 'Away'}).labels['state'], 'Clear');
+    // another language, another key, or an outage: untouched
+    expect(e('siren.s', '', 'on', {'state': 'Activée'}).labels['state'], 'Activée');
+    expect(e('binary_sensor.d', 'door', 'on', {'state': 'Open'}).labels['state'], 'Open');
+    expect(e('siren.s', '', 'unavailable', {'state': 'On'}).labels, isEmpty);
+  });
 }

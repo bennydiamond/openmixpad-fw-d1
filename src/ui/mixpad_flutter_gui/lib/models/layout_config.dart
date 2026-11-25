@@ -384,7 +384,12 @@ class HaEntityState {
   Map<String, String> get labels {
     final s = state.trim().toLowerCase();
     if (s.isEmpty || s == 'unavailable' || s == 'unknown') return const {};
-    return _live;
+    // Our wording in place of Home Assistant's English for a few keys (src/i18n/ha_words.en.overrides.json) is applied here, once,
+    // so every card and the editor's preview read the same word for the same state.
+    final word = _live['state'];
+    if (word == null || word.isEmpty) return _live;
+    final ours = keepOurWording(entityId, deviceClass, 'state', s, word);
+    return ours == word ? _live : {..._live, 'state': ours};
   }
 
   /// The word for the state: Home Assistant's live one, else the copy of its English for this domain and device class, else
@@ -392,7 +397,7 @@ class HaEntityState {
   String stateWord(String fallback) {
     final value = state.trim().toLowerCase();
     final live = labels['state'];
-    if (live != null && live.isNotEmpty) return keepOurWording(entityId, deviceClass, 'state', value, live);
+    if (live != null && live.isNotEmpty) return live;
     return haEnglishWord(entityId, deviceClass, 'state', value) ?? fallback;
   }
 

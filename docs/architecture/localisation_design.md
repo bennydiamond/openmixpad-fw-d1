@@ -259,9 +259,9 @@ with a report that contains every picture, as for the colour work.
 
 The cards used their own English; they now draw Home Assistant's English words (the copy), so these texts change. Everything not
 listed is the same word. **Kept in English by the owner's decision (2026-11-23):** a siren says `Sounding`/`Silent` and a presence sensor
-`Detected`/`Clear`, not Home Assistant's `On`/`Off` and `Home`/`Away` (`kOurEnglishWording` in `lib/l10n/ha_words.dart`, under
-Home Assistant's own keys). They replace **only Home Assistant's English** for that key: in another language the card shows the
-word Home Assistant sent. When the central table of our own strings exists (phase L2) they move into it.
+`Detected`/`Clear`, not Home Assistant's `On`/`Off` and `Home`/`Away` (`src/i18n/ha_words.en.overrides.json`, under Home Assistant's own keys; `scripts/i18n.sh sync` builds
+`kOurEnglishWording` from it and `check` fails on a key Home Assistant's English lacks). They replace **only Home Assistant's English** for that key: in another language the card shows the
+word Home Assistant sent. They stay a separate file so that `ha_words.en.json` remains an exact copy of the pinned image.
 
 | Domain / device class | State | Was | Now (Home Assistant's) |
 | :--- | :--- | :--- | :--- |

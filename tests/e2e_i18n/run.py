@@ -274,7 +274,7 @@ class Harness:
         group = "storage"
         print("\n== storage", flush=True)
         tr = self.ws.words("fr")
-        mine = " ".join(json.dumps(json.loads(p.read_text()), ensure_ascii=False) for p in (ROOT / "src" / "i18n").glob("*.json") if p.name != "ha_words.en.json")
+        mine = " ".join(json.dumps(json.loads(p.read_text()), ensure_ascii=False) for p in (ROOT / "src" / "i18n").glob("*.json") if not p.name.startswith("ha_words."))
         words = sorted({w for k, w in tr.items() if ".entity_component." in k and ".state." in k and len(w) >= 6 and w not in mine and w.isascii() is False})[:8]
         if not words:
             self.run.add(group, "there are French words only Home Assistant sends", False, "no candidate")

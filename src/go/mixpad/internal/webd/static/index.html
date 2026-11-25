@@ -2081,6 +2081,7 @@
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button class="btn btn-secondary btn-sm" onclick="requestHAEntities()" title="Refresh sensor list from Home Assistant">&#8635; Sync HA</button>
+                <button class="btn btn-secondary btn-sm" onclick="openColorPresetsDialog()" title="Define, edit, delete, or restore color presets">Color Presets</button>
                 <button class="btn btn-primary btn-sm" id="btnNewUIPage" onclick="createUIPage()">+ New Page</button>
                 <button class="btn btn-secondary btn-sm" onclick="resetUIPages()">Reset Defaults</button>
               </div>
@@ -2453,27 +2454,6 @@
       </div>
 
       <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
-          <div class="metric-label">Web UI Password</div>
-          <span class="pill" id="webPwStatusBadge" style="font-size:11px; padding:2px 8px;">No password set</span>
-        </div>
-        <div class="form-grid">
-          <div class="field" id="fieldCurrWebPw" style="display:none;">
-            <label>Current Password</label>
-            <input type="password" id="cfg_sys_curr_password" autocomplete="current-password" placeholder="Current password" />
-          </div>
-          <div class="field">
-            <label>New Password <span class="hint">leave empty to disable</span></label>
-            <input type="password" id="cfg_sys_new_password" autocomplete="new-password" placeholder="Enter new password" />
-          </div>
-        </div>
-        <div class="actions-bar">
-          <button type="button" class="btn btn-secondary" id="btnClearWebPw" onclick="clearWebPassword()" style="display:none;">Remove Password</button>
-          <button type="button" class="btn btn-primary" onclick="saveWebPassword()">Save Password</button>
-        </div>
-      </div>
-
-      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
         <div class="metric-box" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
           <div>
             <div class="metric-label">Device Power Control</div>
@@ -2582,6 +2562,17 @@
     </div>
     <div id="wdBody" class="modal-body wd-body"></div>
     <div id="wdFooter" class="modal-footer"></div>
+  </div>
+</div>
+
+<div id="colorPresetsDialog" class="modal-backdrop">
+  <div class="modal-box wd-box" role="dialog" aria-modal="true" aria-labelledby="cpTitle">
+    <div class="modal-header">
+      <div id="cpTitle" class="modal-title">Color Presets</div>
+      <button type="button" class="modal-close-btn" onclick="closeColorPresetsDialog()" aria-label="Close dialog">&times;</button>
+    </div>
+    <div id="cpBody" class="modal-body wd-body"></div>
+    <div id="cpFooter" class="modal-footer"></div>
   </div>
 </div>
 
@@ -3300,6 +3291,14 @@
         try {
           uiMainPage = JSON.parse(cfg.ui.main_page);
         } catch (_) {}
+      }
+      if (typeof cfg.ui.color_presets === 'string' && cfg.ui.color_presets.trim()) {
+        try {
+          const parsed = JSON.parse(cfg.ui.color_presets);
+          if (Array.isArray(parsed)) uiColorPresets = parsed;
+        } catch (_) {}
+      } else {
+        uiColorPresets = DEFAULT_UI_COLOR_PRESETS.map(p => Object.assign({}, p));
       }
       renderUIEditor();
     }
@@ -4205,20 +4204,42 @@
   let haEntityMap = {};
   let haCatalogLoaded = false;
 
-  const UI_ACCENT_OPTIONS = [
-    { value: '', label: 'Accent: Auto', color: '#64748b' },
-    { value: 'amber', label: 'Amber', color: '#ff9500' },
-    { value: 'sky', label: 'Sky', color: '#38bdf8' },
-    { value: 'emerald', label: 'Emerald', color: '#34d399' },
-    { value: 'rose', label: 'Rose', color: '#fb7185' },
-    { value: 'violet', label: 'Violet', color: '#a78bfa' },
-    { value: 'cyan', label: 'Cyan', color: '#22d3ee' },
+  const DEFAULT_UI_COLOR_PRESETS = [
+    { id: 'amber', name: 'Amber', color: '#ff9500' },
+    { id: 'sky', name: 'Sky', color: '#38bdf8' },
+    { id: 'emerald', name: 'Emerald', color: '#34d399' },
+    { id: 'rose', name: 'Rose', color: '#fb7185' },
+    { id: 'violet', name: 'Violet', color: '#a78bfa' },
+    { id: 'cyan', name: 'Cyan', color: '#22d3ee' },
   ];
+  const DEFAULT_UI_COLOR_MAP = Object.fromEntries(DEFAULT_UI_COLOR_PRESETS.map(p => [p.id, p.color]));
+  let uiColorPresets = DEFAULT_UI_COLOR_PRESETS.map(p => Object.assign({}, p));
+
+  function uiPresetOptionValue(p) {
+    const id = (p.id || '').toLowerCase();
+    if (DEFAULT_UI_COLOR_MAP[id] && DEFAULT_UI_COLOR_MAP[id] === (p.color || '').toLowerCase()) {
+      return id;
+    }
+    return (p.color || '#64748b').toLowerCase();
+  }
+
+  function uiAccentOptionsList(includeAuto) {
+    const opts = includeAuto ? [{ value: '', label: 'Accent: Auto', color: '#64748b' }] : [];
+    for (const p of uiColorPresets) {
+      opts.push({ value: uiPresetOptionValue(p), label: p.name, color: p.color });
+    }
+    return opts;
+  }
 
   function uiAccentColorHex(val) {
-    const found = UI_ACCENT_OPTIONS.find(o => o.value === (val || '').toLowerCase());
-    if (found) return found.color;
-    if (val && /^#[0-9a-fA-F]{6}$/.test(val)) return val;
+    const v = (val || '').trim().toLowerCase();
+    if (!v || v === 'default') return '#64748b';
+    const byId = uiColorPresets.find(o => (o.id || '').toLowerCase() === v && DEFAULT_UI_COLOR_MAP[v] === (o.color || '').toLowerCase());
+    if (byId) return byId.color;
+    const byColor = uiColorPresets.find(o => (o.color || '').toLowerCase() === v);
+    if (byColor) return byColor.color;
+    if (DEFAULT_UI_COLOR_MAP[v]) return DEFAULT_UI_COLOR_MAP[v];
+    if (/^#[0-9a-f]{6}$/.test(v)) return v;
     return '#64748b';
   }
 
@@ -4226,14 +4247,22 @@
     const val = (cur || '').toLowerCase();
     const dot = uiAccentColorHex(val);
     const idPart = idAttr ? `id="${idAttr}"` : '';
-    const opts = UI_ACCENT_OPTIONS.map(o =>
-      `<option value="${o.value}" ${val === o.value ? 'selected' : ''}>${o.label}</option>`
+    const opts = uiAccentOptionsList(true);
+    if (val && !opts.some(o => o.value.toLowerCase() === val)) {
+      opts.push({
+        value: val,
+        label: val === '#64748b' ? 'Default (#64748b)' : ('Custom ' + val),
+        color: uiAccentColorHex(val),
+      });
+    }
+    const optsHtml = opts.map(o =>
+      `<option value="${escapeHtml(o.value)}" ${val === o.value.toLowerCase() ? 'selected' : ''}>${escapeHtml(o.label)}</option>`
     ).join('');
     return `
       <span style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
         <span style="width:8px; height:8px; border-radius:50%; background:${dot}; display:inline-block;"></span>
         <select ${idPart} style="padding:3px 6px; font-size:11px; width:auto;" onchange="${onChangeExpr}" title="Widget color accent">
-          ${opts}
+          ${optsHtml}
         </select>
       </span>
     `;
@@ -4778,8 +4807,14 @@
 
   function wdColourSelect(cur, onChangeExpr, withDefault) {
     const val = (cur || '').toLowerCase();
-    const opts = UI_ACCENT_OPTIONS.filter(o => o.value !== '').slice();
-    if (val && !opts.some(o => o.value === val)) opts.push({ value: val, label: 'Custom ' + val, color: uiAccentColorHex(val) });
+    const opts = uiAccentOptionsList(false);
+    if (val && !opts.some(o => o.value.toLowerCase() === val)) {
+      opts.push({
+        value: val,
+        label: val === '#64748b' ? 'Default (#64748b)' : ('Custom ' + val),
+        color: uiAccentColorHex(val),
+      });
+    }
     return `<span style="display:inline-flex; align-items:center; gap:4px;">
       <span style="width:10px; height:10px; border-radius:50%; background:${val ? uiAccentColorHex(val) : '#64748b'}; display:inline-block;"></span>
       <select style="padding:3px 6px; font-size:11px; width:auto;" onchange="${onChangeExpr}">
@@ -4973,8 +5008,321 @@
     else saveUIPages(msg);
   }
 
+  // ---- Color Presets dialog: define, edit, delete, and restore accent color presets ----
+  let cpOpen = false;
+  let cpSelectedId = null;
+  let cpDraftName = '';
+  let cpDraftColor = '#ff9500';
+  let cpDraftRgbText = '#ff9500';
+  let cpPrevCommitted = {};
+
+  function cpParseColorInput(raw) {
+    const s = (raw || '').trim();
+    const hexMatch = s.match(/^#?([0-9a-fA-F]{6})$/);
+    if (hexMatch) return '#' + hexMatch[1].toLowerCase();
+    const rgbMatch = s.match(/^(?:rgb\s*\(\s*)?(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*\)?$/i);
+    if (rgbMatch) {
+      const nums = [parseInt(rgbMatch[1], 10), parseInt(rgbMatch[2], 10), parseInt(rgbMatch[3], 10)];
+      if (nums.every(n => n >= 0 && n <= 255)) {
+        return '#' + nums.map(n => n.toString(16).padStart(2, '0')).join('');
+      }
+    }
+    return null;
+  }
+
+  function cpSelectedPreset() {
+    return uiColorPresets.find(p => p.id === cpSelectedId) || null;
+  }
+
+  function cpLoadDraft(preset) {
+    if (!preset) {
+      cpDraftName = '';
+      cpDraftColor = '#64748b';
+      cpDraftRgbText = '#64748b';
+      return;
+    }
+    cpDraftName = preset.name || '';
+    cpDraftColor = (preset.color || '#64748b').toLowerCase();
+    cpDraftRgbText = cpDraftColor;
+  }
+
+  function openColorPresetsDialog() {
+    cpOpen = true;
+    if (!cpSelectedId || !cpSelectedPreset()) {
+      cpSelectedId = uiColorPresets.length ? uiColorPresets[0].id : null;
+    }
+    cpLoadDraft(cpSelectedPreset());
+    renderColorPresetsDialog();
+    document.getElementById('colorPresetsDialog').classList.add('show');
+  }
+
+  function closeColorPresetsDialog() {
+    cpOpen = false;
+    document.getElementById('colorPresetsDialog').classList.remove('show');
+    renderUIEditor();
+    if (wd) renderWidgetDialog();
+  }
+
+  function cpSelectPreset(id) {
+    cpSelectedId = id;
+    cpLoadDraft(cpSelectedPreset());
+    renderColorPresetsDialog();
+  }
+
+  function cpUpdatePreviewUI() {
+    const swatch = document.getElementById('cpLiveSwatch');
+    if (swatch) swatch.style.background = cpDraftColor;
+    const picker = document.getElementById('cpColorPicker');
+    if (picker && picker.value.toLowerCase() !== cpDraftColor.toLowerCase()) picker.value = cpDraftColor;
+    const warn = document.getElementById('cpContrastHint');
+    if (warn) warn.innerHTML = wdContrastWarning(cpDraftColor);
+    const revBtn = document.getElementById('cpRevertBtn');
+    const p = cpSelectedPreset();
+    if (revBtn && p) {
+      const dirty = cpDraftColor.toLowerCase() !== p.color.toLowerCase()
+        || cpDraftRgbText.trim().toLowerCase() !== p.color.toLowerCase()
+        || cpDraftName !== p.name;
+      const hasPrev = !!(cpPrevCommitted[p.id] && cpPrevCommitted[p.id].toLowerCase() !== p.color.toLowerCase());
+      revBtn.disabled = !dirty && !hasPrev;
+    }
+  }
+
+  function cpOnPickerChange(hex) {
+    const parsed = cpParseColorInput(hex);
+    if (!parsed) return;
+    cpDraftColor = parsed;
+    cpDraftRgbText = parsed;
+    const rgbInput = document.getElementById('cpRgbInput');
+    if (rgbInput) rgbInput.value = parsed;
+    cpUpdatePreviewUI();
+  }
+
+  function cpOnRgbInput(raw) {
+    cpDraftRgbText = raw;
+    const parsed = cpParseColorInput(raw);
+    if (parsed) cpDraftColor = parsed;
+    cpUpdatePreviewUI();
+  }
+
+  function cpOnNameInput(val) {
+    cpDraftName = val;
+    cpUpdatePreviewUI();
+  }
+
+  function cpRewriteWidgetColors(matchValues, replacement) {
+    const targets = new Set(matchValues.filter(Boolean).map(v => v.toLowerCase()));
+    let mainChanged = false;
+    let pagesChanged = false;
+    const rewritePage = (page) => {
+      let changed = false;
+      for (const slot of (page && page.slots) || []) {
+        if (slot.accent && targets.has(slot.accent.toLowerCase())) {
+          slot.accent = replacement;
+          changed = true;
+        }
+        if (slot.colors && Array.isArray(slot.colors.bands)) {
+          for (const b of slot.colors.bands) {
+            if (b.color && targets.has(b.color.toLowerCase())) {
+              b.color = replacement;
+              changed = true;
+            }
+          }
+        }
+        if (slot.colors && slot.colors.states) {
+          for (const k of Object.keys(slot.colors.states)) {
+            if (slot.colors.states[k] && targets.has(slot.colors.states[k].toLowerCase())) {
+              slot.colors.states[k] = replacement;
+              changed = true;
+            }
+          }
+        }
+      }
+      return changed;
+    };
+    if (uiMainPage && rewritePage(uiMainPage)) mainChanged = true;
+    for (const p of uiEditorPages || []) {
+      if (rewritePage(p)) pagesChanged = true;
+    }
+    return { mainChanged, pagesChanged };
+  }
+
+  async function cpSaveUIState(flags, toastMsg) {
+    const payload = { color_presets: JSON.stringify(uiColorPresets) };
+    if (flags && flags.mainChanged) payload.main_page = JSON.stringify(uiMainPage);
+    if (flags && flags.pagesChanged) payload.pages = JSON.stringify(uiEditorPages);
+    try {
+      await apiPost('/api/config/ui', payload);
+      if (appState.config) {
+        appState.config.ui = Object.assign(appState.config.ui || {}, payload);
+      }
+      renderUIEditor();
+      if (wd) renderWidgetDialog();
+      if (toastMsg) showToast(toastMsg);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function cpSetPreset() {
+    const p = cpSelectedPreset();
+    if (!p) return;
+    const name = (cpDraftName || '').trim().slice(0, 40);
+    if (!name) {
+      showToast('Enter a preset name', true);
+      return;
+    }
+    const hex = cpParseColorInput(cpDraftRgbText);
+    if (!hex) {
+      showToast('Enter a valid RGB color (#RRGGBB or R, G, B)', true);
+      return;
+    }
+    const oldVal = uiPresetOptionValue(p);
+    const oldColor = (p.color || '').toLowerCase();
+    if (oldColor !== hex.toLowerCase()) {
+      cpPrevCommitted[p.id] = oldColor;
+    }
+    p.name = name;
+    p.color = hex;
+    const newVal = uiPresetOptionValue(p);
+    let flags = { mainChanged: false, pagesChanged: false };
+    if (oldVal.toLowerCase() !== newVal.toLowerCase() || oldColor !== hex.toLowerCase()) {
+      flags = cpRewriteWidgetColors([oldVal, oldColor], newVal);
+    }
+    cpLoadDraft(p);
+    await cpSaveUIState(flags, `Preset "${p.name}" saved`);
+    renderColorPresetsDialog();
+  }
+
+  async function cpRevertPreset() {
+    const p = cpSelectedPreset();
+    if (!p) return;
+    const dirty = cpDraftColor.toLowerCase() !== p.color.toLowerCase()
+      || cpDraftRgbText.trim().toLowerCase() !== p.color.toLowerCase()
+      || cpDraftName !== p.name;
+    if (dirty) {
+      cpLoadDraft(p);
+      renderColorPresetsDialog();
+      return;
+    }
+    const prev = cpPrevCommitted[p.id];
+    if (prev && prev.toLowerCase() !== p.color.toLowerCase()) {
+      const oldVal = uiPresetOptionValue(p);
+      const oldColor = p.color.toLowerCase();
+      p.color = prev;
+      delete cpPrevCommitted[p.id];
+      const newVal = uiPresetOptionValue(p);
+      const flags = cpRewriteWidgetColors([oldVal, oldColor], newVal);
+      cpLoadDraft(p);
+      await cpSaveUIState(flags, `Reverted "${p.name}" to ${prev}`);
+      renderColorPresetsDialog();
+    }
+  }
+
+  async function cpNewPreset() {
+    const existing = new Set(uiColorPresets.map(p => (p.id || '').toLowerCase()));
+    let id = 'custom_' + Date.now().toString(36);
+    while (existing.has(id.toLowerCase())) id += '_1';
+    const preset = { id, name: `Custom ${uiColorPresets.length + 1}`, color: '#38bdf8' };
+    uiColorPresets.push(preset);
+    cpSelectedId = preset.id;
+    cpLoadDraft(preset);
+    await cpSaveUIState(null, 'Added new color preset');
+    renderColorPresetsDialog();
+    const nameEl = document.getElementById('cpNameInput');
+    if (nameEl) { nameEl.focus(); nameEl.select(); }
+  }
+
+  async function cpDeletePreset() {
+    const idx = uiColorPresets.findIndex(p => p.id === cpSelectedId);
+    if (idx < 0) return;
+    const removed = uiColorPresets[idx];
+    const optVal = uiPresetOptionValue(removed);
+    uiColorPresets.splice(idx, 1);
+    delete cpPrevCommitted[removed.id];
+    const flags = cpRewriteWidgetColors([optVal, removed.id, removed.color], '#64748b');
+    const next = uiColorPresets[Math.min(idx, uiColorPresets.length - 1)] || null;
+    cpSelectedId = next ? next.id : null;
+    cpLoadDraft(next);
+    await cpSaveUIState(flags, `Deleted "${removed.name}" (widgets reset to default gray)`);
+    renderColorPresetsDialog();
+  }
+
+  async function cpRestoreDefaults() {
+    uiColorPresets = DEFAULT_UI_COLOR_PRESETS.map(p => Object.assign({}, p));
+    cpPrevCommitted = {};
+    cpSelectedId = uiColorPresets.length ? uiColorPresets[0].id : null;
+    cpLoadDraft(cpSelectedPreset());
+    await cpSaveUIState(null, 'Default color presets restored');
+    renderColorPresetsDialog();
+  }
+
+  function renderColorPresetsDialog() {
+    const body = document.getElementById('cpBody');
+    const footer = document.getElementById('cpFooter');
+    if (!body || !footer) return;
+    const sel = cpSelectedPreset();
+    const listHtml = uiColorPresets.length
+      ? uiColorPresets.map(p => {
+          const active = p.id === cpSelectedId;
+          return `<button type="button" class="wd-item ${active ? 'wd-selected' : ''}" onclick="cpSelectPreset(${JSON.stringify(p.id).replace(/"/g, '&quot;')})">
+            <span style="display:flex; align-items:center; gap:10px; min-width:0;">
+              <span style="width:14px; height:14px; border-radius:4px; background:${escapeHtml(p.color)}; border:1px solid rgba(255,255,255,0.2); flex-shrink:0;"></span>
+              <span class="wd-item-name" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.name)}</span>
+            </span>
+            <span style="font-size:11px; color:var(--text-secondary); font-family:ui-monospace,monospace;">${escapeHtml(p.color.toUpperCase())}</span>
+          </button>`;
+        }).join('')
+      : `<div style="padding:14px; font-size:12px; color:var(--text-secondary); text-align:center;">No color presets defined. Click &ldquo;+ New Preset&rdquo; or &ldquo;Restore Defaults&rdquo;.</div>`;
+
+    const dirty = sel && (cpDraftColor.toLowerCase() !== sel.color.toLowerCase()
+      || cpDraftRgbText.trim().toLowerCase() !== sel.color.toLowerCase()
+      || cpDraftName !== sel.name);
+    const hasPrev = sel && !!(cpPrevCommitted[sel.id] && cpPrevCommitted[sel.id].toLowerCase() !== sel.color.toLowerCase());
+
+    const editorHtml = sel ? `
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span style="font-size:12px; color:var(--text-secondary); min-width:64px;">Name</span>
+          <input id="cpNameInput" type="text" maxlength="40" value="${escapeHtml(cpDraftName)}"
+            oninput="cpOnNameInput(this.value)" placeholder="Preset name" style="flex:1 1 180px;" />
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span style="font-size:12px; color:var(--text-secondary); min-width:64px;">Color</span>
+          <input id="cpColorPicker" type="color" value="${escapeHtml(cpDraftColor)}"
+            oninput="cpOnPickerChange(this.value)"
+            style="width:42px; height:32px; padding:2px; border:1px solid var(--border); border-radius:6px; background:transparent; cursor:pointer;" />
+          <input id="cpRgbInput" type="text" maxlength="24" value="${escapeHtml(cpDraftRgbText)}"
+            oninput="cpOnRgbInput(this.value)" placeholder="#RRGGBB or R, G, B"
+            style="flex:1 1 140px; font-family:ui-monospace,monospace;" />
+          <span id="cpLiveSwatch" style="width:22px; height:22px; border-radius:6px; background:${escapeHtml(cpDraftColor)}; border:1px solid rgba(255,255,255,0.22); flex-shrink:0;"></span>
+          <span id="cpContrastHint">${wdContrastWarning(cpDraftColor)}</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:2px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="cpSetPreset()">Set</button>
+          <button type="button" id="cpRevertBtn" class="btn btn-secondary btn-sm" onclick="cpRevertPreset()" ${!dirty && !hasPrev ? 'disabled' : ''}>Revert</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto; color:#fca5a5;" onclick="cpDeletePreset()">Delete</button>
+        </div>
+      </div>
+    ` : '';
+
+    body.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+        <span style="font-size:12px; color:var(--text-secondary);">Select a preset to edit, rename, or delete it. Deleting resets widgets using it to default gray.</span>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="cpNewPreset()">+ New Preset</button>
+      </div>
+      <div class="wd-list" style="max-height:200px;">${listHtml}</div>
+      ${editorHtml}
+    `;
+
+    footer.innerHTML = `
+      <button type="button" class="btn btn-secondary" style="margin-right:auto;" onclick="cpRestoreDefaults()">Restore Defaults</button>
+      <button type="button" class="btn btn-primary" onclick="closeColorPresetsDialog()">Close</button>
+    `;
+  }
+
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape' && wd) closeWidgetDialog();
+    if (ev.key === 'Escape' && cpOpen) closeColorPresetsDialog();
+    else if (ev.key === 'Escape' && wd) closeWidgetDialog();
   });
 
   function toggleUIExpandedPage(key) {
@@ -5259,6 +5607,7 @@
   }
 
   async function resetUIPages() {
+    if (!window.confirm('Reset all LCD pages, widgets, and color presets to factory defaults? This will overwrite your current layout.')) return;
     try {
       const res = await fetch('/api/config/ui/reset', { method: 'POST' });
       const data = await res.json().catch(() => ({}));

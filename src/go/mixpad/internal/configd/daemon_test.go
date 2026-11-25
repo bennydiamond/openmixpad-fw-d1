@@ -703,6 +703,25 @@ func TestUIPagesValidation(t *testing.T) {
 	if err := d.Set("ui", map[string]string{"pages": hexAccent}); err != nil {
 		t.Fatalf("valid hex accent rejected: %v", err)
 	}
+
+	validPresets := `[{"id":"coral","name":"Coral","color":"#ff6b6b"},{"id":"slate","name":"Slate","color":"#64748b"}]`
+	if err := d.Set("ui", map[string]string{"color_presets": validPresets}); err != nil {
+		t.Fatalf("valid color_presets rejected: %v", err)
+	}
+	if err := d.Set("ui", map[string]string{"color_presets": `[]`}); err != nil {
+		t.Fatalf("empty color_presets array rejected: %v", err)
+	}
+	for name, bad := range map[string]string{
+		"not json":      `{`,
+		"empty id":      `[{"id":"","name":"X","color":"#112233"}]`,
+		"duplicate id":  `[{"id":"a","name":"A","color":"#112233"},{"id":"A","name":"B","color":"#445566"}]`,
+		"empty name":    `[{"id":"a","name":"  ","color":"#112233"}]`,
+		"invalid color": `[{"id":"a","name":"A","color":"sky"}]`,
+	} {
+		if err := d.Set("ui", map[string]string{"color_presets": bad}); err == nil {
+			t.Errorf("%s: expected invalid color_presets to be rejected", name)
+		}
+	}
 }
 
 func TestUIColorRulesValidation(t *testing.T) {

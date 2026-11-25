@@ -206,11 +206,12 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"ui": {
 		File: "ui.json",
-		Keys: []string{"pages", "main_page"},
+		Keys: []string{"pages", "main_page", "color_presets"},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"pages":     defaultUIPagesJSON,
-				"main_page": defaultMainPageJSON,
+				"pages":         defaultUIPagesJSON,
+				"main_page":     defaultMainPageJSON,
+				"color_presets": defaultUIColorPresetsJSON,
 			}
 		},
 		Validate: validateUI,
@@ -223,6 +224,14 @@ var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "sys
 const defaultUIPagesJSON = `[{"id":"page_1","title":"Favorites","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"medium","title":"Porch Light","icon":"lightbulb"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Thermostat","icon":"thermostat"}]},{"id":"page_2","title":"Sensors","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"small","title":"Garage Door","icon":"garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Outdoor Temp","icon":"wb_sunny"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Living Fan","icon":"mode_fan"}]},{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
 
 const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"","widget_type":"main_switch","size":"large","title":"","icon":""}]}`
+
+const defaultUIColorPresetsJSON = `[{"id":"amber","name":"Amber","color":"#ff9500"},{"id":"sky","name":"Sky","color":"#38bdf8"},{"id":"emerald","name":"Emerald","color":"#34d399"},{"id":"rose","name":"Rose","color":"#fb7185"},{"id":"violet","name":"Violet","color":"#a78bfa"},{"id":"cyan","name":"Cyan","color":"#22d3ee"}]`
+
+type uiColorPreset struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
 
 type uiSlotSpec struct {
 	EntityID   string        `json:"entity_id"`
@@ -335,21 +344,25 @@ func validateUIBands(bands []uiColorBand, prefix string) error {
 	return nil
 }
 
+func isValidHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 func isValidAccent(accent string) bool {
 	switch strings.ToLower(strings.TrimSpace(accent)) {
 	case "", "default", "amber", "sky", "emerald", "rose", "violet", "cyan":
 		return true
 	}
-	if len(accent) == 7 && accent[0] == '#' {
-		for i := 1; i < 7; i++ {
-			c := accent[i]
-			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
+	return isValidHexColor(accent)
 }
 
 type uiPageSpec struct {
@@ -469,6 +482,37 @@ func validateUI(m map[string]string) error {
 		}
 		if err := validateUIPage(mp, "ui.main_page"); err != nil {
 			return err
+		}
+	}
+	if cpRaw := strings.TrimSpace(m["color_presets"]); cpRaw != "" {
+		if len(cpRaw) > 8192 {
+			return invalid("ui.color_presets must be at most 8192 bytes")
+		}
+		var presets []uiColorPreset
+		if err := json.Unmarshal([]byte(cpRaw), &presets); err != nil {
+			return invalid("ui.color_presets must be a valid JSON array: %v", err)
+		}
+		if len(presets) > 64 {
+			return invalid("ui.color_presets must have at most 64 presets")
+		}
+		seen := make(map[string]bool, len(presets))
+		for i, p := range presets {
+			id := strings.TrimSpace(p.ID)
+			if id == "" || utf8.RuneCountInString(id) > 40 {
+				return invalid("ui.color_presets[%d].id must be 1..40 characters", i)
+			}
+			key := strings.ToLower(id)
+			if seen[key] {
+				return invalid("ui.color_presets[%d].id %q is duplicated", i, id)
+			}
+			seen[key] = true
+			name := strings.TrimSpace(p.Name)
+			if name == "" || utf8.RuneCountInString(name) > 40 {
+				return invalid("ui.color_presets[%d].name must be 1..40 characters", i)
+			}
+			if !isValidHexColor(strings.TrimSpace(p.Color)) {
+				return invalid("ui.color_presets[%d].color %q must be #RRGGBB", i, p.Color)
+			}
 		}
 	}
 	return nil

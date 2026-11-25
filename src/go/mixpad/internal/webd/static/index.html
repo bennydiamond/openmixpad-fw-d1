@@ -4814,7 +4814,10 @@
       const rows = bands.map((b, i) => {
         const next = bands[1];
         const lead = i === 0
-          ? `<span style="font-size:11px; color:var(--text-secondary); min-width:96px;">${next ? 'Below ' + escapeHtml(String(next.at)) : 'Every value'}</span>`
+          ? (next
+            ? `<span style="font-size:11px; color:var(--text-secondary);">Below</span>
+             <input type="number" step="any" value="${escapeHtml(String(next.at))}" style="width:84px; padding:3px 6px; font-size:11px;" onchange="wdBandAt(1, this.value)" />`
+            : `<span style="font-size:11px; color:var(--text-secondary); min-width:96px;">Every value</span>`)
           : `<span style="font-size:11px; color:var(--text-secondary);">From</span>
              <input type="number" step="any" value="${escapeHtml(String(b.at))}" style="width:84px; padding:3px 6px; font-size:11px;" onchange="wdBandAt(${i}, this.value)" />`;
         return `<div style="display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap;">${lead}${wdColourSelect(b.color, `wdBandColor(${i}, this.value)`, false)}

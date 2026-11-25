@@ -1193,7 +1193,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                           ],
                         ),
                       ),
-                      Expanded(child: _buildDimmerModePage()),
+                      Expanded(
+                        child: _buildDimmerModePage(
+                          accentColor: TileSlotPage.resolveAccentColor(
+                            _mainPage.slots
+                                .cast<SlotConfig?>()
+                                .firstWhere((s) => s!.isDeviceLight, orElse: () => null)
+                                ?.accent ??
+                                '',
+                            const Color(0xFFFF9500),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1530,7 +1541,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         height: 320,
         color: Colors.black,
         padding: const EdgeInsets.only(bottom: 12.0),
-        child: _buildDimmerModePage(),
+        child: _buildDimmerModePage(
+          accentColor: TileSlotPage.resolveAccentColor(_mainPage.slots.first.accent, const Color(0xFFFF9500)),
+        ),
       );
     }
     return TileSlotPage(
@@ -1555,7 +1568,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       );
     }
     if (slot.size == WidgetSize.large) {
-      return _buildDimmerModePage();
+      return _buildDimmerModePage(accentColor: accentColor);
     }
     return _buildCompactDimmerTile(slot, accentColor: accentColor);
   }
@@ -1741,7 +1754,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   /// Builds the dimmer mode page with slider and power button.
-  Widget _buildDimmerModePage() {
+  Widget _buildDimmerModePage({Color accentColor = const Color(0xFFFF9500)}) {
+    final bool isDefaultAccent = accentColor == const Color(0xFFFF9500);
+    final Color activeBorder = isDefaultAccent
+        ? const Color(0xFFFFB340)
+        : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
+    final Color activeContrastFg = TileSlotPage.contrastForegroundFor(accentColor);
     return Column(
       children: [
         // 1. Top On/Off Button (~1/6 screen height: 52px) with embedded light name & state.
@@ -1759,6 +1777,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             child: CustomPaint(
               painter: _PowerButtonGlowPainter(
                 image: _powerState ? _glowOnImage : _glowOffImage,
+                tintColor: _powerState && !isDefaultAccent ? accentColor.withValues(alpha: 0.40) : null,
               ),
               child: Listener(
                 behavior: HitTestBehavior.opaque,
@@ -1768,10 +1787,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   width: double.infinity,
                   height: 52.0,
                   decoration: BoxDecoration(
-                    color: _powerState ? const Color(0xFFFF9500) : const Color(0xFF222226),
+                    color: _powerState ? accentColor : const Color(0xFF222226),
                     borderRadius: BorderRadius.circular(10.0),
                     border: Border.all(
-                      color: _powerState ? const Color(0xFFFFB340) : const Color(0xFF38383F),
+                      color: _powerState ? activeBorder : const Color(0xFF38383F),
                       width: 1.5,
                     ),
                   ),
@@ -1786,7 +1805,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                           child: LightIcon(
                             iconSvgPath: _iconSvg,
                             size: 20.0,
-                            color: _powerState ? Colors.black : Colors.white,
+                            color: _powerState ? activeContrastFg : Colors.white,
                           ),
                         ),
                       ),
@@ -1804,7 +1823,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                 child: Text(
                                   _entityName,
                                   style: TextStyle(
-                                    color: _powerState ? Colors.black : Colors.white,
+                                    color: _powerState ? activeContrastFg : Colors.white,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.2,
@@ -1828,7 +1847,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                       label,
                                       style: TextStyle(
                                         color: _powerState
-                                            ? Colors.black
+                                            ? activeContrastFg
                                             : (_isUserDraggingSlider
                                                 ? Colors.white70
                                                 : Colors.white38),
@@ -1861,6 +1880,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 return VerticalDimmerSlider(
                   value: bright,
                   isPowered: _powerState,
+                  accentColor: accentColor,
                   onChanged: _onBrightnessChanged,
                   onChangeEnd: _onBrightnessChangeEnd,
                   onDragStateChanged: (isDragging) {
@@ -2587,8 +2607,9 @@ class _PowerButtonGlowPainter extends CustomPainter {
   static const double margin = 16.0;
 
   final ui.Image? image;
+  final Color? tintColor;
 
-  const _PowerButtonGlowPainter({required this.image});
+  const _PowerButtonGlowPainter({required this.image, this.tintColor});
 
   /// Renders the blurred shadow for a button of [size] into an image.
   /// Same geometry as the BoxShadow it replaces: offset (0, 2), corner radius 10.
@@ -2618,16 +2639,21 @@ class _PowerButtonGlowPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final img = image;
     if (img == null) return;
+    final paint = Paint();
+    if (tintColor != null) {
+      paint.colorFilter = ColorFilter.mode(tintColor!, BlendMode.srcIn);
+    }
     canvas.drawImageRect(
       img,
       Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
       Rect.fromLTWH(-margin, -margin, size.width + 2 * margin, size.height + 2 * margin),
-      Paint(),
+      paint,
     );
   }
 
   @override
-  bool shouldRepaint(_PowerButtonGlowPainter oldDelegate) => oldDelegate.image != image;
+  bool shouldRepaint(_PowerButtonGlowPainter oldDelegate) =>
+      oldDelegate.image != image || oldDelegate.tintColor != tintColor;
 }
 
 /// Draws the compact dimmer tile's dark-grey backdrop, bottom-to-top accent brightness fill,

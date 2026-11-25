@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 class VerticalDimmerSlider extends StatefulWidget {
   final double value; // 0.0 to 1.0
   final bool isPowered;
+  final Color accentColor;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
   final ValueChanged<bool>? onDragStateChanged;
@@ -11,6 +12,7 @@ class VerticalDimmerSlider extends StatefulWidget {
     Key? key,
     required this.value,
     this.isPowered = true,
+    this.accentColor = const Color(0xFFFF9500),
     required this.onChanged,
     this.onChangeEnd,
     this.onDragStateChanged,
@@ -87,6 +89,7 @@ class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
                 painter: _DimmerSliderPainter(
                   value: _currentVal,
                   isPowered: widget.isPowered,
+                  accentColor: widget.accentColor,
                 ),
               ),
             ),
@@ -100,8 +103,13 @@ class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
 class _DimmerSliderPainter extends CustomPainter {
   final double value;
   final bool isPowered;
+  final Color accentColor;
 
-  _DimmerSliderPainter({required this.value, required this.isPowered});
+  _DimmerSliderPainter({
+    required this.value,
+    required this.isPowered,
+    this.accentColor = const Color(0xFFFF9500),
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -132,12 +140,22 @@ class _DimmerSliderPainter extends CustomPainter {
         topLeft: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
         topRight: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
       );
+      final bool isDefaultAccent = accentColor == const Color(0xFFFF9500);
+      final Color topActive = isDefaultAccent
+          ? const Color(0xFFFFB340)
+          : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
+      final List<Color> gradColors = isPowered
+          ? [accentColor, topActive]
+          : (isDefaultAccent
+              ? const [Color(0xFF422F15), Color(0xFF5E421C)]
+              : [
+                  Color.lerp(const Color(0xFF161618), accentColor, 0.22) ?? const Color(0xFF422F15),
+                  Color.lerp(const Color(0xFF161618), accentColor, 0.32) ?? const Color(0xFF5E421C),
+                ]);
       final fillGradient = LinearGradient(
         begin: Alignment.bottomCenter,
         end: Alignment.topCenter,
-        colors: isPowered
-            ? const [Color(0xFFFF9500), Color(0xFFFFB340)]
-            : const [Color(0xFF422F15), Color(0xFF5E421C)],
+        colors: gradColors,
       );
       final fillPaint = Paint()..shader = fillGradient.createShader(fillRect);
       canvas.drawRRect(fillRRect, fillPaint);
@@ -200,6 +218,8 @@ class _DimmerSliderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_DimmerSliderPainter oldDelegate) {
-    return oldDelegate.value != value || oldDelegate.isPowered != isPowered;
+    return oldDelegate.value != value ||
+        oldDelegate.isPowered != isPowered ||
+        oldDelegate.accentColor != accentColor;
   }
 }

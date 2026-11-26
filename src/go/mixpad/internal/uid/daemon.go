@@ -98,6 +98,8 @@ type Daemon struct {
 	mediaAlbumName        string
 	mediaShuffle          bool
 	mediaRepeat           string
+	mediaDuration         float64
+	mediaPosition         float64
 	mediaContentType      string
 	mediaContentID        string
 	mediaKnown            bool
@@ -488,6 +490,12 @@ func (d *Daemon) mediaStatePayloadLocked() map[string]any {
 	if d.mediaContentID != "" {
 		payload["media_content_id"] = d.mediaContentID
 	}
+	if d.mediaDuration > 0 {
+		payload["media_duration"] = d.mediaDuration
+	}
+	if d.mediaPosition > 0 || d.mediaDuration > 0 {
+		payload["media_position"] = d.mediaPosition
+	}
 	return payload
 }
 
@@ -532,7 +540,9 @@ func (d *Daemon) updateMediaStatus(st media.Status) {
 		d.mediaShuffle == st.Shuffle &&
 		d.mediaRepeat == st.Repeat &&
 		d.mediaContentType == st.MediaContentType &&
-		d.mediaContentID == st.MediaContentID {
+		d.mediaContentID == st.MediaContentID &&
+		d.mediaDuration == st.MediaDuration &&
+		d.mediaPosition == st.MediaPosition {
 		d.mu.Unlock()
 		return
 	}
@@ -547,6 +557,8 @@ func (d *Daemon) updateMediaStatus(st media.Status) {
 	d.mediaRepeat = st.Repeat
 	d.mediaContentType = st.MediaContentType
 	d.mediaContentID = st.MediaContentID
+	d.mediaDuration = st.MediaDuration
+	d.mediaPosition = st.MediaPosition
 	d.mediaKnown = true
 	payload := d.mediaStatePayloadLocked()
 	d.mu.Unlock()
@@ -687,6 +699,10 @@ func (d *Daemon) MediaControlJSON(cmdJSON string) (string, error) {
 			return "", fmt.Errorf("repeat is required")
 		}
 		st, err = d.media.SetRepeat(req.Repeat)
+	case "next_track", "next":
+		st, err = d.media.Next()
+	case "previous_track", "previous":
+		st, err = d.media.Previous()
 	case "":
 		if req.VolumeLevel != nil {
 			st, err = d.media.SetVolume(*req.VolumeLevel)

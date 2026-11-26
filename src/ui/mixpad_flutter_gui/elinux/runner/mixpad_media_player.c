@@ -654,13 +654,20 @@ static void emit_media_metadata(AVFormatContext *fmt_ctx, int a_stream_idx) {
     const char *title = lookup_meta_tag(fmt_ctx, a_stream_idx, "title");
     const char *artist = lookup_meta_tag(fmt_ctx, a_stream_idx, "artist");
     const char *album = lookup_meta_tag(fmt_ctx, a_stream_idx, "album");
-    if (!title[0] && !artist[0] && !album[0]) return;
+    double dur_sec = 0.0;
+    if (fmt_ctx->duration > 0 && fmt_ctx->duration != AV_NOPTS_VALUE) {
+        dur_sec = (double)fmt_ctx->duration / (double)AV_TIME_BASE;
+    }
+    if (!title[0] && !artist[0] && !album[0] && dur_sec <= 0.0) return;
     fputs("MIX_META:{\"title\":", stdout);
     json_print_escaped(stdout, title);
     fputs(",\"artist\":", stdout);
     json_print_escaped(stdout, artist);
     fputs(",\"album\":", stdout);
     json_print_escaped(stdout, album);
+    if (dur_sec > 0.0) {
+        fprintf(stdout, ",\"duration_sec\":%.2f", dur_sec);
+    }
     fputs("}\n", stdout);
     fflush(stdout);
 }

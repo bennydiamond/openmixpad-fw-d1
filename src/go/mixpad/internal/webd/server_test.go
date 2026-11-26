@@ -1214,4 +1214,18 @@ func TestMediaEndpoints(t *testing.T) {
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"repeat":"one"`) {
 		t.Fatalf("POST /api/media repeat_set = %d %s", rr.Code, rr.Body.String())
 	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"next_track"}`))
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/media next_track = %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"previous_track"}`))
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/media previous_track = %d %s", rr.Code, rr.Body.String())
+	}
 }

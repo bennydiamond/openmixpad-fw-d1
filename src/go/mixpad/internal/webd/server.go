@@ -1042,6 +1042,10 @@ func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
 			return nil, errors.New("repeat is required")
 		}
 		return s.media.SetRepeat(cmd.Repeat)
+	case "next_track", "next":
+		return s.media.Next()
+	case "previous_track", "previous":
+		return s.media.Previous()
 	case "":
 		if cmd.VolumeLevel != nil {
 			return s.media.SetVolume(*cmd.VolumeLevel)

@@ -516,6 +516,167 @@ class MediaPlayerControls {
   });
 }
 
+/// Read-only playback progress snapshot in seconds.
+class MediaPlayerProgress {
+  final double positionSec;
+  final double durationSec;
+
+  const MediaPlayerProgress({required this.positionSec, required this.durationSec});
+
+  double get fraction => durationSec > 0 ? (positionSec / durationSec).clamp(0.0, 1.0) : 0.0;
+
+  static String formatSec(double sec) {
+    final total = sec.isFinite && sec > 0 ? sec.floor() : 0;
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final s = total % 60;
+    final mm = m.toString().padLeft(2, '0');
+    final ss = s.toString().padLeft(2, '0');
+    if (h > 0) {
+      return '$h:$mm:$ss';
+    }
+    return '$m:$ss';
+  }
+}
+
+/// Computes the current read-only progress for [entity], interpolating elapsed time when playing.
+MediaPlayerProgress? mediaPlayerProgress(HaEntityState? entity, {DateTime? now}) {
+  if (entity == null || !mediaPlayerIsActive(entity.state)) return null;
+  final attrs = entity.attributes;
+  final durRaw = attrs['media_duration'];
+  final posRaw = attrs['media_position'];
+  if (durRaw is! num || durRaw <= 0) return null;
+  final double duration = durRaw.toDouble();
+  double position = posRaw is num ? posRaw.toDouble() : 0.0;
+  if (entity.state.trim().toLowerCase() == 'playing') {
+    final updatedRaw = attrs['media_position_updated_at'];
+    if (updatedRaw is String && updatedRaw.isNotEmpty) {
+      final updatedAt = DateTime.tryParse(updatedRaw);
+      if (updatedAt != null) {
+        final ref = (now ?? DateTime.now().toUtc());
+        final elapsed = ref.difference(updatedAt.toUtc()).inMilliseconds / 1000.0;
+        if (elapsed > 0) position += elapsed;
+      }
+    }
+  }
+  return MediaPlayerProgress(
+    positionSec: position.clamp(0.0, duration),
+    durationSec: duration,
+  );
+}
+
+/// Ticks once per second while [entity] is actively playing with a known duration.
+class MediaProgressTicker extends StatefulWidget {
+  final HaEntityState? entity;
+  final Widget Function(BuildContext context, MediaPlayerProgress? progress) builder;
+
+  const MediaProgressTicker({Key? key, required this.entity, required this.builder}) : super(key: key);
+
+  @override
+  State<MediaProgressTicker> createState() => _MediaProgressTickerState();
+}
+
+class _MediaProgressTickerState extends State<MediaProgressTicker> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(MediaProgressTicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTimer();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _syncTimer() {
+    final ent = widget.entity;
+    final bool shouldTick = ent != null &&
+        ent.state.trim().toLowerCase() == 'playing' &&
+        (ent.attributes['media_duration'] is num) &&
+        ((ent.attributes['media_duration'] as num) > 0);
+    if (!shouldTick) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, mediaPlayerProgress(widget.entity));
+}
+
+/// Read-only horizontal progress bar with optional elapsed/duration labels.
+class MediaProgressBar extends StatelessWidget {
+  final MediaPlayerProgress progress;
+  final Color color;
+  final bool showTimes;
+
+  const MediaProgressBar({
+    Key? key,
+    required this.progress,
+    required this.color,
+    this.showTimes = false,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2.0),
+          child: SizedBox(
+            height: 4.0,
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: Colors.white12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: progress.fraction,
+                    heightFactor: 1.0,
+                    child: ColoredBox(color: color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (showTimes) ...[
+          const SizedBox(height: 3),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                MediaPlayerProgress.formatSec(progress.positionSec),
+                style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w500),
+              ),
+              Text(
+                MediaPlayerProgress.formatSec(progress.durationSec),
+                style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// 1u/2u/3u card for `media_player.*` entities and the local media player: what is playing, album art, and
 /// optional basic play/pause controls on 2u/3u.
 class MediaPlayerCard extends StatelessWidget {
@@ -584,30 +745,61 @@ class MediaPlayerCard extends StatelessWidget {
     final attrs = entity!.attributes;
     final active = mediaPlayerIsActive(rawState);
     final ctrl = controls;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _openDetailsPopup(context),
-      onLongPress: (ctrl != null && ctrl.canPlayPause && ctrl.onPlayPause != null) ? ctrl.onPlayPause : null,
-      child: Container(
-        key: const Key('media_player_card'),
-        width: double.infinity,
-        decoration: cardBackdrop(null),
-        padding: EdgeInsets.symmetric(
-          horizontal: 10.0,
-          vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-        ),
-        child: _buildBody(
-          title: title,
-          icon: mediaPlayerStatusIcon(rawState,
-              deviceClass: entity!.deviceClass, contentType: _text(attrs, 'media_content_type')),
-          statusColor: statusColor,
-          statusLabel: mediaPlayerStatusLabel(rawState, wordsOf(entity)),
-          mediaTitle: active ? mediaPlayerHeadline(attrs).primary : '',
-          artist: active ? mediaPlayerHeadline(attrs).secondary : '',
-          picturePath: entity!.picturePath,
-          playing: rawState.trim().toLowerCase() != 'paused',
-        ),
-      ),
+    return MediaProgressTicker(
+      entity: entity,
+      builder: (context, progress) {
+        final Widget body = Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 10.0,
+            vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
+          ),
+          child: _buildBody(
+            title: title,
+            icon: mediaPlayerStatusIcon(rawState,
+                deviceClass: entity!.deviceClass, contentType: _text(attrs, 'media_content_type')),
+            statusColor: statusColor,
+            statusLabel: mediaPlayerStatusLabel(rawState, wordsOf(entity)),
+            mediaTitle: active ? mediaPlayerHeadline(attrs).primary : '',
+            artist: active ? mediaPlayerHeadline(attrs).secondary : '',
+            picturePath: entity!.picturePath,
+            playing: rawState.trim().toLowerCase() != 'paused',
+            progress: progress,
+          ),
+        );
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openDetailsPopup(context),
+          onLongPress: (ctrl != null && ctrl.canPlayPause && ctrl.onPlayPause != null) ? ctrl.onPlayPause : null,
+          child: Container(
+            key: const Key('media_player_card'),
+            width: double.infinity,
+            decoration: cardBackdrop(null),
+            child: slot.size == WidgetSize.small && progress != null
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(14.0),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: FractionallySizedBox(
+                              widthFactor: progress.fraction,
+                              heightFactor: 1.0,
+                              child: ColoredBox(
+                                key: const Key('media_card_progress_fill'),
+                                color: statusColor.withValues(alpha: 0.22),
+                              ),
+                            ),
+                          ),
+                        ),
+                        body,
+                      ],
+                    ),
+                  )
+                : body,
+          ),
+        );
+      },
     );
   }
 
@@ -641,6 +833,7 @@ class MediaPlayerCard extends StatelessWidget {
     required String artist,
     required String? picturePath,
     required bool playing,
+    MediaPlayerProgress? progress,
   }) {
     if (slot.size == WidgetSize.small) {
       // The track while it plays; otherwise the state, so "Paused" and "Off" are never hidden.
@@ -692,7 +885,7 @@ class MediaPlayerCard extends StatelessWidget {
             ),
           )
         else
-          Icon(icon, color: statusColor, size: slot.size == WidgetSize.large ? 64 : 46),
+          Icon(icon, color: statusColor, size: slot.size == WidgetSize.large ? 64 : (progress != null ? 38 : 46)),
         const SizedBox(height: 6),
         MarqueeText(
           text: title,
@@ -721,6 +914,15 @@ class MediaPlayerCard extends StatelessWidget {
             text: artist,
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
+          ),
+        ],
+        if (progress != null) ...[
+          SizedBox(height: slot.size == WidgetSize.medium ? 4 : 6),
+          MediaProgressBar(
+            key: const Key('media_card_progress'),
+            progress: progress,
+            color: statusColor,
+            showTimes: slot.size == WidgetSize.large,
           ),
         ],
       ],
@@ -1077,7 +1279,26 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
             ),
           ],
         ),
-        const Spacer(),
+        MediaProgressTicker(
+          entity: ent,
+          builder: (context, progress) {
+            if (progress == null) return const Spacer();
+            return Expanded(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: MediaProgressBar(
+                    key: const Key('media_popup_progress'),
+                    progress: progress,
+                    color: statusColor,
+                    showTimes: true,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ],
     );
   }

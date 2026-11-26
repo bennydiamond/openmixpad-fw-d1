@@ -341,3 +341,44 @@ func TestManagerPauseTimeoutStopsPlayback(t *testing.T) {
 	}
 	m.Stop()
 }
+
+type fakeDurationBackend struct {
+	fakeBackend
+	durationSec float64
+}
+
+func (f *fakeDurationBackend) StartStreamWithMetaAndDuration(ctx context.Context, url string, onMeta MetadataFunc, onDuration DurationFunc) (func() error, func(bool) error, func(), error) {
+	if onDuration != nil && f.durationSec > 0 {
+		go onDuration(f.durationSec)
+	}
+	return f.StartStream(ctx, url)
+}
+
+func TestManagerDurationAndPosition(t *testing.T) {
+	b := &fakeDurationBackend{durationSec: 185.5}
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   b,
+	})
+	if _, err := m.PlayMedia("http://127.0.0.1/track.mp3", "audio/mpeg", "Track"); err != nil {
+		t.Fatalf("PlayMedia() error = %v", err)
+	}
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for m.State().MediaDuration != 185.5 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := m.State(); st.MediaDuration != 185.5 {
+		t.Fatalf("MediaDuration = %v, want 185.5", st.MediaDuration)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if _, err := m.Pause(); err != nil {
+		t.Fatalf("Pause() error = %v", err)
+	}
+	if st := m.State(); st.MediaPosition <= 0 {
+		t.Fatalf("expected MediaPosition > 0 after playing, got %v", st.MediaPosition)
+	}
+	st := m.Stop()
+	if st.MediaDuration != 0 || st.MediaPosition != 0 {
+		t.Fatalf("expected zero duration/position on Stop, got dur=%v pos=%v", st.MediaDuration, st.MediaPosition)
+	}
+}

@@ -112,6 +112,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   String _mediaRepeat = 'off';
   String _mediaContentType = '';
   String _mediaContentId = '';
+  double _mediaDurationSec = 0.0;
+  double _mediaPositionSec = 0.0;
+  DateTime _mediaPositionUpdatedAt = DateTime.now().toUtc();
   final ValueNotifier<Map<String, HaEntityState>> _localMediaEntityNotifier = ValueNotifier(const {});
   bool _videoActive = false;
   bool _videoZoomed = false;
@@ -448,6 +451,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             hasFullMedia ? (params['media_content_type'] as String? ?? '') : (params['media_content_type'] as String?);
         final mediaContentId =
             hasFullMedia ? (params['media_content_id'] as String? ?? '') : (params['media_content_id'] as String?);
+        final mediaDuration = (params['media_duration'] as num?)?.toDouble() ?? (hasFullMedia ? 0.0 : null);
+        final mediaPosition = (params['media_position'] as num?)?.toDouble() ?? (hasFullMedia ? 0.0 : null);
         if ((pct != null && pct != _mediaVolumePct) ||
             (muted != null && muted != _mediaMuted) ||
             (videoActive != null && videoActive != _videoActive) ||
@@ -458,7 +463,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             (mediaShuffle != null && mediaShuffle != _mediaShuffle) ||
             (mediaRepeat != null && mediaRepeat.isNotEmpty && mediaRepeat != _mediaRepeat) ||
             (mediaContentType != null && mediaContentType != _mediaContentType) ||
-            (mediaContentId != null && mediaContentId != _mediaContentId)) {
+            (mediaContentId != null && mediaContentId != _mediaContentId) ||
+            (mediaDuration != null && mediaDuration != _mediaDurationSec) ||
+            (mediaPosition != null && mediaPosition != _mediaPositionSec)) {
           setState(() {
             if (pct != null) _mediaVolumePct = pct.clamp(0, 100);
             if (muted != null) _mediaMuted = muted;
@@ -470,6 +477,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             if (mediaRepeat != null && mediaRepeat.isNotEmpty) _mediaRepeat = mediaRepeat;
             if (mediaContentType != null) _mediaContentType = mediaContentType;
             if (mediaContentId != null) _mediaContentId = mediaContentId;
+            if (mediaDuration != null) _mediaDurationSec = mediaDuration;
+            if (mediaPosition != null) {
+              _mediaPositionSec = mediaPosition;
+              _mediaPositionUpdatedAt = DateTime.now().toUtc();
+            } else if (nextState != null) {
+              _mediaPositionUpdatedAt = DateTime.now().toUtc();
+            }
             if (videoActive != null) {
               _videoActive = videoActive;
               _videoZoomed = false;
@@ -1617,6 +1631,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         if (_mediaAlbumName.isNotEmpty) 'media_album_name': _mediaAlbumName,
         if (_mediaContentType.isNotEmpty) 'media_content_type': _mediaContentType,
         if (_mediaContentId.isNotEmpty) 'media_content_id': _mediaContentId,
+        if (_mediaDurationSec > 0) 'media_duration': _mediaDurationSec,
+        if (_mediaDurationSec > 0) 'media_position': _mediaPositionSec,
+        if (_mediaDurationSec > 0) 'media_position_updated_at': _mediaPositionUpdatedAt.toIso8601String(),
       },
     );
   }

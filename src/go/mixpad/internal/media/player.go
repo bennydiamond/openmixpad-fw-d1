@@ -44,12 +44,17 @@ type Status struct {
 	MediaTitle       string        `json:"media_title,omitempty"`
 	MediaArtist      string        `json:"media_artist,omitempty"`
 	MediaAlbumName   string        `json:"media_album_name,omitempty"`
+	MediaDuration    float64       `json:"media_duration,omitempty"`
+	MediaPosition    float64       `json:"media_position,omitempty"`
 	Shuffle          bool          `json:"shuffle"`
 	Repeat           string        `json:"repeat"`
 }
 
 // MetadataFunc is invoked when a media backend discovers embedded stream tags.
 type MetadataFunc func(title, artist, album string)
+
+// DurationFunc is invoked when a media backend discovers stream duration in seconds.
+type DurationFunc func(durationSec float64)
 
 // Backend abstracts OS audio/video commands so Manager can be unit-tested without hardware.
 type Backend interface {
@@ -91,7 +96,7 @@ func (alsaBackend) SetVolumePct(pct int) error {
 	return exec.Command("amixer", "-q", "sset", "Media", fmt.Sprintf("%d%%", pct)).Run()
 }
 
-func startRunnerMediaProcess(ctx context.Context, url string, audioOnly bool, onMeta MetadataFunc) (func() error, func(bool) error, func(), error) {
+func startRunnerMediaProcess(ctx context.Context, url string, audioOnly bool, onMeta MetadataFunc, onDuration DurationFunc) (func() error, func(bool) error, func(), error) {
 	var cmd *exec.Cmd
 	useRunner := false
 	if st, err := os.Stat(guiRunnerBin); err == nil && !st.IsDir() {
@@ -108,7 +113,7 @@ func startRunnerMediaProcess(ctx context.Context, url string, audioOnly bool, on
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	var stdoutPipe io.ReadCloser
-	if useRunner && onMeta != nil {
+	if useRunner && (onMeta != nil || onDuration != nil) {
 		if p, err := cmd.StdoutPipe(); err == nil {
 			stdoutPipe = p
 		}
@@ -126,12 +131,18 @@ func startRunnerMediaProcess(ctx context.Context, url string, audioOnly bool, on
 					continue
 				}
 				var meta struct {
-					Title  string `json:"title"`
-					Artist string `json:"artist"`
-					Album  string `json:"album"`
+					Title       string  `json:"title"`
+					Artist      string  `json:"artist"`
+					Album       string  `json:"album"`
+					DurationSec float64 `json:"duration_sec"`
 				}
 				if json.Unmarshal([]byte(strings.TrimPrefix(line, "MIX_META:")), &meta) == nil {
-					onMeta(strings.TrimSpace(meta.Title), strings.TrimSpace(meta.Artist), strings.TrimSpace(meta.Album))
+					if onMeta != nil {
+						onMeta(strings.TrimSpace(meta.Title), strings.TrimSpace(meta.Artist), strings.TrimSpace(meta.Album))
+					}
+					if onDuration != nil && meta.DurationSec > 0 {
+						onDuration(meta.DurationSec)
+					}
 				}
 			}
 		}()
@@ -172,19 +183,27 @@ func startRunnerMediaProcess(ctx context.Context, url string, audioOnly bool, on
 }
 
 func (alsaBackend) StartStream(ctx context.Context, url string) (func() error, func(bool) error, func(), error) {
-	return startRunnerMediaProcess(ctx, url, true, nil)
+	return startRunnerMediaProcess(ctx, url, true, nil, nil)
 }
 
 func (alsaBackend) StartStreamWithMeta(ctx context.Context, url string, onMeta MetadataFunc) (func() error, func(bool) error, func(), error) {
-	return startRunnerMediaProcess(ctx, url, true, onMeta)
+	return startRunnerMediaProcess(ctx, url, true, onMeta, nil)
+}
+
+func (alsaBackend) StartStreamWithMetaAndDuration(ctx context.Context, url string, onMeta MetadataFunc, onDuration DurationFunc) (func() error, func(bool) error, func(), error) {
+	return startRunnerMediaProcess(ctx, url, true, onMeta, onDuration)
 }
 
 func (alsaBackend) StartVideoStream(ctx context.Context, url string, _ func(width, height int, rgba []byte)) (func() error, func(bool) error, func(), error) {
-	return startRunnerMediaProcess(ctx, url, false, nil)
+	return startRunnerMediaProcess(ctx, url, false, nil, nil)
 }
 
 func (alsaBackend) StartVideoStreamWithMeta(ctx context.Context, url string, _ func(width, height int, rgba []byte), onMeta MetadataFunc) (func() error, func(bool) error, func(), error) {
-	return startRunnerMediaProcess(ctx, url, false, onMeta)
+	return startRunnerMediaProcess(ctx, url, false, onMeta, nil)
+}
+
+func (alsaBackend) StartVideoStreamWithMetaAndDuration(ctx context.Context, url string, _ func(width, height int, rgba []byte), onMeta MetadataFunc, onDuration DurationFunc) (func() error, func(bool) error, func(), error) {
+	return startRunnerMediaProcess(ctx, url, false, onMeta, onDuration)
 }
 
 // Options configures a media Manager.
@@ -251,11 +270,39 @@ func New(opts Options) *Manager {
 	return m
 }
 
+type durationStreamBackend interface {
+	StartStreamWithMetaAndDuration(ctx context.Context, url string, onMeta MetadataFunc, onDuration DurationFunc) (waitFn func() error, pauseFn func(paused bool) error, stopFn func(), err error)
+}
+
+type durationVideoBackend interface {
+	StartVideoStreamWithMetaAndDuration(ctx context.Context, url string, onFrame func(width, height int, rgba []byte), onMeta MetadataFunc, onDuration DurationFunc) (waitFn func() error, pauseFn func(paused bool) error, stopFn func(), err error)
+}
+
+func (m *Manager) currentPositionSecLocked() float64 {
+	if m.st.State == StateIdle {
+		return 0
+	}
+	elapsed := m.playedElapsed
+	if m.st.State == StatePlaying && !m.startedAt.IsZero() {
+		elapsed += time.Since(m.startedAt)
+	}
+	sec := math.Round(elapsed.Seconds()*100) / 100
+	if m.st.MediaDuration > 0 && sec > m.st.MediaDuration {
+		sec = m.st.MediaDuration
+	}
+	if sec < 0 {
+		return 0
+	}
+	return sec
+}
+
 // State returns a snapshot of the current media player status.
 func (m *Manager) State() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.st
+	st := m.st
+	st.MediaPosition = m.currentPositionSecLocked()
+	return st
 }
 
 // SetVolume sets volume_level (0.0..1.0). If muted, updates stored volume without unmuting.
@@ -498,6 +545,25 @@ func (m *Manager) startItemLocked(item historyItem) (Status, error) {
 		}
 	}
 
+	onDuration := func(durSec float64) {
+		if durSec <= 0 {
+			return
+		}
+		m.mu.Lock()
+		if m.playSeq != seq {
+			m.mu.Unlock()
+			return
+		}
+		m.st.MediaDuration = math.Round(durSec*100) / 100
+		m.st.MediaPosition = m.currentPositionSecLocked()
+		st := m.st
+		cb := m.o.OnChange
+		m.mu.Unlock()
+		if cb != nil {
+			cb(st)
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	isVideo := IsVideoStream(item.url, item.contentType)
 	var (
@@ -507,20 +573,26 @@ func (m *Manager) startItemLocked(item historyItem) (Status, error) {
 		err     error
 	)
 	if isVideo {
-		if vmb, ok := m.backend.(VideoMetadataBackend); ok {
+		if dvb, ok := m.backend.(durationVideoBackend); ok {
+			waitFn, pauseFn, stopFn, err = dvb.StartVideoStreamWithMetaAndDuration(ctx, item.url, nil, onMeta, onDuration)
+		} else if vmb, ok := m.backend.(VideoMetadataBackend); ok {
 			waitFn, pauseFn, stopFn, err = vmb.StartVideoStreamWithMeta(ctx, item.url, nil, onMeta)
 		} else if vb, ok := m.backend.(VideoBackend); ok {
 			waitFn, pauseFn, stopFn, err = vb.StartVideoStream(ctx, item.url, nil)
 		} else {
 			isVideo = false
-			if mb, ok := m.backend.(MetadataBackend); ok {
+			if dsb, ok := m.backend.(durationStreamBackend); ok {
+				waitFn, pauseFn, stopFn, err = dsb.StartStreamWithMetaAndDuration(ctx, item.url, onMeta, onDuration)
+			} else if mb, ok := m.backend.(MetadataBackend); ok {
 				waitFn, pauseFn, stopFn, err = mb.StartStreamWithMeta(ctx, item.url, onMeta)
 			} else {
 				waitFn, pauseFn, stopFn, err = m.backend.StartStream(ctx, item.url)
 			}
 		}
 	} else {
-		if mb, ok := m.backend.(MetadataBackend); ok {
+		if dsb, ok := m.backend.(durationStreamBackend); ok {
+			waitFn, pauseFn, stopFn, err = dsb.StartStreamWithMetaAndDuration(ctx, item.url, onMeta, onDuration)
+		} else if mb, ok := m.backend.(MetadataBackend); ok {
 			waitFn, pauseFn, stopFn, err = mb.StartStreamWithMeta(ctx, item.url, onMeta)
 		} else {
 			waitFn, pauseFn, stopFn, err = m.backend.StartStream(ctx, item.url)
@@ -541,6 +613,8 @@ func (m *Manager) startItemLocked(item historyItem) (Status, error) {
 	m.st.MediaTitle = item.title
 	m.st.MediaArtist = item.artist
 	m.st.MediaAlbumName = item.album
+	m.st.MediaDuration = 0
+	m.st.MediaPosition = 0
 	m.playedElapsed = 0
 	m.startedAt = time.Now()
 	st := m.st
@@ -619,6 +693,7 @@ func (m *Manager) Pause() (Status, error) {
 			m.startedAt = time.Time{}
 		}
 		m.st.State = StatePaused
+		m.st.MediaPosition = m.currentPositionSecLocked()
 		m.schedulePauseTimerLocked()
 	}
 	st := m.st
@@ -643,6 +718,7 @@ func (m *Manager) Resume() (Status, error) {
 		m.cancelPauseTimerLocked()
 		m.startedAt = time.Now()
 		m.st.State = StatePlaying
+		m.st.MediaPosition = m.currentPositionSecLocked()
 	}
 	st := m.st
 	cb := m.o.OnChange
@@ -713,6 +789,8 @@ func (m *Manager) stopPlaybackLocked() {
 	m.stopFn = nil
 	m.playedElapsed = 0
 	m.startedAt = time.Time{}
+	m.st.MediaDuration = 0
+	m.st.MediaPosition = 0
 }
 
 func (m *Manager) applyMixerLocked() error {

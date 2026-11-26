@@ -584,4 +584,81 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 13));
   });
+
+  testWidgets('read-only progress renders on 1u, 2u, 3u cards and playback popup', (tester) async {
+    final ent = HaEntityState(
+      entityId: 'local.media_player',
+      state: 'playing',
+      name: 'Speaker',
+      deviceClass: 'speaker',
+      attributes: const {
+        'media_title': 'Time Track',
+        'media_artist': 'Artist',
+        'media_duration': 200.0,
+        'media_position': 50.0,
+      },
+    );
+
+    Widget wrapCard(WidgetSize size, {MediaPlayerControls? controls}) {
+      return MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: size == WidgetSize.medium ? 118 : 240,
+              height: size == WidgetSize.small ? 78 : (size == WidgetSize.medium ? 150 : 260),
+              child: MediaPlayerCard(
+                slot: SlotConfig(widgetType: 'local_media', entityId: 'local.media_player', size: size),
+                entity: ent,
+                accentColor: const Color(0xFF34D399),
+                hasCustomAccent: false,
+                isUnlisted: false,
+                controls: controls,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // 1u: left-to-right colored backdrop fill.
+    await tester.pumpWidget(wrapCard(WidgetSize.small));
+    expect(find.byKey(const Key('media_card_progress_fill')), findsOneWidget);
+    expect(find.byKey(const Key('media_card_progress')), findsNothing);
+
+    // 2u: thin progress bar without time labels.
+    await tester.pumpWidget(wrapCard(WidgetSize.medium));
+    expect(find.byKey(const Key('media_card_progress')), findsOneWidget);
+    expect(find.text('0:50'), findsNothing);
+
+    // 3u: progress bar with elapsed and duration labels.
+    await tester.pumpWidget(wrapCard(WidgetSize.large));
+    expect(find.byKey(const Key('media_card_progress')), findsOneWidget);
+    expect(find.text('0:50'), findsOneWidget);
+    expect(find.text('3:20'), findsOneWidget);
+
+    // Popup: progress bar under prev and next buttons.
+    await tester.pumpWidget(wrapCard(
+      WidgetSize.medium,
+      controls: MediaPlayerControls(
+        canPlayPause: true,
+        canPrevious: true,
+        canNext: true,
+        onPlayPause: () {},
+        onPrevious: () {},
+        onNext: () {},
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('media_player_card')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.byKey(const Key('media_popup_progress')), findsOneWidget);
+    expect(find.text('0:50'), findsOneWidget);
+    expect(find.text('3:20'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('media_popup_progress'))).dy,
+      greaterThan(tester.getBottomLeft(find.byKey(const Key('media_popup_prev'))).dy),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 13));
+  });
 }

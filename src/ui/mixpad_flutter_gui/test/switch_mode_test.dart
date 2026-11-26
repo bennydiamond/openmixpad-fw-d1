@@ -9,6 +9,7 @@ import 'package:mixpad_flutter_gui/l10n/strings.dart';
 import 'package:mixpad_flutter_gui/main.dart';
 import 'package:mixpad_flutter_gui/widgets/moment_format.dart';
 import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
+import 'package:mixpad_flutter_gui/widgets/media_player_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/svg_icon.dart';
 import 'package:mixpad_flutter_gui/widgets/switch_mode_button.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
@@ -731,6 +732,37 @@ void main() {
       await push(tester, {'cmd': 'preview_clear'});
       await tester.pump();
       expect(previewFile.existsSync(), isFalse);
+
+      await finish(tester);
+    });
+
+    testWidgets('notification drawer shows active media button that opens local media popup', (tester) async {
+      await startApp(tester);
+
+      // When idle, the notification drawer does not show the media button.
+      await tester.dragFrom(const Offset(130, 8), const Offset(0, 60));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('notif_media_player_btn')), findsNothing);
+
+      // Push a playing media_state frame from mixpad_uid.
+      await push(tester, {
+        'cmd': 'media_state',
+        'state': 'playing',
+        'volume_pct': 60,
+        'muted': false,
+        'media_title': 'Morning Jazz',
+        'media_artist': 'Miles',
+      });
+      await tester.pumpAndSettle();
+
+      final btn = find.byKey(const Key('notif_media_player_btn'));
+      expect(btn, findsOneWidget);
+      expect(find.descendant(of: btn, matching: find.text('Morning Jazz')), findsOneWidget);
+      expect(find.descendant(of: btn, matching: find.text('Miles')), findsOneWidget);
+
+      await tester.tap(btn);
+      await tester.pumpAndSettle();
+      expect(find.byType(MediaPlayerDetailsPopup), findsOneWidget);
 
       await finish(tester);
     });

@@ -1625,11 +1625,84 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _localMediaEntityNotifier.value = {'local.media_player': _localMediaEntity()};
   }
 
+  MediaPlayerControls _localMediaControls() {
+    final bool active = _mediaPlaybackState == 'playing' || _mediaPlaybackState == 'paused';
+    return MediaPlayerControls(
+      canPlayPause: active,
+      canStop: active,
+      canVolume: true,
+      canMute: true,
+      canNext: active,
+      canPrevious: active,
+      canShuffle: true,
+      canRepeat: true,
+      onNext: UiIpcService.instance.sendMediaNext,
+      onPrevious: UiIpcService.instance.sendMediaPrevious,
+      onShuffleToggle: (shuffle) {
+        setState(() => _mediaShuffle = shuffle);
+        _syncLocalMediaNotifier();
+        UiIpcService.instance.sendMediaShuffle(shuffle);
+      },
+      onRepeatCycle: () {
+        final nextRepeat = _mediaRepeat == 'off' ? 'all' : (_mediaRepeat == 'all' ? 'one' : 'off');
+        setState(() => _mediaRepeat = nextRepeat);
+        _syncLocalMediaNotifier();
+        UiIpcService.instance.sendMediaRepeat(nextRepeat);
+      },
+      onPlayPause: () {
+        if (_mediaPlaybackState == 'playing') {
+          setState(() => _mediaPlaybackState = 'paused');
+          _syncLocalMediaNotifier();
+          UiIpcService.instance.sendMediaPause();
+        } else if (_mediaPlaybackState == 'paused') {
+          setState(() => _mediaPlaybackState = 'playing');
+          _syncLocalMediaNotifier();
+          UiIpcService.instance.sendMediaPlay();
+        }
+      },
+      onStop: () {
+        setState(() => _mediaPlaybackState = 'idle');
+        _syncLocalMediaNotifier();
+        UiIpcService.instance.sendMediaStop();
+      },
+      onVolumeSet: (level) {
+        final pct = (level * 100).round().clamp(0, 100);
+        setState(() => _mediaVolumePct = pct);
+        _syncLocalMediaNotifier();
+        UiIpcService.instance.sendMediaVolume(pct);
+      },
+      onMuteToggle: (muted) {
+        setState(() => _mediaMuted = muted);
+        _syncLocalMediaNotifier();
+        UiIpcService.instance.sendMediaMute(muted);
+      },
+    );
+  }
+
+  void _openLocalMediaPopup() {
+    final ent = _localMediaEntity();
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (_, __, ___) => MediaPlayerDetailsPopup(
+          title: ent.name,
+          entity: ent,
+          accentColor: mediaPlayerStatusColor(_mediaPlaybackState),
+          hasCustomAccent: false,
+          entityListenable: _localMediaEntityNotifier,
+          controls: _localMediaControls(),
+        ),
+        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  }
+
   Widget _buildLocalMediaWidget(SlotConfig slot) {
     final bool hasCustomAccent = slot.accent.trim().isNotEmpty && slot.accent.trim().toLowerCase() != 'default';
     final Color statusColor = mediaPlayerStatusColor(_mediaPlaybackState);
     final Color accentColor = TileSlotPage.resolveAccentColor(slot.accent, statusColor);
-    final bool active = _mediaPlaybackState == 'playing' || _mediaPlaybackState == 'paused';
     return MediaPlayerCard(
       slot: slot,
       entity: _localMediaEntity(),
@@ -1637,56 +1710,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       hasCustomAccent: hasCustomAccent,
       isUnlisted: false,
       entityListenable: _localMediaEntityNotifier,
-      controls: MediaPlayerControls(
-        canPlayPause: active,
-        canStop: active,
-        canVolume: true,
-        canMute: true,
-        canNext: active,
-        canPrevious: active,
-        canShuffle: true,
-        canRepeat: true,
-        onNext: UiIpcService.instance.sendMediaNext,
-        onPrevious: UiIpcService.instance.sendMediaPrevious,
-        onShuffleToggle: (shuffle) {
-          setState(() => _mediaShuffle = shuffle);
-          _syncLocalMediaNotifier();
-          UiIpcService.instance.sendMediaShuffle(shuffle);
-        },
-        onRepeatCycle: () {
-          final nextRepeat = _mediaRepeat == 'off' ? 'all' : (_mediaRepeat == 'all' ? 'one' : 'off');
-          setState(() => _mediaRepeat = nextRepeat);
-          _syncLocalMediaNotifier();
-          UiIpcService.instance.sendMediaRepeat(nextRepeat);
-        },
-        onPlayPause: () {
-          if (_mediaPlaybackState == 'playing') {
-            setState(() => _mediaPlaybackState = 'paused');
-            _syncLocalMediaNotifier();
-            UiIpcService.instance.sendMediaPause();
-          } else if (_mediaPlaybackState == 'paused') {
-            setState(() => _mediaPlaybackState = 'playing');
-            _syncLocalMediaNotifier();
-            UiIpcService.instance.sendMediaPlay();
-          }
-        },
-        onStop: () {
-          setState(() => _mediaPlaybackState = 'idle');
-          _syncLocalMediaNotifier();
-          UiIpcService.instance.sendMediaStop();
-        },
-        onVolumeSet: (level) {
-          final pct = (level * 100).round().clamp(0, 100);
-          setState(() => _mediaVolumePct = pct);
-          _syncLocalMediaNotifier();
-          UiIpcService.instance.sendMediaVolume(pct);
-        },
-        onMuteToggle: (muted) {
-          setState(() => _mediaMuted = muted);
-          _syncLocalMediaNotifier();
-          UiIpcService.instance.sendMediaMute(muted);
-        },
-      ),
+      controls: _localMediaControls(),
     );
   }
 
@@ -2171,6 +2195,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ],
             ),
             const Divider(color: Colors.white24, height: 16),
+            if (_mediaPlaybackState == 'playing' || _mediaPlaybackState == 'paused') ...[
+              _buildNotificationMediaButton(),
+              const SizedBox(height: 8),
+            ],
             Expanded(
               child: Center(
                 child: Text(
@@ -2180,6 +2208,61 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationMediaButton() {
+    final ent = _localMediaEntity();
+    final headline = mediaPlayerHeadline(ent.attributes);
+    final String primary = headline.primary.isNotEmpty ? headline.primary : ent.name;
+    final String secondary = headline.secondary;
+    final Color statusColor = mediaPlayerStatusColor(_mediaPlaybackState);
+    final IconData icon = mediaPlayerStatusIcon(_mediaPlaybackState, contentType: _mediaContentType);
+
+    return GestureDetector(
+      key: const Key('notif_media_player_btn'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        _closeNotifications();
+        _openLocalMediaPopup();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1F1F24),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: statusColor.withValues(alpha: 0.45), width: 1),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: statusColor, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    primary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  if (secondary.isNotEmpty)
+                    Text(
+                      secondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white60, fontSize: 11),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, color: Colors.white54, size: 18),
           ],
         ),
       ),

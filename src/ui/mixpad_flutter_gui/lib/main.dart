@@ -181,10 +181,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     super.initState();
     _layout = UiLayout.defaultLayout();
     _mainPage = UiLayout.defaultMainPage();
+    _loadInitialConfig();
     _syncLocalMediaNotifier();
     _virtualPage = _loopCenter(_totalPages);
     _pageController = PageController(initialPage: _virtualPage);
-    _loadInitialConfig();
     _initHardwareState();
     _buildGlowImages();
     _initVideoTexture();
@@ -224,47 +224,41 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     });
   }
 
-  Future<void> _loadInitialConfig() async {
+  void _loadInitialConfig() {
     try {
       final file = File('/userdata/cfg/dimmer.json');
-      if (await file.exists()) {
-        final document = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      if (file.existsSync()) {
+        final document = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
         final data = document['data'] as Map<String, dynamic>;
         final name = data['name'] as String?;
         final mode = data['mode'] as String?;
         final iconSvg = data['icon_svg'] as String?;
         final rawDp = data['double_press_brightness']?.toString();
         final dp = rawDp != null ? int.tryParse(rawDp) : null;
-        if (mounted && (name?.isNotEmpty == true || mode != null || iconSvg != null || dp != null)) {
-          setState(() {
-            if (name?.isNotEmpty == true) _entityName = name!;
-            if (mode != null) _isDimmerMode = mode != 'switch';
-            if (iconSvg != null) _iconSvg = iconSvg.trim();
-            if (dp != null) _doublePressBrightness = dp.clamp(1, 100);
-          });
-        }
+        if (name?.isNotEmpty == true) _entityName = name!;
+        if (mode != null) _isDimmerMode = mode != 'switch';
+        if (iconSvg != null) _iconSvg = iconSvg.trim();
+        if (dp != null) _doublePressBrightness = dp.clamp(1, 100);
       }
     } catch (error) {
       debugPrint('Could not load persisted dimmer settings: $error');
     }
     try {
       final uiFile = File('/userdata/cfg/ui.json');
-      if (await uiFile.exists()) {
-        final document = jsonDecode(await uiFile.readAsString()) as Map<String, dynamic>;
+      if (uiFile.existsSync()) {
+        final document = jsonDecode(uiFile.readAsStringSync()) as Map<String, dynamic>;
         final data = document['data'] as Map<String, dynamic>;
         final rawPages = data['pages'] as String?;
         if (rawPages != null && rawPages.trim().isNotEmpty) {
           final parsed = jsonDecode(rawPages) as List<dynamic>;
-          if (mounted) {
-            _applyLayout(UiLayout.fromJson({'pages': parsed}));
-          }
+          _layout = UiLayout.fromJson({'pages': parsed});
+          _currentPage = _currentPage.clamp(0, _totalPages - 1);
+          _virtualPage = _loopCenter(_totalPages) + _currentPage;
         }
         final rawMainPage = data['main_page'] as String?;
         if (rawMainPage != null && rawMainPage.trim().isNotEmpty) {
           final parsedMp = jsonDecode(rawMainPage) as Map<String, dynamic>;
-          if (mounted) {
-            setState(() => _mainPage = PageConfig.fromJson(parsedMp));
-          }
+          _mainPage = PageConfig.fromJson(parsedMp);
         }
       }
     } catch (error) {
@@ -272,20 +266,16 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     }
     try {
       final dispFile = File('/userdata/cfg/display.json');
-      if (await dispFile.exists()) {
-        final document = jsonDecode(await dispFile.readAsString()) as Map<String, dynamic>;
+      if (dispFile.existsSync()) {
+        final document = jsonDecode(dispFile.readAsStringSync()) as Map<String, dynamic>;
         final data = document['data'] as Map<String, dynamic>;
         final br = int.tryParse(data['brightness']?.toString() ?? '');
         final ahRaw = data['auto_home_enabled']?.toString().toLowerCase();
         final aht = int.tryParse(data['auto_home_timeout_sec']?.toString() ?? '');
-        if (mounted) {
-          setState(() {
-            if (br != null) _displayBrightnessPct = br.clamp(1, 100);
-            if (ahRaw != null) _autoHomeEnabled = ahRaw == 'true' || ahRaw == '1';
-            if (aht != null) _autoHomeTimeoutSec = aht.clamp(1, 3600);
-          });
-          _resetAutoHomeTimer();
-        }
+        if (br != null) _displayBrightnessPct = br.clamp(1, 100);
+        if (ahRaw != null) _autoHomeEnabled = ahRaw == 'true' || ahRaw == '1';
+        if (aht != null) _autoHomeTimeoutSec = aht.clamp(1, 3600);
+        _resetAutoHomeTimer();
       }
     } catch (error) {
       debugPrint('Could not load persisted display settings: $error');

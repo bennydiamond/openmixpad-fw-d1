@@ -188,7 +188,7 @@ The screen shows what state it is in. Normally it shows the standby screen (left
 captive portal, or provision Wi-Fi over Bluetooth LE from Home Assistant or Chrome.
 
 <p align="center">
-  <img src="assets/screens/home_assistant_screen.png" alt="The standby screen: a Home Assistant logo and the word Standby" width="200">
+  <img src="assets/screens/home_assistant_screen.png" alt="The standby screen: the OpenMixPad logo and the word Standby" width="200">
   &nbsp;&nbsp;&nbsp;
   <img src="assets/screens/recovery_screen.png" alt="The recovery screen: hotspot name, portal address, BLE provisioning name and the 30 second reboot hint" width="200">
 </p>

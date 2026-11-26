@@ -65,8 +65,8 @@ Splash Roles:
   - 'home_assistant_screen.raw': Rendered by mixpad_drm_view once userland starts
     (labeled "Standby").
   All three images share the exact same 170x320 geometry, background color (#0E1117),
-  centered 80px Home Assistant logo, and typography so the boot sequence appears
-  as a seamless transition where only the bottom status text advances.
+  centered 80px OpenMixPad logo (`dark_icon@2x.png`), and typography so the boot sequence
+  appears as a seamless transition where only the bottom status text advances.
 
 
 
@@ -178,8 +178,8 @@ Run the integrated 3-stage splash generator:
   python3 src/drivers/mixpad_drm_view/build_boot_splash.py
 
 This script:
-  1. Renders Stage 1 "U-Boot" -> assets/screens/logo.bmp (BI_RLE8, 4962 bytes, 10 sectors)
-  2. Renders Stage 2 "Linux Boot" -> assets/screens/logo_kernel.bmp (BI_RLE8, 5074 bytes, 10 sectors)
+  1. Renders Stage 1 "U-Boot" -> assets/screens/logo.bmp (BI_RLE8, 4994 bytes, 10 sectors)
+  2. Renders Stage 2 "Linux Boot" -> assets/screens/logo_kernel.bmp (BI_RLE8, 5110 bytes, 10 sectors)
   3. Renders Stage 3 "Standby" -> assets/screens/home_assistant_screen.raw (32bpp BGRA, 217600 bytes)
   4. Packs logo.bmp, logo_kernel.bmp, and rk-kernel.dtb into build/resource_new.img (exactly 112,640 bytes).
 

@@ -11,38 +11,33 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, H = 170, 320
 
-def create_ha_screen(icon_path="assets/screens/ha_icon.png", out_png="assets/screens/home_assistant_screen.png", out_raw="assets/screens/home_assistant_screen.raw"):
+def create_ha_screen(icon_path="integrations/home_assistant/custom_components/openmixpad/brand/dark_icon@2x.png", out_png="assets/screens/home_assistant_screen.png", out_raw="assets/screens/home_assistant_screen.raw"):
     img = Image.new('RGB', (W, H), color=(14, 17, 23))
     draw = ImageDraw.Draw(img)
 
-    # Load and scale HA icon
+    # Load and scale OpenMixPad icon
+    target_size = 80
+    icon_y = (H - target_size) // 2 - 20
     if os.path.exists(icon_path):
         icon = Image.open(icon_path).convert("RGBA")
-        target_size = 96
         icon = icon.resize((target_size, target_size), Image.Resampling.LANCZOS)
-        
+
         # Center horizontally and vertically (slightly higher to accommodate text)
         icon_x = (W - target_size) // 2
-        icon_y = (H - target_size) // 2 - 20
         img.paste(icon, (icon_x, icon_y), icon)
 
     # Fonts
     font_bold = "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
     font_regular = "/usr/share/fonts/TTF/DejaVuSans.ttf"
 
-    f_title = ImageFont.truetype(font_bold, 12)
+    f_title = ImageFont.truetype(font_bold, 13)
     f_sub = ImageFont.truetype(font_regular, 9)
 
     # Text below logo
-    text_title = "Home Assistant"
+    text_title = "OpenMixPad"
     bbox_t = draw.textbbox((0, 0), text_title, font=f_title)
     w_t = bbox_t[2] - bbox_t[0]
     draw.text(((W - w_t) // 2, icon_y + target_size + 16), text_title, fill=(255, 255, 255), font=f_title)
-
-    text_sub = "MixPad D1"
-    bbox_s = draw.textbbox((0, 0), text_sub, font=f_sub)
-    w_s = bbox_s[2] - bbox_s[0]
-    draw.text(((W - w_s) // 2, icon_y + target_size + 34), text_sub, fill=(100, 150, 200), font=f_sub)
 
     # Subtle bottom hint
     text_hint = "Standby"

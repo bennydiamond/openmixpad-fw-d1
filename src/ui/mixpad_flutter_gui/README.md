@@ -42,8 +42,8 @@ The UI renders straight to DRM/KMS through GBM + Mali EGL (`/dev/dri/card0`); th
 
 The UI does not speak D-Bus. It connects to `mixpad_uid` over the Unix socket `/tmp/mixpad_ui.sock` (fallback: TCP `127.0.0.1:9090`) and exchanges newline-delimited JSON:
 
-- UI → `mixpad_uid`: `{"cmd":"dimmer","brightness":NN}`, `{"cmd":"dimmer","state":true|false}`, `{"cmd":"wake_display"}`, and `{"type":"state",...}` page reports.
-- `mixpad_uid` → UI: `dimmer_state` echoes (including physical button hold updates), `display_state` (`asleep`, `brightness_pct`, `night_active`), `set_entity_name`, navigation commands (`home`, `next`, `prev`, `set_page`, `settings`, `notifications`) and `click` injection.
+- UI → `mixpad_uid`: `{"cmd":"dimmer","brightness":NN}`, `{"cmd":"dimmer","state":true|false}`, `{"cmd":"wake_display"}`, media commands (`media_volume`, `media_mute`, `media_play`, `media_pause`, `media_stop`, `media_next`, `media_previous`, `media_shuffle`, `media_repeat`), and `{"type":"state",...}` page reports.
+- `mixpad_uid` → UI: `dimmer_state` echoes (including physical button hold updates), `display_state` (`asleep`, `brightness_pct`, `night_active`), `media_state` (`state`, `volume_pct`, `muted`, `video_active`, `shuffle`, `repeat`, `media_title`, `media_artist`, `media_album_name`, `media_content_type`, `media_content_id`, `media_duration`, `media_position`), `set_entity_name`, navigation commands (`home`, `next`, `prev`, `set_page`, `settings`, `notifications`) and `click` injection.
 
 `mixpad_uid` forwards dimmer commands to `org.mixpad.DimmerCoordinator` and display wake commands to `org.mixpad.Config.WakeDisplay`. See [`lib/services/ui_ipc_service.dart`](lib/services/ui_ipc_service.dart) and [`lib/services/hardware_service.dart`](lib/services/hardware_service.dart) (which rate-limits brightness sends to one per 100 ms).
 
@@ -51,6 +51,8 @@ The UI does not speak D-Bus. It connects to `mixpad_uid` over the Unix socket `/
 
 - **Dimmer knob while light is OFF** ([`lib/main.dart`](lib/main.dart)): Dragging the vertical slider while `_powerState` is `false` only previews the target percentage locally (`OFF · NN%` on the button label) without energizing the load. On finger release (`_onBrightnessChangeEnd`), the light turns ON (`immediate: true`) directly at the selected level.
 - **Physical button sync**: Incoming `dimmer_state` updates from `mixpad_uid` keep the slider knob and power state synchronized during physical wall-button holds (suppressed only within a 2 s grace window after local touch).
+- **Main light swipe rejection**: `SwitchModeButton` and the 3u dimmer power button use `GestureDetector(onTap: ...)` rather than `onPointerDown` so horizontal page swipes in `PageView` win the gesture arena and reject accidental light toggles.
+- **Local media player & notification drawer**: `local_media` (`MediaPlayerCard` in `1u`/`2u`/`3u`) and the notification drawer's Now Playing button (`notif_media_player_btn`, shown while `playing` or `paused`) open the 3-page `MediaPlayerDetailsPopup` (Volume with hold-to-repeat `+/-` shared with Quick Settings, Playback with Play/Pause/Prev/Next and a read-only progress bar, and Controls with Shuffle, Repeat `off → all → one → off`, and Stop). Read-only progress renders on `1u` as a left-to-right colored backdrop fill and on `2u`/`3u` as a bottom bar (with `m:ss` labels on `3u`).
 - **Night Mode sleep veil & wake tap**: When `display_state` reports `asleep: true`, the app renders a pure `#000000` `display_sleep_veil` overlay with `AbsorbPointer` (also helping prevent static LCD knob ghosting). The first `onPointerDown` sends `{"cmd":"wake_display"}` and absorbs that gesture (`_absorbingWakeTap`) so waking the screen does not toggle the light or move the slider.
 
 ## Source layout

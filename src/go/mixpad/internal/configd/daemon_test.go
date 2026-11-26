@@ -151,6 +151,16 @@ func TestFlushCommitsDebouncedDimmerStateImmediately(t *testing.T) {
 	if err != nil || diskAfter["brightness"] != "64" || diskAfter["state"] != "on" || diskAfter["mode"] != "dimmer" {
 		t.Fatalf("Flush did not commit dimmer state immediately: %v (err=%v)", diskAfter, err)
 	}
+
+	// Turning OFF in switch mode emits state=off and brightness=0, which must also be accepted and flushed.
+	if err := d.Set("dimmer", map[string]string{"mode": "switch", "state": "off", "brightness": "0"}); err != nil {
+		t.Fatalf("switch mode off (brightness=0) must be accepted: %v", err)
+	}
+	d.Flush()
+	diskAfterSwitchOff, err := persistconf.Load(filepath.Join(dir, "dimmer.json"), "mixpad_configd", "dimmer")
+	if err != nil || diskAfterSwitchOff["brightness"] != "0" || diskAfterSwitchOff["state"] != "off" || diskAfterSwitchOff["mode"] != "switch" {
+		t.Fatalf("Flush did not commit switch-off state: %v (err=%v)", diskAfterSwitchOff, err)
+	}
 }
 
 func TestNightModeScheduleAndTouchWake(t *testing.T) {

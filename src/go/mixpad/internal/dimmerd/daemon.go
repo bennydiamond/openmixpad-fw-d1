@@ -715,8 +715,14 @@ func parseConfigMap(m map[string]string) confData {
 	c.DefaultOn = atou32(m["default_on"], 0, 100, 0)
 	c.DefaultOnEnabled = m["default_on_enabled"] == "true"
 	c.MinOn = atou32(m["min_on"], 1, 100, c.MinOn)
-	c.On = m["state"] == "on"
-	c.Brightness = atou32(m["brightness"], 1, 100, 100)
+	c.Brightness = atou32(m["brightness"], 0, 100, 100)
+	if c.Brightness == 0 {
+		c.On = false
+	} else if v, hasState := m["state"]; hasState {
+		c.On = v == "on"
+	} else if _, hasBr := m["brightness"]; hasBr {
+		c.On = true
+	}
 	if c.Mode == "switch" {
 		if c.On {
 			c.Brightness = 100

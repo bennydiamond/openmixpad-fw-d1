@@ -581,7 +581,7 @@ func validateDimmer(m map[string]string) error {
 	if m["state"] != "on" && m["state"] != "off" {
 		return invalid("dimmer.state must be on|off")
 	}
-	if _, err := checkRange(m["brightness"], 1, 100, "dimmer.brightness"); err != nil {
+	if _, err := checkRange(m["brightness"], 0, 100, "dimmer.brightness"); err != nil {
 		return err
 	}
 	if err := checkPrintableMaxLen(m["icon"], 128, "dimmer.icon"); err != nil {

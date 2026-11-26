@@ -355,6 +355,27 @@ func TestRestoreOnBootAppliesSavedState(t *testing.T) {
 	}
 }
 
+func TestRestoreUnifiedZeroPercentIsOffAcrossModes(t *testing.T) {
+	for _, mode := range []string{"switch", "dimmer"} {
+		t.Run(mode+"_zero_is_off", func(t *testing.T) {
+			r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
+				_, err := persistconf.Save(conf, "mixpad_configd", "dimmer",
+					[]string{"mode", "power_on", "state", "brightness", "fade_ms"},
+					map[string]string{"mode": mode, "power_on": "restore", "state": "on", "brightness": "0", "fade_ms": "0"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+			if r.d.snapshot().On {
+				t.Fatalf("%s mode with brightness=0 must boot OFF", mode)
+			}
+			if step, relay := r.hw.State(); step != 0 || relay {
+				t.Fatalf("%s mode with brightness=0 must leave hardware off, got %d/%v", mode, step, relay)
+			}
+		})
+	}
+}
+
 func TestPowerOnBehaviorOverridesSavedState(t *testing.T) {
 	r := newRig(t, func(hw *pl7211.Fake, conf, marker string) {
 		_, err := persistconf.Save(conf, "mixpad_configd", "dimmer",

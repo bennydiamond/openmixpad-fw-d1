@@ -411,7 +411,8 @@ func validateUIPage(p uiPageSpec, prefix string) error {
 		switch s.WidgetType {
 		// "main_switch" is the device's own light (the local light widget): it has no entity, it is allowed on any page,
 		// any number of times, or not at all. "control", "switch" and "light" are older names for the same widget.
-		case "sensor", "control", "switch", "light", "climate", "cover", "main_switch":
+		// "local_media_player" is the device's own media player (speaker & video player): no entity, allowed on any page.
+		case "sensor", "control", "switch", "light", "climate", "cover", "main_switch", "local_media_player":
 		default:
 			return invalid("%s.slots[%d].widget_type %q is invalid", prefix, j, s.WidgetType)
 		}

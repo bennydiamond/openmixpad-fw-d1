@@ -1200,4 +1200,18 @@ func TestMediaEndpoints(t *testing.T) {
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"state":"idle"`) {
 		t.Fatalf("POST /api/media stop = %d %s", rr.Code, rr.Body.String())
 	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"shuffle_set","shuffle":true}`))
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"shuffle":true`) {
+		t.Fatalf("POST /api/media shuffle_set = %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/media", strings.NewReader(`{"action":"repeat_set","repeat":"one"}`))
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"repeat":"one"`) {
+		t.Fatalf("POST /api/media repeat_set = %d %s", rr.Code, rr.Body.String())
+	}
 }

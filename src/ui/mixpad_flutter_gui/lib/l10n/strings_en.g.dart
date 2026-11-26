@@ -77,6 +77,7 @@ const Map<String, String> kStringsEn = {
   'main.turn_off': 'Turn Off',
   'main.unmute': 'Unmute',
   'main.vol': 'Vol',
+  'media.album': 'Album',
   'media.app': 'App',
   'media.muted': 'Muted',
   'media.repeat': 'Repeat',

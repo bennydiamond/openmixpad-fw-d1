@@ -4327,9 +4327,10 @@
     input_number: 'Input numbers', input_select: 'Input selects', input_text: 'Input texts',
     input_datetime: 'Input dates and times', input_button: 'Input buttons',
   };
-  // The local light widget: drives this device's own light, has no Home Assistant entity, and can be on any page, any
-  // number of times. `main_switch` is its name; the others are older names for it.
-  const UI_DEVICE_WIDGET_TYPES = ['main_switch', 'control', 'switch', 'light'];
+  // The local device widgets: drive this device's own hardware, have no Home Assistant entity, and can be on any page,
+  // any number of times. `main_switch` is the local light (`control`, `switch`, `light` are older names);
+  // `local_media_player` is the local media player.
+  const UI_DEVICE_WIDGET_TYPES = ['main_switch', 'control', 'switch', 'light', 'local_media_player'];
   const WD_MAX_ITEMS = 150;
   let wd = null;
 
@@ -4343,9 +4344,13 @@
   function uiIsDeviceWidget(w) {
     return UI_DEVICE_WIDGET_TYPES.includes(w.widget_type);
   }
-  // What the row's badge says: "control" for the device's own light, else the entity's domain. The screen picks the
-  // card from the entity's domain, so every entity widget is saved with the widget type "sensor".
+  function uiIsLocalMediaWidget(w) {
+    return w && w.widget_type === 'local_media_player';
+  }
+  // What the row's badge says: "light" or "media" for the device's own widgets, else the entity's domain. The screen
+  // picks the card from the entity's domain, so every entity widget is saved with the widget type "sensor".
   function uiSlotBadgeType(w) {
+    if (uiIsLocalMediaWidget(w)) return 'media';
     return uiIsDeviceWidget(w) ? 'light' : (uiDomainOf(w.entity_id) || w.widget_type || 'sensor');
   }
 
@@ -4362,9 +4367,10 @@
     const sizeOpts = [['small', 'Small (1u)'], ['medium', 'Medium (2u)'], ['large', 'Large (3u)']].map(([v, t]) =>
       `<option value="${v}" ${wSize === v ? 'selected' : ''} ${uiWidgetWeight(v) > free ? 'disabled' : ''}>${t}</option>`).join('');
     const isDevice = uiIsDeviceWidget(w);
+    const isLocalMedia = uiIsLocalMediaWidget(w);
     const e = haEntityMap[w.entity_id || ''];
     const title = (w.title || '').trim();
-    const label = title || (e && e.name) || (isDevice ? 'Local light' : (w.entity_id || 'Choose entity…'));
+    const label = title || (e && e.name) || (isLocalMedia ? 'Local media player' : (isDevice ? 'Local light' : (w.entity_id || 'Choose entity…')));
     const move = d => scope === 'main' ? `moveMainWidget(${wIdx}, ${d})` : `moveUIWidget(${scope}, ${wIdx}, ${d})`;
     const remove = scope === 'main' ? `removeMainWidget(${wIdx})` : `removeUIWidget(${scope}, ${wIdx})`;
     return `
@@ -4453,10 +4459,11 @@
   function wdHasChoice() {
     return wd.kind === 'device' || !!wd.entity_id;
   }
-  function wdPickDevice() {
+  function wdPickDevice(deviceType = 'main_switch') {
     if (!wd) return;
     wd.colors = null;
     wd.kind = 'device';
+    wd.deviceType = deviceType;
     wd.picking = false;
     renderWidgetDialog();
   }
@@ -4506,16 +4513,31 @@
     const box = document.getElementById('wdList');
     if (!box || !wd) return;
     const terms = wd.search.toLowerCase().split(/\s+/).filter(Boolean);
-    // The device's own light is not an entity: it is the first entry of the list, whatever the entities are.
+    // The device's own widgets are not entities: they are the first entries of the list, whatever the entities are.
     const lightHay = 'local light this device own switch dimmer';
-    const deviceRow = terms.every(t => lightHay.includes(t)) ? `
-      <div class="wd-group" style="cursor:default;">This device</div>
-      <button type="button" class="wd-item ${wd.kind === 'device' ? 'wd-selected' : ''}" onclick="wdPickDevice()">
+    const mediaHay = 'local media player this device own speaker audio video';
+    const showLight = terms.every(t => lightHay.includes(t));
+    const showMedia = terms.every(t => mediaHay.includes(t));
+    const deviceRows = [];
+    if (showLight) {
+      deviceRows.push(`
+      <button type="button" class="wd-item ${wd.kind === 'device' && wd.deviceType !== 'local_media_player' ? 'wd-selected' : ''}" onclick="wdPickDevice('main_switch')">
         <span class="wd-item-main">
           <span class="wd-item-name">Local light</span>
           <span class="wd-item-id">This device's own light &mdash; no entity, as many as you like</span>
         </span>
-      </button>` : '';
+      </button>`);
+    }
+    if (showMedia) {
+      deviceRows.push(`
+      <button type="button" class="wd-item ${wd.kind === 'device' && wd.deviceType === 'local_media_player' ? 'wd-selected' : ''}" onclick="wdPickDevice('local_media_player')">
+        <span class="wd-item-main">
+          <span class="wd-item-name">Local media player</span>
+          <span class="wd-item-id">This device's own speaker &amp; player &mdash; no entity</span>
+        </span>
+      </button>`);
+    }
+    const deviceRow = deviceRows.length ? `<div class="wd-group" style="cursor:default;">This device</div>${deviceRows.join('')}` : '';
     if (!haEntityCatalog.length) {
       box.innerHTML = deviceRow + `
         <div style="padding:14px; font-size:12px; color:var(--text-secondary);">
@@ -4589,20 +4611,23 @@
     // button back to the same step (nothing else on the page changes what was chosen).
     let entityHtml = '';
     if (wd.picking) {
-      const keepLabel = wd.kind === 'device' ? 'Keep local light' : `Keep ${escapeHtml(wd.entity_id)}`;
+      const keepLabel = wd.kind === 'device'
+        ? (wd.deviceType === 'local_media_player' ? 'Keep local media player' : 'Keep local light')
+        : `Keep ${escapeHtml(wd.entity_id)}`;
       entityHtml = `
-        <span style="${lbl}">Entity or local light</span>
+        <span style="${lbl}">Entity or device control</span>
         <input id="wdSearch" type="search" placeholder="Search by name, id or type&hellip;" autocomplete="off"
           style="width:100%;" value="${escapeHtml(wd.search)}" oninput="wdSearchInput(this.value)" />
         <div id="wdList" class="wd-list"></div>
         ${wdHasChoice() ? `<div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" onclick="wdCancelPicking()">${keepLabel}</button></div>` : ''}`;
     } else if (wd.kind === 'device') {
+      const isLocalMedia = wd.deviceType === 'local_media_player';
       entityHtml = `
         <span style="${lbl}">Shows</span>
         <div class="wd-chip">
           <div style="min-width:0;">
-            <div class="wd-item-name">Local light</div>
-            <div class="wd-item-id">This device's own light, no entity</div>
+            <div class="wd-item-name">${isLocalMedia ? 'Local media player' : 'Local light'}</div>
+            <div class="wd-item-id">${isLocalMedia ? "This device's own speaker &amp; player, no entity" : "This device's own light, no entity"}</div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="wdStartPicking()">Change</button>
         </div>`;
@@ -4622,13 +4647,18 @@
     let settingsHtml = '';
     if (!wd.picking && wdHasChoice()) {
       const e = haEntityMap[wd.entity_id];
-      const placeholder = wd.kind === 'device' ? 'Widget name' : (e ? (e.name || '') : 'Widget name');
-      const deviceType = wd.kind === 'device'
-        ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Drives this device's own light and shows the device's name. Add as many as you like, on any page.</div>` : '';
+      const isLocalMedia = wd.kind === 'device' && wd.deviceType === 'local_media_player';
+      const isLocalLight = wd.kind === 'device' && !isLocalMedia;
+      const placeholder = isLocalMedia ? 'Media player' : (wd.kind === 'device' ? 'Widget name' : (e ? (e.name || '') : 'Widget name'));
+      const deviceType = isLocalMedia
+        ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Controls this device's own media player locally (playback, volume, mute).</div>`
+        : (isLocalLight
+            ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Drives this device's own light and shows the device's name. Add as many as you like, on any page.</div>`
+            : '');
       settingsHtml = `
         <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start;">
           <div style="flex:1 1 200px; min-width:0;">
-            ${wd.kind === 'device' ? '' : `<span style="${lbl}">Name</span>
+            ${isLocalLight ? '' : `<span style="${lbl}">Name</span>
             <input type="text" maxlength="40" style="width:100%;" placeholder="${escapeHtml(placeholder)}"
               value="${escapeHtml(wd.title)}" oninput="wd.title = this.value; wdPreviewSchedule()" />`}
             ${wdColoursActive() ? '' : `<span style="${lbl}">Accent</span>
@@ -4956,7 +4986,7 @@
     const isDevice = wd.kind === 'device';
     const page = wdPage(wd.scope);
     const cur = wd.idx == null ? null : page.slots[wd.idx];
-    const keepType = cur && !uiIsDeviceWidget(cur) && cur.widget_type !== 'main_switch';
+    const keepType = cur && !uiIsDeviceWidget(cur);
     const slot = Object.assign({ icon: '' }, cur || {}, {
       entity_id: isDevice ? '' : wd.entity_id,
       widget_type: isDevice ? wd.deviceType : (keepType ? cur.widget_type : 'sensor'),
@@ -5937,8 +5967,10 @@
   }
 
   function stepMediaVolume(delta) {
-    const cur = Math.round((mediaState.volume_level || 0) * 100);
-    const next = Math.max(0, Math.min(100, cur + delta));
+    const cur = Math.max(0, Math.min(100, Math.round((mediaState.volume_level || 0) * 100)));
+    const next = delta >= 0
+      ? Math.min(100, (Math.floor(cur / 5) + 1) * 5)
+      : Math.max(0, cur <= 0 ? 0 : Math.floor((cur - 1) / 5) * 5);
     const volSlider = document.getElementById('sliderMediaVolume');
     if (volSlider) volSlider.value = next;
     updateMediaUI({ volume_level: next / 100, is_volume_muted: mediaState.is_volume_muted });

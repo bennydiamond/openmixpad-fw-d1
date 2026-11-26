@@ -997,6 +997,10 @@ func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
 			"media_content_id":   cmd.MediaContentID,
 			"media_content_type": cmd.MediaContentType,
 			"media_title":        cmd.MediaTitle,
+			"media_artist":       cmd.MediaArtist,
+			"media_album_name":   cmd.MediaAlbumName,
+			"shuffle":            cmd.Shuffle,
+			"repeat":             cmd.Repeat,
 		})
 		if res, err := s.dev.MediaControl(string(b)); err == nil {
 			return res, nil
@@ -1007,7 +1011,7 @@ func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
 	}
 	switch strings.ToLower(strings.TrimSpace(cmd.Action)) {
 	case "play_media":
-		return s.media.PlayMedia(cmd.MediaContentID, cmd.MediaContentType, cmd.MediaTitle)
+		return s.media.PlayMediaWithMeta(cmd.MediaContentID, cmd.MediaContentType, cmd.MediaTitle, cmd.MediaArtist, cmd.MediaAlbumName)
 	case "stop":
 		return s.media.Stop(), nil
 	case "pause":
@@ -1028,6 +1032,16 @@ func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
 		return s.media.StepVolume(0.05)
 	case "volume_down":
 		return s.media.StepVolume(-0.05)
+	case "shuffle_set":
+		if cmd.Shuffle == nil {
+			return nil, errors.New("shuffle is required")
+		}
+		return s.media.SetShuffle(*cmd.Shuffle)
+	case "repeat_set":
+		if strings.TrimSpace(cmd.Repeat) == "" {
+			return nil, errors.New("repeat is required")
+		}
+		return s.media.SetRepeat(cmd.Repeat)
 	case "":
 		if cmd.VolumeLevel != nil {
 			return s.media.SetVolume(*cmd.VolumeLevel)

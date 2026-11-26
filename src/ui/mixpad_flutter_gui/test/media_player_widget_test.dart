@@ -372,6 +372,8 @@ void main() {
     h = mediaPlayerHeadline({'media_series_title': 'Show'});
     expect((h.primary, h.secondary), ('Show', ''));
     expect(mediaPlayerHeadline({}).primary, '');
+    expect(mediaPlayerHeadline({'media_content_id': 'http://192.168.1.10:8123/local/test_chime.mp3?token=abc'}).primary,
+        'test_chime.mp3');
 
     expect(mediaPlayerStatusIcon('playing'), Icons.music_note);
     expect(mediaPlayerStatusIcon('playing', contentType: 'movie'), Icons.movie_outlined);
@@ -396,5 +398,190 @@ void main() {
     expect(mediaPlayerVolumeText({'volume_level': 0.456}), '46%');
     expect(mediaPlayerVolumeText({'volume_level': 0.5, 'is_volume_muted': true}), t('media.muted'));
     expect(mediaPlayerVolumeText({}), '');
+  });
+
+  testWidgets('Controllable MediaPlayerCard tap opens popup and long press toggles play/pause', (tester) async {
+    int playPauseCalls = 0;
+    final controls = MediaPlayerControls(
+      onPlayPause: () => playPauseCalls++,
+      onStop: () {},
+      onVolumeSet: (_) {},
+      onMuteToggle: (_) {},
+    );
+    final ent = HaEntityState(
+      entityId: 'local.media_player',
+      state: 'playing',
+      name: 'Speaker',
+      deviceClass: 'speaker',
+      attributes: const {
+        'media_title': 'Morning Jazz',
+        'media_artist': 'Miles',
+        'volume_level': 0.65,
+        'is_volume_muted': false,
+      },
+    );
+
+    // 1u, 2u, and 3u: no inline play/pause button, tap opens popup, long press toggles play/pause.
+    for (final entry in [(WidgetSize.small, 100.0), (WidgetSize.medium, 204.0), (WidgetSize.large, 308.0)]) {
+      final before = playPauseCalls;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 154,
+              height: entry.$2,
+              child: MediaPlayerCard(
+                slot: SlotConfig(entityId: '', widgetType: 'local_media_player', size: entry.$1),
+                entity: ent,
+                accentColor: const Color(0xFF34D399),
+                hasCustomAccent: false,
+                isUnlisted: false,
+                controls: controls,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(find.byKey(const Key('media_card_play_pause')), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.longPress(find.byKey(const Key('media_player_card')));
+      await tester.pump();
+      expect(playPauseCalls, before + 1);
+      expect(find.byKey(const Key('media_player_details_popup')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('media_player_card')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byKey(const Key('media_player_details_popup')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('media_player_popup_close')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+  });
+
+  testWidgets('Controllable MediaPlayerDetailsPopup opens on playback, swipes left to volume and right to other',
+      (tester) async {
+    int playPauseCount = 0;
+    int stopCount = 0;
+    int nextCount = 0;
+    int prevCount = 0;
+    int repeatCount = 0;
+    bool? lastShuffle;
+    bool? lastMuted;
+    double? lastVolume;
+
+    final controls = MediaPlayerControls(
+      onPlayPause: () => playPauseCount++,
+      onStop: () => stopCount++,
+      onVolumeSet: (v) => lastVolume = v,
+      onMuteToggle: (m) => lastMuted = m,
+      onNext: () => nextCount++,
+      onPrevious: () => prevCount++,
+      onShuffleToggle: (s) => lastShuffle = s,
+      onRepeatCycle: () => repeatCount++,
+      canNext: true,
+      canPrevious: true,
+      canShuffle: true,
+      canRepeat: true,
+    );
+    final ent = HaEntityState(
+      entityId: 'local.media_player',
+      state: 'playing',
+      name: 'Speaker',
+      deviceClass: 'speaker',
+      attributes: const {
+        'media_title': 'Track One',
+        'volume_level': 0.5,
+        'is_volume_muted': false,
+        'shuffle': false,
+        'repeat': 'off',
+      },
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: 170,
+          height: 320,
+          child: MediaPlayerDetailsPopup(
+            title: 'Speaker',
+            entity: ent,
+            accentColor: const Color(0xFF34D399),
+            hasCustomAccent: false,
+            controls: controls,
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+
+    // Opens on center playback page: Play/Pause (bigger) above Prev/Next (smaller).
+    expect(find.byKey(const Key('media_popup_playback_page')), findsOneWidget);
+    final playSize = tester.getSize(find.byKey(const Key('media_popup_play_pause')));
+    final prevSize = tester.getSize(find.byKey(const Key('media_popup_prev')));
+    final playCenter = tester.getCenter(find.byKey(const Key('media_popup_play_pause')));
+    final prevCenter = tester.getCenter(find.byKey(const Key('media_popup_prev')));
+    expect(playSize.width, greaterThan(prevSize.width));
+    expect(playCenter.dy, lessThan(prevCenter.dy));
+
+    await tester.tap(find.byKey(const Key('media_popup_play_pause')));
+    await tester.tap(find.byKey(const Key('media_popup_prev')));
+    await tester.tap(find.byKey(const Key('media_popup_next')));
+    expect(playPauseCount, 1);
+    expect(prevCount, 1);
+    expect(nextCount, 1);
+
+    // Swiping right reveals left page (volume + mute) and does NOT exit popup.
+    await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(120, 0), 800);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('media_player_details_popup')), findsOneWidget);
+    expect(find.byKey(const Key('media_popup_volume_page')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('media_popup_mute')));
+    await tester.pump();
+    expect(lastMuted, isTrue);
+    await tester.tap(find.byKey(const Key('media_popup_vol_up')));
+    await tester.pump();
+    expect(lastVolume, closeTo(0.55, 0.001));
+    await tester.tap(find.byKey(const Key('media_popup_vol_down')));
+    await tester.pump();
+    expect(lastVolume, closeTo(0.50, 0.001));
+
+    // Verify 5% snap helpers from non-divisible values (62 -> 65 / 60).
+    expect(stepVolumeUpPct(62), 65);
+    expect(stepVolumeDownPct(62), 60);
+    expect(stepVolumeUpPct(65), 70);
+    expect(stepVolumeDownPct(65), 60);
+    expect(stepVolumeUpPct(100), 100);
+    expect(stepVolumeDownPct(0), 0);
+
+    // Holding volume up continuously increases volume until released.
+    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('media_popup_vol_up'))));
+    await tester.pump(const Duration(milliseconds: 700));
+    await g.up();
+    await tester.pump();
+    expect(lastVolume!, greaterThanOrEqualTo(0.60));
+
+    // Swipe left twice to reach right page (shuffle, repeat, stop) without exiting popup.
+    await tester.fling(find.byKey(const Key('media_popup_ctrl_vol_text')), const Offset(-120, 0), 800);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('media_player_details_popup')), findsOneWidget);
+    expect(find.byKey(const Key('media_popup_other_page')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('media_popup_shuffle')));
+    await tester.tap(find.byKey(const Key('media_popup_repeat')));
+    await tester.tap(find.byKey(const Key('media_popup_stop')));
+    expect(lastShuffle, isTrue);
+    expect(repeatCount, 1);
+    expect(stopCount, 1);
+
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 13));
   });
 }

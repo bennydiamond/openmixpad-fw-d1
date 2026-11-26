@@ -13,6 +13,7 @@ import 'widgets/dimmer_slider.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
+import 'widgets/media_player_widget.dart';
 import 'widgets/moment_format.dart' show setUiLocale;
 import 'widgets/svg_icon.dart';
 import 'l10n/ha_words.dart' show setWordLanguage;
@@ -103,6 +104,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   int _displayBrightnessPct = 80;
   int _mediaVolumePct = 80;
   bool _mediaMuted = false;
+  String _mediaPlaybackState = 'idle';
+  String _mediaTitle = '';
+  String _mediaArtist = '';
+  String _mediaAlbumName = '';
+  bool _mediaShuffle = false;
+  String _mediaRepeat = 'off';
+  String _mediaContentType = '';
+  String _mediaContentId = '';
+  final ValueNotifier<Map<String, HaEntityState>> _localMediaEntityNotifier = ValueNotifier(const {});
   bool _videoActive = false;
   bool _videoZoomed = false;
   double _videoPanX = 0.0;
@@ -168,6 +178,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     super.initState();
     _layout = UiLayout.defaultLayout();
     _mainPage = UiLayout.defaultMainPage();
+    _syncLocalMediaNotifier();
     _virtualPage = _loopCenter(_totalPages);
     _pageController = PageController(initialPage: _virtualPage);
     _loadInitialConfig();
@@ -423,12 +434,42 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         final pct = (params['volume_pct'] as num?)?.toInt();
         final muted = params['muted'] as bool?;
         final videoActive = params['video_active'] as bool?;
+        final pbState = params['state'] as String?;
+        final hasFullMedia = pbState != null && pbState.isNotEmpty;
+        final nextState = hasFullMedia ? pbState : null;
+        final mediaTitle = hasFullMedia ? (params['media_title'] as String? ?? '') : (params['media_title'] as String?);
+        final mediaArtist =
+            hasFullMedia ? (params['media_artist'] as String? ?? '') : (params['media_artist'] as String?);
+        final mediaAlbumName =
+            hasFullMedia ? (params['media_album_name'] as String? ?? '') : (params['media_album_name'] as String?);
+        final mediaShuffle = params['shuffle'] as bool?;
+        final mediaRepeat = params['repeat'] as String?;
+        final mediaContentType =
+            hasFullMedia ? (params['media_content_type'] as String? ?? '') : (params['media_content_type'] as String?);
+        final mediaContentId =
+            hasFullMedia ? (params['media_content_id'] as String? ?? '') : (params['media_content_id'] as String?);
         if ((pct != null && pct != _mediaVolumePct) ||
             (muted != null && muted != _mediaMuted) ||
-            (videoActive != null && videoActive != _videoActive)) {
+            (videoActive != null && videoActive != _videoActive) ||
+            (nextState != null && nextState != _mediaPlaybackState) ||
+            (mediaTitle != null && mediaTitle != _mediaTitle) ||
+            (mediaArtist != null && mediaArtist != _mediaArtist) ||
+            (mediaAlbumName != null && mediaAlbumName != _mediaAlbumName) ||
+            (mediaShuffle != null && mediaShuffle != _mediaShuffle) ||
+            (mediaRepeat != null && mediaRepeat.isNotEmpty && mediaRepeat != _mediaRepeat) ||
+            (mediaContentType != null && mediaContentType != _mediaContentType) ||
+            (mediaContentId != null && mediaContentId != _mediaContentId)) {
           setState(() {
             if (pct != null) _mediaVolumePct = pct.clamp(0, 100);
             if (muted != null) _mediaMuted = muted;
+            if (nextState != null) _mediaPlaybackState = nextState;
+            if (mediaTitle != null) _mediaTitle = mediaTitle;
+            if (mediaArtist != null) _mediaArtist = mediaArtist;
+            if (mediaAlbumName != null) _mediaAlbumName = mediaAlbumName;
+            if (mediaShuffle != null) _mediaShuffle = mediaShuffle;
+            if (mediaRepeat != null && mediaRepeat.isNotEmpty) _mediaRepeat = mediaRepeat;
+            if (mediaContentType != null) _mediaContentType = mediaContentType;
+            if (mediaContentId != null) _mediaContentId = mediaContentId;
             if (videoActive != null) {
               _videoActive = videoActive;
               _videoZoomed = false;
@@ -444,6 +485,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               }
             }
           });
+          _syncLocalMediaNotifier();
           if (videoActive != null) {
             _setVideoZoom(false);
             if (videoActive) {
@@ -685,6 +727,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _glowOffImage?.dispose();
     _brightnessNotifier.dispose();
     _haEntitiesNotifier.dispose();
+    _localMediaEntityNotifier.dispose();
     HardwareService.instance.dispose();
     UiIpcService.instance.stop();
     super.dispose();
@@ -765,6 +808,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 slots: [slot],
               ),
               mainSwitchBuilder: _buildMainWidget,
+              localMediaBuilder: _buildLocalMediaWidget,
               haEntities: entities,
               haConnected: _haConnected,
               haEntitiesListenable: notifier,
@@ -1018,6 +1062,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                   : TileSlotPage(
                       pageConfig: pageCfg,
                       mainSwitchBuilder: _buildMainWidget,
+                      localMediaBuilder: _buildLocalMediaWidget,
                       haEntities: _haEntities,
                       haConnected: _haConnected,
                       haEntitiesListenable: _haEntitiesNotifier,
@@ -1549,9 +1594,99 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     return TileSlotPage(
       pageConfig: _mainPage,
       mainSwitchBuilder: _buildMainWidget,
+      localMediaBuilder: _buildLocalMediaWidget,
       haEntities: _haEntities,
       haConnected: _haConnected,
       haEntitiesListenable: _haEntitiesNotifier,
+    );
+  }
+
+  HaEntityState _localMediaEntity() {
+    return HaEntityState(
+      entityId: 'local.media_player',
+      state: _mediaPlaybackState,
+      name: t('name.media_player'),
+      deviceClass: 'speaker',
+      attributes: {
+        'volume_level': _mediaVolumePct / 100.0,
+        'is_volume_muted': _mediaMuted,
+        'shuffle': _mediaShuffle,
+        'repeat': _mediaRepeat,
+        if (_mediaTitle.isNotEmpty) 'media_title': _mediaTitle,
+        if (_mediaArtist.isNotEmpty) 'media_artist': _mediaArtist,
+        if (_mediaAlbumName.isNotEmpty) 'media_album_name': _mediaAlbumName,
+        if (_mediaContentType.isNotEmpty) 'media_content_type': _mediaContentType,
+        if (_mediaContentId.isNotEmpty) 'media_content_id': _mediaContentId,
+      },
+    );
+  }
+
+  void _syncLocalMediaNotifier() {
+    _localMediaEntityNotifier.value = {'local.media_player': _localMediaEntity()};
+  }
+
+  Widget _buildLocalMediaWidget(SlotConfig slot) {
+    final bool hasCustomAccent = slot.accent.trim().isNotEmpty && slot.accent.trim().toLowerCase() != 'default';
+    final Color statusColor = mediaPlayerStatusColor(_mediaPlaybackState);
+    final Color accentColor = TileSlotPage.resolveAccentColor(slot.accent, statusColor);
+    final bool active = _mediaPlaybackState == 'playing' || _mediaPlaybackState == 'paused';
+    return MediaPlayerCard(
+      slot: slot,
+      entity: _localMediaEntity(),
+      accentColor: accentColor,
+      hasCustomAccent: hasCustomAccent,
+      isUnlisted: false,
+      entityListenable: _localMediaEntityNotifier,
+      controls: MediaPlayerControls(
+        canPlayPause: active,
+        canStop: active,
+        canVolume: true,
+        canMute: true,
+        canNext: active,
+        canPrevious: active,
+        canShuffle: true,
+        canRepeat: true,
+        onNext: UiIpcService.instance.sendMediaNext,
+        onPrevious: UiIpcService.instance.sendMediaPrevious,
+        onShuffleToggle: (shuffle) {
+          setState(() => _mediaShuffle = shuffle);
+          _syncLocalMediaNotifier();
+          UiIpcService.instance.sendMediaShuffle(shuffle);
+        },
+        onRepeatCycle: () {
+          final nextRepeat = _mediaRepeat == 'off' ? 'all' : (_mediaRepeat == 'all' ? 'one' : 'off');
+          setState(() => _mediaRepeat = nextRepeat);
+          _syncLocalMediaNotifier();
+          UiIpcService.instance.sendMediaRepeat(nextRepeat);
+        },
+        onPlayPause: () {
+          if (_mediaPlaybackState == 'playing') {
+            setState(() => _mediaPlaybackState = 'paused');
+            _syncLocalMediaNotifier();
+            UiIpcService.instance.sendMediaPause();
+          } else if (_mediaPlaybackState == 'paused') {
+            setState(() => _mediaPlaybackState = 'playing');
+            _syncLocalMediaNotifier();
+            UiIpcService.instance.sendMediaPlay();
+          }
+        },
+        onStop: () {
+          setState(() => _mediaPlaybackState = 'idle');
+          _syncLocalMediaNotifier();
+          UiIpcService.instance.sendMediaStop();
+        },
+        onVolumeSet: (level) {
+          final pct = (level * 100).round().clamp(0, 100);
+          setState(() => _mediaVolumePct = pct);
+          _syncLocalMediaNotifier();
+          UiIpcService.instance.sendMediaVolume(pct);
+        },
+        onMuteToggle: (muted) {
+          setState(() => _mediaMuted = muted);
+          _syncLocalMediaNotifier();
+          UiIpcService.instance.sendMediaMute(muted);
+        },
+      ),
     );
   }
 
@@ -2464,118 +2599,28 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                     ),
                     child: Column(
                       children: [
-                        Text(
-                          t('main.speaker_volume'),
-                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _mediaMuted ? t('main.muted_upper') : '$_mediaVolumePct%',
-                          key: const Key('volume_level_text'),
-                          style: TextStyle(
-                            color: _mediaMuted ? const Color(0xFFFCA5A5) : const Color(0xFF38BDF8),
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
                         Expanded(
-                          child: GestureDetector(
-                            key: const Key('volume_up_btn'),
-                            onTap: (_mediaMuted || _mediaVolumePct < 100)
-                                ? () {
-                                    final next = (_mediaVolumePct + 5).clamp(0, 100);
-                                    final wasMuted = _mediaMuted;
-                                    setState(() {
-                                      _mediaVolumePct = next;
-                                      _mediaMuted = false;
-                                    });
-                                    if (wasMuted) {
-                                      UiIpcService.instance.sendMediaMute(false);
-                                    }
-                                    UiIpcService.instance.sendMediaVolume(next);
-                                  }
-                                : null,
-                            child: Container(
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                color: (_mediaMuted || _mediaVolumePct < 100) ? Colors.white12 : Colors.white10,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: (_mediaMuted || _mediaVolumePct < 100) ? Colors.white24 : Colors.white10),
-                              ),
-                              child: Center(
-                                child: Icon(
-                                  Icons.keyboard_arrow_up,
-                                  color: (_mediaMuted || _mediaVolumePct < 100) ? Colors.white : Colors.white24,
-                                  size: 42,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Expanded(
-                          child: GestureDetector(
-                            key: const Key('volume_down_btn'),
-                            onTap: (_mediaMuted || _mediaVolumePct > 0)
-                                ? () {
-                                    final next = (_mediaVolumePct - 5).clamp(0, 100);
-                                    final wasMuted = _mediaMuted;
-                                    setState(() {
-                                      _mediaVolumePct = next;
-                                      _mediaMuted = false;
-                                    });
-                                    if (wasMuted) {
-                                      UiIpcService.instance.sendMediaMute(false);
-                                    }
-                                    UiIpcService.instance.sendMediaVolume(next);
-                                  }
-                                : null,
-                            child: Container(
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                color: (_mediaMuted || _mediaVolumePct > 0) ? Colors.white12 : Colors.white10,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: (_mediaMuted || _mediaVolumePct > 0) ? Colors.white24 : Colors.white10),
-                              ),
-                              child: Center(
-                                child: Icon(
-                                  Icons.keyboard_arrow_down,
-                                  color: (_mediaMuted || _mediaVolumePct > 0) ? Colors.white : Colors.white24,
-                                  size: 42,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        GestureDetector(
-                          key: const Key('volume_mute_btn'),
-                          onTap: () {
-                            final nextMute = !_mediaMuted;
-                            setState(() => _mediaMuted = nextMute);
-                            UiIpcService.instance.sendMediaMute(nextMute);
-                          },
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: _mediaMuted ? const Color(0x2E38BDF8) : const Color(0x2EEF4444),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: _mediaMuted ? const Color(0x8838BDF8) : const Color(0x88EF4444),
-                                width: 1,
-                              ),
-                            ),
-                            child: Text(
-                              _mediaMuted ? t('main.unmute') : t('main.mute'),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: _mediaMuted ? const Color(0xFF7DD3FC) : const Color(0xFFFCA5A5),
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                          child: MediaVolumeControl(
+                            title: t('main.speaker_volume'),
+                            volumePct: _mediaVolumePct,
+                            muted: _mediaMuted,
+                            levelKey: const Key('volume_level_text'),
+                            upKey: const Key('volume_up_btn'),
+                            downKey: const Key('volume_down_btn'),
+                            muteKey: const Key('volume_mute_btn'),
+                            onSetVolumePct: (next) {
+                              setState(() {
+                                _mediaVolumePct = next;
+                                _mediaMuted = false;
+                              });
+                              _syncLocalMediaNotifier();
+                              UiIpcService.instance.sendMediaVolume(next);
+                            },
+                            onToggleMute: (nextMute) {
+                              setState(() => _mediaMuted = nextMute);
+                              _syncLocalMediaNotifier();
+                              UiIpcService.instance.sendMediaMute(nextMute);
+                            },
                           ),
                         ),
                         const SizedBox(height: 4),

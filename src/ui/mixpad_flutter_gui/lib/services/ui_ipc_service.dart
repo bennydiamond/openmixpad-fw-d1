@@ -155,6 +155,69 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendMediaPlay() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_play'}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendMediaPause() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_pause'}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendMediaPlayPause() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_play_pause'}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendMediaPrevious() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_previous'}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendMediaNext() {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_next'}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendMediaShuffle(bool shuffle) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_shuffle', 'shuffle': shuffle}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
+  void sendMediaRepeat(String repeat) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({'cmd': 'media_repeat', 'repeat': repeat}) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
     if (!_running) return;
 

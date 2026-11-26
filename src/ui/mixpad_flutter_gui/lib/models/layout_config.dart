@@ -116,6 +116,9 @@ class SlotConfig {
   bool get isDeviceLight =>
       widgetType == 'main_switch' || widgetType == 'control' || widgetType == 'switch' || widgetType == 'light';
 
+  /// The local media player widget: drives this device's own speaker/player locally, with no entity.
+  bool get isDeviceMediaPlayer => widgetType == 'local_media_player';
+
   int get weight {
     switch (size) {
       case WidgetSize.small:
@@ -181,6 +184,7 @@ class SlotConfig {
       widgetType != 'valve' &&
       widgetType != 'air_quality' &&
       widgetType != 'camera' &&
+      widgetType != 'local_media_player' &&
       widgetType != 'empty' &&
       !isWeather &&
       !isClimate &&
@@ -198,7 +202,8 @@ class SlotConfig {
       !isWaterHeater &&
       !isValve &&
       !isAirQuality &&
-      !isCamera;
+      !isCamera &&
+      !isDeviceMediaPlayer;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {
     final sizeStr = json['size'] as String? ?? 'small';

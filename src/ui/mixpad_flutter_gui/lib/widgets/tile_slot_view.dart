@@ -28,6 +28,7 @@ import '../l10n/strings.dart';
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
   final Widget Function(SlotConfig slot)? mainSwitchBuilder;
+  final Widget Function(SlotConfig slot)? localMediaBuilder;
   final Map<String, HaEntityState> haEntities;
   final bool haConnected;
   final ValueListenable<Map<String, HaEntityState>>? haEntitiesListenable;
@@ -36,6 +37,7 @@ class TileSlotPage extends StatelessWidget {
     Key? key,
     required this.pageConfig,
     this.mainSwitchBuilder,
+    this.localMediaBuilder,
     this.haEntities = const {},
     this.haConnected = false,
     this.haEntitiesListenable,
@@ -105,6 +107,9 @@ class TileSlotPage extends StatelessWidget {
     Widget buildWidget(SlotConfig slot) {
       if (slot.isDeviceLight && mainSwitchBuilder != null) {
         return mainSwitchBuilder!(slot);
+      }
+      if (slot.isDeviceMediaPlayer && localMediaBuilder != null) {
+        return localMediaBuilder!(slot);
       }
       return _buildCard(slot);
     }

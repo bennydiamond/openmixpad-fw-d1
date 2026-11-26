@@ -619,6 +619,52 @@ static int init_video_shm(void) {
     return 0;
 }
 
+static void json_print_escaped(FILE *out, const char *s) {
+    fputc('"', out);
+    for (const unsigned char *p = (const unsigned char *)s; p && *p; p++) {
+        unsigned char c = *p;
+        if (c == '"' || c == '\\') {
+            fprintf(out, "\\%c", c);
+        } else if (c == '\n') {
+            fputs("\\n", out);
+        } else if (c == '\r') {
+            fputs("\\r", out);
+        } else if (c == '\t') {
+            fputs("\\t", out);
+        } else if (c < 0x20) {
+            fprintf(out, "\\u%04x", c);
+        } else {
+            fputc(c, out);
+        }
+    }
+    fputc('"', out);
+}
+
+static const char *lookup_meta_tag(AVFormatContext *fmt_ctx, int stream_idx, const char *key) {
+    AVDictionaryEntry *e = av_dict_get(fmt_ctx->metadata, key, NULL, 0);
+    if (e && e->value && e->value[0]) return e->value;
+    if (stream_idx >= 0 && (unsigned int)stream_idx < fmt_ctx->nb_streams) {
+        e = av_dict_get(fmt_ctx->streams[stream_idx]->metadata, key, NULL, 0);
+        if (e && e->value && e->value[0]) return e->value;
+    }
+    return "";
+}
+
+static void emit_media_metadata(AVFormatContext *fmt_ctx, int a_stream_idx) {
+    const char *title = lookup_meta_tag(fmt_ctx, a_stream_idx, "title");
+    const char *artist = lookup_meta_tag(fmt_ctx, a_stream_idx, "artist");
+    const char *album = lookup_meta_tag(fmt_ctx, a_stream_idx, "album");
+    if (!title[0] && !artist[0] && !album[0]) return;
+    fputs("MIX_META:{\"title\":", stdout);
+    json_print_escaped(stdout, title);
+    fputs(",\"artist\":", stdout);
+    json_print_escaped(stdout, artist);
+    fputs(",\"album\":", stdout);
+    json_print_escaped(stdout, album);
+    fputs("}\n", stdout);
+    fflush(stdout);
+}
+
 int mixpad_media_player_main(int argc, char **argv) {
     int audio_only = 0;
     const char *url = NULL;
@@ -693,6 +739,8 @@ int mixpad_media_player_main(int argc, char **argv) {
         avformat_network_deinit();
         return 1;
     }
+
+    emit_media_metadata(fmt_ctx, a_stream_idx);
 
     /* Discard unselected HLS/multi-stream variants so libavformat only downloads the chosen streams */
     for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {

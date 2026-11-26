@@ -92,6 +92,14 @@ type Daemon struct {
 	mediaVolumePct        uint32
 	mediaMuted            bool
 	mediaVideoActive      bool
+	mediaPlaybackState    string
+	mediaTitle            string
+	mediaArtist           string
+	mediaAlbumName        string
+	mediaShuffle          bool
+	mediaRepeat           string
+	mediaContentType      string
+	mediaContentID        string
 	mediaKnown            bool
 	media                 *media.Manager
 	sysKnown              bool
@@ -131,7 +139,7 @@ func New(opts Options) *Daemon {
 		StatePath: opts.MediaStatePath,
 		Backend:   opts.MediaBackend,
 		OnChange: func(st media.Status) {
-			d.SetMediaState(uint32(math.Round(st.VolumeLevel*100)), st.IsVolumeMuted, st.VideoActive)
+			d.updateMediaStatus(st)
 			d.emitMediaStateChanged(st)
 		},
 	})
@@ -139,6 +147,14 @@ func New(opts Options) *Daemon {
 	d.mediaVolumePct = uint32(math.Round(initSt.VolumeLevel * 100))
 	d.mediaMuted = initSt.IsVolumeMuted
 	d.mediaVideoActive = initSt.VideoActive
+	d.mediaPlaybackState = string(initSt.State)
+	d.mediaTitle = initSt.MediaTitle
+	d.mediaArtist = initSt.MediaArtist
+	d.mediaAlbumName = initSt.MediaAlbumName
+	d.mediaShuffle = initSt.Shuffle
+	d.mediaRepeat = initSt.Repeat
+	d.mediaContentType = initSt.MediaContentType
+	d.mediaContentID = initSt.MediaContentID
 	return d
 }
 
@@ -439,6 +455,42 @@ func (d *Daemon) SetEntityStates(entitiesJSON string) {
 	d.broadcast(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(trimmed)})
 }
 
+func (d *Daemon) mediaStatePayloadLocked() map[string]any {
+	state := d.mediaPlaybackState
+	if state == "" {
+		state = string(media.StateIdle)
+	}
+	repeat := d.mediaRepeat
+	if repeat == "" {
+		repeat = "off"
+	}
+	payload := map[string]any{
+		"cmd":          "media_state",
+		"volume_pct":   d.mediaVolumePct,
+		"muted":        d.mediaMuted,
+		"video_active": d.mediaVideoActive,
+		"state":        state,
+		"shuffle":      d.mediaShuffle,
+		"repeat":       repeat,
+	}
+	if d.mediaTitle != "" {
+		payload["media_title"] = d.mediaTitle
+	}
+	if d.mediaArtist != "" {
+		payload["media_artist"] = d.mediaArtist
+	}
+	if d.mediaAlbumName != "" {
+		payload["media_album_name"] = d.mediaAlbumName
+	}
+	if d.mediaContentType != "" {
+		payload["media_content_type"] = d.mediaContentType
+	}
+	if d.mediaContentID != "" {
+		payload["media_content_id"] = d.mediaContentID
+	}
+	return payload
+}
+
 // SetMediaState updates the cached speaker volume/mute/video state and broadcasts it to UI clients.
 func (d *Daemon) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if volumePct > 100 {
@@ -453,14 +505,53 @@ func (d *Daemon) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	d.mediaMuted = muted
 	d.mediaVideoActive = videoActive
 	d.mediaKnown = true
+	payload := d.mediaStatePayloadLocked()
 	d.mu.Unlock()
 
-	d.broadcast(map[string]any{
-		"cmd":          "media_state",
-		"volume_pct":   volumePct,
-		"muted":        muted,
-		"video_active": videoActive,
-	})
+	d.broadcast(payload)
+}
+
+func (d *Daemon) updateMediaStatus(st media.Status) {
+	vol := uint32(math.Round(st.VolumeLevel * 100))
+	if vol > 100 {
+		vol = 100
+	}
+	state := string(st.State)
+	if state == "" {
+		state = string(media.StateIdle)
+	}
+	d.mu.Lock()
+	if d.mediaKnown &&
+		d.mediaVolumePct == vol &&
+		d.mediaMuted == st.IsVolumeMuted &&
+		d.mediaVideoActive == st.VideoActive &&
+		d.mediaPlaybackState == state &&
+		d.mediaTitle == st.MediaTitle &&
+		d.mediaArtist == st.MediaArtist &&
+		d.mediaAlbumName == st.MediaAlbumName &&
+		d.mediaShuffle == st.Shuffle &&
+		d.mediaRepeat == st.Repeat &&
+		d.mediaContentType == st.MediaContentType &&
+		d.mediaContentID == st.MediaContentID {
+		d.mu.Unlock()
+		return
+	}
+	d.mediaVolumePct = vol
+	d.mediaMuted = st.IsVolumeMuted
+	d.mediaVideoActive = st.VideoActive
+	d.mediaPlaybackState = state
+	d.mediaTitle = st.MediaTitle
+	d.mediaArtist = st.MediaArtist
+	d.mediaAlbumName = st.MediaAlbumName
+	d.mediaShuffle = st.Shuffle
+	d.mediaRepeat = st.Repeat
+	d.mediaContentType = st.MediaContentType
+	d.mediaContentID = st.MediaContentID
+	d.mediaKnown = true
+	payload := d.mediaStatePayloadLocked()
+	d.mu.Unlock()
+
+	d.broadcast(payload)
 }
 
 func (d *Daemon) requestMediaChange(action string, volumePct uint32, muted bool) {
@@ -473,8 +564,22 @@ func (d *Daemon) requestMediaChange(action string, volumePct uint32, muted bool)
 			_, _ = d.media.SetVolume(float64(volumePct) / 100.0)
 		case "volume_mute":
 			_, _ = d.media.SetMuted(muted)
+		case "play", "resume":
+			_, _ = d.media.Resume()
+		case "pause":
+			_, _ = d.media.Pause()
+		case "play_pause":
+			if d.media.State().State == media.StatePlaying {
+				_, _ = d.media.Pause()
+			} else if d.media.State().State == media.StatePaused {
+				_, _ = d.media.Resume()
+			}
 		case "stop":
 			_ = d.media.Stop()
+		case "previous", "prev":
+			_, _ = d.media.Previous()
+		case "next":
+			_, _ = d.media.Next()
 		}
 	}
 	d.mu.RLock()
@@ -529,6 +634,10 @@ type MediaControlRequest struct {
 	MediaContentID   string   `json:"media_content_id,omitempty"`
 	MediaContentType string   `json:"media_content_type,omitempty"`
 	MediaTitle       string   `json:"media_title,omitempty"`
+	MediaArtist      string   `json:"media_artist,omitempty"`
+	MediaAlbumName   string   `json:"media_album_name,omitempty"`
+	Shuffle          *bool    `json:"shuffle,omitempty"`
+	Repeat           string   `json:"repeat,omitempty"`
 }
 
 // MediaControlJSON executes a media command on the UI daemon's media manager.
@@ -547,7 +656,7 @@ func (d *Daemon) MediaControlJSON(cmdJSON string) (string, error) {
 	)
 	switch action {
 	case "play_media":
-		st, err = d.media.PlayMedia(req.MediaContentID, req.MediaContentType, req.MediaTitle)
+		st, err = d.media.PlayMediaWithMeta(req.MediaContentID, req.MediaContentType, req.MediaTitle, req.MediaArtist, req.MediaAlbumName)
 	case "stop":
 		st = d.media.Stop()
 	case "pause":
@@ -568,6 +677,16 @@ func (d *Daemon) MediaControlJSON(cmdJSON string) (string, error) {
 		st, err = d.media.StepVolume(0.05)
 	case "volume_down":
 		st, err = d.media.StepVolume(-0.05)
+	case "shuffle_set":
+		if req.Shuffle == nil {
+			return "", fmt.Errorf("shuffle is required")
+		}
+		st, err = d.media.SetShuffle(*req.Shuffle)
+	case "repeat_set":
+		if strings.TrimSpace(req.Repeat) == "" {
+			return "", fmt.Errorf("repeat is required")
+		}
+		st, err = d.media.SetRepeat(req.Repeat)
 	case "":
 		if req.VolumeLevel != nil {
 			st, err = d.media.SetVolume(*req.VolumeLevel)
@@ -815,6 +934,9 @@ func (d *Daemon) Run(ctx context.Context) {
 	}
 
 	<-ctx.Done()
+	if d.media != nil {
+		_ = d.media.Stop()
+	}
 	d.mu.Lock()
 	for c := range d.clients {
 		c.Close()
@@ -856,9 +978,10 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		currHAConn := d.haConnected
 		currEntityStates := d.haEntityStates
 		mediaKnown := d.mediaKnown
-		mediaVol := d.mediaVolumePct
-		mediaMuted := d.mediaMuted
-		mediaVideo := d.mediaVideoActive
+		var mediaPayload map[string]any
+		if mediaKnown {
+			mediaPayload = d.mediaStatePayloadLocked()
+		}
 		sysKnown := d.sysKnown
 		wConn := d.wifiConnected
 		wSSID := d.wifiSSID
@@ -886,12 +1009,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 			_ = client.enc.Encode(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(currEntityStates)})
 		}
 		if mediaKnown {
-			_ = client.enc.Encode(map[string]any{
-				"cmd":          "media_state",
-				"volume_pct":   mediaVol,
-				"muted":        mediaMuted,
-				"video_active": mediaVideo,
-			})
+			_ = client.enc.Encode(mediaPayload)
 		}
 		if sysKnown {
 			_ = client.enc.Encode(map[string]any{
@@ -946,6 +1064,8 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				VolumePct     *uint32 `json:"volume_pct"`
 				Muted         *bool   `json:"muted"`
 				State         *bool   `json:"state"`
+				Shuffle       *bool   `json:"shuffle"`
+				Repeat        string  `json:"repeat"`
 			}
 			if err := json.Unmarshal([]byte(line), &msg); err == nil {
 				if msg.Type == "state" {
@@ -997,6 +1117,42 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 				if cmd == "media_stop" {
 					go d.requestMediaChange("stop", 0, false)
+					continue
+				}
+				if cmd == "media_play" {
+					go d.requestMediaChange("play", 0, false)
+					continue
+				}
+				if cmd == "media_pause" {
+					go d.requestMediaChange("pause", 0, false)
+					continue
+				}
+				if cmd == "media_play_pause" {
+					go d.requestMediaChange("play_pause", 0, false)
+					continue
+				}
+				if cmd == "media_previous" {
+					go d.requestMediaChange("previous", 0, false)
+					continue
+				}
+				if cmd == "media_next" {
+					go d.requestMediaChange("next", 0, false)
+					continue
+				}
+				if cmd == "media_shuffle" && msg.Shuffle != nil {
+					go func(s bool) {
+						if d.media != nil {
+							_, _ = d.media.SetShuffle(s)
+						}
+					}(*msg.Shuffle)
+					continue
+				}
+				if cmd == "media_repeat" && msg.Repeat != "" {
+					go func(r string) {
+						if d.media != nil {
+							_, _ = d.media.SetRepeat(r)
+						}
+					}(msg.Repeat)
 					continue
 				}
 				if cmd == "camera_stream" && strings.TrimSpace(msg.EntityID) != "" {

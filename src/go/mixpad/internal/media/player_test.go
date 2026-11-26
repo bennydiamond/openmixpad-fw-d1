@@ -161,3 +161,145 @@ func TestVideoStreamDetectionAndState(t *testing.T) {
 		t.Fatalf("Stop() = %+v", st)
 	}
 }
+
+func TestStepVolumeSnapsToFivePercent(t *testing.T) {
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   &fakeBackend{},
+	})
+	_, _ = m.SetVolume(0.62)
+	st, err := m.StepVolume(0.05)
+	if err != nil || st.VolumeLevel != 0.65 {
+		t.Fatalf("StepVolume(+0.05 from 0.62) = %+v, err=%v", st, err)
+	}
+	_, _ = m.SetVolume(0.62)
+	st, err = m.StepVolume(-0.05)
+	if err != nil || st.VolumeLevel != 0.60 {
+		t.Fatalf("StepVolume(-0.05 from 0.62) = %+v, err=%v", st, err)
+	}
+}
+
+type fakeMetaBackend struct {
+	fakeBackend
+	tagTitle  string
+	tagArtist string
+	tagAlbum  string
+}
+
+func (f *fakeMetaBackend) StartStreamWithMeta(ctx context.Context, url string, onMeta MetadataFunc) (func() error, func(bool) error, func(), error) {
+	waitFn, pauseFn, stopFn, err := f.StartStream(ctx, url)
+	if err == nil && onMeta != nil {
+		go onMeta(f.tagTitle, f.tagArtist, f.tagAlbum)
+	}
+	return waitFn, pauseFn, stopFn, err
+}
+
+func TestMetadataAllOrNothingFallback(t *testing.T) {
+	fb := &fakeMetaBackend{
+		tagTitle:  "Ambient Chords",
+		tagArtist: "MixPad Synth",
+		tagAlbum:  "Local Test Tracks",
+	}
+	changes := make(chan Status, 8)
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   fb,
+		OnChange:  func(s Status) { changes <- s },
+	})
+
+	// 1. No caller metadata -> uses all embedded tags once the stream reports them.
+	if _, err := m.PlayMediaWithMeta("http://127.0.0.1:8123/media/local/ambient_chords.mp3", "audio/mpeg", "", "", ""); err != nil {
+		t.Fatalf("PlayMediaWithMeta() err=%v", err)
+	}
+	deadline := time.After(time.Second)
+	for {
+		st := m.State()
+		if st.MediaTitle == "Ambient Chords" && st.MediaArtist == "MixPad Synth" && st.MediaAlbumName == "Local Test Tracks" {
+			break
+		}
+		select {
+		case <-changes:
+		case <-deadline:
+			t.Fatalf("expected embedded tags fallback, got %+v", st)
+		}
+	}
+	m.Stop()
+
+	// 2. Caller supplies even one tag -> embedded tags are completely ignored.
+	st, err := m.PlayMediaWithMeta("http://127.0.0.1:8123/media/local/ambient_chords.mp3", "audio/mpeg", "Doorbell Chime", "", "")
+	if err != nil {
+		t.Fatalf("PlayMediaWithMeta() err=%v", err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	st = m.State()
+	if st.MediaTitle != "Doorbell Chime" || st.MediaArtist != "" || st.MediaAlbumName != "" {
+		t.Fatalf("expected caller-only metadata (all-or-nothing), got %+v", st)
+	}
+	m.Stop()
+}
+
+func TestPreviousAndNextHistory(t *testing.T) {
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   &fakeBackend{},
+	})
+	_, _ = m.PlayMedia("http://127.0.0.1/track1.mp3", "audio/mpeg", "Track 1")
+	_, _ = m.PlayMedia("http://127.0.0.1/track2.mp3", "audio/mpeg", "Track 2")
+
+	st, err := m.Previous()
+	if err != nil || st.MediaTitle != "Track 1" {
+		t.Fatalf("Previous() = %+v, err=%v", st, err)
+	}
+	st, err = m.Next()
+	if err != nil || st.MediaTitle != "Track 2" {
+		t.Fatalf("Next() = %+v, err=%v", st, err)
+	}
+	// Next at end wraps to first track.
+	st, err = m.Next()
+	if err != nil || st.MediaTitle != "Track 1" {
+		t.Fatalf("Next() wrap = %+v, err=%v", st, err)
+	}
+
+	// If current track has been playing > 3s, Previous() restarts it instead of going back.
+	_, _ = m.Next()
+	m.mu.Lock()
+	m.startedAt = time.Now().Add(-4 * time.Second)
+	m.mu.Unlock()
+	st, err = m.Previous()
+	if err != nil || st.MediaTitle != "Track 2" {
+		t.Fatalf("Previous() after >3s = %+v, err=%v", st, err)
+	}
+	// A quick second Previous() (< 3s) now moves to Track 1.
+	st, err = m.Previous()
+	if err != nil || st.MediaTitle != "Track 1" {
+		t.Fatalf("Previous() second tap = %+v, err=%v", st, err)
+	}
+	m.Stop()
+}
+
+func TestShuffleAndRepeat(t *testing.T) {
+	fb := &fakeBackend{}
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   fb,
+	})
+	st, err := m.SetShuffle(true)
+	if err != nil || !st.Shuffle {
+		t.Fatalf("SetShuffle(true) = %+v, err=%v", st, err)
+	}
+	st, err = m.SetRepeat("one")
+	if err != nil || st.Repeat != "one" {
+		t.Fatalf("SetRepeat(one) = %+v, err=%v", st, err)
+	}
+	if _, err := m.SetRepeat("bogus"); err == nil {
+		t.Fatal("expected invalid repeat mode error")
+	}
+	_, _ = m.PlayMedia("http://127.0.0.1/track1.mp3", "audio/mpeg", "Track 1")
+	_, _ = m.PlayMedia("http://127.0.0.1/track2.mp3", "audio/mpeg", "Track 2")
+	// Shuffle Next() picks a different track when >1 track exists.
+	st, err = m.Next()
+	if err != nil || st.MediaTitle != "Track 1" {
+		t.Fatalf("Next() with shuffle on 2 tracks = %+v, err=%v", st, err)
+	}
+	m.Stop()
+}

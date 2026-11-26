@@ -262,6 +262,10 @@ type wsCommand struct {
 	MediaContentID   string            `json:"media_content_id,omitempty"`
 	MediaContentType string            `json:"media_content_type,omitempty"`
 	MediaTitle       string            `json:"media_title,omitempty"`
+	MediaArtist      string            `json:"media_artist,omitempty"`
+	MediaAlbumName   string            `json:"media_album_name,omitempty"`
+	Shuffle          *bool             `json:"shuffle,omitempty"`
+	Repeat           string            `json:"repeat,omitempty"`
 	Page             *uint32           `json:"page,omitempty"`
 }
 

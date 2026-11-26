@@ -688,6 +688,10 @@ func TestUIPagesValidation(t *testing.T) {
 	if err := d.Set("ui", map[string]string{"pages": lightOnExtra}); err != nil {
 		t.Fatalf("light widgets on an extra page rejected: %v", err)
 	}
+	localMediaPage := `[{"id":"p1","title":"Media","layout":"widgets","slots":[{"widget_type":"local_media_player","size":"medium","title":"Speaker","accent":"emerald"},{"widget_type":"local_media_player","size":"small","title":""}]}]`
+	if err := d.Set("ui", map[string]string{"pages": localMediaPage}); err != nil {
+		t.Fatalf("local_media_player widgets rejected: %v", err)
+	}
 	// Still limited by the page's 3 units, whatever the widget.
 	fourLights := `[{"id":"p1","title":"Too many","layout":"widgets","slots":[{"widget_type":"main_switch","size":"medium","title":""},{"widget_type":"main_switch","size":"medium","title":""}]}]`
 	if err := d.Set("ui", map[string]string{"pages": fourLights}); err == nil {

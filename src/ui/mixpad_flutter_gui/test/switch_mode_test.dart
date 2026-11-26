@@ -101,13 +101,34 @@ void main() {
       expect((_decorationOf(tester).border! as Border).top.color, _offBorder);
     });
 
-    testWidgets('toggles when the finger goes down, not when it lifts', (tester) async {
+    testWidgets('toggles on tap release and ignores horizontal swipes', (tester) async {
       var toggles = 0;
-      await pumpButton(tester, isPowered: false, onToggle: () => toggles++);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PageView(
+              children: [
+                Center(child: SwitchModeButton(isPowered: false, onToggle: () => toggles++)),
+                const SizedBox.expand(),
+              ],
+            ),
+          ),
+        ),
+      );
 
-      final gesture = await tester.startGesture(tester.getCenter(find.byType(SwitchModeButton)));
-      expect(toggles, 1);
-      await gesture.up();
+      final center = tester.getCenter(find.byType(SwitchModeButton));
+      final swipe = await tester.startGesture(center);
+      expect(toggles, 0);
+      await swipe.moveBy(const Offset(-120, 0));
+      await swipe.up();
+      await tester.pumpAndSettle();
+      expect(toggles, 0);
+
+      await pumpButton(tester, isPowered: false, onToggle: () => toggles++);
+      final tap = await tester.startGesture(tester.getCenter(find.byType(SwitchModeButton)));
+      expect(toggles, 0);
+      await tap.up();
+      await tester.pump();
       expect(toggles, 1);
     });
 

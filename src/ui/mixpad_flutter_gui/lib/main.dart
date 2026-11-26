@@ -1914,9 +1914,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 image: _powerState ? _glowOnImage : _glowOffImage,
                 tintColor: _powerState && !isDefaultAccent ? accentColor.withValues(alpha: 0.40) : null,
               ),
-              child: Listener(
+              child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onPointerDown: (_) => _onPowerToggle(),
+                onTap: _onPowerToggle,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
                   width: double.infinity,

@@ -6,8 +6,8 @@ import 'tile_slot_view.dart';
 /// switch mode.
 ///
 /// It takes 9/10 of the available width and about 1/3 of the available height, with the same
-/// colours and tap behaviour as the dimmer page's power button: it reacts on pointer down, not
-/// on release. It deliberately draws no blurred shadow; the dimmer button pre-renders its glow
+/// colours and tap behaviour as the dimmer page's power button: it toggles on tap so horizontal
+/// page swipes reject the press. It deliberately draws no blurred shadow; the dimmer button pre-renders its glow
 /// because re-blurring every frame is too expensive on this GPU, and this button needs no glow
 /// to show its state (orange when on, dark when off).
 ///
@@ -43,9 +43,9 @@ class SwitchModeButton extends StatelessWidget {
         final width = fillParent ? constraints.maxWidth : constraints.maxWidth * 0.9;
         final height = fillParent ? constraints.maxHeight : constraints.maxHeight * 0.33;
 
-        return Listener(
+        return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) => onToggle(),
+          onTap: onToggle,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             width: width,

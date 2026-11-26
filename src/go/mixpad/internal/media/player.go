@@ -218,6 +218,9 @@ type Manager struct {
 	pauseFn       func(bool) error
 	stopFn        func()
 	playSeq       uint64
+	pauseSeq      uint64
+	pauseTimeout  time.Duration
+	pauseTimer    *time.Timer
 	hasCallerMeta bool
 	history       []historyItem
 	historyIdx    int
@@ -234,8 +237,9 @@ func New(opts Options) *Manager {
 		opts.StatePath = "/userdata/cfg/media.json"
 	}
 	m := &Manager{
-		o:       opts,
-		backend: opts.Backend,
+		o:            opts,
+		backend:      opts.Backend,
+		pauseTimeout: 300 * time.Second,
 		st: Status{
 			State:       StateIdle,
 			VolumeLevel: 0.8,
@@ -583,6 +587,23 @@ func (m *Manager) startItemLocked(item historyItem) (Status, error) {
 	return st, nil
 }
 
+// SetPauseTimeout sets how long playback may stay paused before stopping automatically (<= 0 disables).
+func (m *Manager) SetPauseTimeout(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	m.mu.Lock()
+	m.pauseTimeout = d
+	if m.st.State == StatePaused {
+		if d > 0 {
+			m.schedulePauseTimerLocked()
+		} else {
+			m.cancelPauseTimerLocked()
+		}
+	}
+	m.mu.Unlock()
+}
+
 // Pause pauses active playback.
 func (m *Manager) Pause() (Status, error) {
 	m.mu.Lock()
@@ -598,6 +619,7 @@ func (m *Manager) Pause() (Status, error) {
 			m.startedAt = time.Time{}
 		}
 		m.st.State = StatePaused
+		m.schedulePauseTimerLocked()
 	}
 	st := m.st
 	cb := m.o.OnChange
@@ -618,6 +640,7 @@ func (m *Manager) Resume() (Status, error) {
 	}
 	err := m.pauseFn(false)
 	if err == nil {
+		m.cancelPauseTimerLocked()
 		m.startedAt = time.Now()
 		m.st.State = StatePlaying
 	}
@@ -644,7 +667,39 @@ func (m *Manager) Stop() Status {
 	return st
 }
 
+func (m *Manager) cancelPauseTimerLocked() {
+	m.pauseSeq++
+	if m.pauseTimer != nil {
+		m.pauseTimer.Stop()
+		m.pauseTimer = nil
+	}
+}
+
+func (m *Manager) schedulePauseTimerLocked() {
+	m.cancelPauseTimerLocked()
+	if m.pauseTimeout <= 0 {
+		return
+	}
+	seq := m.pauseSeq
+	m.pauseTimer = time.AfterFunc(m.pauseTimeout, func() {
+		m.mu.Lock()
+		if m.pauseSeq != seq || m.st.State != StatePaused {
+			m.mu.Unlock()
+			return
+		}
+		m.stopPlaybackLocked()
+		m.st.State = StateIdle
+		st := m.st
+		cb := m.o.OnChange
+		m.mu.Unlock()
+		if cb != nil {
+			cb(st)
+		}
+	})
+}
+
 func (m *Manager) stopPlaybackLocked() {
+	m.cancelPauseTimerLocked()
 	m.playSeq++
 	m.st.VideoActive = false
 	if m.stopFn != nil {

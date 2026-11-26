@@ -1321,6 +1321,14 @@ func parseAutoHomeSettings(vals map[string]string) (bool, int) {
 	return enabled, timeoutSec
 }
 
+func parseMediaPauseTimeoutSec(vals map[string]string) int {
+	timeoutSec := 300
+	if n, err := strconv.Atoi(strings.TrimSpace(vals["media_pause_timeout_sec"])); err == nil && n >= 0 && n <= 86400 {
+		timeoutSec = n
+	}
+	return timeoutSec
+}
+
 // RefreshDisplaySettings reads display.json from configd and broadcasts auto-home settings to UI clients.
 func (d *Daemon) RefreshDisplaySettings() {
 	d.mu.RLock()
@@ -1329,6 +1337,9 @@ func (d *Daemon) RefreshDisplaySettings() {
 	vals, ok := d.readDisplayNamespace(conn)
 	if !ok {
 		return
+	}
+	if d.media != nil {
+		d.media.SetPauseTimeout(time.Duration(parseMediaPauseTimeoutSec(vals)) * time.Second)
 	}
 	enabled, timeoutSec := parseAutoHomeSettings(vals)
 	d.broadcast(map[string]any{

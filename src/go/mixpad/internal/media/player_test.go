@@ -303,3 +303,41 @@ func TestShuffleAndRepeat(t *testing.T) {
 	}
 	m.Stop()
 }
+
+func TestManagerPauseTimeoutStopsPlayback(t *testing.T) {
+	b := &fakeBackend{}
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   b,
+	})
+	m.SetPauseTimeout(40 * time.Millisecond)
+
+	if _, err := m.PlayMedia("http://127.0.0.1/track1.mp3", "audio/mpeg", "Track 1"); err != nil {
+		t.Fatalf("PlayMedia() error = %v", err)
+	}
+	if _, err := m.Pause(); err != nil {
+		t.Fatalf("Pause() error = %v", err)
+	}
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for m.State().State != StateIdle && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := m.State(); st.State != StateIdle {
+		t.Fatalf("expected StateIdle after pause timeout, got %s", st.State)
+	}
+
+	// Disabling timeout (0) keeps playback paused.
+	m.SetPauseTimeout(0)
+	if _, err := m.PlayMedia("http://127.0.0.1/track2.mp3", "audio/mpeg", "Track 2"); err != nil {
+		t.Fatalf("PlayMedia() error = %v", err)
+	}
+	if _, err := m.Pause(); err != nil {
+		t.Fatalf("Pause() error = %v", err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if st := m.State(); st.State != StatePaused {
+		t.Fatalf("expected StatePaused with timeout disabled, got %s", st.State)
+	}
+	m.Stop()
+}

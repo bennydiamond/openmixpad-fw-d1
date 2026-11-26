@@ -265,6 +265,7 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 			)
 			signals := make(chan *dbus.Signal, 20)
 			conn.Signal(signals)
+			go d.RefreshDisplaySettings()
 
 			go func() {
 				for sig := range signals {

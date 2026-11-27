@@ -44,7 +44,7 @@
    - Neither `LockCard` nor `AlarmCard` ever executes an action on card tap; tapping only opens the popup.
    - Unlocking / unlatching a code-free lock requires a deliberate **hold-to-confirm** (800 ms progress fill) or 2-step confirm button inside the popup, while **Locking** a lock or **Arming** a code-free alarm can be a crisp single tap inside the popup.
 4. **Admin allowlist boundary:**
-   - Exposing a lock or alarm for display (`exposed_entities`) is strictly separated from granting control (`controllable_entities`, both defaulting to `[]`; see [`../ha_entity_control_design.md`](../ha_entity_control_design.md) §2). A user can safely display a lock or alarm on a hallway panel as a read-only `"sensor"` tile while withholding it from `controllable_entities`—or include it in both lists to place a read-only overview tile on one page and a PIN-gated `"ha_control"` tile on another.
+   - Exposing a lock or alarm for display (`exposed_entities`) is strictly separated from granting control (`controllable_entities`, both defaulting to `[]`; see [`../ha_entity_control_design.md`](../ha_entity_control_design.md) §2). A user can safely display a lock or alarm on a hallway panel as a read-only `"ha_sensor"` tile while withholding it from `controllable_entities`—or include it in both lists to place a read-only overview tile on one page and a PIN-gated `"ha_control"` tile on another.
 
 ---
 

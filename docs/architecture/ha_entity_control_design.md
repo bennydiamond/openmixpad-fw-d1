@@ -1,6 +1,6 @@
 # Home Assistant Entity Control & Capability Architecture
 
-This document defines the architecture for controlling external Home Assistant entities (`media_player`, `light`, `switch`, `cover`, `climate`, `fan`, `button`, `lock`, `scene`, `script`, `input_*`, etc.) from the MixPad D1 touch UI, starting with remote `media_player` entities in a unified structure shared with the device's own `local_media` player.
+This document defines the architecture for controlling external Home Assistant entities (`media_player`, `light`, `switch`, `input_boolean`, `automation`, `button`, `input_button`, `scene`, `script`, `cover`, `valve`, `climate`, `fan`, `humidifier`, `water_heater`, `lock`, `alarm_control_panel`, `vacuum`, `lawn_mower`, `todo`, `number`, `input_number`, `select`, `input_select`, `date`, `time`, `datetime`, `input_datetime`, `siren`, `remote`, `update`, `timer`, `counter`) from the MixPad D1 touch UI, starting with remote `media_player` entities in a unified structure shared with the device's own `local_media` player.
 
 ---
 
@@ -18,7 +18,7 @@ Flutter UI ──(Unix/TCP)──▶ mixpad_uid ──(D-Bus signal)──▶ mi
   1. The UI sends a control command to `mixpad_uid` (e.g., `{"cmd":"ha_action","entity_id":"media_player.tv","service":"media_next_track","data":{}}`).
   2. `mixpad_uid` emits a D-Bus signal on `org.mixpad.UI` (`HAActionRequested`).
   3. `mixpad_webd` pushes `{"type":"ha_action","data":{...}}` over the active `/api/ws` WebSocket to `openmixpad`.
-  4. `openmixpad` verifies `entity_id` is in the user's configured allowlist (`exposed_entities`) and dispatches `hass.services.async_call(domain, service, target={"entity_id": entity_id}, service_data=data)`.
+  4. `openmixpad` verifies `entity_id` is in the user's configured **controllable** allowlist (`controllable_entities`, §2) and dispatches `hass.services.async_call(domain, service, target={"entity_id": entity_id}, service_data=data)`.
 - **What it requires:** No new credentials, no new network endpoints, and no TLS certificate changes. It reuses the existing cert-pinned, `ha_token`-authenticated `WSS /api/ws` connection.
 - **Implications:**
   - **Least-privilege security:** The MixPad never possesses a Home Assistant Long-Lived Access Token. Even if flash on a wall switch is compromised, it can only invoke services on entities the administrator explicitly allowlisted in Home Assistant.
@@ -45,9 +45,54 @@ Flutter UI ──▶ mixpad_uid ──▶ mixpad_webd ──(HTTPS POST /api/ser
 
 Use **Option A (Integration Relay over `/api/ws`)** for all actionable HA entity control. To give the UI immediate feedback on failures (e.g., offline player or rejected service), include a `req_id` and return an optional `ha.action_result` (`{"cmd":"ha.action_result","req_id":"...","ok":true|false,"error":"..."}`) over `/api/ws`.
 
+### 1.1 Sensitive Action Argument Redaction Directive (`code`)
+
+Every layer of the `ha_action` pipeline must treat `data.code` (used by `lock` and `alarm_control_panel` PIN entry) as a secret from day one:
+
+1. **Flutter UI (`mixpad_flutter_gui`):** Keep entered PIN digits strictly in transient widget memory, never log them, and clear them immediately on submit, cancel, `dispose()`, or the 12 s popup timeout.
+2. **Go Daemons (`mixpad_uid`, `mixpad_webd`):** Never log raw `ha_action` payloads. Any debug, audit, or error log must pass `data` through a shared sanitizer that replaces sensitive keys (`code`, `pin`, `password`, `token`) with `"***"`. Never write `ha_action` payloads to flash or `/tmp`.
+3. **Home Assistant Integration (`openmixpad`):** Redact `code` (and any other secret key) in all debug/warning/error logs when validating or dispatching `ha_action` requests, and never echo `code` back in `ha.action_result.error`.
+4. **Tests:** Unit tests in Go (`uid`/`webd`) and Python (`openmixpad`) must assert that a test PIN supplied in `data.code` does not appear anywhere in captured log output or `ha.action_result` error strings.
+
 ---
 
-## 2. Capabilities Without Bitfields
+## 2. Two-Step Integration Allowlist & Read-Only vs. Control Widgets
+
+To keep synced payloads lean and enforce least-privilege control, the `openmixpad` integration splits entity exposure into **two independent allowlists** configured across a **two-step** Configure / Reconfigure flow (`config_flow.py`, `strings.json`):
+
+1. **Step 1 — Read-only entities (`exposed_entities`, existing key, default `[]`):**
+   - Accepts **all** `SUPPORTED_EXPOSED_DOMAINS` (inherently read-only sensors *and* actionable domains like `lock`, `alarm_control_panel`, `climate`, `cover`, `media_player` for display-only tiles).
+   - The dialog description explicitly explains why configuration is split into two steps (keeping read-only sensors/displays lean and strictly separated from device control) and notes that the **next step** configures actionable entities.
+   - Backwards-compatible: existing installations upgrading to actionable firmware keep all previously exposed entities strictly read-only until the user opts them into Step 2.
+2. **Step 2 — Actionable / Controllable entities (`controllable_entities`, new key, default `[]`):**
+   - Filtered strictly to `SUPPORTED_CONTROLLABLE_DOMAINS` (only domains with supported control actions). Non-actionable Home Assistant domains — including `sensor`, `binary_sensor`, `weather`, `person`, `device_tracker`, `air_quality`, `image`, `geo_location`, `event`, `calendar`, `text`, `input_text`, `camera` (treated as non-actionable for now; see *Future Improvements* below), `sun`, `zone`, `schedule`, and `notify` — **must never** be selectable or accepted in `controllable_entities` (enforced both in `EntitySelectorConfig` and in backend option/action validation).
+   - **Overlap is allowed:** a user may select the same actionable entity in **both** Step 1 and Step 2 if they want to place a read-only display tile on one page and a controllable tile on another. Selecting an entity only in Step 2 is also valid (no need to pick it twice).
+
+### Widget Taxonomy & `openmixpad.*` Local Namespace
+
+To eliminate naming ambiguity between on-device widgets and Home Assistant widgets—and avoid using a generic `local.*` domain that Home Assistant could someday claim—all on-device widgets use the reserved **`openmixpad.*`** entity namespace across a symmetric 2×2 `widget_type` model:
+
+| Source \ Mode | Read-Only | Controllable |
+| :--- | :--- | :--- |
+| **On-device (`openmixpad.*`, works offline)** | `local_sensor` *(e.g. `openmixpad.power`, `openmixpad.illuminance`, `openmixpad.soc_temp`, or read-only `openmixpad.light` / `openmixpad.media_player`)* | `local_control` *(`openmixpad.light`, `openmixpad.media_player`, and future local device controls)* |
+| **Home Assistant (`<domain>.*`)** | `sensor` *(from Step 1 `exposed_entities`)* | `ha_control` *(from Step 2 `controllable_entities`)* |
+
+- **Clean break (no backwards-compatibility shims):** Only four `widget_type` values are accepted: `"local_control"`, `"local_sensor"`, `"ha_control"`, and `"sensor"`. All legacy `widget_type` aliases (`"main_switch"`, `"local_media_player"`, `"control"`, `"switch"`, `"light"`, `"climate"`, `"cover"`) are removed cleanly across `configd`, the Web Console, Flutter (`layout_config.dart` / `tile_slot_view.dart`), default page configs, and tests.
+- Home Assistant dissociation (`haClear`) strips only HA slots (`sensor` / `ha_control`) and preserves all `local_control` and `local_sensor` (`openmixpad.*`) slots.
+
+### Sync, Editor, and UI Enforcement
+
+| Layer | Behavior |
+| :--- | :--- |
+| **`widget_sync.py`** | Syncs the union `exposed_entities \| controllable_entities` once per entity (no duplicate state frames; `openmixpad.*` IDs are never subscribed in HA). Emits `readonly_allowed: bool` (`eid in exposed_entities`) and `controllable: bool` (`eid in controllable_entities` and domain in `SUPPORTED_CONTROLLABLE_DOMAINS`). Emits `capabilities` and bounded picker lists (`hvac_modes`, `source_list`, `options`, `effect_list`, `todo` `uid`s, etc.) **only** when `controllable == true`—keeping read-only entities maximally lean. |
+| **`openmixpad` (`__init__.py`)** | `ha_action` strictly requires `entity_id in controllable_entities` and domain in `SUPPORTED_CONTROLLABLE_DOMAINS` (plus per-domain service/parameter allowlists). Camera live streaming (`ha_request_stream`) checks `exposed_entities` (`camera` is treated as non-actionable for now). |
+| **`configd` (`validateUIPage`)** | Accepts strictly `"local_control"` (`openmixpad.light`, `openmixpad.media_player`), `"local_sensor"` (`openmixpad.*`), `"ha_control"`, and `"sensor"` (with `colors` rule support on `"sensor"`, `"ha_control"`, and `"local_sensor"`), removing all legacy `widget_type` aliases (`"main_switch"`, `"local_media_player"`, `"control"`, `"switch"`, `"light"`, `"climate"`, `"cover"`). |
+| **Web Console LCD UI Editor (`index.html`)** | The *Add / Configure Widget* picker presents: **This device** (`local_control` for `openmixpad.light` & `openmixpad.media_player`, plus `local_sensor` for on-device read-only sensors), **HA Controls** (generated from entities with `controllable == true`, saving `widget_type: "ha_control"`), and **HA Read-only** (generated from entities with `readonly_allowed == true`, saving `widget_type: "sensor"`). An entity in both HA allowlists appears in both HA sections. |
+| **Flutter UI (`mixpad_flutter_gui`)** | Routes `local_control` (`openmixpad.light`, `openmixpad.media_player`) to local builders and `local_sensor` (`openmixpad.*`) to local read-only cards, with all legacy `widget_type` aliases removed from `SlotConfig`. Interactive HA controls are enabled **only** when `slot.isHaControl && entity.controllable && entity.capabilities.isNotEmpty`. A `"sensor"` slot always renders read-only even if the same entity is also in `controllable_entities`. If an entity is removed from `controllable_entities` while remaining in `exposed_entities`, a `"ha_control"` slot degrades safely to read-only (and shows a revoked-control hint in the editor); if removed from both lists, it shows the existing **Not in HA allowlist** state. |
+
+---
+
+## 3. Capabilities Without Bitfields
 
 Home Assistant represents entity capabilities as integer `IntFlag` bitmasks (`supported_features` on `State.attributes`, such as `MediaPlayerEntityFeature`, `LightEntityFeature`, `CoverEntityFeature`, `ClimateEntityFeature`, `FanEntityFeature`).
 
@@ -62,20 +107,49 @@ Instead, translate `supported_features` **at the Home Assistant boundary** in [`
 
 ---
 
-## 3. Generalizing to All Actionable HA Entities
+## 4. Generalizing to All Actionable HA Entities
 
-All interactive entity domains (`media_player`, `light`, `switch`, `cover`, `climate`, `fan`, `button`, `lock`, `scene`, `script`, `input_*`) share one generic command pipeline:
+All interactive entity domains share one generic command pipeline:
 
-1. **`widget_sync.py`** emits normalized `capabilities` strings per entity domain.
-2. **Flutter UI** sends `ha_action` (`entity_id`, `domain`, `service`, `data`, `req_id`) via `UiIpcService` → `mixpad_uid` → `mixpad_webd` → `openmixpad`.
-3. **`openmixpad`** enforces `entity_id in exposed_entities` and a per-domain safe service allowlist before calling `hass.services.async_call`, returning `ha.action_result` (`req_id`, `ok`, `error`) without storing Home Assistant credentials on the wall switch.
+1. **`widget_sync.py`** emits `readonly_allowed` / `controllable` flags, plus normalized `capabilities` strings and bounded option/mode lists (e.g., `hvac_modes`, `preset_modes`, `options`, `effect_list`, `fan_speed_list`, `activity_list`, `available_tones`) **only** for entities in `controllable_entities`—keeping `_clean_attributes` scalar-only by default.
+2. **Web Console & Flutter UI** let users place either a read-only tile (`widget_type: "sensor"`, from `exposed_entities`) or an interactive control tile (`widget_type: "ha_control"`, from `controllable_entities`). Interactive tiles send `ha_action` (`entity_id`, `domain`, `service`, `data`, `req_id`) via `UiIpcService` → `mixpad_uid` → `mixpad_webd` → `openmixpad`. Swipe-safe `GestureDetector(onTap: ...)` and explicit confirmation/PIN guards on high-impact entities (`lock`, `alarm_control_panel`, `siren`, `update`, `garage`/`gate`/`gas` covers/valves, `restart` buttons) prevent accidental actuation on the 170×320 screen.
+3. **`openmixpad`** enforces `entity_id in controllable_entities` and a per-domain safe service + parameter allowlist before calling `hass.services.async_call`, returning `ha.action_result` (`req_id`, `ok`, `error`) without storing Home Assistant credentials on the wall switch. Any sensitive argument (`data.code` for `lock` / `alarm_control_panel`) is redacted from logs across `mixpad_uid`, `mixpad_webd`, and `openmixpad` and is never written to flash.
+
+### Intentionally Read-Only or Out-of-Scope Domains
+
+- **`sensor`, `binary_sensor`, `weather`, `person`, `device_tracker`, `air_quality`, `image`, `geo_location`, `event`, `sun`, `zone`, `schedule`:** Non-actionable by nature; never permitted in `controllable_entities`.
+- **`text` / `input_text`, `calendar` (`create_event`), `notify`:** Requiring free-form text entry on a 170×320 portrait touch panel is impractical without a cramped virtual keyboard; `text`/`input_text` (including hold-to-reveal for `password` mode) and `calendar` remain display-only and are excluded from `controllable_entities`.
+- **Legacy `group`:** Modern Home Assistant exposes domain-specific helper groups (`light`, `switch`, `cover`, `fan`, `lock`, `media_player`), which work automatically under their own domains without a separate generic `group` widget.
+- **`camera` (non-actionable for now):** Live HLS viewing already works via `ha_request_stream` for `camera` entities in `exposed_entities`, and `camera` is excluded from `SUPPORTED_CONTROLLABLE_DOMAINS` for now. Cameras require dedicated design work (especially models supporting two-way audio) before becoming actionable.
+
+### Future Improvements
+
+- **Local Read-Only Sensor Widgets (`local_sensor` / `openmixpad.*`):** Expose the MixPad's own on-device hardware sensors and local states as offline-capable `local_sensor` widgets with `colors` band/state rules—no Home Assistant connection required:
+  - **Ambient light:** `openmixpad.illuminance` (STK3311-X lux sensor, `lx`).
+  - **Dimmer power & energy (PL7211):** `openmixpad.power` (`W`), `openmixpad.voltage` (`V`), `openmixpad.current` (`A`), `openmixpad.energy_today` / `openmixpad.energy_yesterday` / `openmixpad.energy_total` (`kWh`), `openmixpad.dimmer_fault` (fault status).
+  - **Thermal & connectivity:** `openmixpad.soc_temperature` (`°C`), `openmixpad.wifi_signal` (`dBm` / `%`), `openmixpad.wifi_ssid` (connected Wi-Fi SSID), `openmixpad.ha_connection` (HA link state).
+  - **Device state & privacy:** `openmixpad.mic_muted` (hardware microphone mute latch), `openmixpad.night_mode` (night mode active), `openmixpad.clock` (offline local time/date), and read-only `local_sensor` views of `openmixpad.light` and `openmixpad.media_player`.
+- **Dedicated Actionable Camera Widget (Two-Way Audio & Camera Controls):** Treat cameras as a specialized device class once low-latency `go2rtc` streaming and two-way microphone intercom are built ([`camera_video_and_two_way_audio.md`](camera_video_and_two_way_audio.md), [`web_api_and_ha_integration.md`](web_api_and_ha_integration.md) §5), combining live video/intercom with camera-specific controls such as toggleable motion detection (`camera.enable_motion_detection` / `disable_motion_detection`) and camera power (`turn_on` / `turn_off`).
 
 ---
 
-## 4. Per-Entity Implementation Plans
+## 5. Per-Entity Implementation Plans
 
-Entity-specific capability mappings, UI layouts, edge cases, and verification plans live under [`implementation_plans/`](implementation_plans/):
+Entity-specific capability mappings, bounded attribute lists, UI layouts, safety guards, and verification plans live under [`implementation_plans/`](implementation_plans/):
 
-| Entity Domain | Implementation Plan | Status |
+| Entity Domain(s) | Implementation Plan | Status |
 | :--- | :--- | :--- |
 | `media_player` | [`remote_media_player_control.md`](implementation_plans/remote_media_player_control.md) | Planned |
+| `light` | [`remote_light_control.md`](implementation_plans/remote_light_control.md) | Planned |
+| `switch`, `input_boolean`, `automation` | [`remote_switch_and_toggle_control.md`](implementation_plans/remote_switch_and_toggle_control.md) | Planned |
+| `button`, `input_button`, `scene`, `script` | [`remote_trigger_control.md`](implementation_plans/remote_trigger_control.md) | Planned |
+| `cover`, `valve` | [`remote_cover_and_valve_control.md`](implementation_plans/remote_cover_and_valve_control.md) | Planned |
+| `climate` | [`remote_climate_control.md`](implementation_plans/remote_climate_control.md) | Planned |
+| `fan` | [`remote_fan_control.md`](implementation_plans/remote_fan_control.md) | Planned |
+| `humidifier`, `water_heater` | [`remote_humidifier_and_water_heater_control.md`](implementation_plans/remote_humidifier_and_water_heater_control.md) | Planned |
+| `lock`, `alarm_control_panel` | [`remote_lock_and_alarm_control.md`](implementation_plans/remote_lock_and_alarm_control.md) | Planned |
+| `vacuum`, `lawn_mower` | [`remote_vacuum_and_lawn_mower_control.md`](implementation_plans/remote_vacuum_and_lawn_mower_control.md) | Planned |
+| `todo` | [`remote_todo_control.md`](implementation_plans/remote_todo_control.md) | Planned |
+| `number`, `input_number`, `select`, `input_select`, `date`, `time`, `datetime`, `input_datetime` *(+ `text`/`input_text` rationale)* | [`remote_value_and_helper_control.md`](implementation_plans/remote_value_and_helper_control.md) | Planned |
+| `siren`, `remote`, `update` | [`remote_siren_remote_and_update_control.md`](implementation_plans/remote_siren_remote_and_update_control.md) | Planned |
+| `timer`, `counter` | [`remote_timer_and_counter_control.md`](implementation_plans/remote_timer_and_counter_control.md) | Planned |

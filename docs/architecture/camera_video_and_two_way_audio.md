@@ -229,10 +229,10 @@ Exit: audio captured on the device, level and noise judged by ear.
 
 Exit: a person speaks at the LCD and is heard at the camera, with the one-way delay measured.
 
-### Step 4: polish, if needed
+### Step 4: polish and future actionable camera widget
 
-Echo cancellation or voice-activated talk, a visible "talking" state in the popup, behaviour when the
-stream drops, and the update and recovery rules for anything newly installed.
+- Echo cancellation or voice-activated talk, a visible "talking" state in the popup, behaviour when the stream drops, and the update and recovery rules for anything newly installed.
+- **Dedicated actionable camera widget (future improvement):** For now, `camera` is treated as a non-actionable domain in the Home Assistant integration allowlist (live HLS viewing works from the read-only allowlist; see [`ha_entity_control_design.md`](ha_entity_control_design.md) §2 & §4). Once cameras receive specialized handling for two-way audio, consider a dedicated actionable camera widget that also exposes camera-specific controls such as toggleable motion detection (`camera.enable_motion_detection` / `disable_motion_detection`) and camera power (`turn_on` / `turn_off`).
 
 ### Risks and open questions
 

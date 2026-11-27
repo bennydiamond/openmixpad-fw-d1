@@ -15,20 +15,20 @@ void main() {
       slots: [
         SlotConfig(
           entityId: 'sensor.living_co2',
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.small,
           title: 'Living CO2',
           accent: 'sky',
         ),
         SlotConfig(
           entityId: 'binary_sensor.garage_door',
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.small,
           title: 'Garage',
         ),
         SlotConfig(
           entityId: 'sensor.rain_today',
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.small,
           title: 'Rain Gauge',
           accent: '#FF6600',
@@ -84,7 +84,7 @@ void main() {
       slots: [
         SlotConfig(
           entityId: 'sensor.next_backup',
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.small,
           title: 'Backup Manager Next Scheduled Run',
         ),
@@ -121,13 +121,13 @@ void main() {
       slots: [
         SlotConfig(
           entityId: 'sensor.secret_temp',
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.small,
           title: 'Secret Temp',
         ),
         SlotConfig(
           entityId: 'sensor.secret_power',
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.medium,
           title: 'Secret Power',
         ),
@@ -161,8 +161,8 @@ void main() {
       title: 'Power',
       layout: SlotLayout.widgets,
       slots: [
-        SlotConfig(entityId: 'sensor.cur', widgetType: 'sensor', size: WidgetSize.small, title: 'Current'),
-        SlotConfig(entityId: 'sensor.pwr', widgetType: 'sensor', size: WidgetSize.small, title: 'Power'),
+        SlotConfig(entityId: 'sensor.cur', widgetType: 'ha_sensor', size: WidgetSize.small, title: 'Current'),
+        SlotConfig(entityId: 'sensor.pwr', widgetType: 'ha_sensor', size: WidgetSize.small, title: 'Power'),
       ],
     );
     final entities = <String, HaEntityState>{

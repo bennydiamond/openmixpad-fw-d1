@@ -63,7 +63,7 @@ void main() {
       ].where((t) => t.isNotEmpty).join(' | ');
 
   SlotConfig slot(String entity, {WidgetSize size = WidgetSize.medium}) =>
-      SlotConfig(entityId: entity, widgetType: 'sensor', size: size, title: 'x');
+      SlotConfig(entityId: entity, widgetType: 'ha_sensor', size: size, title: 'x');
 
   // (entity id, state, attributes): the English word is the copy's, and "the word Home Assistant gives" is a marker around it
   final cases = <List<Object>>[

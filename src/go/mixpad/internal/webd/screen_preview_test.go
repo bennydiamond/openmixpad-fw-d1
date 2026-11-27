@@ -37,12 +37,12 @@ func TestScreenPreviewSendsADraftWidgetAndEndsIt(t *testing.T) {
 	dev.previewPNG = fakePNG
 	s := newTestServer(t, Options{Device: dev})
 
-	slot := `{"entity_id":"sensor.kitchen_pm25","widget_type":"sensor","size":"medium","title":"Kitchen","accent":"sky"}`
+	slot := `{"entity_id":"sensor.kitchen_pm25","widget_type":"ha_sensor","size":"medium","title":"Kitchen","accent":"sky"}`
 	if rec := previewRequest(t, s, http.MethodPost, `{"slot":`+slot+`}`); rec.Code != http.StatusOK {
 		t.Fatalf("POST: %d %s", rec.Code, rec.Body.String())
 	}
-	// The local light has no entity.
-	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"widget_type":"main_switch","size":"small","accent":"#FF9500"}}`); rec.Code != http.StatusOK {
+	// The local light uses openmixpad.light + local_control.
+	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small","accent":"#FF9500"}}`); rec.Code != http.StatusOK {
 		t.Fatalf("local light POST: %d %s", rec.Code, rec.Body.String())
 	}
 	// The picture the UI drew is served as a PNG.
@@ -79,9 +79,9 @@ func TestScreenPreviewIsHeldToTheRulesOfASavedWidget(t *testing.T) {
 		"null slot":      `{"slot":null}`,
 		"not JSON":       `nope`,
 		"unknown type":   `{"slot":{"widget_type":"bogus","size":"small"}}`,
-		"unknown size":   `{"slot":{"widget_type":"sensor","size":"huge"}}`,
-		"bad accent":     `{"slot":{"widget_type":"sensor","size":"small","accent":"neon_green"}}`,
-		"title too long": `{"slot":{"widget_type":"sensor","size":"small","title":"` + strings.Repeat("x", 41) + `"}}`,
+		"unknown size":   `{"slot":{"widget_type":"ha_sensor","size":"huge"}}`,
+		"bad accent":     `{"slot":{"widget_type":"ha_sensor","size":"small","accent":"neon_green"}}`,
+		"title too long": `{"slot":{"widget_type":"ha_sensor","size":"small","title":"` + strings.Repeat("x", 41) + `"}}`,
 	} {
 		if rec := previewRequest(t, s, http.MethodPost, body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: got %d, want 400 (%s)", name, rec.Code, rec.Body.String())
@@ -94,7 +94,7 @@ func TestScreenPreviewIsHeldToTheRulesOfASavedWidget(t *testing.T) {
 		t.Errorf("PATCH: got %d, want 405", rec.Code)
 	}
 	// Too big for a widget.
-	big := `{"slot":{"widget_type":"sensor","size":"small","title":"` + strings.Repeat("x", 5000) + `"}}`
+	big := `{"slot":{"widget_type":"ha_sensor","size":"small","title":"` + strings.Repeat("x", 5000) + `"}}`
 	if rec := previewRequest(t, s, http.MethodPost, big); rec.Code != http.StatusBadRequest {
 		t.Errorf("oversize body: got %d, want 400", rec.Code)
 	}
@@ -105,7 +105,7 @@ func TestScreenPreviewReportsAScreenThatIsNotThere(t *testing.T) {
 	dev := newMockDevice()
 	dev.previewErr = http.ErrServerClosed
 	s := newTestServer(t, Options{Device: dev})
-	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"widget_type":"main_switch","size":"small"}}`); rec.Code != http.StatusServiceUnavailable {
+	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small"}}`); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("got %d, want 503", rec.Code)
 	}
 }
@@ -114,7 +114,7 @@ func TestScreenPreviewTimesOutWhenTheScreenDrawsNothing(t *testing.T) {
 	previewFiles(t)
 	dev := newMockDevice() // accepts the draft but never writes a picture
 	s := newTestServer(t, Options{Device: dev})
-	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"widget_type":"main_switch","size":"small"}}`); rec.Code != http.StatusGatewayTimeout {
+	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small"}}`); rec.Code != http.StatusGatewayTimeout {
 		t.Errorf("got %d, want 504", rec.Code)
 	}
 }
@@ -126,7 +126,7 @@ func TestScreenPreviewDoesNotServeAStalePicture(t *testing.T) {
 	}
 	dev := newMockDevice() // never draws the new one
 	s := newTestServer(t, Options{Device: dev})
-	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"widget_type":"main_switch","size":"small"}}`); rec.Code != http.StatusGatewayTimeout {
+	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small"}}`); rec.Code != http.StatusGatewayTimeout {
 		t.Errorf("got %d, want 504: the old picture must not answer a new request", rec.Code)
 	}
 }
@@ -136,11 +136,11 @@ func TestScreenPreviewChecksColourRules(t *testing.T) {
 	dev := newMockDevice()
 	dev.previewPNG = fakePNG
 	s := newTestServer(t, Options{Device: dev})
-	good := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"sensor.pm","colors":{"bands":[{"color":"emerald"},{"at":12,"color":"rose"}],"tint":true}}}`
+	good := `{"slot":{"widget_type":"ha_sensor","size":"small","entity_id":"sensor.pm","colors":{"bands":[{"color":"emerald"},{"at":12,"color":"rose"}],"tint":true}}}`
 	if rec := previewRequest(t, s, http.MethodPost, good); rec.Code != http.StatusOK {
 		t.Fatalf("a valid colour rule: %d %s", rec.Code, rec.Body.String())
 	}
-	bad := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"sensor.pm","colors":{"bands":[{"color":"emerald"},{"at":12,"color":"rose"},{"at":3,"color":"sky"}]}}}`
+	bad := `{"slot":{"widget_type":"ha_sensor","size":"small","entity_id":"sensor.pm","colors":{"bands":[{"color":"emerald"},{"at":12,"color":"rose"},{"at":3,"color":"sky"}]}}}`
 	if rec := previewRequest(t, s, http.MethodPost, bad); rec.Code != http.StatusBadRequest {
 		t.Errorf("bands out of order: %d, want 400", rec.Code)
 	}
@@ -156,7 +156,7 @@ func TestScreenPreviewCarriesTheStateOfItsEntity(t *testing.T) {
 	}
 	post := func(entity string) {
 		t.Helper()
-		body := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"` + entity + `"}}`
+		body := `{"slot":{"widget_type":"ha_sensor","size":"small","entity_id":"` + entity + `"}}`
 		if rec := previewRequest(t, s, http.MethodPost, body); rec.Code != http.StatusOK {
 			t.Fatalf("POST %s: %d %s", entity, rec.Code, rec.Body.String())
 		}
@@ -171,7 +171,7 @@ func TestScreenPreviewCarriesTheStateOfItsEntity(t *testing.T) {
 		t.Errorf("an entity Home Assistant has not reported must send nothing, got %q", got)
 	}
 	// The local light has no entity.
-	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"widget_type":"main_switch","size":"small"}}`); rec.Code != http.StatusOK {
+	if rec := previewRequest(t, s, http.MethodPost, `{"slot":{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small"}}`); rec.Code != http.StatusOK {
 		t.Fatalf("local light: %d", rec.Code)
 	}
 	if got := dev.previewEnts[2]; got != "" {
@@ -198,14 +198,14 @@ func TestScreenPreviewChecksColourStates(t *testing.T) {
 	dev := newMockDevice()
 	dev.previewPNG = fakePNG
 	s := newTestServer(t, Options{Device: dev})
-	good := `{"slot":{"widget_type":"sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"on":"rose","off":"emerald"},"tint":true}}}`
+	good := `{"slot":{"widget_type":"ha_sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"on":"rose","off":"emerald"},"tint":true}}}`
 	if rec := previewRequest(t, s, http.MethodPost, good); rec.Code != http.StatusOK {
 		t.Fatalf("a valid state colour: %d %s", rec.Code, rec.Body.String())
 	}
 	for name, body := range map[string]string{
-		"unavailable":        `{"slot":{"widget_type":"sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"unavailable":"rose"}}}}`,
-		"a made-up state":    `{"slot":{"widget_type":"sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"ajar":"rose"}}}}`,
-		"states on a number": `{"slot":{"widget_type":"sensor","size":"small","entity_id":"number.n","colors":{"states":{"on":"rose"}}}}`,
+		"unavailable":        `{"slot":{"widget_type":"ha_sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"unavailable":"rose"}}}}`,
+		"a made-up state":    `{"slot":{"widget_type":"ha_sensor","size":"small","entity_id":"binary_sensor.door","colors":{"states":{"ajar":"rose"}}}}`,
+		"states on a number": `{"slot":{"widget_type":"ha_sensor","size":"small","entity_id":"number.n","colors":{"states":{"on":"rose"}}}}`,
 	} {
 		if rec := previewRequest(t, s, http.MethodPost, body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", name, rec.Code)

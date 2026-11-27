@@ -5,12 +5,12 @@ import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
-  Widget host(String widgetType, {Widget Function(SlotConfig slot)? builder}) {
+  Widget host(String widgetType, {String entityId = '', Widget Function(SlotConfig slot)? builder}) {
     final page = PageConfig(
       id: 'p3',
       title: 'Lights',
       layout: SlotLayout.widgets,
-      slots: [SlotConfig(entityId: '', widgetType: widgetType, size: WidgetSize.small)],
+      slots: [SlotConfig(entityId: entityId, widgetType: widgetType, size: WidgetSize.small)],
     );
     return MaterialApp(
       home: Scaffold(
@@ -26,21 +26,23 @@ void main() {
   }
 
   testWidgets("a device light widget on any page is the screen's own light tile, not an inert card", (tester) async {
-    for (final type in ['control', 'switch', 'light']) {
-      var taps = 0;
-      await tester.pumpWidget(host(type, builder: (slot) {
-        expect(slot.isDeviceLight, isTrue);
-        return GestureDetector(
-          key: const Key('light_tile'),
-          onTap: () => taps++,
-          child: const SizedBox.expand(child: Text('light tile')),
-        );
-      }));
-      await tester.pump();
-      expect(find.text('light tile'), findsOneWidget, reason: type);
-      expect(find.text(t('sensor.badge_control')), findsNothing, reason: type);
-      await tester.tap(find.byKey(const Key('light_tile')));
-      expect(taps, 1, reason: type);
+    var taps = 0;
+    await tester.pumpWidget(host('local_control', entityId: 'openmixpad.light', builder: (slot) {
+      expect(slot.isDeviceLight, isTrue);
+      return GestureDetector(
+        key: const Key('light_tile'),
+        onTap: () => taps++,
+        child: const SizedBox.expand(child: Text('light tile')),
+      );
+    }));
+    await tester.pump();
+    expect(find.text('light tile'), findsOneWidget);
+    expect(find.text(t('sensor.badge_control')), findsNothing);
+    await tester.tap(find.byKey(const Key('light_tile')));
+    expect(taps, 1);
+
+    for (final legacy in ['main_switch', 'control', 'switch', 'light']) {
+      expect(SlotConfig(entityId: '', widgetType: legacy).isDeviceLight, isFalse, reason: legacy);
     }
   });
 
@@ -56,8 +58,8 @@ void main() {
           ),
         );
     await tester.pumpWidget(at(page([
-      SlotConfig(entityId: '', widgetType: 'main_switch', size: WidgetSize.medium),
-      SlotConfig(entityId: '', widgetType: 'main_switch', size: WidgetSize.small),
+      SlotConfig(entityId: 'openmixpad.light', widgetType: 'local_control', size: WidgetSize.medium),
+      SlotConfig(entityId: 'openmixpad.light', widgetType: 'local_control', size: WidgetSize.small),
     ])));
     await tester.pump();
     expect(find.text('light medium'), findsOneWidget);
@@ -70,12 +72,12 @@ void main() {
 
   testWidgets('a Home Assistant entity widget never becomes the light tile', (tester) async {
     var built = 0;
-    await tester.pumpWidget(host('sensor', builder: (slot) {
+    await tester.pumpWidget(host('ha_sensor', builder: (slot) {
       built++;
       return const SizedBox();
     }));
     await tester.pump();
     expect(built, 0);
-    expect(SlotConfig(entityId: 'sensor.x', widgetType: 'sensor').isDeviceLight, isFalse);
+    expect(SlotConfig(entityId: 'sensor.x', widgetType: 'ha_sensor').isDeviceLight, isFalse);
   });
 }

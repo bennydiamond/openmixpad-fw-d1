@@ -566,8 +566,8 @@ func TestHADissociateRemovesHAWidgets(t *testing.T) {
 	}
 
 	_ = r.mock.SetConfigNamespace("ui", map[string]string{
-		"main_page": `{"id":"page_0","title":"","layout":"widgets","slots":[{"entity_id":"","widget_type":"main_switch","size":"medium","title":""},{"entity_id":"sensor.living_temp","widget_type":"sensor","size":"small","title":"Temp"}]}`,
-		"pages":     `[{"id":"page_1","title":"Sensors","layout":"widgets","slots":[{"entity_id":"binary_sensor.garage_door","widget_type":"sensor","size":"small","title":"Garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Local"}]}]`,
+		"main_page": `{"id":"page_0","title":"","layout":"widgets","slots":[{"entity_id":"openmixpad.light","widget_type":"local_control","size":"medium","title":""},{"entity_id":"sensor.living_temp","widget_type":"ha_sensor","size":"small","title":"Temp"}]}`,
+		"pages":     `[{"id":"page_1","title":"Sensors","layout":"widgets","slots":[{"entity_id":"binary_sensor.garage_door","widget_type":"ha_sensor","size":"small","title":"Garage"},{"entity_id":"openmixpad.media_player","widget_type":"local_control","size":"small","title":"Speaker"},{"entity_id":"openmixpad.power","widget_type":"local_sensor","size":"small","title":"Power"}]}]`,
 	})
 	_ = r.call(ha, map[string]any{
 		"cmd":      "ha.entities",
@@ -585,14 +585,14 @@ func TestHADissociateRemovesHAWidgets(t *testing.T) {
 	if strings.Contains(uiCfg["main_page"], "sensor.living_temp") {
 		t.Fatalf("expected HA widget removed from main_page, got %s", uiCfg["main_page"])
 	}
-	if !strings.Contains(uiCfg["main_page"], "main_switch") {
-		t.Fatalf("expected main_switch preserved in main_page, got %s", uiCfg["main_page"])
+	if !strings.Contains(uiCfg["main_page"], "openmixpad.light") {
+		t.Fatalf("expected openmixpad.light preserved in main_page, got %s", uiCfg["main_page"])
 	}
 	if strings.Contains(uiCfg["pages"], "binary_sensor.garage_door") {
 		t.Fatalf("expected HA widget removed from pages, got %s", uiCfg["pages"])
 	}
-	if !strings.Contains(uiCfg["pages"], "Local") {
-		t.Fatalf("expected non-HA widget preserved in pages, got %s", uiCfg["pages"])
+	if !strings.Contains(uiCfg["pages"], "openmixpad.media_player") || !strings.Contains(uiCfg["pages"], "openmixpad.power") {
+		t.Fatalf("expected local_control and local_sensor widgets preserved in pages, got %s", uiCfg["pages"])
 	}
 }
 

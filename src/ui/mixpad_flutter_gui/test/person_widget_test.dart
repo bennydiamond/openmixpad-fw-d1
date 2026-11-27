@@ -60,7 +60,7 @@ void main() {
 
   testWidgets('a device_tracker entity uses the same card, and a zone name is shown as sent', (tester) async {
     await tester.pumpWidget(
-      host(WidgetSize.medium, makePerson(state: 'Work', entityId: 'device_tracker.alice_phone'), widgetType: 'sensor'),
+      host(WidgetSize.medium, makePerson(state: 'Work', entityId: 'device_tracker.alice_phone'), widgetType: 'ha_sensor'),
     );
     await tester.pump();
     expect(find.byKey(const Key('person_card')), findsOneWidget);

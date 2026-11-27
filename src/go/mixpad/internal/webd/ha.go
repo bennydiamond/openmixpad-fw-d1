@@ -238,7 +238,13 @@ func filterNonHASlots(page map[string]any) bool {
 			continue
 		}
 		eid, _ := slot["entity_id"].(string)
-		if strings.TrimSpace(eid) != "" {
+		wt, _ := slot["widget_type"].(string)
+		trimmedEID := strings.TrimSpace(eid)
+		if wt == "local_control" || wt == "local_sensor" || strings.HasPrefix(trimmedEID, "openmixpad.") {
+			kept = append(kept, item)
+			continue
+		}
+		if trimmedEID != "" || wt == "ha_control" {
 			changed = true
 			continue
 		}

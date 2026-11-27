@@ -92,7 +92,7 @@ class SlotColors {
 
 class SlotConfig {
   final String entityId;
-  final String widgetType; // 'sensor' or 'control' (legacy types also mapped)
+  final String widgetType; // 'local_control', 'local_sensor', 'ha_control', or 'ha_sensor'
   final WidgetSize size;
   final String title;
   final String icon;
@@ -111,13 +111,19 @@ class SlotConfig {
     this.colors,
   });
 
-  /// The local light widget: it drives this device's own light, has no entity, and is the same tile on any page, any
-  /// number of times. `main_switch` is its name; `control`, `switch` and `light` are older names for it.
-  bool get isDeviceLight =>
-      widgetType == 'main_switch' || widgetType == 'control' || widgetType == 'switch' || widgetType == 'light';
+  bool get isLocalControl => widgetType == 'local_control';
 
-  /// The local media player widget: drives this device's own speaker/player locally, with no entity.
-  bool get isDeviceMediaPlayer => widgetType == 'local_media_player';
+  bool get isLocalSensor => widgetType == 'local_sensor';
+
+  bool get isHaControl => widgetType == 'ha_control';
+
+  bool get isHaSensor => widgetType == 'ha_sensor';
+
+  /// The local light widget: drives this device's own light under openmixpad.light.
+  bool get isDeviceLight => isLocalControl && entityId == 'openmixpad.light';
+
+  /// The local media player widget: drives this device's own speaker/player under openmixpad.media_player.
+  bool get isDeviceMediaPlayer => isLocalControl && entityId == 'openmixpad.media_player';
 
   int get weight {
     switch (size) {
@@ -165,45 +171,7 @@ class SlotConfig {
 
   bool get isWaterHeater => widgetType == 'water_heater' || entityId.startsWith('water_heater.');
 
-  bool get isControl =>
-      widgetType != 'sensor' &&
-      widgetType != 'weather' &&
-      widgetType != 'climate' &&
-      widgetType != 'lock' &&
-      widgetType != 'cover' &&
-      widgetType != 'alarm_control_panel' &&
-      widgetType != 'vacuum' &&
-      widgetType != 'lawn_mower' &&
-      widgetType != 'person' &&
-      widgetType != 'media_player' &&
-      widgetType != 'calendar' &&
-      widgetType != 'todo' &&
-      widgetType != 'fan' &&
-      widgetType != 'humidifier' &&
-      widgetType != 'water_heater' &&
-      widgetType != 'valve' &&
-      widgetType != 'air_quality' &&
-      widgetType != 'camera' &&
-      widgetType != 'local_media_player' &&
-      widgetType != 'empty' &&
-      !isWeather &&
-      !isClimate &&
-      !isLock &&
-      !isCover &&
-      !isAlarm &&
-      !isVacuum &&
-      !isLawnMower &&
-      !isPerson &&
-      !isMediaPlayer &&
-      !isCalendar &&
-      !isTodo &&
-      !isFan &&
-      !isHumidifier &&
-      !isWaterHeater &&
-      !isValve &&
-      !isAirQuality &&
-      !isCamera &&
-      !isDeviceMediaPlayer;
+  bool get isControl => isHaControl;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {
     final sizeStr = json['size'] as String? ?? 'small';
@@ -213,7 +181,7 @@ class SlotConfig {
 
     return SlotConfig(
       entityId: json['entity_id'] as String? ?? '',
-      widgetType: json['widget_type'] as String? ?? 'sensor',
+      widgetType: json['widget_type'] as String? ?? 'ha_sensor',
       size: size,
       title: json['title'] as String? ?? '',
       icon: json['icon'] as String? ?? '',
@@ -315,7 +283,7 @@ class UiLayout {
       layout: SlotLayout.widgets,
       justify: PageJustify.center,
       slots: [
-        SlotConfig(entityId: '', widgetType: 'main_switch', size: WidgetSize.large),
+        SlotConfig(entityId: 'openmixpad.light', widgetType: 'local_control', size: WidgetSize.large),
       ],
     );
   }
@@ -323,25 +291,6 @@ class UiLayout {
   static UiLayout defaultLayout() {
     return UiLayout(
       pages: [
-        PageConfig(
-          id: 'page_1',
-          title: 'Favorites',
-          layout: SlotLayout.widgets,
-          slots: [
-            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.medium, title: 'Porch Light', icon: 'lightbulb'),
-            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Thermostat', icon: 'thermostat'),
-          ],
-        ),
-        PageConfig(
-          id: 'page_2',
-          title: 'Sensors',
-          layout: SlotLayout.widgets,
-          slots: [
-            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Garage Door', icon: 'garage'),
-            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Outdoor Temp', icon: 'wb_sunny'),
-            SlotConfig(entityId: '', widgetType: 'sensor', size: WidgetSize.small, title: 'Living Fan', icon: 'mode_fan'),
-          ],
-        ),
         PageConfig(
           id: 'page_perf',
           title: 'Perf Test',

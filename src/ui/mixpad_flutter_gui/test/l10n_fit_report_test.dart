@@ -98,7 +98,7 @@ void main() {
     final boundaryKey = GlobalKey();
     Future<(List<_Node>, double, Uint8List?)> render(String entityId, HaEntityState entity, WidgetSize size, String word, bool png) async {
       overflowPx = 0;
-      final slot = SlotConfig(entityId: entityId, widgetType: 'sensor', size: size, title: '');
+      final slot = SlotConfig(entityId: entityId, widgetType: 'ha_sensor', size: size, title: '');
       await tester.pumpWidget(
         MaterialApp(
           debugShowCheckedModeBanner: false,

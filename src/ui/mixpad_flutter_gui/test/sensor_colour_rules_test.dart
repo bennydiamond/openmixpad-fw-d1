@@ -56,7 +56,7 @@ void main() {
   test('a slot keeps its colour rule through JSON', () {
     final slot = SlotConfig.fromJson({
       'entity_id': 'sensor.x',
-      'widget_type': 'sensor',
+      'widget_type': 'ha_sensor',
       'size': 'small',
       'colors': {
         'bands': [
@@ -70,7 +70,7 @@ void main() {
     final back = SlotConfig.fromJson(slot.toJson());
     expect(back.colors!.bands.length, 2);
     expect(back.colors!.bands[1].at, 20);
-    expect(SlotConfig.fromJson({'widget_type': 'sensor'}).toJson().containsKey('colors'), isFalse);
+    expect(SlotConfig.fromJson({'widget_type': 'ha_sensor'}).toJson().containsKey('colors'), isFalse);
   });
 
   Future<void> show(WidgetTester tester, SlotConfig slot, HaEntityState entity) async {
@@ -117,7 +117,7 @@ void main() {
 
   testWidgets('the value takes the colour of its band and follows the state', (tester) async {
     SlotConfig slot(SlotColors? c) =>
-        SlotConfig(entityId: 'sensor.pm', widgetType: 'sensor', size: WidgetSize.small, title: 'PM', colors: c);
+        SlotConfig(entityId: 'sensor.pm', widgetType: 'ha_sensor', size: WidgetSize.small, title: 'PM', colors: c);
 
     await show(tester, slot(_rules()), pm('5'));
     expect(valueColor(tester, '5 µg/m³'), _green);
@@ -143,7 +143,7 @@ void main() {
     }
 
     SlotConfig slot(bool tint) => SlotConfig(
-        entityId: 'sensor.pm', widgetType: 'sensor', size: WidgetSize.small, title: 'PM', colors: _rules(tint: tint));
+        entityId: 'sensor.pm', widgetType: 'ha_sensor', size: WidgetSize.small, title: 'PM', colors: _rules(tint: tint));
 
     await show(tester, slot(false), pm('50'));
     expect(backdropOf(card()), _plainBackdrop);
@@ -163,7 +163,7 @@ void main() {
       attributes: {'particulate_matter_2_5': 14},
     );
     SlotConfig slot(SlotColors? c) => SlotConfig(
-        entityId: 'air_quality.home', widgetType: 'sensor', size: WidgetSize.small, title: 'Air', colors: c);
+        entityId: 'air_quality.home', widgetType: 'ha_sensor', size: WidgetSize.small, title: 'Air', colors: c);
     bool hasColor(Color c) => find
         .byWidgetPredicate((w) => (w is Text && w.style?.color == c) || (w is MarqueeText && w.style.color == c))
         .evaluate()
@@ -197,7 +197,7 @@ void main() {
     expect(SlotColors.fromJson({'states': {}}), isNull);
     expect(SlotColors.fromJson({'states': {'on': ''}}), isNull);
     final back = SlotConfig.fromJson(
-      SlotConfig(entityId: 'binary_sensor.d', widgetType: 'sensor', colors: c).toJson(),
+      SlotConfig(entityId: 'binary_sensor.d', widgetType: 'ha_sensor', colors: c).toJson(),
     );
     expect(back.colors!.states['on'], 'rose');
     expect(back.colors!.tint, isTrue);
@@ -206,7 +206,7 @@ void main() {
   testWidgets('a binary sensor takes the colour set for its state, and only for that state', (tester) async {
     SlotConfig slot({bool tint = false}) => SlotConfig(
           entityId: 'binary_sensor.door',
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.small,
           title: 'Door',
           colors: SlotColors(states: const {'on': 'rose', 'off': 'violet'}, tint: tint),
@@ -238,7 +238,7 @@ void main() {
   testWidgets('an update has a colour for installing, and an enum sensor for each option', (tester) async {
     final update = SlotConfig(
       entityId: 'update.core',
-      widgetType: 'sensor',
+      widgetType: 'ha_sensor',
       size: WidgetSize.small,
       title: 'Core',
       colors: const SlotColors(states: {'installing': 'violet', 'on': 'rose'}),
@@ -254,7 +254,7 @@ void main() {
 
     final mode = SlotConfig(
       entityId: 'sensor.mode',
-      widgetType: 'sensor',
+      widgetType: 'ha_sensor',
       size: WidgetSize.small,
       title: 'Mode',
       colors: const SlotColors(states: {'charging': 'rose'}),
@@ -284,7 +284,7 @@ void main() {
     for (final c in cases) {
       final slot = SlotConfig(
         entityId: c[1],
-        widgetType: 'sensor',
+        widgetType: 'ha_sensor',
         size: WidgetSize.medium,
         title: c[0],
         colors: SlotColors(states: {c[2]: '#12AB34'}),
@@ -303,7 +303,7 @@ void main() {
     const mine = Color(0xFF12AB34);
     final slot = SlotConfig(
       entityId: 'person.me',
-      widgetType: 'sensor',
+      widgetType: 'ha_sensor',
       size: WidgetSize.medium,
       title: 'Me',
       colors: const SlotColors(states: {'other': '#12AB34'}),
@@ -320,7 +320,7 @@ void main() {
     const sky = Color(0xFFAB1234);
     SlotConfig slot(String entity, String source, {Map<String, String> states = const {}}) => SlotConfig(
           entityId: entity,
-          widgetType: 'sensor',
+          widgetType: 'ha_sensor',
           size: WidgetSize.medium,
           title: 'x',
           colors: SlotColors(
@@ -366,7 +366,7 @@ void main() {
     const mine = Color(0xFF12AB34);
     final slot = SlotConfig(
       entityId: 'climate.ecobee',
-      widgetType: 'sensor',
+      widgetType: 'ha_sensor',
       size: WidgetSize.medium,
       title: 'x',
       colors: const SlotColors(states: {'heating': '#12AB34', 'cool': '#12AB34'}),
@@ -394,7 +394,7 @@ void main() {
     const mine = Color(0xFF12AB34);
     final slot = SlotConfig(
       entityId: 'todo.shopping',
-      widgetType: 'sensor',
+      widgetType: 'ha_sensor',
       size: WidgetSize.medium,
       title: 'Shopping',
       colors: const SlotColors(states: {'overdue': '#12AB34'}),
@@ -413,7 +413,7 @@ void main() {
     expect(hasColorOf(tester, mine), isFalse, reason: 'an outage is never dressed up');
     final done = SlotConfig(
       entityId: 'todo.shopping',
-      widgetType: 'sensor',
+      widgetType: 'ha_sensor',
       size: WidgetSize.medium,
       title: 'Shopping',
       colors: const SlotColors(states: {'done': '#12AB34'}),
@@ -427,7 +427,7 @@ void main() {
     const band = Color(0xFFAB1234);
     final slot = SlotConfig(
       entityId: 'geo_location.quake',
-      widgetType: 'sensor',
+      widgetType: 'ha_sensor',
       size: WidgetSize.medium,
       title: 'Quake',
       colors: const SlotColors(bands: [ColorBand(color: '#AB1234')], states: {'Emergency Warning': '#12AB34'}),

@@ -645,21 +645,33 @@ func TestUIPagesValidation(t *testing.T) {
 	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
 
 	// Valid combinations: 3 small, 1 small + 1 medium, 1 large
-	valid := `[{"id":"p1","title":"Three Small","layout":"widgets","slots":[{"widget_type":"sensor","size":"small","title":"A"},{"widget_type":"control","size":"small","title":"B"},{"widget_type":"sensor","size":"small","title":"C"}]},{"id":"p2","title":"Small + Med","layout":"widgets","slots":[{"widget_type":"control","size":"small","title":"D"},{"widget_type":"sensor","size":"medium","title":"E"}]},{"id":"p3","title":"Large","layout":"widgets","slots":[{"widget_type":"control","size":"large","title":"F"}]}]`
+	valid := `[{"id":"p1","title":"Three Small","layout":"widgets","slots":[{"widget_type":"ha_sensor","size":"small","title":"A"},{"widget_type":"ha_control","size":"small","title":"B"},{"widget_type":"local_sensor","entity_id":"openmixpad.power","size":"small","title":"C"}]},{"id":"p2","title":"Small + Med","layout":"widgets","slots":[{"widget_type":"ha_control","size":"small","title":"D"},{"widget_type":"ha_sensor","size":"medium","title":"E"}]},{"id":"p3","title":"Large","layout":"widgets","slots":[{"widget_type":"ha_control","size":"large","title":"F"}]}]`
 	if err := d.Set("ui", map[string]string{"pages": valid}); err != nil {
 		t.Fatalf("valid ui.pages rejected: %v", err)
 	}
 
 	// Over capacity: medium + medium = 4 units > 3
-	overCap := `[{"id":"p1","title":"Too Big","layout":"widgets","slots":[{"widget_type":"sensor","size":"medium","title":"A"},{"widget_type":"control","size":"medium","title":"B"}]}]`
+	overCap := `[{"id":"p1","title":"Too Big","layout":"widgets","slots":[{"widget_type":"ha_sensor","size":"medium","title":"A"},{"widget_type":"ha_control","size":"medium","title":"B"}]}]`
 	if err := d.Set("ui", map[string]string{"pages": overCap}); err == nil {
 		t.Fatal("expected over-capacity ui.pages to be rejected")
 	}
 
-	// Invalid widget_type
-	badType := `[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"bogus","size":"small","title":"A"}]}]`
-	if err := d.Set("ui", map[string]string{"pages": badType}); err == nil {
-		t.Fatal("expected invalid widget_type to be rejected")
+	// Invalid and legacy widget_types
+	for _, legacy := range []string{"bogus", "sensor", "main_switch", "local_media_player", "control", "switch", "light", "climate", "cover"} {
+		badType := fmt.Sprintf(`[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":%q,"size":"small","title":"A"}]}]`, legacy)
+		if err := d.Set("ui", map[string]string{"pages": badType}); err == nil {
+			t.Fatalf("expected widget_type %q to be rejected", legacy)
+		}
+	}
+	// Invalid entity_id on local_control / local_sensor
+	for _, badLocal := range []string{
+		`[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"local_control","entity_id":"","size":"small"}]}]`,
+		`[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"local_control","entity_id":"light.kitchen","size":"small"}]}]`,
+		`[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"local_sensor","entity_id":"sensor.temp","size":"small"}]}]`,
+	} {
+		if err := d.Set("ui", map[string]string{"pages": badLocal}); err == nil {
+			t.Fatalf("expected invalid local entity_id to be rejected: %s", badLocal)
+		}
 	}
 
 	// Invalid justify
@@ -681,8 +693,8 @@ func TestUIPagesValidation(t *testing.T) {
 		t.Fatal("expected >9 extra ui.pages (11 total) to be rejected")
 	}
 
-	// The local light widget (main_switch) is optional and repeatable, and allowed on any page, Page 0 included.
-	noLight := `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"widget_type":"sensor","size":"small","title":"T"}]}`
+	// The local light widget (local_control + openmixpad.light) is optional and repeatable, and allowed on any page, Page 0 included.
+	noLight := `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"widget_type":"ha_sensor","size":"small","title":"T"}]}`
 	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": noLight}); err != nil {
 		t.Fatalf("main_page without a light widget rejected: %v", err)
 	}
@@ -690,30 +702,30 @@ func TestUIPagesValidation(t *testing.T) {
 	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": emptyMain}); err != nil {
 		t.Fatalf("an empty main_page rejected: %v", err)
 	}
-	twoLights := `{"id":"page_0","title":"","layout":"widgets","justify":"split","slots":[{"widget_type":"main_switch","size":"medium","title":""},{"widget_type":"main_switch","size":"small","title":"","accent":"sky"}]}`
+	twoLights := `{"id":"page_0","title":"","layout":"widgets","justify":"split","slots":[{"entity_id":"openmixpad.light","widget_type":"local_control","size":"medium","title":""},{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small","title":"","accent":"sky"}]}`
 	if err := d.Set("ui", map[string]string{"pages": valid, "main_page": twoLights}); err != nil {
 		t.Fatalf("two light widgets on main_page rejected: %v", err)
 	}
-	lightOnExtra := `[{"id":"p1","title":"Lights","layout":"widgets","slots":[{"widget_type":"main_switch","size":"small","title":""},{"widget_type":"main_switch","size":"small","title":""},{"widget_type":"sensor","size":"small","title":"T"}]}]`
+	lightOnExtra := `[{"id":"p1","title":"Lights","layout":"widgets","slots":[{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small","title":""},{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small","title":""},{"widget_type":"ha_sensor","size":"small","title":"T"}]}]`
 	if err := d.Set("ui", map[string]string{"pages": lightOnExtra}); err != nil {
 		t.Fatalf("light widgets on an extra page rejected: %v", err)
 	}
-	localMediaPage := `[{"id":"p1","title":"Media","layout":"widgets","slots":[{"widget_type":"local_media_player","size":"medium","title":"Speaker","accent":"emerald"},{"widget_type":"local_media_player","size":"small","title":""}]}]`
+	localMediaPage := `[{"id":"p1","title":"Media","layout":"widgets","slots":[{"entity_id":"openmixpad.media_player","widget_type":"local_control","size":"medium","title":"Speaker","accent":"emerald"},{"entity_id":"openmixpad.media_player","widget_type":"local_control","size":"small","title":""}]}]`
 	if err := d.Set("ui", map[string]string{"pages": localMediaPage}); err != nil {
-		t.Fatalf("local_media_player widgets rejected: %v", err)
+		t.Fatalf("local_control media_player widgets rejected: %v", err)
 	}
 	// Still limited by the page's 3 units, whatever the widget.
-	fourLights := `[{"id":"p1","title":"Too many","layout":"widgets","slots":[{"widget_type":"main_switch","size":"medium","title":""},{"widget_type":"main_switch","size":"medium","title":""}]}]`
+	fourLights := `[{"id":"p1","title":"Too many","layout":"widgets","slots":[{"entity_id":"openmixpad.light","widget_type":"local_control","size":"medium","title":""},{"entity_id":"openmixpad.light","widget_type":"local_control","size":"medium","title":""}]}]`
 	if err := d.Set("ui", map[string]string{"pages": fourLights}); err == nil {
 		t.Fatal("expected light widgets over 3 units to be rejected")
 	}
 
-	badAccent := `[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"sensor","size":"small","title":"A","accent":"neon_green"}]}]`
+	badAccent := `[{"id":"p1","title":"Bad","layout":"widgets","slots":[{"widget_type":"ha_sensor","size":"small","title":"A","accent":"neon_green"}]}]`
 	if err := d.Set("ui", map[string]string{"pages": badAccent}); err == nil {
 		t.Fatal("expected invalid accent to be rejected")
 	}
 
-	hexAccent := `[{"id":"p1","title":"Hex","layout":"widgets","slots":[{"widget_type":"sensor","size":"small","title":"A","accent":"#1E90FF"}]}]`
+	hexAccent := `[{"id":"p1","title":"Hex","layout":"widgets","slots":[{"widget_type":"ha_sensor","size":"small","title":"A","accent":"#1E90FF"}]}]`
 	if err := d.Set("ui", map[string]string{"pages": hexAccent}); err != nil {
 		t.Fatalf("valid hex accent rejected: %v", err)
 	}
@@ -748,7 +760,7 @@ func TestUIColorRulesValidation(t *testing.T) {
 		`{"bands":[{"color":"rose"},{"at":-5,"color":"sky"},{"at":0,"color":"emerald"}]}`,
 	}
 	for _, c := range ok {
-		if err := ValidateWidgetSlot(slot("sensor", c)); err != nil {
+		if err := ValidateWidgetSlot(slot("ha_sensor", c)); err != nil {
 			t.Errorf("%s rejected: %v", c, err)
 		}
 	}
@@ -765,22 +777,22 @@ func TestUIColorRulesValidation(t *testing.T) {
 		"huge at":             `{"bands":[{"color":"sky"},{"at":1e300,"color":"rose"}]}`,
 	}
 	for name, c := range bad {
-		if err := ValidateWidgetSlot(slot("sensor", c)); err == nil {
+		if err := ValidateWidgetSlot(slot("ha_sensor", c)); err == nil {
 			t.Errorf("%s: %s was accepted", name, c)
 		}
 	}
-	// Only a Sensor widget has colour rules.
-	if err := ValidateWidgetSlot(slot("main_switch", `{"bands":[{"color":"sky"}]}`)); err == nil {
-		t.Error("colors on the local light was accepted")
+	// Sensor, ha_control, and local_sensor widgets may have colour rules; local_control may not.
+	if err := ValidateWidgetSlot(slot("ha_control", `{"bands":[{"color":"sky"}]}`)); err != nil {
+		t.Errorf("colors on ha_control rejected: %v", err)
 	}
-	if err := ValidateWidgetSlot(slot("climate", `{"bands":[{"color":"sky"}]}`)); err == nil {
-		t.Error("colors on a climate widget was accepted")
+	if err := ValidateWidgetSlot([]byte(`{"widget_type":"local_control","entity_id":"openmixpad.light","size":"small","colors":{"bands":[{"color":"sky"}]}}`)); err == nil {
+		t.Error("colors on local_control was accepted")
 	}
 }
 
 func TestUIColourStatesValidation(t *testing.T) {
 	slot := func(entity, colors string) []byte {
-		return []byte(`{"widget_type":"sensor","size":"small","entity_id":"` + entity + `","colors":` + colors + `}`)
+		return []byte(`{"widget_type":"ha_sensor","size":"small","entity_id":"` + entity + `","colors":` + colors + `}`)
 	}
 	ok := map[string][]string{
 		"binary_sensor.door":  {`{"states":{"on":"rose","off":"emerald"}}`, `{"states":{"on":"#FF6600"},"tint":true}`, `{"states":{"off":"sky"}}`},

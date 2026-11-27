@@ -282,19 +282,19 @@ func TestUIDaemonPreviewWidgetBroadcastsAndClears(t *testing.T) {
 		}
 	}
 
-	if err := d.PreviewWidget(`{"widget_type":"main_switch","size":"small"}`, ""); err != nil {
+	if err := d.PreviewWidget(`{"entity_id":"openmixpad.light","widget_type":"local_control","size":"small"}`, ""); err != nil {
 		t.Fatalf("PreviewWidget: %v", err)
 	}
 	m := next("preview_widget")
 	slot, _ := m["slot"].(map[string]any)
-	if slot["widget_type"] != "main_switch" || slot["size"] != "small" {
+	if slot["widget_type"] != "local_control" || slot["entity_id"] != "openmixpad.light" || slot["size"] != "small" {
 		t.Fatalf("preview slot = %v", m["slot"])
 	}
 	if _, has := m["entities"]; has {
 		t.Errorf("no entity was given, yet the message has %v", m["entities"])
 	}
 	// The state of the entity the draft shows travels with it.
-	if err := d.PreviewWidget(`{"widget_type":"sensor","entity_id":"sensor.a"}`, `{"sensor.a":{"entity_id":"sensor.a","state":"14"}}`); err != nil {
+	if err := d.PreviewWidget(`{"widget_type":"ha_sensor","entity_id":"sensor.a"}`, `{"sensor.a":{"entity_id":"sensor.a","state":"14"}}`); err != nil {
 		t.Fatalf("PreviewWidget with an entity: %v", err)
 	}
 	m = next("preview_widget")
@@ -302,7 +302,7 @@ func TestUIDaemonPreviewWidgetBroadcastsAndClears(t *testing.T) {
 	if a, _ := ents["sensor.a"].(map[string]any); a["state"] != "14" {
 		t.Fatalf("preview entities = %v", m["entities"])
 	}
-	if err := d.PreviewWidget(`{"widget_type":"sensor"}`, "[1]"); err == nil {
+	if err := d.PreviewWidget(`{"widget_type":"ha_sensor"}`, "[1]"); err == nil {
 		t.Error("expected entities that are not an object to be refused")
 	}
 	if err := d.PreviewWidget("  ", ""); err != nil {

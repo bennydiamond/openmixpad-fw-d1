@@ -431,7 +431,7 @@ void main() {
               width: 154,
               height: entry.$2,
               child: MediaPlayerCard(
-                slot: SlotConfig(entityId: '', widgetType: 'local_media_player', size: entry.$1),
+                slot: SlotConfig(entityId: 'openmixpad.media_player', widgetType: 'local_control', size: entry.$1),
                 entity: ent,
                 accentColor: const Color(0xFF34D399),
                 hasCustomAccent: false,

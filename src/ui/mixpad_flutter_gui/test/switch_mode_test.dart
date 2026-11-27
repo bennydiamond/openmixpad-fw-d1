@@ -415,8 +415,8 @@ void main() {
             'title': 'Room',
             'layout': 'widgets',
             'slots': [
-              {'widget_type': 'control', 'size': 'medium', 'title': 'Lamp'},
-              {'widget_type': 'sensor', 'size': 'small', 'title': 'Temp'},
+              {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'medium', 'title': 'Lamp'},
+              {'widget_type': 'ha_sensor', 'size': 'small', 'title': 'Temp'},
             ],
           },
         ],
@@ -439,7 +439,7 @@ void main() {
             'title': '',
             'layout': 'widgets',
             'slots': [
-              {'widget_type': 'sensor', 'size': 'large', 'title': 'Full Card'},
+              {'widget_type': 'ha_sensor', 'size': 'large', 'title': 'Full Card'},
             ],
           },
         ],
@@ -461,7 +461,7 @@ void main() {
             'title': 'No Names',
             'layout': 'widgets',
             'slots': [
-              {'widget_type': 'control', 'size': 'large', 'title': ''},
+              {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'large', 'title': ''},
             ],
           },
         ],
@@ -481,8 +481,8 @@ void main() {
             'layout': 'widgets',
             'justify': 'split',
             'slots': [
-              {'widget_type': 'sensor', 'size': 'small', 'title': 'TopOne'},
-              {'widget_type': 'sensor', 'size': 'small', 'title': 'BottomOne'},
+              {'widget_type': 'ha_sensor', 'size': 'small', 'title': 'TopOne'},
+              {'widget_type': 'ha_sensor', 'size': 'small', 'title': 'BottomOne'},
             ],
           },
         ],
@@ -503,8 +503,8 @@ void main() {
           'layout': 'widgets',
           'justify': 'split',
           'slots': [
-            {'widget_type': 'main_switch', 'size': 'small', 'title': ''},
-            {'widget_type': 'sensor', 'size': 'small', 'title': 'Hall Temp'},
+            {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'small', 'title': ''},
+            {'widget_type': 'ha_sensor', 'size': 'small', 'title': 'Hall Temp'},
           ],
         },
       });
@@ -531,7 +531,7 @@ void main() {
 
       // A lone large widget that is not the light is not the full-screen dimmer.
       await mainPage([
-        {'widget_type': 'sensor', 'size': 'large', 'title': 'Only Sensor'},
+        {'widget_type': 'ha_sensor', 'size': 'large', 'title': 'Only Sensor'},
       ]);
       expect(find.text('Only Sensor'), findsOneWidget);
       expect(find.byType(VerticalDimmerSlider), findsNothing);
@@ -543,14 +543,14 @@ void main() {
       expect(tester.takeException(), isNull);
       // Two local lights, each its own tile.
       await mainPage([
-        {'widget_type': 'main_switch', 'size': 'medium', 'title': ''},
-        {'widget_type': 'main_switch', 'size': 'small', 'title': ''},
+        {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'medium', 'title': ''},
+        {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'small', 'title': ''},
       ]);
       expect(find.byKey(const Key('compact_dimmer_tile')), findsNWidgets(2));
       // And back to the layout the rest of this test uses.
       await mainPage([
-        {'widget_type': 'main_switch', 'size': 'small', 'title': ''},
-        {'widget_type': 'sensor', 'size': 'small', 'title': 'Hall Temp'},
+        {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'small', 'title': ''},
+        {'widget_type': 'ha_sensor', 'size': 'small', 'title': 'Hall Temp'},
       ]);
       expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget);
 
@@ -632,7 +632,7 @@ void main() {
           'layout': 'widgets',
           'justify': 'top',
           'slots': [
-            {'widget_type': 'main_switch', 'size': 'medium', 'title': ''},
+            {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'medium', 'title': ''},
           ],
         },
       });
@@ -671,7 +671,7 @@ void main() {
           'layout': 'widgets',
           'justify': 'top',
           'slots': [
-            {'widget_type': 'main_switch', 'size': 'medium', 'title': '', 'accent': 'violet'},
+            {'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'medium', 'title': '', 'accent': 'violet'},
           ],
         },
       });
@@ -716,14 +716,14 @@ void main() {
         expect(header.getUint32(20), 640, reason: 'height: the page height at 2x');
       }
 
-      await preview({'widget_type': 'sensor', 'size': 'medium', 'title': 'Draft', 'accent': 'sky'});
+      await preview({'widget_type': 'ha_sensor', 'size': 'medium', 'title': 'Draft', 'accent': 'sky'});
       expectPng();
       expect(find.text('Draft'), findsNothing, reason: 'a preview must not appear on the screen');
       expect(find.byKey(const Key('widget_preview')), findsNothing);
 
       // A light draft is drawn like the real light tile, and drawing it sends nothing to the dimmer.
       final cmdsBeforeLight = received.length;
-      await preview({'widget_type': 'main_switch', 'size': 'small'});
+      await preview({'entity_id': 'openmixpad.light', 'widget_type': 'local_control', 'size': 'small'});
       expectPng();
       expect(find.byKey(const Key('compact_dimmer_tile')), findsOneWidget, reason: 'only the saved tile is on the screen');
       expect(received.length, cmdsBeforeLight);

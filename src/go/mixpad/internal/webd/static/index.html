@@ -4195,7 +4195,7 @@
     title: '',
     layout: 'widgets',
     justify: 'center',
-    slots: [{ entity_id: '', widget_type: 'main_switch', size: 'large', title: '', icon: '' }],
+    slots: [{ entity_id: 'openmixpad.light', widget_type: 'local_control', size: 'large', title: '', icon: '' }],
   };
 
   function uiWidgetWeight(size) {
@@ -4348,10 +4348,8 @@
     input_number: 'Input numbers', input_select: 'Input selects', input_text: 'Input texts',
     input_datetime: 'Input dates and times', input_button: 'Input buttons',
   };
-  // The local device widgets: drive this device's own hardware, have no Home Assistant entity, and can be on any page,
-  // any number of times. `main_switch` is the local light (`control`, `switch`, `light` are older names);
-  // `local_media_player` is the local media player.
-  const UI_DEVICE_WIDGET_TYPES = ['main_switch', 'control', 'switch', 'light', 'local_media_player'];
+  // The local device widgets: drive this device's own hardware under the reserved openmixpad.* namespace
+  // (widget_type "local_control" for openmixpad.light / openmixpad.media_player, or "local_sensor" for on-device sensors).
   const WD_MAX_ITEMS = 150;
   let wd = null;
 
@@ -4363,16 +4361,16 @@
     return UI_DOMAIN_LABELS[domain] || (domain ? domain.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Other');
   }
   function uiIsDeviceWidget(w) {
-    return UI_DEVICE_WIDGET_TYPES.includes(w.widget_type);
+    return !!(w && (w.widget_type === 'local_control' || w.widget_type === 'local_sensor' || (w.entity_id || '').startsWith('openmixpad.')));
   }
   function uiIsLocalMediaWidget(w) {
-    return w && w.widget_type === 'local_media_player';
+    return uiIsDeviceWidget(w) && w.entity_id === 'openmixpad.media_player';
   }
-  // What the row's badge says: "light" or "media" for the device's own widgets, else the entity's domain. The screen
-  // picks the card from the entity's domain, so every entity widget is saved with the widget type "sensor".
+  // What the row's badge says: "light", "media", or "sensor" for the device's own widgets, else the entity's domain.
   function uiSlotBadgeType(w) {
     if (uiIsLocalMediaWidget(w)) return 'media';
-    return uiIsDeviceWidget(w) ? 'light' : (uiDomainOf(w.entity_id) || w.widget_type || 'sensor');
+    if (uiIsDeviceWidget(w)) return w.entity_id === 'openmixpad.light' ? 'light' : 'sensor';
+    return uiDomainOf(w.entity_id) || w.widget_type || 'ha_sensor';
   }
 
   // One widget on a page, as the page editor lists it: its kind, its size, the order and delete buttons, and the button
@@ -4451,7 +4449,7 @@
       scope,
       idx: idx == null ? null : idx,
       kind: isDevice ? 'device' : 'entity',
-      deviceType: isDevice ? cur.widget_type : 'main_switch',
+      deviceType: isDevice ? (cur.entity_id || 'openmixpad.light') : 'openmixpad.light',
       entity_id: cur && !isDevice ? (cur.entity_id || '') : '',
       title: cur ? (cur.title || '') : '',
       size: cur ? (cur.size || 'small') : 'small',
@@ -4480,7 +4478,7 @@
   function wdHasChoice() {
     return wd.kind === 'device' || !!wd.entity_id;
   }
-  function wdPickDevice(deviceType = 'main_switch') {
+  function wdPickDevice(deviceType = 'openmixpad.light') {
     if (!wd) return;
     wd.colors = null;
     wd.kind = 'device';
@@ -4542,19 +4540,19 @@
     const deviceRows = [];
     if (showLight) {
       deviceRows.push(`
-      <button type="button" class="wd-item ${wd.kind === 'device' && wd.deviceType !== 'local_media_player' ? 'wd-selected' : ''}" onclick="wdPickDevice('main_switch')">
+      <button type="button" class="wd-item ${wd.kind === 'device' && wd.deviceType !== 'openmixpad.media_player' ? 'wd-selected' : ''}" onclick="wdPickDevice('openmixpad.light')">
         <span class="wd-item-main">
           <span class="wd-item-name">Local light</span>
-          <span class="wd-item-id">This device's own light &mdash; no entity, as many as you like</span>
+          <span class="wd-item-id">This device's own light &mdash; openmixpad.light, as many as you like</span>
         </span>
       </button>`);
     }
     if (showMedia) {
       deviceRows.push(`
-      <button type="button" class="wd-item ${wd.kind === 'device' && wd.deviceType === 'local_media_player' ? 'wd-selected' : ''}" onclick="wdPickDevice('local_media_player')">
+      <button type="button" class="wd-item ${wd.kind === 'device' && wd.deviceType === 'openmixpad.media_player' ? 'wd-selected' : ''}" onclick="wdPickDevice('openmixpad.media_player')">
         <span class="wd-item-main">
           <span class="wd-item-name">Local media player</span>
-          <span class="wd-item-id">This device's own speaker &amp; player &mdash; no entity</span>
+          <span class="wd-item-id">This device's own speaker &amp; player &mdash; openmixpad.media_player</span>
         </span>
       </button>`);
     }
@@ -4633,7 +4631,7 @@
     let entityHtml = '';
     if (wd.picking) {
       const keepLabel = wd.kind === 'device'
-        ? (wd.deviceType === 'local_media_player' ? 'Keep local media player' : 'Keep local light')
+        ? (wd.deviceType === 'openmixpad.media_player' ? 'Keep local media player' : 'Keep local light')
         : `Keep ${escapeHtml(wd.entity_id)}`;
       entityHtml = `
         <span style="${lbl}">Entity or device control</span>
@@ -4642,13 +4640,13 @@
         <div id="wdList" class="wd-list"></div>
         ${wdHasChoice() ? `<div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" onclick="wdCancelPicking()">${keepLabel}</button></div>` : ''}`;
     } else if (wd.kind === 'device') {
-      const isLocalMedia = wd.deviceType === 'local_media_player';
+      const isLocalMedia = wd.deviceType === 'openmixpad.media_player';
       entityHtml = `
         <span style="${lbl}">Shows</span>
         <div class="wd-chip">
           <div style="min-width:0;">
             <div class="wd-item-name">${isLocalMedia ? 'Local media player' : 'Local light'}</div>
-            <div class="wd-item-id">${isLocalMedia ? "This device's own speaker &amp; player, no entity" : "This device's own light, no entity"}</div>
+            <div class="wd-item-id">${isLocalMedia ? "This device's own speaker &amp; player (openmixpad.media_player)" : "This device's own light (openmixpad.light)"}</div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="wdStartPicking()">Change</button>
         </div>`;
@@ -4668,7 +4666,7 @@
     let settingsHtml = '';
     if (!wd.picking && wdHasChoice()) {
       const e = haEntityMap[wd.entity_id];
-      const isLocalMedia = wd.kind === 'device' && wd.deviceType === 'local_media_player';
+      const isLocalMedia = wd.kind === 'device' && wd.deviceType === 'openmixpad.media_player';
       const isLocalLight = wd.kind === 'device' && !isLocalMedia;
       const placeholder = isLocalMedia ? 'Media player' : (wd.kind === 'device' ? 'Widget name' : (e ? (e.name || '') : 'Widget name'));
       const deviceType = isLocalMedia
@@ -5009,8 +5007,8 @@
     const cur = wd.idx == null ? null : page.slots[wd.idx];
     const keepType = cur && !uiIsDeviceWidget(cur);
     const slot = Object.assign({ icon: '' }, cur || {}, {
-      entity_id: isDevice ? '' : wd.entity_id,
-      widget_type: isDevice ? wd.deviceType : (keepType ? cur.widget_type : 'sensor'),
+      entity_id: isDevice ? wd.deviceType : wd.entity_id,
+      widget_type: isDevice ? 'local_control' : (keepType ? cur.widget_type : 'ha_sensor'),
       size: wd.size,
       title: (wd.title || '').trim().slice(0, 40),
       // A colour rule decides the colour, so the accent is saved as Auto while it is on (wd.accent is kept for this

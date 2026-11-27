@@ -89,7 +89,7 @@ void main() {
       id: 'p_val',
       title: 'Values',
       layout: SlotLayout.widgets,
-      slots: [SlotConfig(entityId: e.entityId, widgetType: 'sensor', size: size)],
+      slots: [SlotConfig(entityId: e.entityId, widgetType: 'ha_sensor', size: size)],
     );
     return MaterialApp(
       home: Scaffold(

@@ -165,7 +165,7 @@ void main() {
         id: 'p_pm',
         title: 'Air',
         layout: SlotLayout.widgets,
-        slots: [SlotConfig(entityId: e.entityId, widgetType: 'sensor', size: WidgetSize.medium)],
+        slots: [SlotConfig(entityId: e.entityId, widgetType: 'ha_sensor', size: WidgetSize.medium)],
       );
       await tester.pumpWidget(
         MaterialApp(

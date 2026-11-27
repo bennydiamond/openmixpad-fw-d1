@@ -222,9 +222,9 @@ var namespaces = map[string]NamespaceSpec{
 // NamespaceOrder returns the ordered list of supported namespaces.
 var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "locale", "mqtt", "syslog", "ui"}
 
-const defaultUIPagesJSON = `[{"id":"page_1","title":"Favorites","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"medium","title":"Porch Light","icon":"lightbulb"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Thermostat","icon":"thermostat"}]},{"id":"page_2","title":"Sensors","layout":"widgets","justify":"top","slots":[{"entity_id":"","widget_type":"sensor","size":"small","title":"Garage Door","icon":"garage"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Outdoor Temp","icon":"wb_sunny"},{"entity_id":"","widget_type":"sensor","size":"small","title":"Living Fan","icon":"mode_fan"}]},{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
+const defaultUIPagesJSON = `[{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
 
-const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"","widget_type":"main_switch","size":"large","title":"","icon":""}]}`
+const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"openmixpad.light","widget_type":"local_control","size":"large","title":"","icon":""}]}`
 
 const defaultUIColorPresetsJSON = `[{"id":"amber","name":"Amber","color":"#ff9500"},{"id":"sky","name":"Sky","color":"#38bdf8"},{"id":"emerald","name":"Emerald","color":"#34d399"},{"id":"rose","name":"Rose","color":"#fb7185"},{"id":"violet","name":"Violet","color":"#a78bfa"},{"id":"cyan","name":"Cyan","color":"#22d3ee"}]`
 
@@ -410,10 +410,18 @@ func validateUIPage(p uiPageSpec, prefix string) error {
 	totalWeight := 0
 	for j, s := range p.Slots {
 		switch s.WidgetType {
-		// "main_switch" is the device's own light (the local light widget): it has no entity, it is allowed on any page,
-		// any number of times, or not at all. "control", "switch" and "light" are older names for the same widget.
-		// "local_media_player" is the device's own media player (speaker & video player): no entity, allowed on any page.
-		case "sensor", "control", "switch", "light", "climate", "cover", "main_switch", "local_media_player":
+		// "local_control" drives the device's own hardware (openmixpad.light, openmixpad.media_player).
+		// "local_sensor" exposes on-device read-only sensors (openmixpad.*).
+		// "ha_control" and "ha_sensor" reference Home Assistant entities.
+		case "local_control":
+			if s.EntityID != "openmixpad.light" && s.EntityID != "openmixpad.media_player" {
+				return invalid("%s.slots[%d].entity_id %q is invalid for local_control", prefix, j, s.EntityID)
+			}
+		case "local_sensor":
+			if !strings.HasPrefix(s.EntityID, "openmixpad.") {
+				return invalid("%s.slots[%d].entity_id %q is invalid for local_sensor", prefix, j, s.EntityID)
+			}
+		case "ha_control", "ha_sensor":
 		default:
 			return invalid("%s.slots[%d].widget_type %q is invalid", prefix, j, s.WidgetType)
 		}
@@ -433,8 +441,8 @@ func validateUIPage(p uiPageSpec, prefix string) error {
 			return invalid("%s.slots[%d].accent %q is invalid", prefix, j, s.Accent)
 		}
 		if s.Colors != nil {
-			if s.WidgetType != "sensor" {
-				return invalid("%s.slots[%d].colors is only for a sensor widget", prefix, j)
+			if s.WidgetType != "ha_sensor" && s.WidgetType != "ha_control" && s.WidgetType != "local_sensor" {
+				return invalid("%s.slots[%d].colors is only for a ha_sensor, ha_control, or local_sensor widget", prefix, j)
 			}
 			if err := validateUIColors(s.Colors, s.EntityID, fmt.Sprintf("%s.slots[%d]", prefix, j)); err != nil {
 				return err

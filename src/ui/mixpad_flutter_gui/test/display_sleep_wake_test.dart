@@ -80,6 +80,17 @@ void main() {
 
     // Auto-return to main page: navigate to page 1, enable 2s auto-home, and verify it returns to page 0.
     await tester.runAsync(() async {
+      clientSock!.write('${jsonEncode({
+        'cmd': 'set_layout',
+        'pages': [
+          {'id': 'p1', 'title': 'P1', 'layout': 'widgets', 'slots': []},
+        ],
+      })}\n');
+      await clientSock!.flush();
+    });
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.runAsync(() async {
       clientSock!.write('${jsonEncode({'cmd': 'set_page', 'page': 1})}\n');
       clientSock!.write('${jsonEncode({'cmd': 'display_settings', 'auto_home_enabled': true, 'auto_home_timeout_sec': 2})}\n');
       await clientSock!.flush();

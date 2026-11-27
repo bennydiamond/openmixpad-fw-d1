@@ -233,6 +233,7 @@ func (m *mockDevice) PreviewWidget(slotJSON, entitiesJSON string) error {
 
 func (m *mockDevice) SetHAStatus(associated, connected bool)                  {}
 func (m *mockDevice) SetHAEntityStates(entitiesJSON string)                   {}
+func (m *mockDevice) SendHAActionResult(reqID string, ok bool, errMsg string) {}
 func (m *mockDevice) SetMediaState(volumePct uint32, muted, videoActive bool) {}
 func (m *mockDevice) GetMediaStatus() (map[string]any, error)                 { return nil, errors.New("mock") }
 func (m *mockDevice) MediaControl(cmdJSON string) (map[string]any, error) {

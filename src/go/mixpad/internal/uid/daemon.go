@@ -55,6 +55,7 @@ type Options struct {
 	// OnCameraStream is told when the screen asks to play a camera's stream; the daemon also emits the D-Bus signal
 	// CameraStreamRequested for mixpad_webd, which asks Home Assistant for the stream address.
 	OnCameraStream func(entityID string)
+	OnHAAction     func(reqID, entityID, service, dataJSON string)
 	RebootFn       func() error
 	MediaStatePath string
 	MediaBackend   media.Backend
@@ -616,6 +617,59 @@ func (d *Daemon) requestCameraStream(entityID string) {
 	}
 }
 
+// requestHAAction forwards an interactive widget service call to mixpad_webd via D-Bus.
+func (d *Daemon) requestHAAction(reqID, entityID, service, dataJSON string) {
+	if d.o.OnHAAction != nil {
+		d.o.OnHAAction(reqID, entityID, service, dataJSON)
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn != nil {
+		_ = conn.Emit(Path, Iface+".HAActionRequested", reqID, entityID, service, dataJSON)
+	}
+}
+
+// SendHAActionResult broadcasts the result of a ha_action request to connected UI clients.
+func (d *Daemon) SendHAActionResult(reqID string, ok bool, errMsg string) {
+	msg := map[string]any{
+		"cmd":    "ha_action_result",
+		"req_id": reqID,
+		"ok":     ok,
+	}
+	if errMsg != "" {
+		msg["error"] = errMsg
+	}
+	d.broadcast(msg)
+}
+
+// RedactSensitiveJSON replaces sensitive keys (code, pin, password, token) in a JSON object with "***".
+func RedactSensitiveJSON(raw string) string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return "{}"
+	}
+	redactMap(m)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func redactMap(m map[string]any) {
+	for k, v := range m {
+		switch strings.ToLower(k) {
+		case "code", "pin", "password", "token":
+			m[k] = "***"
+		default:
+			if sub, ok := v.(map[string]any); ok {
+				redactMap(sub)
+			}
+		}
+	}
+}
+
 func (d *Daemon) emitMediaStateChanged(st media.Status) {
 	b, err := json.Marshal(st)
 	if err != nil {
@@ -1067,21 +1121,24 @@ func (d *Daemon) handleClient(conn net.Conn) {
 		// and JSON payloads: {"cmd": "navigate", "target": "home"}
 		if strings.HasPrefix(line, "{") {
 			var msg struct {
-				Type          string  `json:"type"`
-				Cmd           string  `json:"cmd"`
-				Target        string  `json:"target"`
-				X             *int32  `json:"x"`
-				Y             *int32  `json:"y"`
-				Page          *uint32 `json:"page"`
-				EntityID      string  `json:"entity_id"`
-				Notifications *bool   `json:"notifications"`
-				Settings      *bool   `json:"settings"`
-				Brightness    *uint32 `json:"brightness"`
-				VolumePct     *uint32 `json:"volume_pct"`
-				Muted         *bool   `json:"muted"`
-				State         *bool   `json:"state"`
-				Shuffle       *bool   `json:"shuffle"`
-				Repeat        string  `json:"repeat"`
+				Type          string          `json:"type"`
+				Cmd           string          `json:"cmd"`
+				Target        string          `json:"target"`
+				X             *int32          `json:"x"`
+				Y             *int32          `json:"y"`
+				Page          *uint32         `json:"page"`
+				EntityID      string          `json:"entity_id"`
+				Notifications *bool           `json:"notifications"`
+				Settings      *bool           `json:"settings"`
+				Brightness    *uint32         `json:"brightness"`
+				VolumePct     *uint32         `json:"volume_pct"`
+				Muted         *bool           `json:"muted"`
+				State         *bool           `json:"state"`
+				Shuffle       *bool           `json:"shuffle"`
+				Repeat        string          `json:"repeat"`
+				ReqID         string          `json:"req_id"`
+				Service       string          `json:"service"`
+				Data          json.RawMessage `json:"data"`
 			}
 			if err := json.Unmarshal([]byte(line), &msg); err == nil {
 				if msg.Type == "state" {
@@ -1173,6 +1230,14 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 				if cmd == "camera_stream" && strings.TrimSpace(msg.EntityID) != "" {
 					go d.requestCameraStream(strings.TrimSpace(msg.EntityID))
+					continue
+				}
+				if cmd == "ha_action" && strings.TrimSpace(msg.EntityID) != "" && strings.TrimSpace(msg.Service) != "" {
+					dataJSON := "{}"
+					if len(msg.Data) > 0 {
+						dataJSON = string(msg.Data)
+					}
+					go d.requestHAAction(strings.TrimSpace(msg.ReqID), strings.TrimSpace(msg.EntityID), strings.TrimSpace(msg.Service), dataJSON)
 					continue
 				}
 				if cmd == "navigate" && msg.Target != "" {

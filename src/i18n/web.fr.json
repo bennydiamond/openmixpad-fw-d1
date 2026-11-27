@@ -790,5 +790,12 @@
  "Revert": "Rétablir",
  "Reverted \"{0}\" to {1}": "« {0} » rétabli à {1}",
  "Select a preset to edit, rename, or delete it. Deleting resets widgets using it to default gray.": "Sélectionnez un préréglage pour le modifier, le renommer ou le supprimer. La suppression réinitialise les widgets qui l’utilisent au gris par défaut.",
- "Set": "Définir"
+ "Set": "Définir",
+ "Control": "Contrôle",
+ "Control (ha_control)": "Contrôle (ha_control)",
+ "Control permission was removed in Home Assistant.": "L'autorisation de contrôle a été retirée dans Home Assistant.",
+ "Read-only": "Lecture seule",
+ "Read-only (ha_sensor)": "Lecture seule (ha_sensor)",
+ "Switch to Read-only": "Passer en lecture seule",
+ "Widget mode": "Mode du widget"
 }

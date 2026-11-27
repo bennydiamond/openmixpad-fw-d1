@@ -63,6 +63,11 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="Reboot">
 		<arg name="ok" type="b" direction="out"/>
 	</method>
+	<method name="HAActionResult">
+		<arg name="req_id" type="s" direction="in"/>
+		<arg name="ok" type="b" direction="in"/>
+		<arg name="error" type="s" direction="in"/>
+	</method>
 	<signal name="Navigated">
 		<arg name="command" type="s"/>
 	</signal>
@@ -77,6 +82,12 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	</signal>
 	<signal name="CameraStreamRequested">
 		<arg name="entity_id" type="s"/>
+	</signal>
+	<signal name="HAActionRequested">
+		<arg name="req_id" type="s"/>
+		<arg name="entity_id" type="s"/>
+		<arg name="service" type="s"/>
+		<arg name="data_json" type="s"/>
 	</signal>
 	<signal name="MediaStateChanged">
 		<arg name="status_json" type="s"/>
@@ -159,6 +170,12 @@ func (a *API) Reboot() (bool, *dbus.Error) {
 		return false, busutil.Err("Failed", "%v", err)
 	}
 	return true, nil
+}
+
+// HAActionResult forwards the outcome of a ha_action call back to UI clients.
+func (a *API) HAActionResult(reqID string, ok bool, errMsg string) *dbus.Error {
+	a.d.SendHAActionResult(reqID, ok, errMsg)
+	return nil
 }
 
 // NewService builds the busutil.Service for org.mixpad.UI.

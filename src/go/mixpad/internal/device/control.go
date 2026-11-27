@@ -492,6 +492,15 @@ func (m *Manager) SetHAEntityStates(entitiesJSON string) {
 	_ = obj.Call(uid.Iface+".SetEntityStates", 0, entitiesJSON).Err
 }
 
+// SendHAActionResult forwards the outcome of a ha_action request to org.mixpad.UI.
+func (m *Manager) SendHAActionResult(reqID string, ok bool, errMsg string) {
+	if m.conn == nil {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".HAActionResult", 0, reqID, ok, errMsg).Err
+}
+
 // SetMediaState forwards the speaker volume/mute/video state to org.mixpad.UI.
 func (m *Manager) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if m.conn == nil {

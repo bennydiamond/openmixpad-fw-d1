@@ -658,3 +658,61 @@ func TestHAEntityLabelsAreKeptAndReplacedByTheNextState(t *testing.T) {
 		t.Fatalf("labels survived a state with no word: %v", got)
 	}
 }
+
+func TestHAActionDispatchAndCapabilities(t *testing.T) {
+	r := newHARig(t)
+	ha := r.dial()
+	defer ha.Close()
+	r.call(ha, map[string]any{"cmd": "ha.associate", "instance_id": "ha-1", "instance_name": "Home"})
+
+	roFalse := false
+	r.call(ha, map[string]any{
+		"cmd": "ha.entities",
+		"entities": []map[string]any{
+			{
+				"entity_id":        "media_player.tv",
+				"name":             "TV",
+				"state":            "playing",
+				"readonly_allowed": roFalse,
+				"controllable":     true,
+				"capabilities":     []string{"play", "pause"},
+			},
+			{
+				"entity_id":    "sensor.temp",
+				"name":         "Temp",
+				"state":        "21",
+				"controllable": false,
+			},
+		},
+	})
+
+	r.s.haEntitiesMu.RLock()
+	tv := r.s.haEntities["media_player.tv"]
+	r.s.haEntitiesMu.RUnlock()
+	if !tv.Controllable || len(tv.Capabilities) != 2 || tv.Capabilities[0] != "play" {
+		t.Fatalf("tv entity = %+v", tv)
+	}
+
+	// Non-controllable entity must not be forwarded over WS.
+	r.s.dispatchHAAction("req-0", "sensor.temp", "turn_on", `{}`)
+
+	// Controllable entity forwards ha_action over WS.
+	r.s.dispatchHAAction("req-1", "media_player.tv", "media_play", `{"volume_level":0.5}`)
+	_ = ha.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var frame map[string]any
+	for {
+		_, b, err := ha.readMessage()
+		if err != nil {
+			t.Fatalf("read ha_action frame: %v", err)
+		}
+		if err := json.Unmarshal(b, &frame); err == nil && frame["type"] == "ha_action" {
+			break
+		}
+	}
+	data, _ := frame["data"].(map[string]any)
+	if data["req_id"] != "req-1" || data["entity_id"] != "media_player.tv" || data["service"] != "media_play" {
+		t.Fatalf("ha_action data = %v", data)
+	}
+
+	r.call(ha, map[string]any{"cmd": "ha.action_result", "req_id": "req-1", "ok": true})
+}

@@ -280,6 +280,16 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 					}
 					continue
 				}
+				if ev.Type == "ui_ha_action" {
+					if m, ok := ev.Data.(map[string]any); ok {
+						reqID, _ := m["req_id"].(string)
+						id, _ := m["entity_id"].(string)
+						svc, _ := m["service"].(string)
+						dataJSON, _ := m["data_json"].(string)
+						s.dispatchHAAction(reqID, id, svc, dataJSON)
+					}
+					continue
+				}
 				if ev.Type == "ui_media" {
 					if m, ok := ev.Data.(map[string]any); ok && s.media != nil {
 						action, _ := m["action"].(string)

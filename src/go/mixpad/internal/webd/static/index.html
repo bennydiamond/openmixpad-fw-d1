@@ -4397,6 +4397,7 @@
         <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             <span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:${badgeColor}">${escapeHtml(wType)}</span>
+            ${w.widget_type === 'ha_control' ? '<span style="font-size:10px; font-weight:700; text-transform:uppercase; padding:2px 6px; border-radius:4px; background:rgba(56,189,248,0.18); color:#38bdf8;">Control</span>' : ''}
             <select style="padding:3px 6px; font-size:11px; width:auto;" onchange="setWidgetSize(${sc}, ${wIdx}, this.value)" title="Widget size">${sizeOpts}</select>
           </div>
           <div style="display:flex; align-items:center; gap:4px;">
@@ -4450,6 +4451,7 @@
       idx: idx == null ? null : idx,
       kind: isDevice ? 'device' : 'entity',
       deviceType: isDevice ? (cur.entity_id || 'openmixpad.light') : 'openmixpad.light',
+      widgetType: isDevice ? 'local_control' : (cur && cur.widget_type === 'ha_control' ? 'ha_control' : 'ha_sensor'),
       entity_id: cur && !isDevice ? (cur.entity_id || '') : '',
       title: cur ? (cur.title || '') : '',
       size: cur ? (cur.size || 'small') : 'small',
@@ -4503,11 +4505,26 @@
     wd.picking = false;
     renderWidgetDialog();
   }
+  function wdEntityModes(e) {
+    return {
+      canRead: !e || e.readonly_allowed !== false,
+      canControl: !!(e && e.controllable),
+    };
+  }
+  function wdSetMode(mode) {
+    if (!wd) return;
+    wd.widgetType = mode === 'ha_control' ? 'ha_control' : 'ha_sensor';
+    renderWidgetDialog();
+  }
   function wdPickEntity(id) {
     if (!wd) return;
     if (wd.entity_id !== id) wd.colors = null; // a rule belongs to the entity it was made for
     wd.entity_id = id;
     wd.kind = 'entity';
+    const { canRead, canControl } = wdEntityModes(haEntityMap[id]);
+    if (canControl && !canRead) wd.widgetType = 'ha_control';
+    else if (!canControl) wd.widgetType = 'ha_sensor';
+    else if (wd.widgetType !== 'ha_control' && wd.widgetType !== 'ha_sensor') wd.widgetType = 'ha_sensor';
     wd.picking = false;
     renderWidgetDialog();
   }
@@ -4593,10 +4610,13 @@
           rendered += part.length;
           items = part.map(e => {
             const st = e.state ? `${e.state}${e.unit ? ' ' + e.unit : ''}` : '';
+            const { canRead, canControl } = wdEntityModes(e);
+            const roTag = canRead ? '<span style="font-size:9px; font-weight:700; text-transform:uppercase; padding:1px 5px; border-radius:4px; background:rgba(52,211,153,0.16); color:#34d399; margin-left:6px;">Read-only</span>' : '';
+            const ctrlTag = canControl ? '<span style="font-size:9px; font-weight:700; text-transform:uppercase; padding:1px 5px; border-radius:4px; background:rgba(56,189,248,0.18); color:#38bdf8; margin-left:4px;">Control</span>' : '';
             return `
               <button type="button" class="wd-item ${wd.entity_id === e.entity_id ? 'wd-selected' : ''}" data-id="${escapeHtml(e.entity_id)}" onclick="wdPickEntity(this.dataset.id)">
                 <span class="wd-item-main">
-                  <span class="wd-item-name">${escapeHtml(e.name || e.entity_id)}</span>
+                  <span class="wd-item-name">${escapeHtml(e.name || e.entity_id)}${roTag}${ctrlTag}</span>
                   <span class="wd-item-id">${escapeHtml(e.entity_id)}</span>
                 </span>
                 <span class="wd-item-state">${escapeHtml(st)}</span>
@@ -4674,12 +4694,34 @@
         : (isLocalLight
             ? `<div style="font-size:11px; color:var(--text-secondary); margin-top:10px;">Drives this device's own light and shows the device's name. Add as many as you like, on any page.</div>`
             : '');
+      let modeHtml = '';
+      if (wd.kind !== 'device') {
+        const { canRead, canControl } = wdEntityModes(e);
+        if (canRead && canControl) {
+          modeHtml = `
+            <span style="${lbl}">Widget mode</span>
+            <select style="width:100%;" onchange="wdSetMode(this.value)">
+              <option value="ha_sensor" ${wd.widgetType !== 'ha_control' ? 'selected' : ''}>Read-only (ha_sensor)</option>
+              <option value="ha_control" ${wd.widgetType === 'ha_control' ? 'selected' : ''}>Control (ha_control)</option>
+            </select>`;
+        } else if (wd.widgetType === 'ha_control' && !canControl) {
+          modeHtml = `
+            <span style="${lbl}">Widget mode</span>
+            <div style="font-size:11px; color:#fca5a5; margin-bottom:6px;">Control permission was removed in Home Assistant.</div>
+            ${canRead ? '<button type="button" class="btn btn-secondary btn-sm" onclick="wdSetMode(\'ha_sensor\')">Switch to Read-only</button>' : ''}`;
+        } else {
+          modeHtml = `
+            <span style="${lbl}">Widget mode</span>
+            <div style="font-size:12px; color:var(--text-secondary); padding:4px 0;">${canControl ? 'Control (ha_control)' : 'Read-only (ha_sensor)'}</div>`;
+        }
+      }
       settingsHtml = `
         <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start;">
           <div style="flex:1 1 200px; min-width:0;">
             ${isLocalLight ? '' : `<span style="${lbl}">Name</span>
             <input type="text" maxlength="40" style="width:100%;" placeholder="${escapeHtml(placeholder)}"
               value="${escapeHtml(wd.title)}" oninput="wd.title = this.value; wdPreviewSchedule()" />`}
+            ${modeHtml}
             ${wdColoursActive() ? '' : `<span style="${lbl}">Accent</span>
             ${uiAccentSelect(wd.accent, 'wdSetAccent(this.value)')}`}
             ${wdColorsHtml(lbl)}
@@ -5005,10 +5047,9 @@
     const isDevice = wd.kind === 'device';
     const page = wdPage(wd.scope);
     const cur = wd.idx == null ? null : page.slots[wd.idx];
-    const keepType = cur && !uiIsDeviceWidget(cur);
     const slot = Object.assign({ icon: '' }, cur || {}, {
       entity_id: isDevice ? wd.deviceType : wd.entity_id,
-      widget_type: isDevice ? 'local_control' : (keepType ? cur.widget_type : 'ha_sensor'),
+      widget_type: isDevice ? 'local_control' : wd.widgetType,
       size: wd.size,
       title: (wd.title || '').trim().slice(0, 40),
       // A colour rule decides the colour, so the accent is saved as Auto while it is on (wd.accent is kept for this

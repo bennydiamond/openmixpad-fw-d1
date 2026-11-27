@@ -119,6 +119,7 @@ type Device interface {
 	PreviewWidget(slotJSON, entitiesJSON string) error
 	SetHAStatus(associated, connected bool)
 	SetHAEntityStates(entitiesJSON string)
+	SendHAActionResult(reqID string, ok bool, errMsg string)
 	SetMediaState(volumePct uint32, muted, videoActive bool)
 	GetMediaStatus() (map[string]any, error)
 	MediaControl(cmdJSON string) (map[string]any, error)

@@ -29,7 +29,10 @@ type HAEntityInfo struct {
 	// Labels are Home Assistant's own words for the entity's state and the attributes whose value is a word (`state`,
 	// `hvac_action`, `action`), in the language the device asked for. The integration leaves a key out when it has no word,
 	// and sends none at all for English: the cards then draw their built-in text. The state itself stays the raw key.
-	Labels map[string]string `json:"labels,omitempty"`
+	Labels          map[string]string `json:"labels,omitempty"`
+	ReadonlyAllowed *bool             `json:"readonly_allowed,omitempty"`
+	Controllable    bool              `json:"controllable,omitempty"`
+	Capabilities    []string          `json:"capabilities,omitempty"`
 }
 
 // HALocale is what the integration tells the device about the instance it belongs to (the ha.locale command): the
@@ -362,8 +365,65 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		return s.playCameraStream(cmd.EntityID, cmd.StreamURL, cmd.StreamError)
+
+	case "ha.action_result":
+		if s.haToken() != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
+		}
+		if s.dev != nil {
+			s.dev.SendHAActionResult(cmd.ReqID, cmd.OK, cmd.StreamError)
+		}
+		return map[string]any{"ok": true}, nil
 	}
 	return nil, fmt.Errorf("unknown command %q", cmd.Cmd)
+}
+
+// dispatchHAAction forwards an interactive widget service call from the UI to the connected Home Assistant integration.
+func (s *Server) dispatchHAAction(reqID, entityID, service, dataJSON string) {
+	entityID = strings.TrimSpace(entityID)
+	service = strings.TrimSpace(service)
+	fail := func(msg string) {
+		if s.dev != nil && reqID != "" {
+			s.dev.SendHAActionResult(reqID, false, msg)
+		}
+	}
+	s.haEntitiesMu.RLock()
+	ent, known := s.haEntities[entityID]
+	s.haEntitiesMu.RUnlock()
+	if !known || !ent.Controllable {
+		s.o.Log.Printf("warn: ha_action %s on %q rejected (not controllable)", service, entityID)
+		fail("entity is not controllable")
+		return
+	}
+	link, _ := s.haLink()
+	conns := s.ha.connectionsOf(link)
+	if link == "" || len(conns) == 0 {
+		s.o.Log.Printf("warn: ha_action %s on %q skipped (Home Assistant not connected)", service, entityID)
+		fail("ha not connected")
+		return
+	}
+	var data map[string]any
+	if strings.TrimSpace(dataJSON) != "" {
+		if err := json.Unmarshal([]byte(dataJSON), &data); err != nil {
+			fail("invalid action data")
+			return
+		}
+	}
+	if data == nil {
+		data = map[string]any{}
+	}
+	frame := map[string]any{
+		"type": "ha_action",
+		"data": map[string]any{
+			"req_id":    reqID,
+			"entity_id": entityID,
+			"service":   service,
+			"data":      data,
+		},
+	}
+	for _, c := range conns {
+		_ = c.writeJSON(frame)
+	}
 }
 
 // GET /api/ha: the association and whether Home Assistant is connected.

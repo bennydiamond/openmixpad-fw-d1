@@ -462,6 +462,9 @@ class TileSlotPage extends StatelessWidget {
     final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size, revealLeft: revealLeft);
     // With a colour setting the card is tinted only when the setting says so (not by the built-in alert tint).
     final bool alertTint = (pres.isActiveAlert && !valueColored) || isUnlisted;
+    final bool isSwitchCard = !isUnlisted && entity != null && entity.entityId.startsWith('switch.');
+    final String valueText = pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue;
+    final Color valueColor = hasCustomAccent || pres.isActiveAlert || valueColored ? accentColor : Colors.white;
 
     if (slot.size == WidgetSize.small) {
       return Container(
@@ -471,18 +474,9 @@ class TileSlotPage extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                LightIcon(
-                  iconSvgPath: svgPath,
-                  color: accentColor,
-                  size: 16,
-                  fallbackIcon: fallbackIcon,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: MarqueeText(
+          children: isSwitchCard && pres.chip == null
+              ? [
+                  MarqueeText(
                     text: title,
                     style: const TextStyle(
                       color: Colors.white70,
@@ -490,39 +484,84 @@ class TileSlotPage extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            MarqueeText(
-              text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
-              style: TextStyle(
-                color: hasCustomAccent || pres.isActiveAlert || valueColored ? accentColor : Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (pres.chip != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                pres.chip!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: accentColor.withValues(alpha: 0.9),
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ],
-          ],
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      LightIcon(
+                        iconSvgPath: svgPath,
+                        color: accentColor,
+                        size: 36,
+                        fallbackIcon: fallbackIcon,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: MarqueeText(
+                          text: valueText,
+                          style: TextStyle(
+                            color: valueColor,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ]
+              : [
+                  Row(
+                    children: [
+                      LightIcon(
+                        iconSvgPath: svgPath,
+                        color: accentColor,
+                        size: 16,
+                        fallbackIcon: fallbackIcon,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: MarqueeText(
+                          text: title,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  MarqueeText(
+                    text: valueText,
+                    style: TextStyle(
+                      color: valueColor,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (pres.chip != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      pres.chip!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: accentColor.withValues(alpha: 0.9),
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ],
+                ],
         ),
       );
     }
 
     final bool isLarge = slot.size == WidgetSize.large;
-    final double iconSize = isLarge ? 34 : 26;
+    final bool hasExtras = pres.chip != null || pres.details.isNotEmpty || pres.valueLines.length >= 2;
+    final double iconSize = isSwitchCard
+        ? (isLarge ? 104 : 72)
+        : (hasExtras ? (isLarge ? 76 : 40) : (isLarge ? 96 : 64));
     final double valueFont = isLarge ? 28 : 22;
 
     return Container(
@@ -844,7 +883,7 @@ class TileSlotPage extends StatelessWidget {
     final domain = dotAt > 0 ? entity.entityId.substring(0, dotAt) : '';
     // A button or an event that has never fired is `unknown`: that is not "offline", it just has not happened.
     final at = now ?? DateTime.now();
-    final isMoment = domain == 'button' || domain == 'input_button' || domain == 'event';
+    final isMoment = domain == 'button' || domain == 'input_button' || domain == 'scene' || domain == 'event';
     if (isMoment && lower == 'unknown') {
       return _SensorPresentation(primaryValue: t('sensor.never'), unit: '', chip: t('sensor.no_event_yet'));
     }
@@ -871,7 +910,7 @@ class TileSlotPage extends StatelessWidget {
         isSecret: true,
       );
     }
-    if (domain == 'input_boolean') {
+    if (domain == 'input_boolean' || domain == 'switch') {
       return _SensorPresentation(primaryValue: entity.stateWord(lower == 'on' ? t('state.on') : (lower == 'off' ? t('state.off') : raw)), unit: '');
     }
     if (domain == 'remote') {

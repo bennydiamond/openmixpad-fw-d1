@@ -69,6 +69,7 @@ var domains = map[string]Domain{
 		Reading{"nitrogen_oxide", "N2O"}, Reading{"sulphur_dioxide", "SO2"}),
 	"binary_sensor": {States: onOff},
 	"input_boolean": {States: onOff},
+	"switch":        {States: onOff},
 	"siren":         {States: []State{{Key: "on"}, {Key: "off"}}},
 	"remote":        {States: onOff},
 	"update":        {States: []State{{Key: "on"}, {Key: "off"}, {Key: "installing", Phrase: "sensor.installing"}}},

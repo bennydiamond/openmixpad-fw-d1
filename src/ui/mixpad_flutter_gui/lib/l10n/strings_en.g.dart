@@ -87,6 +87,7 @@ const Map<String, String> kStringsEn = {
   'media.repeat_one_short': 'One',
   'media.shuffle': 'Shuffle',
   'media.source': 'Source',
+  'media.sound_mode': 'Sound mode',
   'media.volume': 'Volume',
   'name.air_quality': 'Air quality',
   'name.alarm': 'Alarm',

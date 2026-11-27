@@ -299,7 +299,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       _virtualPage = _loopCenter(_totalPages) + _currentPage;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _pageController.hasClients) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (_pageController.hasClients) {
         _pageController.jumpToPage(_virtualPage);
       }
     });

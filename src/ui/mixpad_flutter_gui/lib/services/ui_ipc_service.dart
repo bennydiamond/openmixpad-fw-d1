@@ -122,6 +122,24 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  /// Dispatches an interactive Home Assistant service call through mixpad_uid -> mixpad_webd -> openmixpad.
+  void sendHaAction(String entityId, String domain, String service, [Map<String, dynamic>? data]) {
+    try {
+      if (_socket != null) {
+        final reqId = 'ha_${DateTime.now().microsecondsSinceEpoch}';
+        final payload = jsonEncode({
+          'cmd': 'ha_action',
+          'req_id': reqId,
+          'entity_id': entityId,
+          'domain': domain,
+          'service': service,
+          'data': data ?? const <String, dynamic>{},
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   void sendMediaVolume(int pct) {
     try {
       if (_socket != null) {

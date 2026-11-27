@@ -4291,7 +4291,7 @@
 
 
   function uiEntityBadge(entityId) {
-    if (!entityId) return '';
+    if (!entityId || entityId.startsWith('openmixpad.')) return '';
     const e = haEntityMap[entityId];
     if (!e) {
       const catalogReady = haCatalogLoaded || (typeof haStatus !== 'undefined' && haStatus.connected);

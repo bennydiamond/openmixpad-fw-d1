@@ -661,4 +661,206 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 13));
   });
+
+  testWidgets('remote capability matrices: single-track, volume_step-only, AVR sources, and ha_sensor vs ha_control',
+      (tester) async {
+    // 1. Single-track player: playback page only, no prev/next/volume.
+    final singleTrack = HaEntityState(
+      entityId: 'media_player.single',
+      name: 'Single',
+      state: 'playing',
+      controllable: true,
+      capabilities: {'play', 'pause'},
+    );
+    final dispatched = <(String, Map<String, dynamic>)>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 170,
+          height: 200,
+          child: MediaPlayerCard(
+            slot: SlotConfig(entityId: 'media_player.single', widgetType: 'ha_control', size: WidgetSize.medium),
+            entity: singleTrack,
+            accentColor: const Color(0xFF34D399),
+            hasCustomAccent: false,
+            isUnlisted: false,
+            controls: MediaPlayerControls.forHaEntity(singleTrack, dispatch: (s, d) => dispatched.add((s, d))),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('media_player_card')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('media_popup_playback_page')), findsOneWidget);
+    expect(find.byKey(const Key('media_popup_play_pause')), findsOneWidget);
+    expect(find.byKey(const Key('media_popup_prev')), findsNothing);
+    expect(find.byKey(const Key('media_popup_next')), findsNothing);
+    expect(find.byKey(const Key('media_popup_volume_page')), findsNothing);
+    await tester.tap(find.byKey(const Key('media_popup_play_pause')));
+    expect(dispatched.last.$1, 'media_pause');
+    await tester.pump(const Duration(seconds: 13));
+
+    // 2. volume_step-only device with dB level and missing volume_level.
+    expect(formatRemoteVolumeText({'volume_db': -18}), '-18 dB');
+    expect(formatRemoteVolumeText({'sound_level': 14, 'volume_unit': 'steps'}), '14 steps');
+    expect(formatRemoteVolumeText({}), '--');
+
+    final stepEnt = HaEntityState(
+      entityId: 'media_player.avr',
+      name: 'AVR',
+      state: 'playing',
+      controllable: true,
+      capabilities: {'play', 'pause', 'volume_step', 'volume_mute', 'select_source', 'select_sound_mode'},
+      attributes: {
+        'volume_db': -18,
+        'source': 'HDMI 1',
+        'source_list': ['HDMI 1', 'Spotify'],
+        'sound_mode': 'Movie',
+        'sound_mode_list': ['Movie', 'Music'],
+      },
+    );
+    dispatched.clear();
+    final notifier = ValueNotifier<Map<String, HaEntityState>>({'media_player.avr': stepEnt});
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 170,
+          height: 200,
+          child: MediaPlayerCard(
+            slot: SlotConfig(entityId: 'media_player.avr', widgetType: 'ha_control', size: WidgetSize.medium),
+            entity: stepEnt,
+            accentColor: const Color(0xFF34D399),
+            hasCustomAccent: false,
+            isUnlisted: false,
+            entityListenable: notifier,
+            controls: MediaPlayerControls.forHaEntity(stepEnt, dispatch: (s, d) => dispatched.add((s, d))),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('media_player_card')));
+    await tester.pumpAndSettle();
+
+    // Swipe left to Volume page (index 0).
+    await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(120, 0), 800);
+    await tester.pumpAndSettle();
+    expect(find.text('-18 dB'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('media_popup_vol_up')));
+    expect(dispatched.last.$1, 'volume_up');
+
+    // Capability snapshot stability: changing entity capabilities while open keeps PageView stable.
+    notifier.value = {
+      'media_player.avr': HaEntityState(
+        entityId: 'media_player.avr',
+        name: 'AVR',
+        state: 'playing',
+        controllable: true,
+        capabilities: {'play'},
+        attributes: stepEnt.attributes,
+      ),
+    };
+    await tester.pump();
+    expect(find.byKey(const Key('media_popup_volume_page')), findsOneWidget);
+
+    // Swipe to Source and Sound Mode pages.
+    await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('media_popup_source_page')), findsOneWidget);
+    await tester.tap(find.text('Spotify'));
+    expect(dispatched.last.$1, 'select_source');
+    expect(dispatched.last.$2, {'source': 'Spotify'});
+
+    await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('media_popup_sound_mode_page')), findsOneWidget);
+    await tester.tap(find.text('Music'));
+    expect(dispatched.last.$1, 'select_sound_mode');
+    expect(dispatched.last.$2, {'sound_mode': 'Music'});
+    await tester.pump(const Duration(seconds: 13));
+
+    // 3. ha_sensor slot stays read-only even when entity.controllable == true.
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 480,
+          height: 480,
+          child: TileSlotPage(
+            pageConfig: PageConfig(
+              id: 'p1',
+              title: 'P1',
+              layout: SlotLayout.widgets,
+              slots: [SlotConfig(entityId: 'media_player.avr', widgetType: 'ha_sensor', size: WidgetSize.medium)],
+            ),
+            haEntities: {'media_player.avr': stepEnt},
+            haConnected: true,
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('media_player_card')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('media_popup_pageview')), findsNothing);
+    await tester.pump(const Duration(seconds: 13));
+  });
+
+  testWidgets('remote popup refreshes play/pause action when entity state changes while open', (tester) async {
+    final dispatched = <String>[];
+    final playing = HaEntityState(
+      entityId: 'media_player.living_room',
+      state: 'playing',
+      name: 'Living Room',
+      controllable: true,
+      capabilities: const {'play', 'pause'},
+      attributes: const {'media_title': 'Song'},
+    );
+    final paused = HaEntityState(
+      entityId: 'media_player.living_room',
+      state: 'paused',
+      name: 'Living Room',
+      controllable: true,
+      capabilities: const {'play', 'pause'},
+      attributes: const {'media_title': 'Song'},
+    );
+    final notifier = ValueNotifier<Map<String, HaEntityState>>({'media_player.living_room': playing});
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: MediaPlayerDetailsPopup(
+          title: 'Living Room',
+          entity: playing,
+          accentColor: Colors.blue,
+          hasCustomAccent: false,
+          entityListenable: notifier,
+          controls: MediaPlayerControls.forHaEntity(playing, dispatch: (svc, _) => dispatched.add(svc)),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byKey(const Key('media_popup_play_pause')));
+    expect(dispatched, ['media_pause']);
+
+    notifier.value = {'media_player.living_room': paused};
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('media_popup_play_pause')));
+    expect(dispatched, ['media_pause', 'media_play']);
+
+    // Losing remote controllability drops controls and closes the pushed popup route.
+    notifier.value = {
+      'media_player.living_room': HaEntityState(
+        entityId: 'media_player.living_room',
+        state: 'paused',
+        name: 'Living Room',
+        controllable: false,
+        capabilities: const {'play', 'pause'},
+        attributes: const {'media_title': 'Song'},
+      ),
+    };
+    await tester.pump();
+    expect(find.byKey(const Key('media_popup_play_pause')), findsNothing);
+    await tester.pump(const Duration(seconds: 13));
+  });
 }

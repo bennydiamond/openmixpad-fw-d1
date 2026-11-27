@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
@@ -272,6 +273,8 @@ class MediaVolumeControl extends StatefulWidget {
   final int volumePct;
   final bool muted;
   final ValueChanged<int>? onSetVolumePct;
+  final ValueChanged<bool>? onVolumeStep;
+  final String? displayLevelText;
   final ValueChanged<bool>? onToggleMute;
   final String? title;
   final Key? levelKey;
@@ -285,6 +288,8 @@ class MediaVolumeControl extends StatefulWidget {
     required this.volumePct,
     required this.muted,
     this.onSetVolumePct,
+    this.onVolumeStep,
+    this.displayLevelText,
     this.onToggleMute,
     this.title,
     this.levelKey,
@@ -333,7 +338,16 @@ class _MediaVolumeControlState extends State<MediaVolumeControl> {
     _repeatTimer = null;
   }
 
+  bool get _isStepOnly => widget.onSetVolumePct == null && widget.onVolumeStep != null;
+
   void _step(bool up) {
+    if (_isStepOnly) {
+      if (widget.muted) {
+        setState(() => _liveMuted = false);
+      }
+      widget.onVolumeStep!(up);
+      return;
+    }
     final onSet = widget.onSetVolumePct;
     if (onSet == null) return;
     if (up && !_liveMuted && _livePct >= 100) return;
@@ -357,7 +371,7 @@ class _MediaVolumeControlState extends State<MediaVolumeControl> {
           _stopHold();
           return;
         }
-        if ((up && !_liveMuted && _livePct >= 100) || (!up && !_liveMuted && _livePct <= 0)) {
+        if (!_isStepOnly && ((up && !_liveMuted && _livePct >= 100) || (!up && !_liveMuted && _livePct <= 0))) {
           _stopHold();
           return;
         }
@@ -368,8 +382,11 @@ class _MediaVolumeControlState extends State<MediaVolumeControl> {
 
   @override
   Widget build(BuildContext context) {
-    final bool canUp = widget.onSetVolumePct != null && (_liveMuted || _livePct < 100);
-    final bool canDown = widget.onSetVolumePct != null && (_liveMuted || _livePct > 0);
+    final bool canUp = _isStepOnly || (widget.onSetVolumePct != null && (_liveMuted || _livePct < 100));
+    final bool canDown = _isStepOnly || (widget.onSetVolumePct != null && (_liveMuted || _livePct > 0));
+    final String levelText = _liveMuted
+        ? t('main.muted_upper')
+        : (widget.displayLevelText != null ? widget.displayLevelText! : '$_livePct%');
     return Column(
       children: [
         if (widget.title != null && widget.title!.isNotEmpty) ...[
@@ -380,7 +397,7 @@ class _MediaVolumeControlState extends State<MediaVolumeControl> {
           const SizedBox(height: 4),
         ],
         Text(
-          _liveMuted ? t('main.muted_upper') : '$_livePct%',
+          levelText,
           key: widget.levelKey,
           style: TextStyle(
             color: _liveMuted ? const Color(0xFFFCA5A5) : widget.accentColor,
@@ -476,44 +493,211 @@ class _MediaVolumeControlState extends State<MediaVolumeControl> {
   }
 }
 
-/// Action callbacks for a controllable [MediaPlayerCard] and [MediaPlayerDetailsPopup] (both local and future HA
+/// Normalized capability set for a local or remote `media_player` entity.
+class MediaPlayerCapabilities {
+  final Set<String> capabilities;
+
+  const MediaPlayerCapabilities(this.capabilities);
+
+  factory MediaPlayerCapabilities.local({bool active = true}) => MediaPlayerCapabilities({
+        if (active) ...{'play', 'pause', 'stop', 'next_track', 'previous_track'},
+        'volume_set',
+        'volume_mute',
+        'shuffle_set',
+        'repeat_set',
+      });
+
+  factory MediaPlayerCapabilities.fromHaEntity(HaEntityState ent) => MediaPlayerCapabilities(ent.capabilities);
+
+  bool has(String cap) => capabilities.contains(cap);
+  bool get canPlay => has('play');
+  bool get canPause => has('pause');
+  bool get canPlayPause => canPlay || canPause;
+  bool get canStop => has('stop');
+  bool get canNext => has('next_track');
+  bool get canPrevious => has('previous_track');
+  bool get canSeek => has('seek');
+  bool get canVolumeSet => has('volume_set');
+  bool get canVolumeStep => has('volume_step');
+  bool get canVolume => canVolumeSet || canVolumeStep;
+  bool get canMute => has('volume_mute');
+  bool get canTurnOn => has('turn_on');
+  bool get canTurnOff => has('turn_off');
+  bool get canSelectSource => has('select_source');
+  bool get canSelectSoundMode => has('select_sound_mode');
+  bool get canShuffle => has('shuffle_set');
+  bool get canRepeat => has('repeat_set');
+  bool get isEmpty => capabilities.isEmpty;
+  bool get hasAnyInteractive =>
+      canPlayPause ||
+      canStop ||
+      canNext ||
+      canPrevious ||
+      canVolume ||
+      canMute ||
+      canTurnOn ||
+      canTurnOff ||
+      canShuffle ||
+      canRepeat ||
+      canSelectSource ||
+      canSelectSoundMode;
+}
+
+/// Formats reported sound level for step-only volume entities: `%` -> `dB` -> supplied scale+unit -> `--`.
+String formatRemoteVolumeText(Map<String, dynamic> attrs) {
+  final volLevel = attrs['volume_level'];
+  if (volLevel is num) return '${(volLevel * 100).round().clamp(0, 100)}%';
+  final db = attrs['volume_db'];
+  if (db is num) return '${db is int ? db : db.toStringAsFixed(1)} dB';
+  final raw = attrs['sound_level'] ?? attrs['volume'];
+  if (raw is num) {
+    final unit = (attrs['volume_unit'] ?? attrs['unit'] ?? '').toString().trim();
+    final val = raw is int ? '$raw' : raw.toStringAsFixed(1);
+    return unit.isNotEmpty ? '$val $unit' : val;
+  }
+  return '--';
+}
+
+/// Action callbacks for a controllable [MediaPlayerCard] and [MediaPlayerDetailsPopup] (both local and remote HA
 /// `media_player` entities). When null, the card and popup stay read-only.
 class MediaPlayerControls {
+  final MediaPlayerCapabilities? capabilities;
   final VoidCallback? onPlayPause;
   final VoidCallback? onStop;
   final ValueChanged<double>? onVolumeSet;
+  final ValueChanged<bool>? onVolumeStep;
   final ValueChanged<bool>? onMuteToggle;
   final VoidCallback? onNext;
   final VoidCallback? onPrevious;
   final ValueChanged<bool>? onShuffleToggle;
   final VoidCallback? onRepeatCycle;
+  final VoidCallback? onTurnOn;
+  final VoidCallback? onTurnOff;
+  final ValueChanged<String>? onSelectSource;
+  final ValueChanged<String>? onSelectSoundMode;
   final bool canPlayPause;
   final bool canStop;
   final bool canVolume;
+  final bool canVolumeStep;
   final bool canMute;
   final bool canNext;
   final bool canPrevious;
   final bool canShuffle;
   final bool canRepeat;
+  final bool canTurnOn;
+  final bool canTurnOff;
+  final bool canSelectSource;
+  final bool canSelectSoundMode;
+  final MediaPlayerControls Function(HaEntityState ent)? forEntity;
 
   const MediaPlayerControls({
+    this.capabilities,
+    this.forEntity,
     this.onPlayPause,
     this.onStop,
     this.onVolumeSet,
+    this.onVolumeStep,
     this.onMuteToggle,
     this.onNext,
     this.onPrevious,
     this.onShuffleToggle,
     this.onRepeatCycle,
+    this.onTurnOn,
+    this.onTurnOff,
+    this.onSelectSource,
+    this.onSelectSoundMode,
     this.canPlayPause = true,
     this.canStop = true,
     this.canVolume = true,
+    this.canVolumeStep = false,
     this.canMute = true,
     this.canNext = false,
     this.canPrevious = false,
     this.canShuffle = false,
     this.canRepeat = false,
+    this.canTurnOn = false,
+    this.canTurnOff = false,
+    this.canSelectSource = false,
+    this.canSelectSoundMode = false,
   });
+
+  MediaPlayerCapabilities effectiveCapabilities() {
+    if (capabilities != null) return capabilities!;
+    return MediaPlayerCapabilities({
+      if (canPlayPause) ...{'play', 'pause'},
+      if (canStop) 'stop',
+      if (canVolume) 'volume_set',
+      if (canVolumeStep) 'volume_step',
+      if (canMute) 'volume_mute',
+      if (canNext) 'next_track',
+      if (canPrevious) 'previous_track',
+      if (canShuffle) 'shuffle_set',
+      if (canRepeat) 'repeat_set',
+      if (canTurnOn) 'turn_on',
+      if (canTurnOff) 'turn_off',
+      if (canSelectSource) 'select_source',
+      if (canSelectSoundMode) 'select_sound_mode',
+    });
+  }
+
+  /// Builds live controls for a Home Assistant `media_player` entity via the `ha_action` relay.
+  factory MediaPlayerControls.forHaEntity(
+    HaEntityState ent, {
+    MediaPlayerCapabilities? capabilities,
+    void Function(String service, Map<String, dynamic> data)? dispatch,
+  }) {
+    final caps = capabilities ?? MediaPlayerCapabilities.fromHaEntity(ent);
+    void send(String service, [Map<String, dynamic> data = const {}]) {
+      if (dispatch != null) {
+        dispatch(service, data);
+      } else {
+        UiIpcService.instance.sendHaAction(ent.entityId, 'media_player', service, data);
+      }
+    }
+
+    final stateLower = ent.state.trim().toLowerCase();
+    final currentRepeat = (ent.attributes['repeat'] ?? 'off').toString().trim().toLowerCase();
+    final nextRepeat = currentRepeat == 'off' ? 'all' : (currentRepeat == 'all' ? 'one' : 'off');
+
+    return MediaPlayerControls(
+      capabilities: caps,
+      forEntity: (nextEnt) => MediaPlayerControls.forHaEntity(nextEnt, capabilities: caps, dispatch: dispatch),
+      canPlayPause: caps.canPlayPause,
+      canStop: caps.canStop,
+      canVolume: caps.canVolume,
+      canVolumeStep: caps.canVolumeStep,
+      canMute: caps.canMute,
+      canNext: caps.canNext,
+      canPrevious: caps.canPrevious,
+      canShuffle: caps.canShuffle,
+      canRepeat: caps.canRepeat,
+      canTurnOn: caps.canTurnOn,
+      canTurnOff: caps.canTurnOff,
+      canSelectSource: caps.canSelectSource,
+      canSelectSoundMode: caps.canSelectSoundMode,
+      onPlayPause: caps.canPlayPause
+          ? () {
+              if (stateLower == 'playing') {
+                send(caps.canPause ? 'media_pause' : 'media_play_pause');
+              } else {
+                send(caps.canPlay ? 'media_play' : 'media_play_pause');
+              }
+            }
+          : null,
+      onStop: caps.canStop ? () => send('media_stop') : null,
+      onVolumeSet: caps.canVolumeSet ? (level) => send('volume_set', {'volume_level': level}) : null,
+      onVolumeStep: caps.canVolumeStep ? (up) => send(up ? 'volume_up' : 'volume_down') : null,
+      onMuteToggle: caps.canMute ? (muted) => send('volume_mute', {'is_volume_muted': muted}) : null,
+      onNext: caps.canNext ? () => send('media_next_track') : null,
+      onPrevious: caps.canPrevious ? () => send('media_previous_track') : null,
+      onShuffleToggle: caps.canShuffle ? (shuffle) => send('shuffle_set', {'shuffle': shuffle}) : null,
+      onRepeatCycle: caps.canRepeat ? () => send('repeat_set', {'repeat': nextRepeat}) : null,
+      onTurnOn: caps.canTurnOn ? () => send('turn_on') : null,
+      onTurnOff: caps.canTurnOff ? () => send('turn_off') : null,
+      onSelectSource: caps.canSelectSource ? (src) => send('select_source', {'source': src}) : null,
+      onSelectSoundMode: caps.canSelectSoundMode ? (mode) => send('select_sound_mode', {'sound_mode': mode}) : null,
+    );
+  }
 }
 
 /// Read-only playback progress snapshot in seconds.
@@ -957,13 +1141,44 @@ class MediaPlayerDetailsPopup extends StatefulWidget {
 class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
   Timer? _inactivityTimer;
   PageController? _pageController;
-  int _pageIndex = 1;
+  late final MediaPlayerCapabilities _caps;
+  late final bool _hasVolumePage;
+  late final bool _hasPlaybackPage;
+  late final bool _hasOtherPage;
+  late final bool _hasSourcePage;
+  late final bool _hasSoundModePage;
+  int _pageIndex = 0;
+  int _sourcePage = 0;
+  int _soundModePage = 0;
+
+  static List<String> _stringList(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.controls != null) {
-      _pageController = PageController(initialPage: 1);
+    final ctrl = widget.controls;
+    _caps = ctrl?.effectiveCapabilities() ?? const MediaPlayerCapabilities({});
+    final attrs = widget.entity.attributes;
+    _hasVolumePage = ctrl != null && (_caps.canVolume || _caps.canMute);
+    _hasPlaybackPage = ctrl != null && _caps.hasAnyInteractive;
+    _hasOtherPage = ctrl != null &&
+        (_caps.canShuffle ||
+            _caps.canRepeat ||
+            _caps.canStop ||
+            _caps.canTurnOff ||
+            _text(attrs, 'media_album_name').isNotEmpty ||
+            _text(attrs, 'source').isNotEmpty ||
+            _text(attrs, 'sound_mode').isNotEmpty ||
+            _text(attrs, 'app_name').isNotEmpty);
+    _hasSourcePage = ctrl != null && _caps.canSelectSource && _stringList(attrs['source_list']).isNotEmpty;
+    _hasSoundModePage = ctrl != null && _caps.canSelectSoundMode && _stringList(attrs['sound_mode_list']).isNotEmpty;
+
+    if (_hasPlaybackPage) {
+      _pageIndex = _hasVolumePage ? 1 : 0;
+      _pageController = PageController(initialPage: _pageIndex);
     }
     _resetInactivityTimer();
   }
@@ -1179,7 +1394,7 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
     );
   }
 
-  /// Left page (index 0): Shared volume up/down/mute control.
+  /// Left page: Shared volume up/down/mute control (supports volume_set and volume_step-only).
   Widget _buildVolumePage(
     HaEntityState ent,
     MediaPlayerControls ctrl, {
@@ -1188,6 +1403,8 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
     final attrs = ent.attributes;
     final bool muted = attrs['is_volume_muted'] == true;
     final rawVol = attrs['volume_level'];
+    final bool canSet = _caps.canVolumeSet && ctrl.onVolumeSet != null;
+    final bool canStep = _caps.canVolumeStep && ctrl.onVolumeStep != null;
     final int volPct = (rawVol is num ? (rawVol * 100).round() : 80).clamp(0, 100);
 
     return KeyedSubtree(
@@ -1201,13 +1418,20 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
         upKey: const Key('media_popup_vol_up'),
         downKey: const Key('media_popup_vol_down'),
         muteKey: const Key('media_popup_mute'),
-        onSetVolumePct: (ctrl.canVolume && ctrl.onVolumeSet != null)
+        displayLevelText: (!canSet && canStep) ? formatRemoteVolumeText(attrs) : null,
+        onSetVolumePct: canSet
             ? (pct) {
                 _resetInactivityTimer();
                 ctrl.onVolumeSet!(pct / 100.0);
               }
             : null,
-        onToggleMute: (ctrl.canMute && ctrl.onMuteToggle != null)
+        onVolumeStep: (!canSet && canStep)
+            ? (up) {
+                _resetInactivityTimer();
+                ctrl.onVolumeStep!(up);
+              }
+            : null,
+        onToggleMute: (_caps.canMute && ctrl.onMuteToggle != null)
             ? (nextMute) {
                 _resetInactivityTimer();
                 ctrl.onMuteToggle!(nextMute);
@@ -1217,7 +1441,7 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
     );
   }
 
-  /// Center / initial page (index 1): Track title/artist (when active) + large Play/Pause on top of Prev/Next.
+  /// Center / initial page: Track title/artist + Play/Pause (or Power On when off/standby) + Prev/Next.
   Widget _buildPlaybackPage(
     HaEntityState ent,
     MediaPlayerControls ctrl, {
@@ -1225,10 +1449,13 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
     required String mediaTitle,
     required String artist,
   }) {
-    final bool isPlaying = ent.state.trim().toLowerCase() == 'playing';
-    final bool canPrev = ctrl.canPrevious && ctrl.onPrevious != null;
-    final bool canPlayPause = ctrl.canPlayPause && ctrl.onPlayPause != null;
-    final bool canNext = ctrl.canNext && ctrl.onNext != null;
+    final String stateLower = ent.state.trim().toLowerCase();
+    final bool isPlaying = stateLower == 'playing';
+    final bool isOff = stateLower == 'off' || stateLower == 'standby';
+    final bool showTurnOn = isOff && _caps.canTurnOn && ctrl.onTurnOn != null;
+    final bool canPrev = _caps.canPrevious && ctrl.onPrevious != null;
+    final bool canPlayPause = _caps.canPlayPause && ctrl.onPlayPause != null;
+    final bool canNext = _caps.canNext && ctrl.onNext != null;
 
     return Column(
       key: const Key('media_popup_playback_page'),
@@ -1251,34 +1478,51 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
           ),
         ],
         const Spacer(),
-        _transportBtn(
-          key: const Key('media_popup_play_pause'),
-          icon: isPlaying ? Icons.pause : Icons.play_arrow,
-          enabled: canPlayPause,
-          onTap: ctrl.onPlayPause,
-          statusColor: statusColor,
-          primary: true,
-        ),
-        const SizedBox(height: 14),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            _transportBtn(
-              key: const Key('media_popup_prev'),
-              icon: Icons.skip_previous,
-              enabled: canPrev,
-              onTap: ctrl.onPrevious,
-              statusColor: statusColor,
-            ),
-            _transportBtn(
-              key: const Key('media_popup_next'),
-              icon: Icons.skip_next,
-              enabled: canNext,
-              onTap: ctrl.onNext,
-              statusColor: statusColor,
-            ),
-          ],
-        ),
+        if (showTurnOn)
+          _transportBtn(
+            key: const Key('media_popup_turn_on'),
+            icon: Icons.power_settings_new,
+            enabled: true,
+            onTap: () {
+              _resetInactivityTimer();
+              ctrl.onTurnOn!();
+            },
+            statusColor: statusColor,
+            primary: true,
+          )
+        else if (_caps.canPlayPause)
+          _transportBtn(
+            key: const Key('media_popup_play_pause'),
+            icon: isPlaying ? Icons.pause : Icons.play_arrow,
+            enabled: canPlayPause,
+            onTap: ctrl.onPlayPause,
+            statusColor: statusColor,
+            primary: true,
+          ),
+        if (_caps.canPrevious || _caps.canNext) ...[
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              if (_caps.canPrevious)
+                _transportBtn(
+                  key: const Key('media_popup_prev'),
+                  icon: Icons.skip_previous,
+                  enabled: canPrev,
+                  onTap: ctrl.onPrevious,
+                  statusColor: statusColor,
+                ),
+              if (_caps.canNext)
+                _transportBtn(
+                  key: const Key('media_popup_next'),
+                  icon: Icons.skip_next,
+                  enabled: canNext,
+                  onTap: ctrl.onNext,
+                  statusColor: statusColor,
+                ),
+            ],
+          ),
+        ],
         MediaProgressTicker(
           entity: ent,
           builder: (context, progress) {
@@ -1370,27 +1614,31 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
     return Column(
       key: const Key('media_popup_other_page'),
       children: [
-        modeBtn(
-          key: const Key('media_popup_shuffle'),
-          icon: Icons.shuffle,
-          label: t('media.shuffle'),
-          active: shuffleOn,
-          enabled: canShuffle,
-          onTap: canShuffle ? () => ctrl.onShuffleToggle!(!shuffleOn) : null,
-        ),
-        const SizedBox(height: 8),
-        modeBtn(
-          key: const Key('media_popup_repeat'),
-          icon: repeatMode == 'one' ? Icons.repeat_one : Icons.repeat,
-          label: repeatMode == 'all'
-              ? t('media.repeat_all')
-              : (repeatMode == 'one' ? t('media.repeat_one') : t('media.repeat')),
-          active: repeatOn,
-          enabled: canRepeat,
-          onTap: ctrl.onRepeatCycle,
-        ),
-        if (ctrl.onStop != null) ...[
+        if (_caps.canShuffle) ...[
+          modeBtn(
+            key: const Key('media_popup_shuffle'),
+            icon: Icons.shuffle,
+            label: t('media.shuffle'),
+            active: shuffleOn,
+            enabled: canShuffle,
+            onTap: canShuffle ? () => ctrl.onShuffleToggle!(!shuffleOn) : null,
+          ),
           const SizedBox(height: 8),
+        ],
+        if (_caps.canRepeat) ...[
+          modeBtn(
+            key: const Key('media_popup_repeat'),
+            icon: repeatMode == 'one' ? Icons.repeat_one : Icons.repeat,
+            label: repeatMode == 'all'
+                ? t('media.repeat_all')
+                : (repeatMode == 'one' ? t('media.repeat_one') : t('media.repeat')),
+            active: repeatOn,
+            enabled: canRepeat,
+            onTap: ctrl.onRepeatCycle,
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_caps.canStop && ctrl.onStop != null) ...[
           GestureDetector(
             key: const Key('media_popup_stop'),
             behavior: HitTestBehavior.opaque,
@@ -1412,11 +1660,103 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
               ),
             ),
           ),
+          const SizedBox(height: 8),
+        ],
+        if (_caps.canTurnOff && ctrl.onTurnOff != null) ...[
+          modeBtn(
+            key: const Key('media_popup_turn_off'),
+            icon: Icons.power_settings_new,
+            label: t('main.turn_off'),
+            active: false,
+            enabled: true,
+            onTap: () {
+              _resetInactivityTimer();
+              ctrl.onTurnOff!();
+            },
+          ),
         ],
         const Spacer(),
         if (album.isNotEmpty) _row(t('media.album'), album, 'media_popup_album'),
         if (source.isNotEmpty) _row(t('media.source'), source, 'media_popup_source'),
+        if (_text(attrs, 'sound_mode').isNotEmpty)
+          _row(t('media.sound_mode'), _text(attrs, 'sound_mode'), 'media_popup_sound_mode'),
         if (app.isNotEmpty) _row(t('media.app'), app, 'media_popup_app'),
+      ],
+    );
+  }
+
+  /// Shared paginated non-scrolling picker page for Source and Sound Mode lists (up to 5 per page).
+  Widget _buildPickerPage({
+    required Key pageKey,
+    required String title,
+    required List<String> items,
+    required String activeItem,
+    required int currentPage,
+    required ValueChanged<int> onPageChanged,
+    required ValueChanged<String> onSelect,
+    required Color statusColor,
+  }) {
+    const int perPage = 5;
+    final int totalPages = (items.length / perPage).ceil().clamp(1, 999);
+    final int page = currentPage.clamp(0, totalPages - 1);
+    final List<String> visible = items.skip(page * perPage).take(perPage).toList();
+
+    return Column(
+      key: pageKey,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (totalPages > 1) ...[
+              GestureDetector(
+                onTap: page > 0 ? () => onPageChanged(page - 1) : null,
+                child: Icon(Icons.chevron_left, color: page > 0 ? Colors.white : Colors.white24, size: 18),
+              ),
+              Text('${page + 1}/$totalPages', style: const TextStyle(color: Colors.white54, fontSize: 10)),
+              GestureDetector(
+                onTap: page < totalPages - 1 ? () => onPageChanged(page + 1) : null,
+                child: Icon(Icons.chevron_right, color: page < totalPages - 1 ? Colors.white : Colors.white24, size: 18),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (var i = 0; i < visible.length; i++) ...[
+          if (i > 0) const SizedBox(height: 6),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _resetInactivityTimer();
+              onSelect(visible[i]);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: visible[i] == activeItem ? statusColor.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: visible[i] == activeItem ? statusColor : Colors.white12,
+                ),
+              ),
+              child: Text(
+                visible[i],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: visible[i] == activeItem ? Colors.white : Colors.white70,
+                  fontSize: 12,
+                  fontWeight: visible[i] == activeItem ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1433,7 +1773,13 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
     final source = _text(attrs, 'source');
     final app = _text(attrs, 'app_name');
     final modes = mediaPlayerModes(attrs);
-    final ctrl = widget.controls;
+    final bool lostRemoteControl = widget.controls?.forEntity != null && !ent.controllable;
+    final ctrl = lostRemoteControl ? null : (widget.controls?.forEntity?.call(ent) ?? widget.controls);
+    if (lostRemoteControl) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).maybePop();
+      });
+    }
 
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -1478,7 +1824,7 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                   ),
                 ),
                 Expanded(
-                  child: ctrl == null
+                  child: ctrl == null || !_caps.hasAnyInteractive
                       ? Container(
                           width: double.infinity,
                           margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
@@ -1504,78 +1850,103 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                             modes: modes,
                           ),
                         )
-                      : Column(
-                          children: [
-                            Expanded(
-                              child: PageView(
-                                key: const Key('media_popup_pageview'),
-                                controller: _pageController,
-                                onPageChanged: (idx) {
-                                  _resetInactivityTimer();
-                                  setState(() => _pageIndex = idx);
-                                },
-                                children: [
-                                  for (final page in [
-                                    _buildVolumePage(
-                                      ent,
-                                      ctrl,
-                                      statusColor: statusColor,
-                                    ),
-                                    _buildPlaybackPage(
-                                      ent,
-                                      ctrl,
-                                      statusColor: statusColor,
-                                      mediaTitle: mediaTitle,
-                                      artist: artist,
-                                    ),
-                                    _buildOtherControlsPage(
-                                      ent,
-                                      ctrl,
-                                      statusColor: statusColor,
-                                      album: album,
-                                      source: source,
-                                      app: app,
-                                    ),
-                                  ])
-                                    Container(
-                                      width: double.infinity,
-                                      margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [statusColor.withValues(alpha: 0.18), const Color(0xFF141418)],
+                      : () {
+                          final pages = <Widget>[
+                            if (_hasVolumePage)
+                              _buildVolumePage(ent, ctrl, statusColor: statusColor),
+                            if (_hasPlaybackPage)
+                              _buildPlaybackPage(
+                                ent,
+                                ctrl,
+                                statusColor: statusColor,
+                                mediaTitle: mediaTitle,
+                                artist: artist,
+                              ),
+                            if (_hasOtherPage)
+                              _buildOtherControlsPage(
+                                ent,
+                                ctrl,
+                                statusColor: statusColor,
+                                album: album,
+                                source: source,
+                                app: app,
+                              ),
+                            if (_hasSourcePage)
+                              _buildPickerPage(
+                                pageKey: const Key('media_popup_source_page'),
+                                title: t('media.source'),
+                                items: _stringList(attrs['source_list']),
+                                activeItem: source,
+                                currentPage: _sourcePage,
+                                onPageChanged: (p) => setState(() => _sourcePage = p),
+                                onSelect: (v) => ctrl.onSelectSource?.call(v),
+                                statusColor: statusColor,
+                              ),
+                            if (_hasSoundModePage)
+                              _buildPickerPage(
+                                pageKey: const Key('media_popup_sound_mode_page'),
+                                title: t('media.sound_mode'),
+                                items: _stringList(attrs['sound_mode_list']),
+                                activeItem: _text(attrs, 'sound_mode'),
+                                currentPage: _soundModePage,
+                                onPageChanged: (p) => setState(() => _soundModePage = p),
+                                onSelect: (v) => ctrl.onSelectSoundMode?.call(v),
+                                statusColor: statusColor,
+                              ),
+                          ];
+                          return Column(
+                            children: [
+                              Expanded(
+                                child: PageView(
+                                  key: const Key('media_popup_pageview'),
+                                  controller: _pageController,
+                                  onPageChanged: (idx) {
+                                    _resetInactivityTimer();
+                                    setState(() => _pageIndex = idx);
+                                  },
+                                  children: [
+                                    for (final page in pages)
+                                      Container(
+                                        width: double.infinity,
+                                        margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [statusColor.withValues(alpha: 0.18), const Color(0xFF141418)],
+                                          ),
+                                          borderRadius: BorderRadius.circular(14.0),
+                                          border: Border.all(color: statusColor.withValues(alpha: 0.45)),
                                         ),
-                                        borderRadius: BorderRadius.circular(14.0),
-                                        border: Border.all(color: statusColor.withValues(alpha: 0.45)),
+                                        padding: const EdgeInsets.all(10),
+                                        child: page,
                                       ),
-                                      padding: const EdgeInsets.all(10),
-                                      child: page,
-                                    ),
-                                ],
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  for (var i = 0; i < 3; i++) ...[
-                                    if (i > 0) const SizedBox(width: 6),
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: _pageIndex == i ? statusColor : Colors.white24,
-                                      ),
-                                    ),
                                   ],
-                                ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
+                              if (pages.length > 1)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      for (var i = 0; i < pages.length; i++) ...[
+                                        if (i > 0) const SizedBox(width: 6),
+                                        Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: _pageIndex == i ? statusColor : Colors.white24,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          );
+                        }(),
                 ),
               ],
             ),

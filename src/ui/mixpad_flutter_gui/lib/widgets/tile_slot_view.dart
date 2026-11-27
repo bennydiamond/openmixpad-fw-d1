@@ -243,6 +243,9 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isMediaPlayer) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable)
+          ? null
+          : MediaPlayerControls.forHaEntity(entity);
       return MediaPlayerCard(
         slot: slot,
         entity: entity,
@@ -250,6 +253,7 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 

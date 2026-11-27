@@ -328,6 +328,9 @@ class HaEntityState {
   final String iconSvg;
   final Map<String, dynamic> attributes;
   final String lastChanged;
+  final bool readonlyAllowed;
+  final bool controllable;
+  final Set<String> capabilities;
 
   final Map<String, String> _live;
 
@@ -376,6 +379,9 @@ class HaEntityState {
     this.iconSvg = '',
     this.attributes = const {},
     this.lastChanged = '',
+    this.readonlyAllowed = true,
+    this.controllable = false,
+    this.capabilities = const {},
     Map<String, String> labels = const {},
     this.picturePath,
   }) : _live = labels;
@@ -388,6 +394,10 @@ class HaEntityState {
       // Only files the device itself wrote: never load a path from anywhere else.
       if (p is String && p.startsWith(kPictureDir) && !p.contains('..')) picturePath = p;
     }
+    final rawCaps = json['capabilities'];
+    final caps = rawCaps is List
+        ? rawCaps.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toSet()
+        : const <String>{};
     return HaEntityState(
       entityId: json['entity_id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
@@ -399,6 +409,9 @@ class HaEntityState {
       iconSvg: json['icon_svg']?.toString() ?? '',
       attributes: rawAttrs is Map<String, dynamic> ? rawAttrs : const {},
       lastChanged: json['last_changed']?.toString() ?? '',
+      readonlyAllowed: json['readonly_allowed'] is bool ? json['readonly_allowed'] as bool : true,
+      controllable: json['controllable'] == true,
+      capabilities: caps,
       labels: _labelsFrom(json['labels']),
       picturePath: picturePath,
     );

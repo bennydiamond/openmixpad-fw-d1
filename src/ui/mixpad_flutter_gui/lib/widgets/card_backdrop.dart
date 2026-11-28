@@ -25,3 +25,33 @@ BoxDecoration cardBackdrop(Color? tint, {bool strong = false}) {
     ),
   );
 }
+
+/// Wraps a card's inner body with a subtle top-right corner icon when the card opens an extended
+/// popup (`Icons.tune` for interactive controls, `Icons.info_outline` for read-only info).
+Widget withPopupCornerBadge({
+  required Widget child,
+  required bool show,
+  required bool isSmall,
+  IconData icon = Icons.info_outline,
+  Key? badgeKey,
+  bool hasOuterPadding = true,
+}) {
+  if (!show) return child;
+  final double top = hasOuterPadding ? 0 : (isSmall ? 6 : 8);
+  final double right = hasOuterPadding ? 0 : 8;
+  return Stack(
+    children: [
+      isSmall && hasOuterPadding ? Padding(padding: const EdgeInsets.only(right: 16), child: child) : child,
+      Positioned(
+        top: top,
+        right: right,
+        child: Icon(
+          icon,
+          key: badgeKey,
+          color: Colors.white54,
+          size: isSmall ? 13 : 16,
+        ),
+      ),
+    ],
+  );
+}

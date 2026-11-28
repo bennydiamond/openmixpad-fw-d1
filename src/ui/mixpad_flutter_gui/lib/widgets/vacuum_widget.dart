@@ -160,12 +160,16 @@ class VacuumCard extends StatelessWidget {
           horizontal: 10.0,
           vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
         ),
-        child: _buildBody(
-          title: title,
-          icon: vacuumStatusIcon(rawState),
-          statusColor: statusColor,
-          statusLabel: statusLabel,
-          fan: fan,
+        child: withPopupCornerBadge(
+          show: true,
+          isSmall: slot.size == WidgetSize.small,
+          child: _buildBody(
+            title: title,
+            icon: vacuumStatusIcon(rawState),
+            statusColor: statusColor,
+            statusLabel: statusLabel,
+            fan: fan,
+          ),
         ),
       ),
     );

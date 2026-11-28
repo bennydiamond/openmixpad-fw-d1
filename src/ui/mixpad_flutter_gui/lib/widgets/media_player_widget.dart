@@ -937,17 +937,32 @@ class MediaPlayerCard extends StatelessWidget {
             horizontal: 10.0,
             vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
           ),
-          child: _buildBody(
-            title: title,
-            icon: mediaPlayerStatusIcon(rawState,
-                deviceClass: entity!.deviceClass, contentType: _text(attrs, 'media_content_type')),
-            statusColor: statusColor,
-            statusLabel: mediaPlayerStatusLabel(rawState, wordsOf(entity)),
-            mediaTitle: active ? mediaPlayerHeadline(attrs).primary : '',
-            artist: active ? mediaPlayerHeadline(attrs).secondary : '',
-            picturePath: entity!.picturePath,
-            playing: rawState.trim().toLowerCase() != 'paused',
-            progress: progress,
+          child: Stack(
+            children: [
+              _buildBody(
+                title: title,
+                icon: mediaPlayerStatusIcon(rawState,
+                    deviceClass: entity!.deviceClass, contentType: _text(attrs, 'media_content_type')),
+                statusColor: statusColor,
+                statusLabel: mediaPlayerStatusLabel(rawState, wordsOf(entity)),
+                mediaTitle: active ? mediaPlayerHeadline(attrs).primary : '',
+                artist: active ? mediaPlayerHeadline(attrs).secondary : '',
+                picturePath: entity!.picturePath,
+                playing: rawState.trim().toLowerCase() != 'paused',
+                progress: progress,
+                hasPopupIndicator: true,
+              ),
+              Positioned(
+                top: 0,
+                right: 0,
+                child: Icon(
+                  ctrl != null ? Icons.tune : Icons.info_outline,
+                  key: Key(ctrl != null ? 'media_card_more_icon' : 'media_card_info_icon'),
+                  color: Colors.white54,
+                  size: slot.size == WidgetSize.small ? 13 : 16,
+                ),
+              ),
+            ],
           ),
         );
         return GestureDetector(
@@ -1018,32 +1033,36 @@ class MediaPlayerCard extends StatelessWidget {
     required String? picturePath,
     required bool playing,
     MediaPlayerProgress? progress,
+    bool hasPopupIndicator = false,
   }) {
     if (slot.size == WidgetSize.small) {
       // The track while it plays; otherwise the state, so "Paused" and "Off" are never hidden.
       final line = playing && mediaTitle.isNotEmpty ? mediaTitle : statusLabel;
-      return Row(
-        children: [
-          MediaArt(picturePath: picturePath, icon: icon, color: statusColor, size: picturePath != null ? 46 : 26),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MarqueeText(
-                  text: title,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: line,
-                  style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
+      return Padding(
+        padding: EdgeInsets.only(right: hasPopupIndicator ? 16 : 0),
+        child: Row(
+          children: [
+            MediaArt(picturePath: picturePath, icon: icon, color: statusColor, size: picturePath != null ? 46 : 26),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MarqueeText(
+                    text: title,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 1),
+                  MarqueeText(
+                    text: line,
+                    style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 

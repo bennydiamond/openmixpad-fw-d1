@@ -167,11 +167,15 @@ class LawnMowerCard extends StatelessWidget {
         horizontal: 10.0,
         vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
       ),
-      child: _buildBody(
-        title: title,
-        icon: icon,
-        statusColor: statusColor,
-        statusLabel: statusLabel,
+      child: withPopupCornerBadge(
+        show: hasDetails,
+        isSmall: slot.size == WidgetSize.small,
+        child: _buildBody(
+          title: title,
+          icon: icon,
+          statusColor: statusColor,
+          statusLabel: statusLabel,
+        ),
       ),
     );
     if (!hasDetails) return card;

@@ -105,6 +105,7 @@ var domains = map[string]Domain{
 	// A geo location's state is the distance (bands); the feed's alert level is a word that feeds differ in, so its keys are free.
 	"geo_location": {Bands: true, Free: true},
 	"camera":       cards(State{Key: "idle"}, State{Key: "recording"}, State{Key: "streaming"}),
+	"light":        withReadings(cards(State{Key: "on", Label: "On"}, State{Key: "off", Label: "Off"}), Reading{"brightness", "Brightness"}),
 }
 
 // BinaryWording is Home Assistant's own wording of on and off for each binary sensor device class it has words for, with our

@@ -175,9 +175,14 @@ class CameraCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14.0),
                 border: Border.all(color: const Color(0xFF26262A)),
               ),
-        child: slot.size == WidgetSize.small
-            ? _small(ent, name, status, color)
-            : _large(ent, name, status, color),
+        child: withPopupCornerBadge(
+          show: true,
+          isSmall: slot.size == WidgetSize.small,
+          hasOuterPadding: false,
+          child: slot.size == WidgetSize.small
+              ? _small(ent, name, status, color)
+              : _large(ent, name, status, color),
+        ),
       ),
     );
   }

@@ -190,9 +190,13 @@ class TodoCard extends StatelessWidget {
         width: double.infinity,
         decoration: cardBackdrop(null),
         padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: slot.size == WidgetSize.small ? 6.0 : 10.0),
-        child: slot.size == WidgetSize.small
-            ? _buildSmall(name, open, color)
-            : _buildList(name, open, color, items == null ? null : openItems, now),
+        child: withPopupCornerBadge(
+          show: true,
+          isSmall: slot.size == WidgetSize.small,
+          child: slot.size == WidgetSize.small
+              ? _buildSmall(name, open, color)
+              : _buildList(name, open, color, items == null ? null : openItems, now),
+        ),
       ),
     );
   }

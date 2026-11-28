@@ -187,14 +187,18 @@ class PersonCard extends StatelessWidget {
           horizontal: 10.0,
           vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
         ),
-        child: _buildBody(
-          title: title,
-          icon: personStatusIcon(rawState),
-          statusColor: statusColor,
-          statusLabel: personStatusLabel(rawState, wordsOf(entity)),
-          since: since,
-          picturePath: entity!.picturePath,
-          battery: personBatteryPercent(entity!.attributes),
+        child: withPopupCornerBadge(
+          show: true,
+          isSmall: slot.size == WidgetSize.small,
+          child: _buildBody(
+            title: title,
+            icon: personStatusIcon(rawState),
+            statusColor: statusColor,
+            statusLabel: personStatusLabel(rawState, wordsOf(entity)),
+            since: since,
+            picturePath: entity!.picturePath,
+            battery: personBatteryPercent(entity!.attributes),
+          ),
         ),
       ),
     );

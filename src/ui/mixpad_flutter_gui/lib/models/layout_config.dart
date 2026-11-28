@@ -155,6 +155,8 @@ class SlotConfig {
 
   bool get isMediaPlayer => widgetType == 'media_player' || entityId.startsWith('media_player.');
 
+  bool get isRemoteLight => entityId.startsWith('light.');
+
   bool get isCalendar => widgetType == 'calendar' || entityId.startsWith('calendar.');
 
   bool get isTodo => widgetType == 'todo' || entityId.startsWith('todo.');

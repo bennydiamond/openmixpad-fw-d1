@@ -297,15 +297,19 @@ class ClimateCard extends StatelessWidget {
           horizontal: 10.0,
           vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
         ),
-        child: _buildBody(
-          title: title,
-          statusColor: statusColor,
-          statusLabel: statusLabel,
-          hvacAction: hvacAction,
-          hvacMode: hvacMode,
-          curDisplay: curDisplay,
-          targetDisplay: targetDisplay,
-          metrics: metrics,
+        child: withPopupCornerBadge(
+          show: true,
+          isSmall: slot.size == WidgetSize.small,
+          child: _buildBody(
+            title: title,
+            statusColor: statusColor,
+            statusLabel: statusLabel,
+            hvacAction: hvacAction,
+            hvacMode: hvacMode,
+            curDisplay: curDisplay,
+            targetDisplay: targetDisplay,
+            metrics: metrics,
+          ),
         ),
       ),
     );

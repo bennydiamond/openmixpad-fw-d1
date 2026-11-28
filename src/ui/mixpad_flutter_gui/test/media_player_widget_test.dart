@@ -863,4 +863,50 @@ void main() {
     expect(find.byKey(const Key('media_popup_play_pause')), findsNothing);
     await tester.pump(const Duration(seconds: 13));
   });
+
+  testWidgets('1u controllable media player shows top-right popup indicator and ha_sensor hides it', (tester) async {
+    final ent = HaEntityState(
+      entityId: 'media_player.living_room',
+      state: 'playing',
+      name: 'Living Room',
+      controllable: true,
+      capabilities: const {'play', 'pause'},
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 152,
+          height: 100,
+          child: MediaPlayerCard(
+            slot: SlotConfig(entityId: 'media_player.living_room', widgetType: 'ha_control', size: WidgetSize.small),
+            entity: ent,
+            accentColor: const Color(0xFF34D399),
+            hasCustomAccent: false,
+            isUnlisted: false,
+            controls: MediaPlayerControls.forHaEntity(ent, dispatch: (_, __) {}),
+          ),
+        ),
+      ),
+    ));
+    expect(find.byKey(const Key('media_card_more_icon')), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 152,
+          height: 100,
+          child: MediaPlayerCard(
+            slot: SlotConfig(entityId: 'media_player.living_room', widgetType: 'ha_sensor', size: WidgetSize.small),
+            entity: ent,
+            accentColor: const Color(0xFF34D399),
+            hasCustomAccent: false,
+            isUnlisted: false,
+            controls: null,
+          ),
+        ),
+      ),
+    ));
+    expect(find.byKey(const Key('media_card_more_icon')), findsNothing);
+    expect(find.byKey(const Key('media_card_info_icon')), findsOneWidget);
+  });
 }

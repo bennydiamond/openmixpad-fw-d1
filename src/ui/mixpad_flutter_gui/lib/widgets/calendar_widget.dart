@@ -314,7 +314,11 @@ class CalendarCard extends StatelessWidget {
         width: double.infinity,
         decoration: cardBackdrop(null),
         padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: slot.size == WidgetSize.small ? 6.0 : 10.0),
-        child: _buildBody(name: name, event: event, next: next, color: color, now: now),
+        child: withPopupCornerBadge(
+          show: event != null,
+          isSmall: slot.size == WidgetSize.small,
+          child: _buildBody(name: name, event: event, next: next, color: color, now: now),
+        ),
       ),
     );
   }

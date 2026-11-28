@@ -13,6 +13,7 @@ import 'vacuum_widget.dart';
 import 'lawn_mower_widget.dart';
 import 'person_widget.dart';
 import 'media_player_widget.dart';
+import 'light_widget.dart';
 import 'calendar_widget.dart';
 import 'todo_widget.dart';
 import 'timestamp_format.dart';
@@ -247,6 +248,21 @@ class TileSlotPage extends StatelessWidget {
           ? null
           : MediaPlayerControls.forHaEntity(entity);
       return MediaPlayerCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
+      );
+    }
+
+    if (slot.isRemoteLight) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable)
+          ? null
+          : RemoteLightControls.forHaEntity(entity);
+      return RemoteLightCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,
@@ -793,6 +809,7 @@ class TileSlotPage extends StatelessWidget {
       slot.isLawnMower ||
       slot.isPerson ||
       slot.isMediaPlayer ||
+      slot.isRemoteLight ||
       slot.isCalendar ||
       slot.isCamera ||
       slot.isValve ||

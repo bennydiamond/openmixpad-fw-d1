@@ -313,7 +313,11 @@ class FanCard extends StatelessWidget {
         padding: slot.size == WidgetSize.small
             ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
             : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
-        child: _buildBody(name: name, attrs: attrs, color: color),
+        child: withPopupCornerBadge(
+          show: true,
+          isSmall: slot.size == WidgetSize.small,
+          child: _buildBody(name: name, attrs: attrs, color: color),
+        ),
       ),
     );
   }

@@ -9,6 +9,7 @@ import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'tile_slot_view.dart';
 
 const Color _kLightAmber = Color(0xFFFF9500);
 const Color _kLightOff = Color(0xFF64748B);
@@ -138,27 +139,158 @@ int? lightBrightnessPct(HaEntityState ent) {
   return ((raw * 100) / 255).round().clamp(1, 100);
 }
 
-/// Derives a display color from `rgb_color` or `color_temp_kelvin` while the light is `on`.
-Color lightColorFromAttributes(HaEntityState ent, {Color fallback = _kLightAmber}) {
-  if (ent.state.trim().toLowerCase() != 'on') return _kLightOff;
-  final rawRgb = ent.attributes['rgb_color'];
-  if (rawRgb is List && rawRgb.length == 3 && rawRgb.every((e) => e is num)) {
-    final r = (rawRgb[0] as num).round().clamp(0, 255);
-    final g = (rawRgb[1] as num).round().clamp(0, 255);
-    final b = (rawRgb[2] as num).round().clamp(0, 255);
-    if (r + g + b > 30) {
-      return Color.fromARGB(255, r, g, b);
+/// Derives a display color from `color_mode`, `rgb_color`, or `color_temp_kelvin`.
+/// When [ignorePowerState] is true, attributes (or [fallback]) are resolved even while `off`
+/// so the faint backdrop tint can stay color-matched at all times.
+Color lightColorFromAttributes(
+  HaEntityState ent, {
+  Color fallback = _kLightAmber,
+  bool ignorePowerState = false,
+}) {
+  final lower = ent.state.trim().toLowerCase();
+  if (lower.isEmpty || lower == 'unavailable' || lower == 'unknown') return _kLightOff;
+  if (!ignorePowerState && lower != 'on') return _kLightOff;
+
+  Color? kelvinColor() {
+    final kelvin = ent.attributes['color_temp_kelvin'];
+    if (kelvin is num && kelvin > 0) {
+      final tNorm = ((kelvin - 2200) / (6500 - 2200)).clamp(0.0, 1.0);
+      if (tNorm < 0.5) {
+        return Color.lerp(const Color(0xFFFF9500), const Color(0xFFFFF1D6), tNorm * 2.0)!;
+      }
+      return Color.lerp(const Color(0xFFFFF1D6), const Color(0xFF93C5FD), (tNorm - 0.5) * 2.0)!;
     }
+    return null;
   }
+
+  Color? rgbColor() {
+    final rawRgb = ent.attributes['rgb_color'];
+    if (rawRgb is List && rawRgb.length == 3 && rawRgb.every((e) => e is num)) {
+      final r = (rawRgb[0] as num).round().clamp(0, 255);
+      final g = (rawRgb[1] as num).round().clamp(0, 255);
+      final b = (rawRgb[2] as num).round().clamp(0, 255);
+      if (r + g + b > 30) {
+        return Color.fromARGB(255, r, g, b);
+      }
+    }
+    return null;
+  }
+
+  final colorMode = (ent.attributes['color_mode'] ?? '').toString().trim().toLowerCase();
+  if (colorMode == 'color_temp') {
+    return kelvinColor() ?? rgbColor() ?? fallback;
+  }
+  return rgbColor() ?? kelvinColor() ?? fallback;
+}
+
+/// Returns the solid brightness fill fraction (`0.0` when off, `0.08..1.0` for dimmable lights, `1.0` for on/off).
+double lightFillFraction(HaEntityState ent) {
+  if (ent.state.trim().toLowerCase() != 'on') return 0.0;
+  final pct = lightBrightnessPct(ent);
+  if (pct == null) return 1.0;
+  if (pct <= 0) return 0.0;
+  return (0.08 + 0.92 * (pct / 100.0)).clamp(0.08, 1.0);
+}
+
+/// Concise color-mode indicator for `2u`/`3u` cards while the light is `on` (e.g. `2700K` or localized `Color`),
+/// or `''` for plain on/off or brightness-only lights.
+String lightColorModeLabel(HaEntityState ent) {
+  if (ent.state.trim().toLowerCase() != 'on') return '';
+  final colorMode = (ent.attributes['color_mode'] ?? '').toString().trim().toLowerCase();
   final kelvin = ent.attributes['color_temp_kelvin'];
-  if (kelvin is num && kelvin > 0) {
-    final tNorm = ((kelvin - 2200) / (6500 - 2200)).clamp(0.0, 1.0);
-    if (tNorm < 0.5) {
-      return Color.lerp(const Color(0xFFFF9500), const Color(0xFFFFF1D6), tNorm * 2.0)!;
-    }
-    return Color.lerp(const Color(0xFFFFF1D6), const Color(0xFF93C5FD), (tNorm - 0.5) * 2.0)!;
+  final hasKelvin = kelvin is num && kelvin > 0;
+  final rawRgb = ent.attributes['rgb_color'];
+  final hasRgb = rawRgb is List && rawRgb.length == 3 && rawRgb.every((e) => e is num);
+
+  if (colorMode == 'color_temp') {
+    return hasKelvin ? '${kelvin.round()}K' : t('light.color_temp');
   }
-  return fallback;
+  if (colorMode == 'rgb' ||
+      colorMode == 'hs' ||
+      colorMode == 'xy' ||
+      colorMode == 'rgbw' ||
+      colorMode == 'rgbww') {
+    return t('light.color');
+  }
+  if (colorMode.isEmpty) {
+    if (hasRgb) return t('light.color');
+    if (hasKelvin) return '${kelvin.round()}K';
+  }
+  return '';
+}
+
+/// Active light effect name while the light is `on` (empty when unset, `none`, or `off`).
+String lightActiveEffect(HaEntityState ent) {
+  if (ent.state.trim().toLowerCase() != 'on') return '';
+  final raw = (ent.attributes['effect'] ?? '').toString().trim();
+  final lower = raw.toLowerCase();
+  if (raw.isEmpty || lower == 'none' || lower == 'off') return '';
+  return raw;
+}
+
+/// Paints the faint color-tinted card backdrop (always visible) plus a solid bottom-up brightness fill
+/// matching `_CompactDimmerBackdropPainter` (without anti-aliased clipping or blur).
+class RemoteLightBackdropPainter extends CustomPainter {
+  final bool isPowered;
+  final double fillFraction;
+  final Color tintColor;
+
+  const RemoteLightBackdropPainter({
+    required this.isPowered,
+    required this.fillFraction,
+    required this.tintColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(14.0));
+
+    // Faint alpha-blended backdrop expresses the light's color at all times.
+    canvas.drawRRect(rrect, Paint()..color = const Color(0xFF141418));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            tintColor.withValues(alpha: isPowered ? 0.20 : 0.11),
+            tintColor.withValues(alpha: isPowered ? 0.08 : 0.04),
+          ],
+        ).createShader(rect),
+    );
+
+    // Solid same-color bottom-up fill represents live brightness percentage.
+    if (isPowered && fillFraction > 0) {
+      final fillHeight = (size.height * fillFraction.clamp(0.0, 1.0)).clamp(0.0, size.height);
+      canvas.save();
+      canvas.clipRRect(rrect, doAntiAlias: false);
+      canvas.drawRect(
+        Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
+        Paint()..color = tintColor,
+      );
+      canvas.restore();
+    }
+
+    final Color activeBorder = tintColor == _kLightAmber
+        ? const Color(0xFFFFB340)
+        : (Color.lerp(tintColor, Colors.white, 0.25) ?? tintColor);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = isPowered ? activeBorder : tintColor.withValues(alpha: 0.34)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isPowered ? 2.0 : 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(RemoteLightBackdropPainter oldDelegate) {
+    return oldDelegate.isPowered != isPowered ||
+        oldDelegate.fillFraction != fillFraction ||
+        oldDelegate.tintColor != tintColor;
+  }
 }
 
 /// 1u/2u/3u card for remote Home Assistant `light.*` entities.
@@ -282,11 +414,14 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
       );
     }
 
-    final isOn = ent.state.trim().toLowerCase() == 'on';
-    final Color activeColor = widget.hasCustomAccent
-        ? widget.accentColor
-        : lightColorFromAttributes(ent, fallback: _kLightAmber);
-    final Color iconColor = isOn ? activeColor : _kLightOff;
+    final lowerState = ent.state.trim().toLowerCase();
+    final isOn = lowerState == 'on';
+    final isUnavailable = lowerState.isEmpty || lowerState == 'unavailable' || lowerState == 'unknown';
+    final Color activeColor = isUnavailable
+        ? _kLightOff
+        : (widget.hasCustomAccent
+            ? widget.accentColor
+            : lightColorFromAttributes(ent, fallback: _kLightAmber, ignorePowerState: true));
     final ctrl = widget.controls;
     final caps = ctrl?.capabilities;
     final bool isInteractive = ctrl != null && caps != null && caps.canOnOff;
@@ -294,13 +429,8 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
     final int? reportedPct = lightBrightnessPct(ent);
     final String stateWord = lightStatusLabel(ent.state, ent.labels);
     final String statusLine = (isOn && reportedPct != null && reportedPct > 0) ? '$reportedPct%' : stateWord;
-
-    final Widget iconWidget = LightIcon(
-      iconSvgPath: widget.slot.icon.isNotEmpty ? widget.slot.icon : ent.iconSvg,
-      fallbackIcon: isOn ? Icons.lightbulb : Icons.lightbulb_outline,
-      size: widget.slot.size == WidgetSize.small ? 24 : 30,
-      color: iconColor,
-    );
+    final String colorModeLabel = lightColorModeLabel(ent);
+    final String activeEffect = lightActiveEffect(ent);
 
     if (widget.slot.size == WidgetSize.large && isInteractive && caps.canBrightness) {
       return ValueListenableBuilder<double?>(
@@ -311,103 +441,154 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
               (suppressingEcho ? ((reportedPct ?? 100) / 100.0) : ((reportedPct ?? (isOn ? 100 : 50)) / 100.0)).clamp(0.01, 1.0);
           final int displayPct = (effectiveSliderVal * 100).round().clamp(1, 100);
           final bool hasExtras = caps.canColorTemp || caps.canColor || caps.canEffect;
+          final String moreSummary = [
+            if (colorModeLabel.isNotEmpty) colorModeLabel,
+            if (activeEffect.isNotEmpty) activeEffect,
+          ].join(' · ');
+          final String moreLabel = moreSummary.isNotEmpty
+              ? moreSummary
+              : (caps.canColor ? t('light.color') : (caps.canColorTemp ? t('light.color_temp') : t('light.effects')));
 
-          return Container(
+          return CustomPaint(
             key: const Key('remote_light_card'),
-            decoration: cardBackdrop(isOn ? activeColor : null),
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-            child: Column(
-              children: [
-                GestureDetector(
-                  key: const Key('light_card_power_btn'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    _previewLevel.value = null;
-                    _echoSuppressUntil = null;
-                    ctrl.onToggle?.call();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isOn ? activeColor.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: isOn ? activeColor : Colors.white12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(isOn ? Icons.lightbulb : Icons.lightbulb_outline, color: iconColor, size: 18),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: MarqueeText(
-                            text: title,
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isOn ? '$displayPct%' : (preview != null ? t('main.off_pct', {'pct': '$displayPct'}) : stateWord),
-                          style: TextStyle(
-                            color: isOn ? activeColor : Colors.white54,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: RepaintBoundary(
-                    child: VerticalDimmerSlider(
-                      key: const Key('remote_light_3u_slider'),
-                      value: effectiveSliderVal,
-                      isPowered: isOn || preview != null,
-                      accentColor: activeColor,
-                      onChanged: (v) {
-                        _previewLevel.value = v;
-                        _sendBrightnessThrottled((v * 100).round().clamp(1, 100), ctrl);
-                      },
-                      onChangeEnd: (v) {
-                        _flushBrightnessOnRelease((v * 100).round().clamp(1, 100), ctrl);
-                      },
-                    ),
-                  ),
-                ),
-                if (hasExtras) ...[
-                  const SizedBox(height: 6),
+            painter: RemoteLightBackdropPainter(
+              isPowered: isOn,
+              fillFraction: 0.0,
+              tintColor: activeColor,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+              child: Column(
+                children: [
                   GestureDetector(
-                    key: const Key('light_card_more_btn'),
+                    key: const Key('light_card_power_btn'),
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => _openDetailsPopup(context, ent, ctrl),
+                    onTap: () {
+                      _previewLevel.value = null;
+                      _echoSuppressUntil = null;
+                      ctrl.onToggle?.call();
+                    },
                     child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white12),
+                        color: isOn ? activeColor.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: isOn ? activeColor : Colors.white12),
                       ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.tune, color: activeColor, size: 14),
+                          Icon(
+                            isOn ? Icons.lightbulb : Icons.lightbulb_outline,
+                            color: isOn ? activeColor : activeColor.withValues(alpha: 0.65),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: MarqueeText(
+                              text: title,
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                          ),
                           const SizedBox(width: 4),
                           Text(
-                            caps.canColor ? t('light.color') : (caps.canColorTemp ? t('light.color_temp') : t('light.effects')),
-                            style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.w600),
+                            isOn ? '$displayPct%' : (preview != null ? t('main.off_pct', {'pct': '$displayPct'}) : stateWord),
+                            style: TextStyle(
+                              color: isOn ? activeColor : Colors.white54,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: RepaintBoundary(
+                      child: VerticalDimmerSlider(
+                        key: const Key('remote_light_3u_slider'),
+                        value: effectiveSliderVal,
+                        isPowered: isOn || preview != null,
+                        accentColor: activeColor,
+                        onChanged: (v) {
+                          _previewLevel.value = v;
+                          if (isOn) {
+                            _sendBrightnessThrottled((v * 100).round().clamp(1, 100), ctrl);
+                          }
+                        },
+                        onChangeEnd: (v) {
+                          _flushBrightnessOnRelease((v * 100).round().clamp(1, 100), ctrl);
+                        },
+                      ),
+                    ),
+                  ),
+                  if (hasExtras) ...[
+                    const SizedBox(height: 6),
+                    GestureDetector(
+                      key: const Key('light_card_more_btn'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _openDetailsPopup(context, ent, ctrl),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(activeEffect.isNotEmpty ? Icons.auto_awesome : Icons.tune, color: activeColor, size: 13),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                moreLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           );
         },
       );
     }
+
+    final double fillFraction = lightFillFraction(ent);
+    final Color activeBorder = activeColor == _kLightAmber
+        ? const Color(0xFFFFB340)
+        : (Color.lerp(activeColor, Colors.white, 0.25) ?? activeColor);
+    final Color activeContrastFg = TileSlotPage.contrastForegroundFor(activeColor);
+    final bool lightFg = !isOn || fillFraction < 0.48;
+    final Color fg = lightFg ? Colors.white : activeContrastFg;
+    final Color iconColor = !isOn
+        ? activeColor.withValues(alpha: 0.72)
+        : (lightFg ? activeColor : activeContrastFg);
+    final Color subFg = !isOn
+        ? Colors.white60
+        : (fillFraction < 0.22 ? activeBorder : activeContrastFg);
+    final Color badgeColor = (isOn && fillFraction > 0.85)
+        ? activeContrastFg.withValues(alpha: 0.72)
+        : Colors.white54;
+
+    final Widget iconWidget = LightIcon(
+      iconSvgPath: widget.slot.icon.isNotEmpty ? widget.slot.icon : ent.iconSvg,
+      fallbackIcon: isOn ? Icons.lightbulb : Icons.lightbulb_outline,
+      size: widget.slot.size == WidgetSize.small ? 24 : (widget.slot.size == WidgetSize.large ? 44 : 30),
+      color: iconColor,
+    );
+
+    final String detailStatusLine = (isOn && colorModeLabel.isNotEmpty)
+        ? (reportedPct != null && reportedPct > 0 ? '$statusLine · $colorModeLabel' : colorModeLabel)
+        : statusLine;
 
     Widget content;
     if (widget.slot.size == WidgetSize.small) {
@@ -426,14 +607,14 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
                     children: [
                       MarqueeText(
                         text: title,
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         statusLine,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: isOn ? activeColor : Colors.white54, fontSize: 11, fontWeight: FontWeight.w600),
+                        style: TextStyle(color: subFg, fontSize: 11, fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
@@ -449,36 +630,81 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
                 key: const Key('light_card_more_btn'),
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _openDetailsPopup(context, ent, ctrl),
-                child: const Icon(Icons.tune, color: Colors.white54, size: 13),
+                child: Icon(Icons.tune, color: badgeColor, size: 13),
               ),
             ),
         ],
       );
     } else {
+      final bool isLarge = widget.slot.size == WidgetSize.large;
+      final Color pillBg = !isOn || fillFraction < 0.22
+          ? Colors.black.withValues(alpha: 0.34)
+          : activeContrastFg.withValues(alpha: 0.14);
       content = Stack(
         children: [
           Center(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 iconWidget,
-                const SizedBox(height: 8),
+                SizedBox(height: isLarge ? 10 : 6),
                 MarqueeText(
                   text: title,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: isLarge ? 15 : 13,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
-                  statusLine,
+                  detailStatusLine,
+                  key: const Key('light_card_status_line'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: isOn ? activeColor : Colors.white54, fontSize: 12, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: subFg,
+                    fontSize: isLarge ? 14 : 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+                if (activeEffect.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    key: const Key('light_card_effect_pill'),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: pillBg,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: subFg.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_awesome, color: subFg, size: 11),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            activeEffect,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: subFg,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          if (hasPopup && widget.slot.size == WidgetSize.medium)
+          if (hasPopup)
             Positioned(
               top: 0,
               right: 0,
@@ -486,9 +712,9 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
                 key: const Key('light_card_more_btn'),
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _openDetailsPopup(context, ent, ctrl),
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(Icons.tune, color: Colors.white54, size: 16),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(Icons.tune, color: badgeColor, size: 16),
                 ),
               ),
             ),
@@ -496,11 +722,17 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
       );
     }
 
-    final Widget card = Container(
+    final Widget card = CustomPaint(
       key: const Key('remote_light_card'),
-      decoration: cardBackdrop(isOn ? activeColor : null),
-      padding: EdgeInsets.all(widget.slot.size == WidgetSize.small ? 10 : 12),
-      child: content,
+      painter: RemoteLightBackdropPainter(
+        isPowered: isOn,
+        fillFraction: fillFraction,
+        tintColor: activeColor,
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(widget.slot.size == WidgetSize.small ? 10 : 12),
+        child: content,
+      ),
     );
 
     if (!isInteractive) return card;
@@ -540,8 +772,11 @@ class RemoteLightDetailsPopup extends StatefulWidget {
 class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
   Timer? _inactivityTimer;
   Timer? _throttleTimer;
+  Timer? _ctRepeatDelayTimer;
+  Timer? _ctRepeatTimer;
   int? _pendingPct;
   final ValueNotifier<double?> _previewLevel = ValueNotifier<double?>(null);
+  final ValueNotifier<int?> _previewKelvin = ValueNotifier<int?>(null);
   late final LightCapabilities _caps;
   late final bool _hasBrightnessPage;
   late final bool _hasColorTempPage;
@@ -572,9 +807,47 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
   void dispose() {
     _inactivityTimer?.cancel();
     _throttleTimer?.cancel();
+    _stopCtRepeat();
     _previewLevel.dispose();
+    _previewKelvin.dispose();
     _pageController.dispose();
     super.dispose();
+  }
+
+  void _stopCtRepeat() {
+    _ctRepeatDelayTimer?.cancel();
+    _ctRepeatDelayTimer = null;
+    _ctRepeatTimer?.cancel();
+    _ctRepeatTimer = null;
+  }
+
+  void _stepKelvin(int delta, int baseK, int minK, int maxK, RemoteLightControls ctrl) {
+    _resetInactivityTimer();
+    final int current = _previewKelvin.value ?? baseK;
+    final int next = (current + delta).clamp(minK, maxK);
+    if (next == current && _previewKelvin.value != null) {
+      _stopCtRepeat();
+      return;
+    }
+    _previewKelvin.value = next;
+    ctrl.onSetColorTemp?.call(next);
+    if ((delta < 0 && next <= minK) || (delta > 0 && next >= maxK)) {
+      _stopCtRepeat();
+    }
+  }
+
+  void _startCtRepeat(int delta, int baseK, int minK, int maxK, RemoteLightControls ctrl) {
+    _stopCtRepeat();
+    _stepKelvin(delta, baseK, minK, maxK, ctrl);
+    _ctRepeatDelayTimer = Timer(const Duration(milliseconds: 350), () {
+      _ctRepeatTimer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+        if (!mounted) {
+          _stopCtRepeat();
+          return;
+        }
+        _stepKelvin(delta, baseK, minK, maxK, ctrl);
+      });
+    });
   }
 
   void _resetInactivityTimer() {
@@ -685,96 +958,103 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
         : ((minK + maxK) ~/ 2);
     final int midK = ((minK + maxK) ~/ 2).clamp(minK, maxK);
 
-    Widget presetBtn(String label, int targetK, Key btnKey) {
-      final int clamped = targetK.clamp(minK, maxK);
-      final bool selected = (curK - clamped).abs() <= 150;
-      return Expanded(
-        child: GestureDetector(
-          key: btnKey,
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            _resetInactivityTimer();
-            ctrl.onSetColorTemp?.call(clamped);
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            decoration: BoxDecoration(
-              color: selected ? activeColor.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: selected ? activeColor : Colors.white12),
-            ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ),
-      );
-    }
+    return ValueListenableBuilder<int?>(
+      valueListenable: _previewKelvin,
+      builder: (context, previewK, _) {
+        final int displayK = (previewK ?? curK).clamp(minK, maxK);
 
-    return Column(
-      key: const Key('light_popup_color_temp_page'),
-      children: [
-        Text(t('light.color_temp'), style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
-        const Spacer(),
-        Text('$curK K', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            GestureDetector(
-              key: const Key('light_popup_ct_warmer'),
+        Widget presetBtn(String label, int targetK, Key btnKey) {
+          final int clamped = targetK.clamp(minK, maxK);
+          final bool selected = (displayK - clamped).abs() <= 150;
+          return Expanded(
+            child: GestureDetector(
+              key: btnKey,
               behavior: HitTestBehavior.opaque,
               onTap: () {
+                _stopCtRepeat();
                 _resetInactivityTimer();
-                ctrl.onSetColorTemp?.call((curK - 250).clamp(minK, maxK));
+                _previewKelvin.value = clamped;
+                ctrl.onSetColorTemp?.call(clamped);
               },
               child: Container(
-                width: 48,
-                height: 40,
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFF9500).withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFF9500).withValues(alpha: 0.5)),
+                  color: selected ? activeColor.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: selected ? activeColor : Colors.white12),
                 ),
-                child: const Icon(Icons.remove, color: Colors.white, size: 20),
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
               ),
             ),
-            const SizedBox(width: 18),
-            GestureDetector(
-              key: const Key('light_popup_ct_cooler'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                _resetInactivityTimer();
-                ctrl.onSetColorTemp?.call((curK + 250).clamp(minK, maxK));
-              },
-              child: Container(
-                width: 48,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF93C5FD).withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF93C5FD).withValues(alpha: 0.5)),
-                ),
-                child: const Icon(Icons.add, color: Colors.white, size: 20),
-              ),
-            ),
-          ],
-        ),
-        const Spacer(),
-        Row(
+          );
+        }
+
+        return Column(
+          key: const Key('light_popup_color_temp_page'),
           children: [
-            presetBtn(t('light.warm'), 2700, const Key('light_popup_ct_warm')),
-            const SizedBox(width: 6),
-            presetBtn(t('light.neutral'), midK, const Key('light_popup_ct_neutral')),
-            const SizedBox(width: 6),
-            presetBtn(t('light.cool'), 6000, const Key('light_popup_ct_cool')),
+            Text(t('light.color_temp'), style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
+            const Spacer(),
+            Text('$displayK K', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                GestureDetector(
+                  key: const Key('light_popup_ct_warmer'),
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => _startCtRepeat(-250, curK, minK, maxK, ctrl),
+                  onTapUp: (_) => _stopCtRepeat(),
+                  onTapCancel: _stopCtRepeat,
+                  child: Container(
+                    width: 48,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF9500).withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFF9500).withValues(alpha: 0.5)),
+                    ),
+                    child: const Icon(Icons.remove, color: Colors.white, size: 20),
+                  ),
+                ),
+                const SizedBox(width: 18),
+                GestureDetector(
+                  key: const Key('light_popup_ct_cooler'),
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => _startCtRepeat(250, curK, minK, maxK, ctrl),
+                  onTapUp: (_) => _stopCtRepeat(),
+                  onTapCancel: _stopCtRepeat,
+                  child: Container(
+                    width: 48,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF93C5FD).withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF93C5FD).withValues(alpha: 0.5)),
+                    ),
+                    child: const Icon(Icons.add, color: Colors.white, size: 20),
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                presetBtn(t('light.warm'), 2700, const Key('light_popup_ct_warm')),
+                const SizedBox(width: 6),
+                presetBtn(t('light.neutral'), midK, const Key('light_popup_ct_neutral')),
+                const SizedBox(width: 6),
+                presetBtn(t('light.cool'), 6000, const Key('light_popup_ct_cool')),
+              ],
+            ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -959,6 +1239,8 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
                           key: const Key('light_popup_pageview'),
                           controller: _pageController,
                           onPageChanged: (idx) {
+                            _stopCtRepeat();
+                            _previewKelvin.value = null;
                             _resetInactivityTimer();
                             setState(() => _pageIndex = idx);
                           },

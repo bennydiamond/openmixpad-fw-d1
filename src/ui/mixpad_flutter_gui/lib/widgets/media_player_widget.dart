@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
@@ -1160,6 +1161,7 @@ class MediaPlayerDetailsPopup extends StatefulWidget {
 class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
   Timer? _inactivityTimer;
   PageController? _pageController;
+  VoidCallback? _unregisterPopupNav;
   late final MediaPlayerCapabilities _caps;
   late final bool _hasVolumePage;
   late final bool _hasPlaybackPage;
@@ -1169,6 +1171,13 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
   int _pageIndex = 0;
   int _sourcePage = 0;
   int _soundModePage = 0;
+
+  int get _pageCount =>
+      (_hasVolumePage ? 1 : 0) +
+      (_hasPlaybackPage ? 1 : 0) +
+      (_hasOtherPage ? 1 : 0) +
+      (_hasSourcePage ? 1 : 0) +
+      (_hasSoundModePage ? 1 : 0);
 
   static List<String> _stringList(dynamic raw) {
     if (raw is! List) return const [];
@@ -1199,14 +1208,31 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
       _pageIndex = _hasVolumePage ? 1 : 0;
       _pageController = PageController(initialPage: _pageIndex);
     }
+    _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
 
   @override
   void dispose() {
+    _unregisterPopupNav?.call();
     _inactivityTimer?.cancel();
     _pageController?.dispose();
     super.dispose();
+  }
+
+  bool _handleRemotePageStep(int delta) {
+    if (!mounted) return false;
+    _resetInactivityTimer();
+    final next = PopupNavigation.cyclePageController(
+      _pageController,
+      currentPage: _pageIndex,
+      pageCount: _pageCount,
+      delta: delta,
+    );
+    if (next != _pageIndex) {
+      setState(() => _pageIndex = next);
+    }
+    return true;
   }
 
   void _resetInactivityTimer() {

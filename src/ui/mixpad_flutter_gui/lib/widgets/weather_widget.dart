@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
@@ -840,7 +841,9 @@ class WeatherForecastPopup extends StatefulWidget {
 
 class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
   late final PageController _pageController;
+  VoidCallback? _unregisterPopupNav;
   late int _pageIndex;
+  int _pageCount = 1;
   Timer? _inactivityTimer;
 
   int get _totalPages => 1 + widget.forecast.length;
@@ -848,16 +851,34 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
   @override
   void initState() {
     super.initState();
+    _pageCount = _totalPages;
     _pageIndex = widget.initialPage.clamp(0, _totalPages - 1);
     _pageController = PageController(initialPage: _pageIndex);
+    _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
 
   @override
   void dispose() {
+    _unregisterPopupNav?.call();
     _inactivityTimer?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  bool _handleRemotePageStep(int delta) {
+    if (!mounted) return false;
+    _resetInactivityTimer();
+    final next = PopupNavigation.cyclePageController(
+      _pageController,
+      currentPage: _pageIndex,
+      pageCount: _pageCount,
+      delta: delta,
+    );
+    if (next != _pageIndex) {
+      setState(() => _pageIndex = next);
+    }
+    return true;
   }
 
   void _resetInactivityTimer() {
@@ -916,6 +937,7 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
         ? rawForecast.whereType<Map<String, dynamic>>().toList()
         : widget.forecast;
     final totalPages = 1 + forecastList.length;
+    _pageCount = totalPages;
 
     return Listener(
       behavior: HitTestBehavior.translucent,

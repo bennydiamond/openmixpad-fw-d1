@@ -2080,13 +2080,13 @@
 
             <!-- Page Navigation -->
             <div style="display:grid; grid-template-columns: 1fr 1.2fr 1fr; gap:6px;">
-              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('prev')" title="Previous Page">◀ Prev</button>
-              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('home')" title="Go to Home Screen">🏠 Home</button>
-              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('next')" title="Next Page">Next ▶</button>
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('prev')" title="Previous Page (or previous popup page)">◀ Prev</button>
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('home')" title="Close popup &amp; go to Home Screen">🏠 Home</button>
+              <button class="btn btn-secondary btn-sm" onclick="sendScreenCmd('next')" title="Next Page (or next popup page)">Next ▶</button>
             </div>
 
             <div style="font-size:11px; color:var(--text-secondary); text-align:center; margin-top:2px; opacity:0.8;">
-              🖱 Click LCD mirror directly to tap coordinates
+              🖱 Click LCD mirror to tap &middot; ◀ Prev / Next ▶ also cycle open popup pages
             </div>
           </div>
         </div>

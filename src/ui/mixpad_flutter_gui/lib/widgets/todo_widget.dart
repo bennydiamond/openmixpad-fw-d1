@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'calendar_widget.dart' show parseCalendarTime;
 import 'moment_format.dart' show dayLabel;
 import 'marquee_text.dart';
@@ -386,20 +387,39 @@ class TodoDetailsPopup extends StatefulWidget {
 
 class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
   final PageController _pageController = PageController();
+  VoidCallback? _unregisterPopupNav;
   int _page = 0;
+  int _pageCount = 1;
   Timer? _inactivityTimer;
 
   @override
   void initState() {
     super.initState();
+    _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
 
   @override
   void dispose() {
+    _unregisterPopupNav?.call();
     _inactivityTimer?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  bool _handleRemotePageStep(int delta) {
+    if (!mounted) return false;
+    _resetInactivityTimer();
+    final next = PopupNavigation.cyclePageController(
+      _pageController,
+      currentPage: _page,
+      pageCount: _pageCount,
+      delta: delta,
+    );
+    if (next != _page) {
+      setState(() => _page = next);
+    }
+    return true;
   }
 
   void _resetInactivityTimer() {
@@ -448,6 +468,7 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
           done: true,
         ),
     ];
+    _pageCount = pages.length;
     final page = _page.clamp(0, pages.length - 1);
 
     return Listener(

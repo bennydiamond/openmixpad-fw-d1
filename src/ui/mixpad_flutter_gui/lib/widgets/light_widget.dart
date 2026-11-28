@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
@@ -783,8 +784,15 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
   late final bool _hasColorPage;
   late final bool _hasEffectsPage;
   late final PageController _pageController;
+  VoidCallback? _unregisterPopupNav;
   int _pageIndex = 0;
   int _effectsPage = 0;
+
+  int get _pageCount =>
+      (_hasBrightnessPage ? 1 : 0) +
+      (_hasColorTempPage ? 1 : 0) +
+      (_hasColorPage ? 1 : 0) +
+      (_hasEffectsPage ? 1 : 0);
 
   static List<String> _stringList(dynamic raw) {
     if (raw is! List) return const [];
@@ -800,11 +808,13 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
     _hasColorPage = _caps.canColor;
     _hasEffectsPage = _caps.canEffect && _stringList(widget.entity.attributes['effect_list']).isNotEmpty;
     _pageController = PageController();
+    _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
 
   @override
   void dispose() {
+    _unregisterPopupNav?.call();
     _inactivityTimer?.cancel();
     _throttleTimer?.cancel();
     _stopCtRepeat();
@@ -812,6 +822,23 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
     _previewKelvin.dispose();
     _pageController.dispose();
     super.dispose();
+  }
+
+  bool _handleRemotePageStep(int delta) {
+    if (!mounted) return false;
+    _stopCtRepeat();
+    _previewKelvin.value = null;
+    _resetInactivityTimer();
+    final next = PopupNavigation.cyclePageController(
+      _pageController,
+      currentPage: _pageIndex,
+      pageCount: _pageCount,
+      delta: delta,
+    );
+    if (next != _pageIndex) {
+      setState(() => _pageIndex = next);
+    }
+    return true;
   }
 
   void _stopCtRepeat() {
@@ -892,8 +919,15 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
           children: [
             Row(
               children: [
-                Text(t('light.brightness'), style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                    t('light.brightness'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 GestureDetector(
                   key: const Key('light_popup_power_btn'),
                   behavior: HitTestBehavior.opaque,

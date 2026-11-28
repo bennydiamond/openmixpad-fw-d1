@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'moment_format.dart';
 import 'card_backdrop.dart';
@@ -487,23 +488,43 @@ class CalendarDetailsPopup extends StatefulWidget {
 
 class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
   late final PageController _pageController;
+  VoidCallback? _unregisterPopupNav;
   int _page = 0;
+  int _pageCount = 0;
   Timer? _inactivityTimer;
 
   @override
   void initState() {
     super.initState();
-    final attrs = widget.entity.attributes;
-    _page = calendarInitialIndex(calendarEvents(attrs), widget.clock());
+    final events = calendarEvents(widget.entity.attributes);
+    _pageCount = events.length;
+    _page = calendarInitialIndex(events, widget.clock());
     _pageController = PageController(initialPage: _page);
+    _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
 
   @override
   void dispose() {
+    _unregisterPopupNav?.call();
     _inactivityTimer?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  bool _handleRemotePageStep(int delta) {
+    if (!mounted) return false;
+    _resetInactivityTimer();
+    final next = PopupNavigation.cyclePageController(
+      _pageController,
+      currentPage: _page,
+      pageCount: _pageCount,
+      delta: delta,
+    );
+    if (next != _page) {
+      setState(() => _page = next);
+    }
+    return true;
   }
 
   void _resetInactivityTimer() {
@@ -531,6 +552,7 @@ class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
     final events = calendarEvents(ent.attributes);
     final now = widget.clock();
     final total = events.length;
+    _pageCount = total;
     final page = total == 0 ? 0 : _page.clamp(0, total - 1);
 
     return Listener(

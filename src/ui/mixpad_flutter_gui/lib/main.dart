@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'models/layout_config.dart';
 import 'services/hardware_service.dart';
 import 'services/offscreen_render.dart';
+import 'services/popup_navigation.dart';
 import 'services/ui_ipc_service.dart';
 import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
@@ -539,6 +540,20 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           });
         }
         return;
+      }
+
+      if (target == 'next' || target == 'prev') {
+        final int delta = target == 'next' ? 1 : -1;
+        if (PopupNavigation.handleStep(delta)) {
+          return;
+        }
+        // Do not silently flip the home PageView behind an open single-page popup.
+        if (mounted && Navigator.of(context).canPop()) {
+          return;
+        }
+      }
+      if (target == 'home' && mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
 
       setState(() {

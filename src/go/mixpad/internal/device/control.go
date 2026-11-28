@@ -439,20 +439,27 @@ func (m *Manager) PreviewWidget(slotJSON, entitiesJSON string) error {
 	return nil
 }
 
-// SendScreenClick sends simulated touch coordinates to the UI coordinator via D-Bus or socket.
+// SendScreenClick sends simulated tap coordinates to the UI coordinator via D-Bus or socket.
 func (m *Manager) SendScreenClick(x, y int32) error {
-	// 1. D-Bus: org.mixpad.UI.Click
+	return m.sendScreenInput("Click", "click", x, y)
+}
+
+// SendScreenLongPress sends simulated long-press coordinates to the UI coordinator via D-Bus or socket.
+func (m *Manager) SendScreenLongPress(x, y int32) error {
+	return m.sendScreenInput("LongPress", "long_press", x, y)
+}
+
+func (m *Manager) sendScreenInput(dbusMethod, cmd string, x, y int32) error {
 	if m.conn != nil {
 		obj := m.conn.Object(uid.BusName, uid.Path)
 		var ok bool
-		call := obj.Call(uid.Iface+".Click", 0, x, y)
+		call := obj.Call(uid.Iface+"."+dbusMethod, 0, x, y)
 		if call.Err == nil {
 			_ = call.Store(&ok)
 			return nil
 		}
 	}
 
-	// 2. Unix socket fallback / TCP :9090
 	sockPath := uid.UnixSocket
 	if m.o.ScreenSock != "" {
 		sockPath = m.o.ScreenSock
@@ -466,10 +473,10 @@ func (m *Manager) SendScreenClick(x, y int32) error {
 	}
 	defer conn.Close()
 
-	payload := fmt.Sprintf(`{"cmd":"click","x":%d,"y":%d}`+"\n", x, y)
+	payload := fmt.Sprintf(`{"cmd":%q,"x":%d,"y":%d}`+"\n", cmd, x, y)
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	if _, err := conn.Write([]byte(payload)); err != nil {
-		return fmt.Errorf("screen click write: %w", err)
+		return fmt.Errorf("screen %s write: %w", cmd, err)
 	}
 	return nil
 }

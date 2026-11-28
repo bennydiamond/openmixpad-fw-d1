@@ -904,6 +904,16 @@ func (d *Daemon) Click(x, y int32) error {
 	return nil
 }
 
+// LongPress forwards coordinate long press to connected UI clients.
+func (d *Daemon) LongPress(x, y int32) error {
+	d.broadcast(map[string]any{
+		"cmd": "long_press",
+		"x":   x,
+		"y":   y,
+	})
+	return nil
+}
+
 // Reboot commits persisted daemon/filesystem state and triggers a system reboot.
 func (d *Daemon) Reboot() error {
 	d.o.Log.Printf("notice: system reboot requested via UI daemon")
@@ -1245,6 +1255,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 				if cmd == "click" && msg.X != nil && msg.Y != nil {
 					_ = d.Click(*msg.X, *msg.Y)
+					continue
+				}
+				if cmd == "long_press" && msg.X != nil && msg.Y != nil {
+					_ = d.LongPress(*msg.X, *msg.Y)
 					continue
 				}
 				if cmd == "set_page" && msg.Page != nil {

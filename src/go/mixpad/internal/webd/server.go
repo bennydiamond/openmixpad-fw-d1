@@ -1259,7 +1259,7 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 	if cmd == "" {
 		cmd = strings.TrimSpace(req.Cmd)
 	}
-	if strings.EqualFold(cmd, "click") {
+	if strings.EqualFold(cmd, "click") || strings.EqualFold(cmd, "long_press") {
 		x, y := int32(0), int32(0)
 		if req.X != nil {
 			x = *req.X
@@ -1267,11 +1267,19 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 		if req.Y != nil {
 			y = *req.Y
 		}
-		if err := s.dev.SendScreenClick(x, y); err != nil {
+		var err error
+		normCmd := "click"
+		if strings.EqualFold(cmd, "long_press") {
+			normCmd = "long_press"
+			err = s.dev.SendScreenLongPress(x, y)
+		} else {
+			err = s.dev.SendScreenClick(x, y)
+		}
+		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "command": "click", "x": x, "y": y})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "command": normCmd, "x": x, "y": y})
 		return
 	}
 	if cmd == "" {

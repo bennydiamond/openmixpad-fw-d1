@@ -119,6 +119,13 @@ func (a *API) Click(x, y int32) (bool, *dbus.Error) {
 	return true, nil
 }
 
+func (a *API) LongPress(x, y int32) (bool, *dbus.Error) {
+	if err := a.d.LongPress(x, y); err != nil {
+		return false, busutil.Err("InvalidArgument", "%v", err)
+	}
+	return true, nil
+}
+
 func (a *API) SetHAStatus(associated, connected bool) (bool, *dbus.Error) {
 	a.d.SetHAStatus(associated, connected)
 	return true, nil

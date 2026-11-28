@@ -218,6 +218,10 @@ func (m *mockDevice) SendScreenClick(x, y int32) error {
 	return nil
 }
 
+func (m *mockDevice) SendScreenLongPress(x, y int32) error {
+	return nil
+}
+
 func (m *mockDevice) SetUIPage(page uint32) error {
 	return nil
 }

@@ -2086,7 +2086,7 @@
             </div>
 
             <div style="font-size:11px; color:var(--text-secondary); text-align:center; margin-top:2px; opacity:0.8;">
-              🖱 Click LCD mirror to tap &middot; ◀ Prev / Next ▶ also cycle open popup pages
+              🖱 Click LCD mirror to tap &middot; Hold &ge;0.5s for long press &middot; ◀ Prev / Next ▶ also cycle open popup pages
             </div>
           </div>
         </div>
@@ -6258,12 +6258,14 @@
   async function sendScreenCmd(cmd, x = null, y = null) {
     const feedback = document.getElementById('remoteCtrlFeedback');
     if (feedback) {
-      feedback.textContent = cmd === 'click' ? `Tap (${x},${y})` : `Cmd: ${cmd}`;
+      if (cmd === 'click') feedback.textContent = `Tap (${x},${y})`;
+      else if (cmd === 'long_press') feedback.textContent = `Long press (${x},${y})`;
+      else feedback.textContent = `Cmd: ${cmd}`;
       setTimeout(() => { if (feedback) feedback.textContent = ''; }, 1200);
     }
     try {
       const payload = { command: cmd };
-      if (cmd === 'click' && x !== null && y !== null) {
+      if ((cmd === 'click' || cmd === 'long_press') && x !== null && y !== null) {
         payload.x = parseInt(x, 10);
         payload.y = parseInt(y, 10);
       }
@@ -6289,25 +6291,74 @@
     if (!container || !imgEl) return;
 
     imgEl.style.cursor = 'crosshair';
-    imgEl.addEventListener('click', function(e) {
+    imgEl.draggable = false;
+
+    let holdTimer = null;
+    let pointerDown = false;
+    let longFired = false;
+    let startPos = null;
+
+    function resolvePos(e) {
       const rect = imgEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
       const clickX = e.clientX - rect.left;
       const clickY = e.clientY - rect.top;
-      if (rect.width <= 0 || rect.height <= 0) return;
+      return {
+        clickX,
+        clickY,
+        normX: Math.max(0, Math.min(169, Math.round((clickX / rect.width) * 170))),
+        normY: Math.max(0, Math.min(319, Math.round((clickY / rect.height) * 320))),
+      };
+    }
 
-      const normX = Math.max(0, Math.min(169, Math.round((clickX / rect.width) * 170)));
-      const normY = Math.max(0, Math.min(319, Math.round((clickY / rect.height) * 320)));
-
-      // Visual feedback ripple
+    function spawnRipple(clickX, clickY) {
       const ripple = document.createElement('div');
       ripple.className = 'lcd-click-ripple';
       ripple.style.left = clickX + 'px';
       ripple.style.top = clickY + 'px';
       container.appendChild(ripple);
       setTimeout(() => ripple.remove(), 400);
+    }
 
-      sendScreenCmd('click', normX, normY);
+    function cancelHold() {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      pointerDown = false;
+      longFired = false;
+      startPos = null;
+    }
+
+    imgEl.addEventListener('pointerdown', function(e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      const pos = resolvePos(e);
+      if (!pos) return;
+      cancelHold();
+      pointerDown = true;
+      startPos = pos;
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (!pointerDown || !startPos) return;
+        longFired = true;
+        spawnRipple(startPos.clickX, startPos.clickY);
+        sendScreenCmd('long_press', startPos.normX, startPos.normY);
+      }, 450);
     });
+
+    imgEl.addEventListener('pointerup', function(e) {
+      if (!pointerDown) return;
+      const wasLong = longFired;
+      const pos = resolvePos(e) || startPos;
+      cancelHold();
+      if (!wasLong && pos) {
+        spawnRipple(pos.clickX, pos.clickY);
+        sendScreenCmd('click', pos.normX, pos.normY);
+      }
+    });
+
+    imgEl.addEventListener('pointercancel', cancelHold);
+    imgEl.addEventListener('pointerleave', cancelHold);
   }
 
   document.addEventListener('click', function(e) {

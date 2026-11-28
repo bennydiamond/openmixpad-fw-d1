@@ -704,6 +704,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             final y = (params['y'] as num?)?.toDouble() ?? 160.0;
             _simulateClick(x, y);
             break;
+          case 'long_press':
+            final x = (params['x'] as num?)?.toDouble() ?? 85.0;
+            final y = (params['y'] as num?)?.toDouble() ?? 160.0;
+            _simulateClick(x, y, duration: const Duration(milliseconds: 650));
+            break;
         }
       });
       _reportUiState();
@@ -714,7 +719,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     UiIpcService.instance.sendState(_currentPage, _showNotifications, _showSettings);
   }
 
-  void _simulateClick(double x, double y) {
+  void _simulateClick(double x, double y, {Duration duration = const Duration(milliseconds: 60)}) {
     final pos = Offset(x, y);
     WidgetsBinding.instance.handlePointerEvent(
       PointerDownEvent(
@@ -722,7 +727,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         position: pos,
       ),
     );
-    Future.delayed(const Duration(milliseconds: 60), () {
+    Future.delayed(duration, () {
       WidgetsBinding.instance.handlePointerEvent(
         PointerUpEvent(
           pointer: 99,

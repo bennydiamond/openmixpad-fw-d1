@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
+import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -173,6 +174,7 @@ class LawnMowerCard extends StatelessWidget {
         child: _buildBody(
           title: title,
           icon: icon,
+          iconSvg: entity!.iconSvg,
           statusColor: statusColor,
           statusLabel: statusLabel,
         ),
@@ -209,13 +211,14 @@ class LawnMowerCard extends StatelessWidget {
   Widget _buildBody({
     required String title,
     required IconData icon,
+    required String iconSvg,
     required Color statusColor,
     required String statusLabel,
   }) {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          Icon(icon, color: statusColor, size: 26),
+          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -248,7 +251,7 @@ class LawnMowerCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, color: statusColor, size: iconSize),
+        LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
         const SizedBox(height: 6),
         Text(
           title,
@@ -387,7 +390,12 @@ class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
                       child: SingleChildScrollView(
                         child: Column(
                           children: [
-                            Icon(lawnMowerStatusIcon(ent.state), color: statusColor, size: 56),
+                            LightIcon(
+                              iconSvgPath: ent.iconSvg,
+                              fallbackIcon: lawnMowerStatusIcon(ent.state),
+                              color: statusColor,
+                              size: 56,
+                            ),
                             const SizedBox(height: 4),
                             Text(
                               lawnMowerStatusLabel(ent.state, ent.labels),

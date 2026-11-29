@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'card_backdrop.dart';
 import 'marquee_text.dart';
+import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -140,6 +141,7 @@ class AlarmCard extends StatelessWidget {
       child: _buildBody(
         title: title,
         icon: icon,
+        iconSvg: entity!.iconSvg,
         statusColor: statusColor,
         statusLabel: statusLabel,
         changedBy: changedBy,
@@ -150,6 +152,7 @@ class AlarmCard extends StatelessWidget {
   Widget _buildBody({
     required String title,
     required IconData icon,
+    required String iconSvg,
     required Color statusColor,
     required String statusLabel,
     required String changedBy,
@@ -157,7 +160,7 @@ class AlarmCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          Icon(icon, color: statusColor, size: 26),
+          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -188,7 +191,7 @@ class AlarmCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, color: statusColor, size: iconSize),
+        LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
         const SizedBox(height: 6),
         Text(
           title,

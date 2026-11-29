@@ -7,6 +7,7 @@ import '../services/ui_ipc_service.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
 import 'marquee_text.dart';
+import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -312,6 +313,7 @@ class CoverCard extends StatelessWidget {
           child: _buildBody(
             title: title,
             icon: icon,
+            iconSvg: entity!.iconSvg,
             fg: fg,
             subFg: subFg,
             valueLabel: valueLabel,
@@ -333,6 +335,7 @@ class CoverCard extends StatelessWidget {
   Widget _buildBody({
     required String title,
     required IconData icon,
+    required String iconSvg,
     required Color fg,
     required Color subFg,
     required String valueLabel,
@@ -341,7 +344,7 @@ class CoverCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          Icon(icon, color: fg, size: 26),
+          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: 26),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -372,7 +375,7 @@ class CoverCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, color: fg, size: iconSize),
+        LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: iconSize),
         const SizedBox(height: 6),
         Text(
           title,

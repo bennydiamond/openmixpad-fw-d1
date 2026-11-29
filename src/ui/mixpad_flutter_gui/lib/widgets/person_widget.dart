@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
+import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -69,10 +70,12 @@ int? personBatteryPercent(Map<String, dynamic> attrs) {
 /// Red at or below this percentage.
 const int kLowBattery = 15;
 
-/// The person's picture in a ring of the status colour, or [icon] when there is no picture (or it cannot be decoded).
+/// The person's picture in a ring of the status colour, or Home Assistant's icon ([iconSvg], else [icon]) when there is no
+/// picture (or it cannot be decoded).
 class PersonAvatar extends StatelessWidget {
   final String? picturePath;
   final IconData icon;
+  final String iconSvg;
   final Color color;
   final double size;
 
@@ -80,6 +83,7 @@ class PersonAvatar extends StatelessWidget {
     Key? key,
     required this.picturePath,
     required this.icon,
+    this.iconSvg = '',
     required this.color,
     required this.size,
   }) : super(key: key);
@@ -87,7 +91,7 @@ class PersonAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = picturePath;
-    if (path == null) return Icon(icon, color: color, size: size);
+    if (path == null) return LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: color, size: size);
     return Container(
       key: const Key('person_avatar'),
       width: size,
@@ -101,7 +105,8 @@ class PersonAvatar extends StatelessWidget {
           File(path),
           fit: BoxFit.cover,
           gaplessPlayback: true,
-          errorBuilder: (_, __, ___) => Icon(icon, color: color, size: size * 0.8),
+          errorBuilder: (_, __, ___) =>
+              LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: color, size: size * 0.8),
         ),
       ),
     );
@@ -193,6 +198,7 @@ class PersonCard extends StatelessWidget {
           child: _buildBody(
             title: title,
             icon: personStatusIcon(rawState),
+            iconSvg: entity!.iconSvg,
             statusColor: statusColor,
             statusLabel: personStatusLabel(rawState, wordsOf(entity)),
             since: since,
@@ -228,6 +234,7 @@ class PersonCard extends StatelessWidget {
   Widget _buildBody({
     required String title,
     required IconData icon,
+    required String iconSvg,
     required Color statusColor,
     required String statusLabel,
     required String since,
@@ -237,7 +244,13 @@ class PersonCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          PersonAvatar(picturePath: picturePath, icon: icon, color: statusColor, size: picturePath != null ? 46 : 26),
+          PersonAvatar(
+            picturePath: picturePath,
+            icon: icon,
+            iconSvg: iconSvg,
+            color: statusColor,
+            size: picturePath != null ? 46 : 26,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -279,6 +292,7 @@ class PersonCard extends StatelessWidget {
                   child: PersonAvatar(
                     picturePath: picturePath,
                     icon: icon,
+                    iconSvg: iconSvg,
                     color: statusColor,
                     size: side.isFinite && side > 0 ? side : 52,
                   ),
@@ -287,7 +301,12 @@ class PersonCard extends StatelessWidget {
             ),
           )
         else
-          Icon(icon, color: statusColor, size: slot.size == WidgetSize.large ? 64 : 46),
+          LightIcon(
+            iconSvgPath: iconSvg,
+            fallbackIcon: icon,
+            color: statusColor,
+            size: slot.size == WidgetSize.large ? 64 : 46,
+          ),
         const SizedBox(height: 6),
         Text(
           title,
@@ -486,6 +505,7 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                             PersonAvatar(
                               picturePath: ent.picturePath,
                               icon: personStatusIcon(ent.state),
+                              iconSvg: ent.iconSvg,
                               color: statusColor,
                               size: 128,
                             ),

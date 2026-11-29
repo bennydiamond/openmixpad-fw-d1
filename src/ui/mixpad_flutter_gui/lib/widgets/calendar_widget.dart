@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
+import 'svg_icon.dart';
 import 'moment_format.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
@@ -355,7 +356,7 @@ class CalendarCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          Icon(Icons.event, color: color, size: 26),
+          LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: 26),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -403,7 +404,7 @@ class CalendarCard extends StatelessWidget {
                   child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.event, color: color, size: plan.icon),
+                    LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: plan.icon),
                     const SizedBox(height: 6),
                     if (event != null && plan.name)
                       Text(

@@ -486,7 +486,7 @@ class TileSlotPage extends StatelessWidget {
         : (entity?.name.trim().isNotEmpty == true
             ? entity!.name.trim()
             : (isUnlisted ? slot.entityId : t('name.sensor')));
-    final IconData fallbackIcon = isUnlisted ? Icons.lock_outline : _fallbackSensorIcon(entity, slot.icon);
+    final IconData fallbackIcon = isUnlisted ? Icons.lock_outline : fallbackSensorIcon(entity, slot.icon, slot.entityId);
     final String svgPath = isUnlisted ? '' : (entity?.iconSvg ?? '');
 
     final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size, revealLeft: revealLeft);
@@ -830,17 +830,18 @@ class TileSlotPage extends StatelessWidget {
       slot.isWaterHeater ||
       slot.isTodo;
 
-  static IconData _fallbackSensorIcon(HaEntityState? entity, String slotIcon) {
+  /// The Material icon drawn while the card has no icon from Home Assistant: before the first push after a boot, or when
+  /// the integration sent none. Home Assistant's own icon replaces it as soon as one arrives. The entity may not be known
+  /// yet, so the domain comes from the slot's entity id.
+  @visibleForTesting
+  static IconData fallbackSensorIcon(HaEntityState? entity, String slotIcon, [String slotEntityId = '']) {
     final dc = (entity?.deviceClass ?? '').toLowerCase();
-    if (entity != null && entity.entityId.startsWith('remote.')) {
-      return entity.state.toLowerCase() == 'on' ? Icons.settings_remote : Icons.settings_remote_outlined;
-    }
-    if (entity != null && entity.entityId.startsWith('siren.')) {
-      return entity.state.toLowerCase() == 'on' ? Icons.campaign : Icons.campaign_outlined;
-    }
-    if (entity != null && entity.entityId.startsWith('update.')) {
-      return entity.state.toLowerCase() == 'on' ? Icons.system_update_alt : Icons.inventory_2_outlined;
-    }
+    final String id = entity?.entityId ?? slotEntityId;
+    final String domain = id.contains('.') ? id.substring(0, id.indexOf('.')) : '';
+    final bool isOn = entity?.state.toLowerCase() == 'on';
+    if (domain == 'remote') return isOn ? Icons.settings_remote : Icons.settings_remote_outlined;
+    if (domain == 'siren') return isOn ? Icons.campaign : Icons.campaign_outlined;
+    if (domain == 'update') return isOn ? Icons.system_update_alt : Icons.inventory_2_outlined;
     switch (dc) {
       case 'temperature':
         return Icons.thermostat;
@@ -885,6 +886,44 @@ class TileSlotPage extends StatelessWidget {
         return Icons.wb_sunny_outlined;
       case 'garage':
         return Icons.garage;
+      default:
+        return _domainFallbackIcon(domain);
+    }
+  }
+
+  static IconData _domainFallbackIcon(String domain) {
+    switch (domain) {
+      case 'number':
+      case 'input_number':
+        return Icons.linear_scale;
+      case 'select':
+      case 'input_select':
+        return Icons.format_list_bulleted;
+      case 'text':
+      case 'input_text':
+        return Icons.text_fields;
+      case 'date':
+      case 'input_datetime':
+      case 'datetime':
+        return Icons.event;
+      case 'time':
+        return Icons.schedule;
+      case 'button':
+      case 'input_button':
+        return Icons.touch_app_outlined;
+      case 'scene':
+        return Icons.palette_outlined;
+      case 'event':
+        return Icons.notifications_none;
+      case 'image':
+        return Icons.image_outlined;
+      case 'geo_location':
+      case 'zone':
+        return Icons.place_outlined;
+      case 'sun':
+        return Icons.wb_sunny_outlined;
+      case 'binary_sensor':
+        return Icons.radio_button_unchecked;
       default:
         return Icons.sensors;
     }

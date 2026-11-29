@@ -6,6 +6,7 @@ import '../services/popup_navigation.dart';
 import 'calendar_widget.dart' show parseCalendarTime;
 import 'moment_format.dart' show dayLabel;
 import 'marquee_text.dart';
+import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
 
@@ -221,10 +222,15 @@ class TodoCard extends StatelessWidget {
     );
   }
 
+  /// Home Assistant's icon for the list; the "all done" tick stays ours, as nothing in Home Assistant's icon changes then.
+  Widget _statusIcon(int open, Color color, double size) => open <= 0
+      ? Icon(Icons.task_alt, color: color, size: size)
+      : LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.checklist, color: color, size: size);
+
   Widget _buildSmall(String name, int open, Color color) {
     return Row(
       children: [
-        Icon(open <= 0 ? Icons.task_alt : Icons.checklist, color: color, size: 26),
+        _statusIcon(open, color, 26),
         const SizedBox(width: 8),
         Expanded(
           child: Column(
@@ -257,7 +263,7 @@ class TodoCard extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(open <= 0 ? Icons.task_alt : Icons.checklist, color: color, size: 18),
+            _statusIcon(open, color, 18),
             const SizedBox(width: 6),
             Expanded(
               child: MarqueeText(

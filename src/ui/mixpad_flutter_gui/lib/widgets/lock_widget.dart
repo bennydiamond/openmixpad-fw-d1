@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'card_backdrop.dart';
 import 'marquee_text.dart';
+import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -144,6 +145,7 @@ class LockCard extends StatelessWidget {
         statusLabel: statusLabel,
         statusColor: statusColor,
         icon: icon,
+        iconSvg: entity!.iconSvg,
         changedBy: changedBy,
         ago: ago,
         battStr: battStr,
@@ -157,6 +159,7 @@ class LockCard extends StatelessWidget {
     required String statusLabel,
     required Color statusColor,
     required IconData icon,
+    required String iconSvg,
     required String changedBy,
     required String ago,
     required String battStr,
@@ -166,7 +169,7 @@ class LockCard extends StatelessWidget {
       final sub = changedBy.isNotEmpty ? changedBy : ago;
       return Row(
         children: [
-          Icon(icon, color: statusColor, size: 28),
+          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 28),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -231,7 +234,7 @@ class LockCard extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: statusColor, size: iconSize),
+              LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
               const SizedBox(height: 6),
               MarqueeText(
                 text: statusLabel,

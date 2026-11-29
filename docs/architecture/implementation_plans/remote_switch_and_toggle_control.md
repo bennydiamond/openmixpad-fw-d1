@@ -10,9 +10,9 @@ Home Assistant does not define `supported_features` bitmasks for `switch`, `inpu
 
 | HA Domain | Normalized Capabilities | HA Services | UI Surface |
 | :--- | :--- | :--- | :--- |
-| `switch` | `["turn_on", "turn_off", "toggle"]` | `switch.turn_on`, `switch.turn_off`, `switch.toggle` | Card tap toggles power (`1u`/`2u`/`3u`) |
-| `input_boolean` | `["turn_on", "turn_off", "toggle"]` | `input_boolean.turn_on`, `input_boolean.turn_off`, `input_boolean.toggle` | Card tap toggles boolean (`1u`/`2u`/`3u`) |
-| `automation` | `["turn_on", "turn_off", "toggle", "trigger"]` | `automation.turn_on`, `automation.turn_off`, `automation.toggle`, `automation.trigger` | Tap opens popup (Enable/Disable + Run now); long-press toggles enable/disable |
+| `switch` | `["turn_on", "turn_off", "toggle"]` | `switch.turn_on`, `switch.turn_off`, `switch.toggle` | Single tap toggles power (`1u`/`2u`/`3u`); long press opens `SwitchDetailsPopup` |
+| `input_boolean` | `["turn_on", "turn_off", "toggle"]` | `input_boolean.turn_on`, `input_boolean.turn_off`, `input_boolean.toggle` | Single tap toggles boolean (`1u`/`2u`/`3u`); long press opens `SwitchDetailsPopup` |
+| `automation` | `["turn_on", "turn_off", "toggle", "trigger"]` | `automation.turn_on`, `automation.turn_off`, `automation.toggle`, `automation.trigger` | Single tap toggles enable/disable; long press opens `SwitchDetailsPopup` (toggle switch + Run now) |
 
 *(Why `automation` does not toggle on bare tap: accidentally disabling a critical house automation while swiping or tapping is easy to miss, and users frequently want to **run** an automation as well as enable/disable it. Opening a compact 1-page popup on tap exposes both actions clearly.)*
 
@@ -27,10 +27,13 @@ Home Assistant does not define `supported_features` bitmasks for `switch`, `inpu
    - Add fallback icons in `mdi.py`:
      - `switch`: `mdi:power-plug` / `mdi:power-plug-off` (for `device_class == "outlet"`), else `mdi:toggle-switch-variant` / `mdi:toggle-switch-variant-off`.
      - `automation`: `mdi:robot` when `on`, `mdi:robot-off` when `off`.
+   - **State-dependent icons (`icons.py`):** `icon` / `icon_svg` follow Home Assistant's own lookup order, re-evaluated on every state push so the card changes icon when the entity does (e.g. `toggle-switch-variant` ↔ `toggle-switch-variant-off`, outlet `power-plug` ↔ `power-plug-off`): the entity's `icon` attribute (fixed, including a registry override) → the platform's `icons.json` (`entity.<domain>.<translation_key>`, per state) → the domain's `entity_component.<device_class>` → `entity_component._`. Any `mdi:` name resolves to its path from the installed `hass_frontend` (the whole MDI set), so no icon is listed by hand. This applies to every domain, not just switches.
+   - **Frontend-only defaults (`mdi.py`):** `input_select`, `input_number`, `input_text`, `zone` and `sun` have no entry in Home Assistant's icon files (the frontend keeps their defaults in its minified code, which cannot be read reliably), so `default_icon_for_entity` holds just those, plus `mdi:bookmark` for an unknown domain. It is not a table of icons per device class or state.
+   - **Device before the first push:** `mixpad_webd` keeps the entity catalog in memory only, so after a reboot with Home Assistant down a card has no entity and no `icon_svg`. It draws a Material default chosen from the domain of the slot's entity id (`SwitchCard`: `switchFallbackIcon`; the generic card: `TileSlotPage.fallbackSensorIcon`), and Home Assistant's icon replaces it on the first push. Cards draw Home Assistant's icon (`icon_svg`) with their own Material icon as the default: light, switch, fan, humidifier, valve, water heater, air quality, camera, lock, cover, alarm, vacuum, lawn mower, calendar, to-do (its all-done tick stays ours), person (the picture still comes first) and the generic card. Climate, weather and media player keep icons of their own (animated, or tied to what they show). A card needs no icon from Home Assistant to render, and an empty or malformed path falls back the same way.
 2. **Capability serialization (`widget_sync.py`):**
    - Emit `capabilities` per the table above for `switch.*`, `input_boolean.*`, and `automation.*`.
    - For `automation.*`, keep the existing scalar `last_triggered` attribute (already preserved by `_clean_attributes`).
-3. **Service allowlist (`__init__.py`):**
+3. **Service allowlist (`widget_sync.py`):**
    - `switch`: allow `{"turn_on", "turn_off", "toggle"}` with empty `data`.
    - `input_boolean`: allow `{"turn_on", "turn_off", "toggle"}` with empty `data`.
    - `automation`: allow `{"turn_on", "turn_off", "toggle", "trigger"}`. For `automation.trigger`, allow only optional `skip_condition: bool` (default `false` so automation conditions are respected unless explicitly bypassed).
@@ -44,18 +47,16 @@ Home Assistant does not define `supported_features` bitmasks for `switch`, `inpu
 
 ### 2.3 Flutter UI (`src/ui/mixpad_flutter_gui/`)
 
-1. **Swipe-safe toggle behavior (`lib/widgets/tile_slot_view.dart`):**
-   - `switch.*` and `input_boolean.*` keep their existing Sensor-card layouts (`isSwitchCard` already provides a prominent icon on `switch.`; extend that active visual treatment to `input_boolean.` as well).
-   - Wrap interactive `switch.*` and `input_boolean.*` cards (when `!isUnlisted`, entity is available, and `capabilities.contains('toggle')`) in `GestureDetector(behavior: HitTestBehavior.opaque, onTap: ...)`—never `onPointerDown`, so horizontal `PageView` swipes always win the gesture arena.
-   - On tap, dispatch `UiIpcService.instance.sendHaAction(ent.entityId, domain, 'toggle')` with brief tap-press visual feedback (e.g., border highlight until state update or 400 ms) without mutating entity state optimistically.
-   - Ignore taps while `state` is `unavailable` or `unknown`.
-2. **`AutomationCard` / popup (`lib/widgets/tile_slot_view.dart` or `lib/widgets/automation_widget.dart`):**
-   - Card displays icon, title, Enabled/Disabled state (`on`/`off` via `entity.stateWord`), and on `2u`/`3u` the relative `last_triggered` time via `moment_format.dart`.
-   - Short tap opens a 1-page popup (`12 s` inactivity auto-close, swipe-up / close button):
-     - Status badge + `Last triggered` timestamp.
-     - Primary button: **Run now** (`automation.trigger`, `{"skip_condition": false}`).
-     - Toggle button: **Enabled / Disabled** (`automation.toggle`).
-   - Long-press on the card directly toggles enable/disable (`automation.toggle`).
+1. **Swipe-safe toggle & long-press popup (`lib/widgets/switch_widget.dart`, `lib/widgets/tile_slot_view.dart`):**
+   - `switch.*`, `input_boolean.*`, and `automation.*` keep/share the active `isSwitchCard` visual treatment (prominent icon, active state coloring, and `Icons.tune` corner badge when interactive).
+   - Wrap interactive cards (when `!isUnlisted`, entity is available, and `capabilities.contains('toggle')`) in `GestureDetector(behavior: HitTestBehavior.opaque, onTap: ..., onLongPress: ...)`—never `onPointerDown`, so horizontal `PageView` swipes always win the gesture arena.
+   - **Single tap (`onTap`)** dispatches `UiIpcService.instance.sendHaAction(ent.entityId, domain, 'toggle')` without mutating entity state optimistically; taps are ignored while `state` is `unavailable` or `unknown`.
+   - **Long press (`onLongPress`)** opens the reusable `SwitchDetailsPopup` (`12 s` inactivity auto-close, swipe-up / close button).
+2. **`SwitchDetailsPopup` (`lib/widgets/switch_widget.dart`):**
+   - Reusable 1-page popup for `switch`, `input_boolean`, `automation`, and any future binary toggle domain.
+   - Displays entity title, live state (`On` / `Off` or `Enabled` / `Disabled`), relative `last_triggered` timestamp when present, and a Home Assistant-style vertical capsule toggle switch (accent-tinted track + top thumb when `on`; dark track + bottom gray thumb when `off`, reusing the target entity's `iconSvg` or fallback icon inside the thumb).
+   - Tapping the top/bottom half or dragging vertically dispatches `turn_on` / `turn_off`.
+   - When `capabilities.contains('trigger')` (e.g. `automation`), renders a **Run now** button (`automation.trigger`, `{"skip_condition": false}`) below the switch.
 3. **Localisation (`src/i18n/en.json`, `fr.json`):**
    - Add keys for `automation.run_now`, `automation.enabled`, `automation.disabled`, `automation.last_triggered`, `automation.never_run`.
 

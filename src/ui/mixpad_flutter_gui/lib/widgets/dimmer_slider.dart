@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 
+enum DimmerSliderStyle {
+  solid,
+  slattedTilt,
+}
+
 class VerticalDimmerSlider extends StatefulWidget {
   final double value; // 0.0 to 1.0
   final bool isPowered;
   final Color accentColor;
+  final DimmerSliderStyle style;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
   final ValueChanged<bool>? onDragStateChanged;
@@ -13,6 +19,7 @@ class VerticalDimmerSlider extends StatefulWidget {
     required this.value,
     this.isPowered = true,
     this.accentColor = const Color(0xFFFF9500),
+    this.style = DimmerSliderStyle.solid,
     required this.onChanged,
     this.onChangeEnd,
     this.onDragStateChanged,
@@ -90,6 +97,7 @@ class _VerticalDimmerSliderState extends State<VerticalDimmerSlider> {
                   value: _currentVal,
                   isPowered: widget.isPowered,
                   accentColor: widget.accentColor,
+                  style: widget.style,
                 ),
               ),
             ),
@@ -104,11 +112,13 @@ class _DimmerSliderPainter extends CustomPainter {
   final double value;
   final bool isPowered;
   final Color accentColor;
+  final DimmerSliderStyle style;
 
   _DimmerSliderPainter({
     required this.value,
     required this.isPowered,
     this.accentColor = const Color(0xFFFF9500),
+    this.style = DimmerSliderStyle.solid,
   });
 
   @override
@@ -128,37 +138,69 @@ class _DimmerSliderPainter extends CustomPainter {
     final bgPaint = Paint()..color = const Color(0xFF161618);
     canvas.drawRRect(trackRRect, bgPaint);
 
-    // 2. Draw amber fill without stencil clipping
+    // 2. Draw track fill (solid gradient or venetian-blind slats for tilt)
     final double fillTop = knobY + (knobHeight / 2);
-    final double fillHeight = size.height - fillTop - 1.5;
-    if (fillHeight > 0) {
-      final fillRect = Rect.fromLTWH(trackLeft + 1.5, fillTop, trackWidth - 3.0, fillHeight);
-      final fillRRect = RRect.fromRectAndCorners(
-        fillRect,
-        bottomLeft: const Radius.circular(8.5),
-        bottomRight: const Radius.circular(8.5),
-        topLeft: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
-        topRight: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
-      );
-      final bool isDefaultAccent = accentColor == const Color(0xFFFF9500);
-      final Color topActive = isDefaultAccent
-          ? const Color(0xFFFFB340)
-          : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
-      final List<Color> gradColors = isPowered
-          ? [accentColor, topActive]
-          : (isDefaultAccent
-              ? const [Color(0xFF422F15), Color(0xFF5E421C)]
-              : [
-                  Color.lerp(const Color(0xFF161618), accentColor, 0.22) ?? const Color(0xFF422F15),
-                  Color.lerp(const Color(0xFF161618), accentColor, 0.32) ?? const Color(0xFF5E421C),
-                ]);
-      final fillGradient = LinearGradient(
-        begin: Alignment.bottomCenter,
-        end: Alignment.topCenter,
-        colors: gradColors,
-      );
-      final fillPaint = Paint()..shader = fillGradient.createShader(fillRect);
-      canvas.drawRRect(fillRRect, fillPaint);
+    final bool isDefaultAccent = accentColor == const Color(0xFFFF9500);
+    final Color topActive = isDefaultAccent
+        ? const Color(0xFFFFB340)
+        : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
+
+    if (style == DimmerSliderStyle.slattedTilt) {
+      final RRect innerRRect = trackRRect.deflate(1.5);
+      final double innerHeight = (size.height - 3.0).clamp(1.0, double.infinity);
+      final Color slatBase = isPowered
+          ? accentColor
+          : (Color.lerp(const Color(0xFF161618), accentColor, 0.72) ?? accentColor);
+      final Color slatTop = isPowered
+          ? topActive
+          : (Color.lerp(slatBase, Colors.white, 0.14) ?? slatBase);
+      const double slatPitch = 9.0;
+
+      canvas.save();
+      canvas.clipRRect(innerRRect);
+      for (double y = 1.5; y < size.height - 1.5; y += slatPitch) {
+        // Progressive venetian-blind slats: thin at top (almost no backdrop color),
+        // nearly solid at bottom (almost completely filled).
+        final double t = (((y + slatPitch / 2.0) - 1.5) / innerHeight).clamp(0.0, 1.0);
+        final double slatHeight = slatPitch * (0.14 + (t * 0.74));
+        final double bandTop = y + (slatPitch - slatHeight) / 2.0;
+        final slatRect = Rect.fromLTWH(trackLeft + 1.5, bandTop, trackWidth - 3.0, slatHeight);
+        final slatPaint = Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [slatTop, slatBase],
+          ).createShader(slatRect);
+        canvas.drawRect(slatRect, slatPaint);
+      }
+      canvas.restore();
+    } else {
+      final double fillHeight = size.height - fillTop - 1.5;
+      if (fillHeight > 0) {
+        final fillRect = Rect.fromLTWH(trackLeft + 1.5, fillTop, trackWidth - 3.0, fillHeight);
+        final fillRRect = RRect.fromRectAndCorners(
+          fillRect,
+          bottomLeft: const Radius.circular(8.5),
+          bottomRight: const Radius.circular(8.5),
+          topLeft: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
+          topRight: fillHeight >= (size.height - 15.0) ? const Radius.circular(8.5) : Radius.zero,
+        );
+        final List<Color> gradColors = isPowered
+            ? [accentColor, topActive]
+            : (isDefaultAccent
+                ? const [Color(0xFF422F15), Color(0xFF5E421C)]
+                : [
+                    Color.lerp(const Color(0xFF161618), accentColor, 0.22) ?? const Color(0xFF422F15),
+                    Color.lerp(const Color(0xFF161618), accentColor, 0.32) ?? const Color(0xFF5E421C),
+                  ]);
+        final fillGradient = LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: gradColors,
+        );
+        final fillPaint = Paint()..shader = fillGradient.createShader(fillRect);
+        canvas.drawRRect(fillRRect, fillPaint);
+      }
     }
 
     // 3. Track border
@@ -220,6 +262,7 @@ class _DimmerSliderPainter extends CustomPainter {
   bool shouldRepaint(_DimmerSliderPainter oldDelegate) {
     return oldDelegate.value != value ||
         oldDelegate.isPowered != isPowered ||
-        oldDelegate.accentColor != accentColor;
+        oldDelegate.accentColor != accentColor ||
+        oldDelegate.style != style;
   }
 }

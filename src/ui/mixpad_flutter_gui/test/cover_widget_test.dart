@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'package:mixpad_flutter_gui/services/popup_navigation.dart';
 import 'package:mixpad_flutter_gui/widgets/cover_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 
 void main() {
@@ -114,14 +116,25 @@ void main() {
     await tester.longPress(find.byKey(const Key('cover_card')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('cover_details_popup')), findsOneWidget);
-    expect(find.byKey(const Key('cover_popup_position_slider')), findsOneWidget);
+    final posSlider = tester.widget<VerticalDimmerSlider>(find.byKey(const Key('cover_popup_position_slider')));
+    expect(posSlider.style, DimmerSliderStyle.solid);
 
     await tester.fling(find.byKey(const Key('cover_popup_pageview')), const Offset(-120, 0), 800);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('cover_popup_tilt_page')), findsOneWidget);
+    final tiltSlider = tester.widget<VerticalDimmerSlider>(find.byKey(const Key('cover_popup_tilt_slider')));
+    expect(tiltSlider.style, DimmerSliderStyle.slattedTilt);
     await tester.drag(find.byKey(const Key('cover_popup_tilt_slider')), const Offset(0, -40));
     await tester.pump();
     expect(dispatched.last.$1, 'set_cover_tilt_position');
+
+    // Remote prev/next navigation cycles back to main page and then to tilt page.
+    expect(PopupNavigation.handleStep(-1), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cover_popup_main_page')), findsOneWidget);
+    expect(PopupNavigation.handleStep(1), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cover_popup_tilt_page')), findsOneWidget);
     await tester.pump(const Duration(seconds: 13));
 
     // Closed garage requires long-press to open inside popup; single-tap opens popup instead of blind-opening.

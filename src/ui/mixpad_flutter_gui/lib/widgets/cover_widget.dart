@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
@@ -467,23 +468,43 @@ class _CoverDetailsPopupState extends State<CoverDetailsPopup> {
   final ValueNotifier<double?> _previewTilt = ValueNotifier<double?>(null);
   late final CoverCapabilities _caps;
   late final PageController _pageController;
+  VoidCallback? _unregisterPopupNav;
   int _pageIndex = 0;
+
+  int get _pageCount => (_caps.hasMainPage ? 1 : 0) + (_caps.hasTiltPage ? 1 : 0);
 
   @override
   void initState() {
     super.initState();
     _caps = widget.controls.capabilities;
     _pageController = PageController();
+    _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
 
   @override
   void dispose() {
+    _unregisterPopupNav?.call();
     _inactivityTimer?.cancel();
     _previewPos.dispose();
     _previewTilt.dispose();
     _pageController.dispose();
     super.dispose();
+  }
+
+  bool _handleRemotePageStep(int delta) {
+    if (!mounted) return false;
+    _resetInactivityTimer();
+    final next = PopupNavigation.cyclePageController(
+      _pageController,
+      currentPage: _pageIndex,
+      pageCount: _pageCount,
+      delta: delta,
+    );
+    if (next != _pageIndex) {
+      setState(() => _pageIndex = next);
+    }
+    return true;
   }
 
   void _resetInactivityTimer() {
@@ -725,6 +746,7 @@ class _CoverDetailsPopupState extends State<CoverDetailsPopup> {
                               value: val,
                               isPowered: (reportedTilt ?? 0) > 0 || preview != null,
                               accentColor: statusColor,
+                              style: DimmerSliderStyle.slattedTilt,
                               onChanged: (v) {
                                 _resetInactivityTimer();
                                 _previewTilt.value = v;

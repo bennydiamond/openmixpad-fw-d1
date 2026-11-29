@@ -101,6 +101,9 @@ class SlotConfig {
   /// Colour rule by the entity's numeric state; null when the widget has none.
   final SlotColors? colors;
 
+  /// Preset opening percentage (`1..100`) used on long-press open for variable valves.
+  final int? valvePresetPct;
+
   SlotConfig({
     required this.entityId,
     required this.widgetType,
@@ -109,6 +112,7 @@ class SlotConfig {
     this.icon = '',
     this.accent = '',
     this.colors,
+    this.valvePresetPct,
   });
 
   bool get isLocalControl => widgetType == 'local_control';
@@ -189,6 +193,7 @@ class SlotConfig {
       icon: json['icon'] as String? ?? '',
       accent: json['accent'] as String? ?? '',
       colors: SlotColors.fromJson(json['colors']),
+      valvePresetPct: (json['valve_preset_pct'] as num?)?.round().clamp(1, 100),
     );
   }
 
@@ -199,6 +204,7 @@ class SlotConfig {
         'title': title,
         'icon': icon,
         if (accent.isNotEmpty) 'accent': accent,
+        if (valvePresetPct != null) 'valve_preset_pct': valvePresetPct,
         if (colors != null)
           'colors': {
             if (colors!.bands.isNotEmpty)

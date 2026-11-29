@@ -79,4 +79,83 @@ void main() {
     expect(coverFillFraction(0.0, 'curtain'), closeTo(1.0, 1e-6));
     expect(coverFillFraction(1.0, 'blind'), closeTo(0.0, 1e-6));
   });
+
+  testWidgets('single press toggles cover, long press opens popup with position & tilt, garage safety', (tester) async {
+    final dispatched = <(String, Map<String, dynamic>)>[];
+    final blinds = HaEntityState(
+      entityId: 'cover.blinds',
+      name: 'Blinds',
+      state: 'open',
+      deviceClass: 'blind',
+      controllable: true,
+      capabilities: const {'open', 'close', 'stop', 'set_position', 'set_tilt_position'},
+      attributes: const {'current_position': 70, 'current_tilt_position': 30},
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 212,
+          height: 200,
+          child: CoverCard(
+            slot: SlotConfig(entityId: 'cover.blinds', widgetType: 'ha_control', size: WidgetSize.medium),
+            entity: blinds,
+            accentColor: const Color(0xFF38BDF8),
+            hasCustomAccent: false,
+            isUnlisted: false,
+            controls: CoverControls.forHaEntity(blinds, dispatch: (s, d) => dispatched.add((s, d))),
+          ),
+        ),
+      ),
+    ));
+    expect(find.byKey(const Key('cover_card_more_icon')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cover_card')));
+    expect(dispatched.last.$1, 'close_cover');
+
+    await tester.longPress(find.byKey(const Key('cover_card')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cover_details_popup')), findsOneWidget);
+    expect(find.byKey(const Key('cover_popup_position_slider')), findsOneWidget);
+
+    await tester.fling(find.byKey(const Key('cover_popup_pageview')), const Offset(-120, 0), 800);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cover_popup_tilt_page')), findsOneWidget);
+    await tester.drag(find.byKey(const Key('cover_popup_tilt_slider')), const Offset(0, -40));
+    await tester.pump();
+    expect(dispatched.last.$1, 'set_cover_tilt_position');
+    await tester.pump(const Duration(seconds: 13));
+
+    // Closed garage requires long-press to open inside popup; single-tap opens popup instead of blind-opening.
+    dispatched.clear();
+    final garage = HaEntityState(
+      entityId: 'cover.garage',
+      name: 'Garage',
+      state: 'closed',
+      deviceClass: 'garage',
+      controllable: true,
+      capabilities: const {'open', 'close'},
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 212,
+          height: 200,
+          child: CoverCard(
+            slot: SlotConfig(entityId: 'cover.garage', widgetType: 'ha_control', size: WidgetSize.medium),
+            entity: garage,
+            accentColor: const Color(0xFF38BDF8),
+            hasCustomAccent: false,
+            isUnlisted: false,
+            controls: CoverControls.forHaEntity(garage, dispatch: (s, d) => dispatched.add((s, d))),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('cover_card')));
+    await tester.pumpAndSettle();
+    expect(dispatched, isEmpty);
+    expect(find.byKey(const Key('cover_details_popup')), findsOneWidget);
+    await tester.longPress(find.byKey(const Key('cover_popup_open_btn')));
+    expect(dispatched.last.$1, 'open_cover');
+    await tester.pump(const Duration(seconds: 13));
+  });
 }

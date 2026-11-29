@@ -340,12 +340,17 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isValve) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : ValveControls.forHaEntity(entity);
       return ValveCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 
@@ -361,12 +366,17 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isCover) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : CoverControls.forHaEntity(entity);
       return CoverCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 

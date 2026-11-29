@@ -33,6 +33,7 @@ Widget withPopupCornerBadge({
   required bool show,
   required bool isSmall,
   IconData icon = Icons.info_outline,
+  Color color = Colors.white54,
   Key? badgeKey,
   bool hasOuterPadding = true,
 }) {
@@ -48,10 +49,70 @@ Widget withPopupCornerBadge({
         child: Icon(
           icon,
           key: badgeKey,
-          color: Colors.white54,
+          color: color,
           size: isSmall ? 13 : 16,
         ),
       ),
     ],
+  );
+}
+
+/// Paints a 2-stop diagonal gradient backdrop tinted by [fillColor], a proportional horizontal or
+/// vertical gradient fill (`0..1`) clipped to the rounded card, and a matching border.
+void paintProportionalBackdrop(
+  Canvas canvas,
+  Size size, {
+  required bool isActive,
+  required double fillFraction,
+  required Color fillColor,
+  required Color borderColor,
+  bool horizontal = false,
+  bool fromTop = false,
+}) {
+  final rect = Offset.zero & size;
+  final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(14.0));
+
+  canvas.drawRRect(rrect, Paint()..color = const Color(0xFF141418));
+  canvas.drawRRect(
+    rrect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          fillColor.withValues(alpha: isActive ? 0.22 : 0.09),
+          fillColor.withValues(alpha: isActive ? 0.05 : 0.02),
+        ],
+      ).createShader(rect),
+  );
+
+  if (fillFraction > 0) {
+    final frac = fillFraction.clamp(0.0, 1.0);
+    final Color hi = Color.lerp(const Color(0xFF141418), fillColor, 0.68) ?? fillColor;
+    final Color lo = Color.lerp(const Color(0xFF141418), fillColor, 0.30) ?? fillColor;
+    final double h = (size.height * frac).clamp(0.0, size.height);
+    final Rect fillRect = horizontal
+        ? Rect.fromLTWH(0, 0, (size.width * frac).clamp(0.0, size.width), size.height)
+        : (fromTop ? Rect.fromLTWH(0, 0, size.width, h) : Rect.fromLTWH(0, size.height - h, size.width, h));
+    canvas.save();
+    canvas.clipRRect(rrect, doAntiAlias: false);
+    canvas.drawRect(
+      fillRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [hi, lo],
+        ).createShader(rect),
+    );
+    canvas.restore();
+  }
+
+  canvas.drawRRect(
+    rrect,
+    Paint()
+      ..color = borderColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isActive ? 2.0 : 1.5,
   );
 }

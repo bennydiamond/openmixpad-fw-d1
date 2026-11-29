@@ -23,6 +23,7 @@ import 'air_quality_widget.dart';
 import 'camera_widget.dart';
 import 'valve_widget.dart';
 import 'water_heater_widget.dart';
+import 'switch_widget.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
 
@@ -158,7 +159,7 @@ class TileSlotPage extends StatelessWidget {
     // A card of its own (lock, cover, vacuum and so on) takes the colour the person gave to the state the entity is in as
     // its accent: icon, status and outline, as it does for a chosen accent. A state with no colour, and unavailable or
     // unknown, are drawn as they always were.
-    if (entity != null && !isUnlisted && !isControl && _hasOwnCard(slot)) {
+    if (entity != null && !isUnlisted && (!isControl || slot.isSwitchToggle) && _hasOwnCard(slot)) {
       // Bands on a reading (a climate's temperature, a cover's position) win when the reading is a number; otherwise the
       // colour of the state the entity is in.
       final String? own = slot.colors?.bandColorFor(entity) ?? slot.colors?.stateColorFor(_colourStateKey(entity));
@@ -370,6 +371,21 @@ class TileSlotPage extends StatelessWidget {
           ? null
           : CoverControls.forHaEntity(entity);
       return CoverCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
+      );
+    }
+
+    if (slot.isSwitchToggle) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable)
+          ? null
+          : SwitchControls.forHaEntity(entity);
+      return SwitchCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,
@@ -828,6 +844,7 @@ class TileSlotPage extends StatelessWidget {
       slot.isFan ||
       slot.isHumidifier ||
       slot.isWaterHeater ||
+      slot.isSwitchToggle ||
       slot.isTodo;
 
   /// The Material icon drawn while the card has no icon from Home Assistant: before the first push after a boot, or when

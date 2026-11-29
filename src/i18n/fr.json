@@ -1,4 +1,9 @@
 {
+  "automation.disabled": "Désactivée",
+  "automation.enabled": "Activée",
+  "automation.last_triggered": "Dernier déclenchement",
+  "automation.never_run": "Jamais exécutée",
+  "automation.run_now": "Exécuter",
   "calendar.all_day_today": "Toute la journée",
   "calendar.date_all_day": "{date} · Toute la journée",
   "calendar.ended": "Terminé",

@@ -177,6 +177,14 @@ class SlotConfig {
 
   bool get isWaterHeater => widgetType == 'water_heater' || entityId.startsWith('water_heater.');
 
+  bool get isSwitchToggle =>
+      widgetType == 'switch' ||
+      widgetType == 'input_boolean' ||
+      widgetType == 'automation' ||
+      entityId.startsWith('switch.') ||
+      entityId.startsWith('input_boolean.') ||
+      entityId.startsWith('automation.');
+
   bool get isControl => isHaControl;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {

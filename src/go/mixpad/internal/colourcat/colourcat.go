@@ -70,6 +70,7 @@ var domains = map[string]Domain{
 	"binary_sensor": {States: onOff},
 	"input_boolean": {States: onOff},
 	"switch":        {States: onOff},
+	"automation":    {States: []State{{Key: "on", Label: "Enabled"}, {Key: "off", Label: "Disabled"}}},
 	"siren":         {States: []State{{Key: "on"}, {Key: "off"}}},
 	"remote":        {States: onOff},
 	"update":        {States: []State{{Key: "on"}, {Key: "off"}, {Key: "installing", Phrase: "sensor.installing"}}},

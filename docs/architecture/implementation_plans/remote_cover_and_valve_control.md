@@ -38,7 +38,7 @@
    - For `cover.*`, translate `CoverEntityFeature` flags into sorted `capabilities`.
    - For `valve.*`, translate `ValveEntityFeature` flags into sorted `capabilities`.
    - Existing scalar attributes (`current_position`, `current_tilt_position`) are already forwarded by `_clean_attributes`.
-2. **Service allowlist (`__init__.py`):**
+2. **Service allowlist (`widget_sync.py`):**
    - `cover`: allow `{"open_cover", "close_cover", "stop_cover", "toggle", "set_cover_position", "open_cover_tilt", "close_cover_tilt", "stop_cover_tilt", "set_cover_tilt_position"}`.
      - Validate `position` / `tilt_position` as integer `0..100`.
    - `valve`: allow `{"open_valve", "close_valve", "stop_valve", "toggle", "set_valve_position"}`.
@@ -52,8 +52,8 @@
 
 1. **Card interaction safety (`lib/widgets/cover_widget.dart`, `lib/widgets/valve_widget.dart`, `lib/widgets/tile_slot_view.dart`):**
    - Pass `entityListenable` into `CoverCard` and `ValveCard` (currently neither takes it, since they had no popup) so their popups update live as the cover/valve moves (`opening` → `open`, live `current_position`).
-   - **Always open the popup on tap** (do NOT blind-toggle covers or valves on card tap—accidental garage-door opening or gas-valve actuation from a stray tap is unsafe).
-   - For `cover` with `device_class` in `{'garage', 'gate', 'door'}` and `valve` with `device_class == 'gas'`, display a subtle confirmation guard (or hold-to-open) on the **Open** action when currently `closed`, while **Close** and **Stop** remain single-tap for immediate safety.
+   - **Single tap toggles, long press opens popup (with safety guard):** Tapping an interactive card toggles open/close, except for closed high-impact entities (`cover` with `device_class` in `{'garage', 'gate', 'door'}` and `valve` with `device_class == 'gas'`), where single tap opens the popup instead to prevent accidental actuation. Long pressing any interactive card opens the popup.
+   - Inside the popup, those same high-impact entities require a hold-to-open confirmation on **Open** when currently `closed`, while **Close** and **Stop** remain single-tap for immediate safety.
 2. **`CoverDetailsPopup` (`lib/widgets/cover_widget.dart`):**
    - Snapshot `capabilities` in `initState`; auto-close after 12 s without touch, swipe up or close button to dismiss.
    - Dynamic `PageView` built from capabilities:

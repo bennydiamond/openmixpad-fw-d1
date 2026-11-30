@@ -142,7 +142,7 @@ These rules were settled while building the first control cards (switch, trigger
 
 **Popups**
 
-The rules every popup follows (split into pages, at most 2 columns by 5 rows of big buttons, swipes from anywhere including the screen edge, pages with no end, up to close and down for the notification area, prev / next registration) are in [`ui_design_guidelines.md`](ui_design_guidelines.md). For control popups in particular:
+The rules every popup follows (split into pages, a choice is a vertical list of full-width buttons that scrolls, swipes from anywhere including the screen edge, pages with no end, up to close and down for the notification area, prev / next registration) are in [`ui_design_guidelines.md`](ui_design_guidelines.md). For control popups in particular:
 
 - **Laid out as Home Assistant's own dialog:** a value that is one choice among a few (the speeds of a fan and its Off) is one list with Off as an entry, not a separate power button. A list too long for the screen steps or scrolls: arrows beyond three speeds; for presets, only the presets scroll, with a scrollbar in a gutter of its own and the Off entry pinned under them. A continuous level (a fan with a fine step) uses the dimmer's screen: a Close pill, one header button (icon, name, state; a tap switches), and the dimmer slider.
 - **Preset and mode names are shown capitalised** (`auto` as `Auto`), as Home Assistant's dialog shows them; what is sent and compared is what the entity reports.

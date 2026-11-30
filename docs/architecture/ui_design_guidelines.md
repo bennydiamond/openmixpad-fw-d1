@@ -14,10 +14,8 @@ The screen is small and fingers are not. Do not cram: split.
 
 - **One page is one thing.** A page is either one setpoint (the value, and two big `-` / `+` buttons) or one list of
   choices, never several settings side by side. A popup with many things to set has many pages.
-- **A grid is at most 2 columns by 5 rows of big buttons.** That is the limit of what fits and what a finger can hit.
-  More choices than that scroll as a list (with a scrollbar in a gutter of its own, clear of the buttons), or, better,
-  become another page. Do not hesitate to add a page.
-- **Buttons are big, and no bigger than needed:** at least about 44 px high; a row of choices at most 64 px and the `-` / `+` of a setpoint at most 110 px. A page with little on it keeps its controls together (a setpoint is centred, a grid starts at the top) rather than stretching them over the page. A row of two or three is fine; four is not.
+- **A choice is a vertical list.** Several values to choose among (the speeds of a vacuum or a fan, the modes of a thermostat, the presets, the areas a vacuum can clean) are one full-width button each, one under the other from the top, 48 px high, the current one lit. The list scrolls when there are more than fit, with a scrollbar in a gutter of its own, clear of the buttons; a few do not stretch over the page. There is no grid of choices: a long list is the same list, scrolled. Buttons sit side by side only in the row of at most three under a setpoint.
+- **Buttons are big, and no bigger than needed:** at least about 44 px high; a choice button is 48 px and the `-` / `+` of a setpoint at most 110 px. A page with little on it keeps its controls together (a setpoint is centred, a list starts at the top) rather than stretching them over the page. A row of two or three is fine; four is not.
 - **A header never shows `--`.** With no reading (a hygrostat has no humidity now) the state or action is the header, larger, and the reading is not drawn.
 - **No scrolling unless the content is a list.** A page that has to scroll to show its controls is two pages.
 - **Lay a choice out as Home Assistant's own dialog does.** A value that is one choice among a few (a fan's speeds and
@@ -42,7 +40,7 @@ so that it cannot be mistaken for one of them.
   bottom edge closes a popup (or opens the settings drawer on the main screen) and a down swipe near the top edge brings the
   notification drawer; a finger that starts a scroll too near an edge would do that instead, clumsily. Keep every
   scrollable at least **30 px inside the top and the bottom edge** (the edge gestures themselves use the outer 18 px), and
-  put the fixed controls (a pinned Off entry, the page dots, the title row) between the list and the edge rather than the
+  put the fixed controls (a pinned Off or Clean button, the page dots, the title row) between the list and the edge rather than the
   list itself.
 - **A list that reaches its end does not hand the swipe on:** the drag belongs to the list from the moment it starts, so
   scrolling to the end never closes the popup.
@@ -82,7 +80,7 @@ A popup is a route over the main screen and is the whole screen. **Every popup f
 - **A new multi-page popup adds a test** that swipes from the edge, from the title and across both ends, and that
   closes with up and down (`test/popup_swipe_test.dart` is the model).
 
-**Status:** the fan and climate popups follow this (the read-only climate popup too). Every other popup does not yet: the multi-page ones (light, cover, valve, to-do, calendar, weather) keep their page view inside the side margin, stop at their first and last pages, and ignore a swipe down; the single-page ones (vacuum, lawn mower, camera, person, air quality, humidifier, water heater, media player, lock, alarm, switch, trigger and the read-only fan popup's siblings) ignore a swipe down. All are to be moved over to `PopupSwipe`, and the multi-page ones to `LoopingPageView` with full-width pages that carry their own backdrop.
+**Status:** the control popups (fan, climate, humidifier, water heater, vacuum, lawn mower) follow this, and so does the read-only climate popup. Every other popup does not yet: the multi-page ones (light, cover, valve, to-do, calendar, weather) keep their page view inside the side margin, stop at their first and last pages, and ignore a swipe down; the single-page ones (the read-only vacuum and lawn mower popups, camera, person, air quality, humidifier, water heater, media player, lock, alarm, switch, trigger and the read-only fan popup's siblings) ignore a swipe down. All are to be moved over to `PopupSwipe`, and the multi-page ones to `LoopingPageView` with full-width pages that carry their own backdrop.
 
 ## 5. Building blocks
 
@@ -93,7 +91,7 @@ place and a test can hold every popup to them:
   12 s close, closing when remote control is withdrawn).
 - `SetpointStepper` with `StepButton`: a value with big `-` and `+`, hold to repeat, one call 600 ms after the last tap or
   when the popup closes, limited to the entity's range.
-- `OptionGrid` and `CellGrid`: the page of choices, or of any buttons (2 columns by up to 5 rows, from the top, each row at most 64 px, scrolling past 10 with a scrollbar in its own gutter).
-- `ChoiceCell` and `ButtonRow`: a big button, and a row of at most three of them under a setpoint.
+- `OptionList` and `CellList`: the page of choices, or of any buttons: a vertical list of full-width 48 px buttons from the top, scrolling when there are more than fit, with a scrollbar in its own gutter. A pinned button or row (Off, Away, Clean) sits under the list, outside the scrolling part.
+- `ChoiceCell`, `ButtonRow` and `BigButton`: a big button, a row of at most three of them under a setpoint, and the one primary action that fills a page (Start, Pause).
 
-Used by the climate, humidifier and water heater popups. The fan popup predates them and has its own layouts.
+Used by the climate, humidifier, water heater, vacuum and lawn mower popups. The fan popup predates them and has its own layouts.

@@ -16,9 +16,11 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     `/orb_data/recovery.prev`), `/oem` rw/ro remount handling, startup health
     gating, and automatic Recovery Mode fallback. `boot begin|healthy|status|reset|retry`,
     `crash list|delete` and `factory-reset --request|--run` (`boot_guard.c`) are the boot-loop
-    guard, its crash reports and the factory reset,
-    owned by [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md);
-    a successful update ends a streak of failed boots.
+    guard, its crash reports and the factory reset, owned by
+    [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md); a
+    successful update ends a streak of failed boots. `backup --list|--create` and
+    `restore --inspect|--request|--run` (`backup.c`) are the settings backup and restore, owned by
+    [`settings_backup_and_restore.md`](settings_backup_and_restore.md).
   - `src/recovery/mixpad_recovery_web.c` (`/orb_data/recovery/mixpad_recovery_web`, ~67 KB):
     Minimal C HTTP server listening on `:8080` and conditionally `:80` (yielding
     `:80` immediately on `SIGUSR1` or when `mixpad_portal` runs in Wi-Fi AP

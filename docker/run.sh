@@ -197,13 +197,17 @@ in_test() {
 		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/boot_guard_test" \
 			"$ROOT/src/recovery/tests/boot_guard_test.c" "$ROOT/src/recovery/boot_guard.c" \
 			"$ROOT/src/recovery/sha256.c" -lz && "$out/boot_guard_test" ) || rc=1
+		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/backup_test" \
+			"$ROOT/src/recovery/tests/backup_test.c" "$ROOT/src/recovery/backup.c" "$ROOT/src/recovery/boot_guard.c" \
+			"$ROOT/src/recovery/pkg_stream.c" "$ROOT/src/recovery/sha256.c" -lz &&
+			"$out/backup_test" "$ROOT/src/go/mixpad/internal/configd/daemon.go" ) || rc=1
 		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/boot_gate_test" \
 			"$ROOT/src/recovery/tests/boot_gate_test.c" "$ROOT/src/recovery/boot_gate.c" &&
 			"$out/boot_gate_test" ) || rc=1
 		# The recovery page against the real updater, both built for the container, on a fixture root.
 		local r="$ROOT/src/recovery"
 		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/mixpad_updater" "$r/mixpad_updater.c" \
-			"$r/boot_guard.c" "$r/pkg_stream.c" "$r/sha256.c" -lz &&
+			"$r/boot_guard.c" "$r/backup.c" "$r/pkg_stream.c" "$r/sha256.c" -lz &&
 			cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/mixpad_recovery_web" "$r/mixpad_recovery_web.c" \
 			"$r/pkg_stream.c" "$r/sha256.c" -lz &&
 			sh "$r/tests/recovery_web_test.sh" "$out" ) || rc=1

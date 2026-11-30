@@ -45,10 +45,7 @@ void pkg_manifest_free(pkg_manifest_t *m) {
 
 /* ---- Minimal strict JSON parser tailored to manifest.json / update-manifest.json ---- */
 
-typedef struct {
-    const char *p;
-    const char *end;
-} json_cursor_t;
+typedef pkg_json_cursor_t json_cursor_t;
 
 static void j_skip_ws(json_cursor_t *c) {
     while (c->p < c->end) {
@@ -849,6 +846,79 @@ static int tar_stream_payload(gz_reader_t *gr, int64_t size, int out_fd,
         }
     }
     return 0;
+}
+
+/* ---- Generic reader API (pkg_stream.h): the same JSON and tar code, for other archive formats ---- */
+
+void pkg_json_skip_ws(pkg_json_cursor_t *c) { j_skip_ws(c); }
+int pkg_json_consume(pkg_json_cursor_t *c, char expected) { return j_consume(c, expected); }
+int pkg_json_string(pkg_json_cursor_t *c, char *out, size_t out_sz) { return j_parse_string(c, out, out_sz); }
+int pkg_json_int64(pkg_json_cursor_t *c, int64_t *out) { return j_parse_int64(c, out); }
+int pkg_json_skip_value(pkg_json_cursor_t *c) { return j_skip_value(c); }
+
+struct pkg_tar_reader {
+    gz_reader_t gr;
+};
+
+pkg_tar_reader_t *pkg_tar_open(const char *path, char *err, size_t err_sz) {
+    pkg_tar_reader_t *r = malloc(sizeof(*r));
+    if (!r) {
+        set_err(err, err_sz, "out of memory");
+        return NULL;
+    }
+    if (gz_reader_open(&r->gr, path, err, err_sz) != 0) {
+        free(r);
+        return NULL;
+    }
+    return r;
+}
+
+int pkg_tar_next(pkg_tar_reader_t *r, char *name, size_t name_sz, char *typeflag, int64_t *size,
+                 char *err, size_t err_sz) {
+    tar_header_t hdr;
+    int rc = tar_next_header(&r->gr, &hdr, err, err_sz);
+    if (rc != 0) return rc;
+    snprintf(name, name_sz, "%s", hdr.name);
+    *typeflag = hdr.typeflag;
+    *size = hdr.size;
+    return 0;
+}
+
+int pkg_tar_payload(pkg_tar_reader_t *r, int64_t size, int out_fd, void *mem, size_t mem_sz,
+                    char hex_out[SHA256_HEX_SIZE], char *err, size_t err_sz) {
+    sha256_ctx_t ctx;
+    sha256_init(&ctx);
+    uint8_t buf[STREAM_CHUNK_SIZE];
+    int to_mem = mem && size >= 0 && (uint64_t)size <= mem_sz;
+    int64_t done = 0;
+    while (done < size) {
+        size_t want = (size - done > (int64_t)sizeof(buf)) ? sizeof(buf) : (size_t)(size - done);
+        if (gz_read_exact(&r->gr, buf, want, 0, err, err_sz) != 0) return -1;
+        sha256_update(&ctx, buf, want);
+        if (to_mem) memcpy((uint8_t *)mem + done, buf, want);
+        size_t off = 0;
+        while (out_fd >= 0 && off < want) {
+            ssize_t nw = write(out_fd, buf + off, want - off);
+            if (nw < 0) {
+                if (errno == EINTR) continue;
+                set_err(err, err_sz, "write: %s", strerror(errno));
+                return -1;
+            }
+            off += (size_t)nw;
+        }
+        done += (int64_t)want;
+    }
+    if (tar_skip_padding(&r->gr, size, err, err_sz) != 0) return -1;
+    uint8_t digest[SHA256_DIGEST_SIZE];
+    sha256_final(&ctx, digest);
+    sha256_hex(digest, hex_out);
+    return 0;
+}
+
+void pkg_tar_close(pkg_tar_reader_t *r) {
+    if (!r) return;
+    gz_reader_close(&r->gr);
+    free(r);
 }
 
 int pkg_inspect_archive(const char *archive_path, pkg_manifest_t *out_manifest,

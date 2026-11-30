@@ -26,6 +26,10 @@
  * (argv[1] names the group). Returns the process exit status. */
 int boot_guard_cli(int argc, char **argv);
 
+/* Records a factory reset to run at the next boot (the marker of `factory-reset --request`), under
+ * root_dir. source: web, recovery or button. Returns 0 on success. */
+int boot_guard_request_reset(const char *root_dir, const char *source, int keep_wifi);
+
 /* Ends a streak of failed boots after a successful update (the update's health gate passed).
  * Writes nothing when there is no streak. */
 void boot_guard_end_streak(const char *root_dir, const char *why);

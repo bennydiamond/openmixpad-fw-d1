@@ -98,4 +98,31 @@ int pkg_scan_stage_temps(const char *root_dir, const pkg_manifest_t *m, int do_c
 #define PKG_PATH_OTHER   2
 int pkg_path_kind(const char *path);
 
+/* ---- Generic pieces of the reader, for the recovery suite's other archives (backup.c) ---- */
+
+/* A strict JSON reader over a buffer: whitespace, one expected character, a string (ASCII escapes only),
+ * an integer, and skipping any value. Each returns 0 on success, -1 on a syntax error. */
+typedef struct {
+    const char *p;
+    const char *end;
+} pkg_json_cursor_t;
+void pkg_json_skip_ws(pkg_json_cursor_t *c);
+int pkg_json_consume(pkg_json_cursor_t *c, char expected);
+int pkg_json_string(pkg_json_cursor_t *c, char *out, size_t out_sz);
+int pkg_json_int64(pkg_json_cursor_t *c, int64_t *out);
+int pkg_json_skip_value(pkg_json_cursor_t *c);
+
+/* A streaming .tar.gz reader (POSIX ustar, header checksums, the gzip trailer checked at the end). */
+typedef struct pkg_tar_reader pkg_tar_reader_t;
+pkg_tar_reader_t *pkg_tar_open(const char *path, char *err, size_t err_sz);
+/* The next entry: 0, or 1 at the end of the archive, or -1 on error. name gets the full name (prefix
+ * joined), typeflag the ustar type ('0' for a regular file). */
+int pkg_tar_next(pkg_tar_reader_t *r, char *name, size_t name_sz, char *typeflag, int64_t *size,
+                 char *err, size_t err_sz);
+/* Reads the payload of the current entry (size bytes) and its padding, computing its SHA-256 into
+ * hex_out. It goes to out_fd when >= 0, and into mem when mem_sz >= size (mem may be NULL). */
+int pkg_tar_payload(pkg_tar_reader_t *r, int64_t size, int out_fd, void *mem, size_t mem_sz,
+                    char hex_out[SHA256_HEX_SIZE], char *err, size_t err_sz);
+void pkg_tar_close(pkg_tar_reader_t *r);
+
 #endif

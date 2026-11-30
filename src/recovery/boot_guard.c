@@ -1055,7 +1055,6 @@ static int cmd_reset_request(const char *source, int keep_wifi) {
     }
     log_msg(LOG_WARNING, "factory reset requested (%s, Wi-Fi %s): it runs at the next boot", source,
             keep_wifi ? "kept" : "erased");
-    printf("requested\n");
     return 0;
 }
 
@@ -1095,6 +1094,14 @@ static int cmd_reset_run(void) {
     log_msg(LOG_WARNING, "factory reset (%s) done", source);
     printf("done\n");
     return 0;
+}
+
+int boot_guard_request_reset(const char *root_dir, const char *source, int keep_wifi) {
+    const char *saved = g_root;
+    g_root = root_dir ? root_dir : "/";
+    int rc = cmd_reset_request(source, keep_wifi);
+    g_root = saved;
+    return rc;
 }
 
 void boot_guard_end_streak(const char *root_dir, const char *why) {
@@ -1142,7 +1149,11 @@ int boot_guard_cli(int argc, char **argv) {
     openlog("mixpad_updater", LOG_PID | LOG_NDELAY, LOG_DAEMON);
 
     if (strcmp(group, "factory-reset") == 0 && !id && !json && !all) {
-        if (strcmp(cmd, "--request") == 0) return cmd_reset_request(source, keep_wifi);
+        if (strcmp(cmd, "--request") == 0) {
+            int rc = cmd_reset_request(source, keep_wifi);
+            if (rc == 0) printf("requested\n");
+            return rc;
+        }
         if (strcmp(cmd, "--run") == 0 && !source && !keep_wifi) return cmd_reset_run();
     } else if (strcmp(group, "boot") == 0 && !id && !json && !all && !source && !keep_wifi) {
         if (strcmp(cmd, "begin") == 0) return cmd_begin(recovery_requested);

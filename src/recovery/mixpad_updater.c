@@ -14,6 +14,7 @@
  */
 
 #define _GNU_SOURCE
+#include "backup.h"
 #include "boot_guard.h"
 #include "pkg_stream.h"
 #include "sha256.h"
@@ -1289,8 +1290,11 @@ static void print_usage(const char *prog) {
             "  %s install --url URL [--sha256 HEX] [--root DIR] [--status-file PATH] [--no-services]\n"
             "  %s boot begin|healthy|status|reset|retry [--root DIR]\n"
             "  %s crash list [--json] | delete ID|--all [--root DIR]\n"
-            "  %s factory-reset --request --source web|recovery|button [--keep-wifi] | --run [--root DIR]\n",
-            prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
+            "  %s factory-reset --request --source web|recovery|button [--keep-wifi] | --run [--root DIR]\n"
+            "  %s backup --list [--json] | --create --items IDS|all --out FILE [--root DIR]\n"
+            "  %s restore --inspect FILE [--json] | --request --archive FILE --items IDS|all [--reset-first]\n"
+            "      [--source web|recovery] | --run [--root DIR]\n",
+            prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv) {
@@ -1311,6 +1315,9 @@ int main(int argc, char **argv) {
 
     if (strcmp(argv[1], "boot") == 0 || strcmp(argv[1], "crash") == 0 || strcmp(argv[1], "factory-reset") == 0) {
         return boot_guard_cli(argc, argv);
+    }
+    if (strcmp(argv[1], "backup") == 0 || strcmp(argv[1], "restore") == 0) {
+        return backup_cli(argc, argv);
     }
 
     if (strcmp(argv[1], "verify-package") == 0) {

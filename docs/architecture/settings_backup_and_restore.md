@@ -261,13 +261,15 @@ crashes on is caught by the guard like any other boot loop.
 
 Each step is one commit with its tests, and updates the owning documents.
 
-1. **`mixpad_updater backup --list|--create` and `restore --inspect|--request|--run`** (C, in the recovery
-   suite): the item table, a small tar writer (ustar) on zlib, the reader from `pkg_stream.c`, the checks
-   of section 4. Tests on a fixture root: a round trip of every item; a partial restore leaves the other
+1. **`mixpad_updater backup --list|--create` and `restore --inspect|--request|--run`** (done,
+   `src/recovery/backup.c`): the item table, a small tar writer (ustar) on zlib, the reader from
+   `pkg_stream.c` (its JSON cursor and tar reader are exported for this, `pkg_json_*` and `pkg_tar_*`), the
+   checks of section 4. `--create` prints the archive's path, suggested name and size as JSON;
+   `--reset-first` records the factory reset through the guard (`boot_guard_request_reset`). Tests on a fixture root: a round trip of every item; a partial restore leaves the other
    files untouched; `--reset-first`; archives with `..`, an absolute name, a link, a name outside the
    item, a wrong checksum, an unknown format, an unknown item; a power cut between files; every file of
-   `mixpad_configd`'s namespace table belongs to exactly one item (the test reads the Go table's file
-   names from a generated list).
+   `mixpad_configd`'s namespace table is brought back by a full restore (the test reads the file names from
+   the Go table, `configd/daemon.go`). `src/recovery/tests/backup_test.c`, `scripts/test.sh c`.
 2. **Boot**: `boot begin` reports a pending restore; `system_init.sh` runs reset, then restore, then
    restarts; the `RESTORING` screen. Shell tests with stub binaries, as for the factory reset.
 3. **Web console**: the endpoints (with the flush before `--create`), the *Backup and Restore* card, the

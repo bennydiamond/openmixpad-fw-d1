@@ -203,13 +203,16 @@ recovery/sha256.o: recovery/sha256.c recovery/sha256.h
 recovery/pkg_stream.o: recovery/pkg_stream.c recovery/pkg_stream.h recovery/sha256.h
 	$(CC) $(CFLAGS) -idirafter /usr/include -c $< -o $@
 
-recovery/mixpad_updater.o: recovery/mixpad_updater.c recovery/boot_guard.h recovery/pkg_stream.h recovery/sha256.h
+recovery/mixpad_updater.o: recovery/mixpad_updater.c recovery/backup.h recovery/boot_guard.h recovery/pkg_stream.h recovery/sha256.h
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
+
+recovery/backup.o: recovery/backup.c recovery/backup.h recovery/boot_guard.h recovery/pkg_stream.h recovery/sha256.h
+	$(CC) $(CFLAGS) -idirafter /usr/include -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
 recovery/boot_guard.o: recovery/boot_guard.c recovery/boot_guard.h recovery/sha256.h
 	$(CC) $(CFLAGS) -idirafter /usr/include -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
-$(RECOVERY_UPDATER_TARGET): recovery/mixpad_updater.o recovery/boot_guard.o recovery/pkg_stream.o recovery/sha256.o
+$(RECOVERY_UPDATER_TARGET): recovery/mixpad_updater.o recovery/boot_guard.o recovery/backup.o recovery/pkg_stream.o recovery/sha256.o
 	$(CC) $(CFLAGS) -s -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libz.so.1 \
 	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \

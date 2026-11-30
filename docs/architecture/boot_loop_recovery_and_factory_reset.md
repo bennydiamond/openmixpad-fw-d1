@@ -187,7 +187,7 @@ single panic followed by a healthy boot is still worth reading later.
 | :--- | :--- |
 | Content | For a panic: the `dmesg-ramoops-*` record and the previous boot's `console-ramoops-0`. For a watchdog reset: the console log, the only evidence |
 | Files | `<id>.txt.gz`: a short header (kind, date found, uptime at the end, kernel and software versions) followed by the records, gzip'd and never changed again. `<id>.meta`: `key=value`, the only part that changes (`resolved=<date>, after N failed boots` when the streak ends) |
-| Id | A sequence number and the date found (`0007-20261130-051214`). The crash itself happened during the previous boot, at the uptime the header gives. At 12 s the clock comes from the RTC: it is right after a warm reset once `ntpd` has synchronised for 11 minutes or the time was set, and wrong (2017) otherwise. A date before 2020 is shown as *date unknown* |
+| Id | A sequence number and the date found, in UTC (`0007-20261130-051214`, or `0007-nodate` when the clock was not set). The crash itself happened during the previous boot, at the uptime the header gives. At 12 s the clock comes from the RTC: it is right after a warm reset once `ntpd` has synchronised for 11 minutes or the time was set, and wrong (2017) otherwise. A date before 2020 is shown as *date unknown* |
 | Size (measured, 2026-11-30) | dmesg record 95 to 105 KB raw (128 KB slot), about 25 KB gzip'd. Console log 385 KB raw (512 KB slot), about 50 KB gzip'd. **About 75 KB per report** |
 | Kept | The **10** newest. Saving the eleventh deletes the oldest. At most about 1 MB |
 | Order of writes | Report, `fsync`; streak file, `fsync`; then delete the pstore record. A power cut in between saves the same record again at the next boot: the header carries a checksum of the record, and the guard skips a record whose checksum matches the newest report, so it is neither duplicated nor counted twice |
@@ -525,10 +525,12 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    kernel log wraps (on the device it was gone two hours after boot). The API document has the details. A
    possible later change is a capture made by the UI itself (it already renders offscreen for the widget
    preview), which would never ask the kernel for the framebuffer.
-1. **`mixpad_updater boot begin|healthy|status|reset|retry` and `crash list|delete`**: pstore
-   classification, the streak file, the crash reports and their limit of 10, the decision as an exit code.
-   Unit tests on a fixture tree (fake pstore files with and without the restart line, a streak, the
-   thresholds), including that a clean or cold boot writes nothing.
+1. **`mixpad_updater boot begin|healthy|status|reset|retry` and `crash list|delete`** (done,
+   `src/recovery/boot_guard.c`): pstore and RTC classification, the streak file, the crash reports and
+   their limit of 10. `boot begin` decides once per boot (the decision is kept in `/tmp/mixpad_boot_guard`),
+   prints `mode=` and `reason=` lines, and exits 0 (normal), 3 (Recovery Mode) or 4 (Safe Mode).
+   `crash list --json` gives the web pages the list and the streak. Unit tests on a fixture root
+   (`src/recovery/tests`, `scripts/test.sh c`), including that a clean or cold boot writes nothing.
 2. **`system_init.sh`**: call `boot begin` after priority 1, and act on the decision (normal, recovery, safe).
    Fall back to normal if the binary is missing. `user_services.sh` watchdog: `boot healthy` on the fast
    path. A 5-minute backstop launched by `system_init.sh`. Shell tests with stub binaries.

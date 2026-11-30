@@ -201,7 +201,7 @@ Everything goes through [`scripts/`](scripts/); each script explains itself with
 | :--- | :--- |
 | [`init.sh`](scripts/init.sh) | Set up a machine: pulls the published build images (or builds them), then the Flutter SDK, packages, Go modules. Safe to re-run. |
 | [`build.sh`](scripts/build.sh) | No argument: everything. Otherwise a set (`go`, `native`, `flutter`, `full`, `ui`) or a component (`mixpad_webd`, ...). |
-| [`test.sh`](scripts/test.sh) | Go, Flutter, shell and Home Assistant integration tests (`test.sh ha`). |
+| [`test.sh`](scripts/test.sh) | Go, Flutter, shell, C recovery suite (`test.sh c`) and Home Assistant integration tests (`test.sh ha`). |
 | [`lint.sh`](scripts/lint.sh) | `gofmt`, `go vet`, Dart analysis, `shellcheck`, `ruff`. `--fix` formats Go and Python. |
 | [`ha.sh`](scripts/ha.sh) | A throwaway Home Assistant on this PC (`up`, `down`, `logs`, `reset`) and `check`, which adds your device to it through the real config flow and exercises it. |
 | [`simulator.sh`](scripts/simulator.sh) | The touch UI in a window on your PC. `--mode switch` shows the single-button mode. |

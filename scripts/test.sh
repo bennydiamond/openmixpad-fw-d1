@@ -5,6 +5,7 @@
 #   scripts/test.sh go         Go unit tests (src/go/mixpad)
 #   scripts/test.sh dart       Flutter widget tests (src/ui/mixpad_flutter_gui/test); `dart test/x_test.dart` runs one file
 #   scripts/test.sh shell      syntax check of the shell scripts
+#   scripts/test.sh c          tests of the C recovery suite (src/recovery/tests), built for the container
 #   scripts/test.sh ha         Home Assistant integration tests (the integrations/home_assistant submodule), and the
 #                              check that src/i18n/ha_words.en.json is Home Assistant's English (scripts/i18n.sh)
 set -euo pipefail
@@ -13,8 +14,8 @@ set -euo pipefail
 
 case "${1:-all}" in
 	-h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-	all|go|dart|shell|ha) ;;
-	*) die "unknown test suite: $1 (go|dart|shell|ha|all)" ;;
+	all|go|dart|shell|c|ha) ;;
+	*) die "unknown test suite: $1 (go|dart|shell|c|ha|all)" ;;
 esac
 what="${1:-all}" rc=0
 [ $# -eq 0 ] || shift

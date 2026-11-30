@@ -14,6 +14,7 @@
  */
 
 #define _GNU_SOURCE
+#include "boot_guard.h"
 #include "pkg_stream.h"
 #include "sha256.h"
 
@@ -1250,6 +1251,8 @@ static int cmd_apply(updater_ctx_t *ctx) {
     char marker_path[512];
     join_path(ctx->root_dir, MARKER_REL_PATH, marker_path, sizeof(marker_path));
     unlink(marker_path);
+    /* The new software started and passed the health gate: a boot loop it was meant to fix is over. */
+    boot_guard_end_streak(ctx->root_dir, "an update was installed");
 
     if (strcmp(ctx->package_path, "/tmp/update.tar.gz") == 0) {
         unlink(ctx->package_path);
@@ -1283,8 +1286,10 @@ static void print_usage(const char *prog) {
             "  %s version --component NAME [--root DIR]\n"
             "  %s check-leftovers [--root DIR] [--clean]\n"
             "  %s apply --package PATH [--root DIR] [--status-file PATH] [--no-services] [--no-reboot] [--recovery-handoff]\n"
-            "  %s install --url URL [--sha256 HEX] [--root DIR] [--status-file PATH] [--no-services]\n",
-            prog, prog, prog, prog, prog, prog, prog);
+            "  %s install --url URL [--sha256 HEX] [--root DIR] [--status-file PATH] [--no-services]\n"
+            "  %s boot begin|healthy|status|reset|retry [--root DIR]\n"
+            "  %s crash list [--json] | delete ID|--all [--root DIR]\n",
+            prog, prog, prog, prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv) {
@@ -1302,6 +1307,10 @@ int main(int argc, char **argv) {
     }
 
     signal(SIGPIPE, SIG_IGN);
+
+    if (strcmp(argv[1], "boot") == 0 || strcmp(argv[1], "crash") == 0) {
+        return boot_guard_cli(argc, argv);
+    }
 
     if (strcmp(argv[1], "verify-package") == 0) {
         const char *pkg_path = NULL;

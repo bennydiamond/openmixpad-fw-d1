@@ -9,7 +9,7 @@
 #   run.sh full                The same build from a copy; keeps the bundle in build/full
 #   run.sh runner              The same with the GBM backend (the device's), for our own runner
 #   run.sh backend             Builds the GBM display backend (libflutter_elinux_gbm.so) from its source, unmodified
-#   run.sh test [go|dart|shell]  Unit tests (default: all)
+#   run.sh test [go|dart|shell|c]  Unit tests (default: all)
 #   run.sh simulator [opts]    Build the UI for x64 and open it through Wayland
 #                                --no-run, --size WxH, --mode dimmer|switch, --no-mock
 #   run.sh lint [--fix]        Static checks: gofmt and go vet, Dart analyze, shellcheck
@@ -179,7 +179,7 @@ in_make() {
 in_test() {
 	local what="${1:-all}" rc=0
 	[ $# -eq 0 ] || shift   # what is left (test files, flutter test options) goes to `flutter test`
-	case "$what" in all|go|dart|shell) ;; *) die "unknown test suite: $what (go|dart|shell|all)" ;; esac
+	case "$what" in all|go|dart|shell|c) ;; *) die "unknown test suite: $what (go|dart|shell|c|all)" ;; esac
 	if [ "$what" = all ] || [ "$what" = go ]; then
 		echo "== Go tests =="
 		( cd "$ROOT/src/go/mixpad" && GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off go test ./... ) || rc=1
@@ -188,6 +188,16 @@ in_test() {
 		echo "== Dart tests =="
 		# One file at a time: several tests bind the UI IPC port (127.0.0.1:9090).
 		( enter_app_copy && "$FLUTTER" test --concurrency=1 "$@" ) || rc=1
+	fi
+	if [ "$what" = all ] || [ "$what" = c ]; then
+		echo "== C recovery suite tests =="
+		# Built with the container's own compiler, not the cross toolchain, so they run here. The code
+		# under test reads and writes only below the temporary root each test creates.
+		local out; out="$(mktemp -d)"
+		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/boot_guard_test" \
+			"$ROOT/src/recovery/tests/boot_guard_test.c" "$ROOT/src/recovery/boot_guard.c" \
+			"$ROOT/src/recovery/sha256.c" -lz && "$out/boot_guard_test" ) || rc=1
+		rm -rf "$out"
 	fi
 	if [ "$what" = all ] || [ "$what" = shell ]; then
 		echo "== Shell script syntax =="

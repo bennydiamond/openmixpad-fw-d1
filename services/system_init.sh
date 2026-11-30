@@ -176,8 +176,15 @@ start_priority_3() {
 
 run_system_init() {
     # ==========================================================================
-    # PRIORITY 0: VERIFY S50 REMOTE ACCESS (FALLBACK IF S50 OVERLAY WAS MISSING)
+    # PRIORITY 0: THE CLOCK, AND S50 REMOTE ACCESS (FALLBACK IF S50 OVERLAY WAS MISSING)
     # ==========================================================================
+    # The kernel set the system clock from the RTC, read as UTC. The stock /etc/init.d/S100time_syn.sh then
+    # wrote the RTC back in local time (BusyBox `hwclock -w`, no /etc/adjtime); left so, the next boot would
+    # start hours off until NTP, and Recovery Mode (no NTP) all along. The system clock is still right here:
+    # write the RTC back in UTC before anything reads the time (the boot guard dates its crash reports).
+    # /etc is read-only on a provisioned device, so the stock script stays (lean_system_and_boot.md, 1.4).
+    /sbin/hwclock -w -u 2>/dev/null
+
     if ! pidof dropbear > /dev/null || ! pidof inetd > /dev/null || [ ! -s /root/.ssh/authorized_keys ]; then
         logger -t mixpad_system_init -p daemon.warning "Fallback Remote Access init triggered in system_init.sh" 2>/dev/null
         if [ -x /etc/init.d/S50dropbear ]; then

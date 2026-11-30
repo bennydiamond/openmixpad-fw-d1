@@ -67,7 +67,9 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // pumpAndSettle would never return: a label too wide for its tile scrolls for ever.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text('642 ppm'), findsOneWidget);
     expect(find.text(t('sensor.chip_good')), findsOneWidget);

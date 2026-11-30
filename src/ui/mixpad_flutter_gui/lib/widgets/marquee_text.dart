@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 /// Scrolls [text] forward across its available width and resets to the initial
 /// position when [active] is true and [text] overflows horizontally.
@@ -29,6 +30,11 @@ class MarqueeText extends StatefulWidget {
 class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStateMixin {
   AnimationController? _ctrl;
   double _overflow = 0;
+  // How much wider the text really is than the space it is drawn in, read from the drawn paragraph. The measure above is of
+  // a bare style; the drawn text also takes the theme's font, which can be wider, and a label measured as fitting was then
+  // cut off with an ellipsis and never scrolled.
+  double _renderedOverflow = 0;
+  final GlobalKey _textKey = GlobalKey();
 
   @override
   void dispose() {
@@ -55,6 +61,23 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
     if (!_ctrl!.isAnimating) {
       _ctrl!.repeat();
     }
+  }
+
+  /// Reads the drawn paragraph: if the text needs more width than it was given, remember by how much and scroll.
+  void _checkDrawn() {
+    if (!mounted) return;
+    RenderParagraph? find(RenderObject? o) {
+      if (o is RenderParagraph) return o;
+      RenderParagraph? found;
+      o?.visitChildren((c) => found ??= find(c));
+      return found;
+    }
+
+    final p = find(_textKey.currentContext?.findRenderObject());
+    if (p == null || !p.hasSize) return;
+    final needed = p.getMaxIntrinsicWidth(double.infinity) - p.size.width;
+    final next = needed > 1.0 ? needed : 0.0;
+    if ((next - _renderedOverflow).abs() > 0.5) setState(() => _renderedOverflow = next);
   }
 
   double _offsetProgress(double t) {
@@ -85,14 +108,17 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
           textScaler: MediaQuery.textScalerOf(context),
         )..layout();
         final rawOverflow = tp.width - constraints.maxWidth;
-        final overflow = rawOverflow > 1.0 ? (rawOverflow + 12.0) : 0.0;
+        final measured = rawOverflow > 1.0 ? (rawOverflow + 12.0) : 0.0;
+        final overflow = measured > 0 ? measured : (_renderedOverflow > 1.0 ? _renderedOverflow + 12.0 : 0.0);
         _syncAnimation(overflow);
 
         if (!widget.active || overflow <= 1.0 || _ctrl == null) {
+          if (widget.active) WidgetsBinding.instance.addPostFrameCallback((_) => _checkDrawn());
           return SizedBox(
             width: double.infinity,
             child: Text(
               widget.text,
+              key: _textKey,
               style: widget.style,
               textAlign: widget.textAlign,
               maxLines: 1,

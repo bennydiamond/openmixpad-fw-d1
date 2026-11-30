@@ -307,7 +307,7 @@ static const char *kind_name(end_kind_t k) {
 
 static const char *kind_text(const char *kind) {
     if (strcmp(kind, "panic") == 0) return "kernel panic";
-    if (strcmp(kind, "watchdog") == 0) return "reset without a panic (hardware watchdog)";
+    if (strcmp(kind, "watchdog") == 0) return "reset by the hardware watchdog";
     return kind;
 }
 

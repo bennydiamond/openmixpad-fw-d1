@@ -610,7 +610,11 @@ hook there.
 | Crash report limit | Pass. 14 reports made, the 10 newest kept |
 | Factory reset, web console (*Keep Wi-Fi*) | Pass. Erased and kept as in section 7.2; back on Wi-Fi at the same address; Home Assistant link gone; maintenance boot restarted at 14.7 s. A restore of the backup then brought everything back, Home Assistant reconnecting by itself |
 | Factory reset, recovery page (*Keep Wi-Fi*) | Pass, the same, ending in normal mode |
-| Button gate, power cut during `ERASING`, section 10 checks | Need someone at the device: pending |
+| Button gate: release within 5 s | Pass. Recovery Mode, *"Recovery Mode was requested with the button"* |
+| Button gate: release during the countdown | Pass. Released with 4 s left: normal start, nothing requested |
+| Button gate: release after the countdown | Pass. Factory reset with the Wi-Fi erased; the device set up again through the `MixPad-D1-Recovery` hotspot, then its settings restored from the backup |
+| Privacy latch during a long hold | Toggles once at 5 s, not again until the button is released |
+| Hold from power-on, power cut during `ERASING` | Not run. The erase takes well under a second, too short to cut by hand; its repeat after a power cut is covered by the unit tests |
 
 Found and fixed during the run: the crash summary named the last process of the dump instead of the one
 that failed (`mixpad_webd`, `swapper/3` for a crash in `sh`); the watchdog reason had nested brackets; and,

@@ -218,6 +218,24 @@ EOF
     boot_guard_begin
     check "a guard without the pending line: a factory reset" '[ "$boot_pending" = reset ]'
 
+    # The RTC in UTC: hwclock -w -u, and the stock time script masked for the shutdown, once.
+    mkdir -p "$tmp/etc"
+    printf '#!/bin/sh\nhwclock -w\n' > "$tmp/etc/S100time_syn.sh"
+    : > "$tmp/mounts"
+    HWCLOCK="$tmp/hwclock" STOCK_TIME_SCRIPT="$tmp/etc/S100time_syn.sh" PROC_MOUNTS="$tmp/mounts" TMPDIR="$tmp"
+    printf '#!/bin/sh\necho "hwclock $*" >> "%s"\n' "$tmp/calls" > "$tmp/hwclock"
+    chmod +x "$tmp/hwclock"
+    mount() { echo "mount $*" >> "$tmp/calls"; echo "x $3 none bind 0 0" >> "$tmp/mounts"; }
+    reset
+    keep_rtc_in_utc
+    check "the RTC written in UTC" 'grep -q "^hwclock -w -u$" "$tmp/calls"'
+    check "the stock script masked" 'grep -q "^mount --bind $tmp/S100time_syn.sh $tmp/etc/S100time_syn.sh$" "$tmp/calls"'
+    check "by a script that does nothing" '! grep -q "^hwclock" "$tmp/S100time_syn.sh"'
+    reset
+    keep_rtc_in_utc
+    check "masked only once" '! grep -q "^mount" "$tmp/calls"'
+    unset -f mount
+
     reset
     stub_guard "$tmp/recovery" 0 ""
     BOOT_GUARD_BACKSTOP_SECONDS=0

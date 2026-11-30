@@ -2,8 +2,28 @@
 # /oem/system_init.sh - Core System Hardening, Resource Limits & Failsafe Orchestrator
 # Invoked by /etc/init.d/S98_lunch_init; delegates user-facing services to /oem/user_services.sh.
 
-# Tests set USER_SERVICES.
+# Tests set USER_SERVICES, HWCLOCK, STOCK_TIME_SCRIPT and PROC_MOUNTS.
 USER_SERVICES=${USER_SERVICES:-/oem/user_services.sh}
+HWCLOCK=${HWCLOCK:-/sbin/hwclock}
+STOCK_TIME_SCRIPT=${STOCK_TIME_SCRIPT:-/etc/init.d/S100time_syn.sh}
+PROC_MOUNTS=${PROC_MOUNTS:-/proc/mounts}
+
+# The RTC holds UTC, as the kernel reads it at boot. The stock S100time_syn.sh writes it in local time
+# (BusyBox `hwclock -w`, no /etc/adjtime), early in the boot and again at shutdown, where rcK runs it after
+# our own stop: left so, every boot started hours off until NTP, and Recovery Mode (no NTP) all along.
+# /etc is read-only on a provisioned device, so the script stays (lean_system_and_boot.md, 1.4): at boot
+# the RTC is written back in UTC from the clock the kernel set, and a harmless script is bind-mounted over
+# the stock one, so that rcK runs that one at shutdown. Nothing on the flash changes.
+keep_rtc_in_utc() {
+    "$HWCLOCK" -w -u 2>/dev/null
+    [ -f "$STOCK_TIME_SCRIPT" ] || return 0
+    grep -q " $STOCK_TIME_SCRIPT " "$PROC_MOUNTS" 2>/dev/null && return 0
+    stub=${TMPDIR:-/tmp}/S100time_syn.sh
+    printf '#!/bin/sh\n# Replaced for this boot by /oem/system_init.sh: it wrote the RTC in local time.\n' > "$stub"
+    chmod 755 "$stub"
+    mount --bind "$stub" "$STOCK_TIME_SCRIPT" 2>/dev/null ||
+        log_init warning "Could not mask $STOCK_TIME_SCRIPT: the RTC goes back to local time at shutdown"
+}
 
 log_init() {
     logger -t mixpad_system_init -p "daemon.$1" "$2" 2>/dev/null
@@ -178,12 +198,8 @@ run_system_init() {
     # ==========================================================================
     # PRIORITY 0: THE CLOCK, AND S50 REMOTE ACCESS (FALLBACK IF S50 OVERLAY WAS MISSING)
     # ==========================================================================
-    # The kernel set the system clock from the RTC, read as UTC. The stock /etc/init.d/S100time_syn.sh then
-    # wrote the RTC back in local time (BusyBox `hwclock -w`, no /etc/adjtime); left so, the next boot would
-    # start hours off until NTP, and Recovery Mode (no NTP) all along. The system clock is still right here:
-    # write the RTC back in UTC before anything reads the time (the boot guard dates its crash reports).
-    # /etc is read-only on a provisioned device, so the stock script stays (lean_system_and_boot.md, 1.4).
-    /sbin/hwclock -w -u 2>/dev/null
+    # The RTC back in UTC before anything reads the time (the boot guard dates its crash reports).
+    keep_rtc_in_utc
 
     if ! pidof dropbear > /dev/null || ! pidof inetd > /dev/null || [ ! -s /root/.ssh/authorized_keys ]; then
         logger -t mixpad_system_init -p daemon.warning "Fallback Remote Access init triggered in system_init.sh" 2>/dev/null
@@ -318,6 +334,8 @@ case "$1" in
         run_system_init &
         ;;
     stop)
+        # The clock NTP has corrected by now, in UTC; the stock script after us is masked (keep_rtc_in_utc).
+        "$HWCLOCK" -w -u 2>/dev/null
         if [ -x /oem/user_services.sh ]; then
             /oem/user_services.sh stop
         fi

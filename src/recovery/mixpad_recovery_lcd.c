@@ -6,15 +6,22 @@
  * pitch-aware) linking only libdrm.so.2 and libc.so.6.
  *
  * Control protocol (line-based over stdin and /tmp/mixpad_recovery_lcd.sock):
- *   STATE <UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED> [message]
+ *   STATE <UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED|ERASING> [message]
  *   PROGRESS <0-100> [message]
  *   ERROR <message>
  *   IP <addr>
  *   QUIT
+ *
+ * --boot-gate: the button held during boot (docs/architecture/boot_loop_recovery_and_factory_reset.md,
+ * section 8.3). Returns at once when the button is up; otherwise shows the timed screens and exits with
+ * what the release meant (boot_gate.h).
  */
 
 #define _GNU_SOURCE
+#include "boot_gate.h"
+
 #include <errno.h>
+#include <linux/input.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -74,7 +81,8 @@ typedef enum {
     UI_STATE_VERIFYING,
     UI_STATE_RESTARTING,
     UI_STATE_RECOVERY,
-    UI_STATE_FAILED
+    UI_STATE_FAILED,
+    UI_STATE_ERASING
 } ui_state_t;
 
 typedef struct {
@@ -665,6 +673,11 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
             accent = COL_ACCENT_RED;
             title = "UPDATE FAILED";
             break;
+        case UI_STATE_ERASING:
+            header_bg = COL_HEADER_FAIL;
+            accent = COL_ACCENT_RED;
+            title = "FACTORY RESET";
+            break;
     }
 
     /* Header banner */
@@ -694,7 +707,8 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     const int bar_y = 142;
     const int bar_w = LCD_WIDTH - 28;
     const int bar_h = 14;
-    if (m->state == UI_STATE_UPDATING || m->state == UI_STATE_VERIFYING || m->state == UI_STATE_RESTARTING) {
+    if (m->state == UI_STATE_UPDATING || m->state == UI_STATE_VERIFYING || m->state == UI_STATE_RESTARTING ||
+        m->state == UI_STATE_ERASING) {
         fill_rect(fb, bar_x, bar_y, bar_w, bar_h, COL_TRACK_BG);
         draw_rect_outline(fb, bar_x, bar_y, bar_w, bar_h, COL_TRACK_BORDER);
         if (m->state == UI_STATE_UPDATING) {
@@ -710,7 +724,8 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
             int travel = (bar_w - 4) - seg_w;
             int phase = (int)(m->anim_step % 24u);
             int pos = phase <= 12 ? (travel * phase) / 12 : (travel * (24 - phase)) / 12;
-            fill_rect(fb, bar_x + 2 + pos, bar_y + 2, seg_w, bar_h - 4, COL_ACCENT_GREEN);
+            fill_rect(fb, bar_x + 2 + pos, bar_y + 2, seg_w, bar_h - 4,
+                      m->state == UI_STATE_ERASING ? COL_ACCENT_RED : COL_ACCENT_GREEN);
         }
     } else if (m->state == UI_STATE_FAILED) {
         fill_rect(fb, bar_x, bar_y + 4, bar_w, 4, COL_ACCENT_RED);
@@ -728,6 +743,7 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     else if (m->state == UI_STATE_RESTARTING) fallback_msg = "Restarting services...";
     else if (m->state == UI_STATE_RECOVERY) fallback_msg = "Open web recovery UI to upload firmware.";
     else if (m->state == UI_STATE_FAILED) fallback_msg = "Update aborted. Upload package to recover.";
+    else if (m->state == UI_STATE_ERASING) fallback_msg = "Erasing the settings. The device restarts when done.";
 
     const char *msg_to_draw = m->msg[0] ? m->msg : fallback_msg;
     draw_text_wrapped(fb, 14, 178, LCD_WIDTH - 28, 7, msg_to_draw, 1, COL_TEXT_PRIMARY);
@@ -756,7 +772,175 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
         draw_text_centered(fb, 268, "DO NOT CUT POWER", 1, COL_TEXT_MUTED);
     }
 
-    draw_text_centered(fb, 304, "HOLD BTN 30S: REBOOT", 1, COL_TEXT_MUTED);
+    /* The 30-second hold daemon is not running yet while the settings are erased. */
+    if (m->state != UI_STATE_ERASING) draw_text_centered(fb, 304, "HOLD BTN 30S: REBOOT", 1, COL_TEXT_MUTED);
+}
+
+/* ---- The button held during boot ---- */
+
+static void clear_screen(lcd_fb_t *fb) {
+    for (uint32_t y = 0; y < LCD_HEIGHT; y++) {
+        uint32_t *row = (uint32_t *)(fb->map + ((size_t)y * fb->pitch));
+        for (uint32_t x = 0; x < LCD_WIDTH; x++) row[x] = COL_BG;
+    }
+}
+
+/* One screen of the gate. final_msg, when set, replaces the instructions (the result, shown briefly). */
+static void render_gate(lcd_fb_t *fb, uint64_t held_ms, uint32_t step, const char *final_msg) {
+    gate_phase_t phase = gate_phase(held_ms);
+    int reset_side = phase != GATE_PHASE_RECOVERY;
+    clear_screen(fb);
+
+    fill_rect(fb, 0, 0, LCD_WIDTH, 42, reset_side ? COL_HEADER_FAIL : COL_HEADER_RECOV);
+    fill_rect(fb, 0, 40, LCD_WIDTH, 2, reset_side ? COL_ACCENT_RED : COL_ACCENT_LIGHT);
+    draw_text_centered(fb, 6, "MIXPAD D1", 1, COL_TEXT_MUTED);
+    draw_text_centered(fb, 20, reset_side ? "FACTORY RESET" : "BUTTON HELD", 1, COL_TEXT_PRIMARY);
+
+    const int cx = LCD_WIDTH / 2, cy = 94;
+    const int bar_x = 14, bar_y = 142, bar_w = LCD_WIDTH - 28, bar_h = 14;
+    char text[160];
+    switch (phase) {
+    case GATE_PHASE_RECOVERY: {
+        render_recovery_badge(fb, cx, cy, step);
+        int fill = (int)(((uint64_t)(bar_w - 4) * held_ms) / GATE_RECOVERY_UNTIL_MS);
+        fill_rect(fb, bar_x, bar_y, bar_w, bar_h, COL_TRACK_BG);
+        draw_rect_outline(fb, bar_x, bar_y, bar_w, bar_h, COL_TRACK_BORDER);
+        fill_rect(fb, bar_x + 2, bar_y + 2, fill, bar_h - 4, COL_ACCENT_BLUE);
+        snprintf(text, sizeof(text), "Release now to start in Recovery Mode.\nKeep holding to erase this device.");
+        break;
+    }
+    case GATE_PHASE_COUNTDOWN: {
+        unsigned left = gate_countdown_s(held_ms);
+        for (int a = 0; a < 24; a++) {
+            fill_circle(fb, cx + (30 * COS24[a]) / 1024, cy + (30 * SIN24[a]) / 1024, 2, COL_ACCENT_RED);
+        }
+        char num[8];
+        snprintf(num, sizeof(num), "%u", left);
+        draw_text_centered(fb, cy - 14, num, 4, COL_TEXT_PRIMARY);
+        uint64_t into = held_ms - GATE_RECOVERY_UNTIL_MS;
+        int fill = (int)(((uint64_t)(bar_w - 4) * into) / (GATE_ARMED_FROM_MS - GATE_RECOVERY_UNTIL_MS));
+        fill_rect(fb, bar_x, bar_y, bar_w, bar_h, COL_TRACK_BG);
+        draw_rect_outline(fb, bar_x, bar_y, bar_w, bar_h, COL_ACCENT_RED_DARK);
+        fill_rect(fb, bar_x + 2, bar_y + 2, fill, bar_h - 4, COL_ACCENT_RED);
+        snprintf(text, sizeof(text), "Factory reset in %u s.\nRelease the button to cancel.", left);
+        break;
+    }
+    case GATE_PHASE_ARMED:
+        fill_circle(fb, cx, cy, 36, COL_ACCENT_RED_DARK);
+        draw_text_centered(fb, cy - 7, "ERASE", 2, COL_TEXT_PRIMARY);
+        fill_rect(fb, bar_x, bar_y + 4, bar_w, 4, COL_ACCENT_RED);
+        snprintf(text, sizeof(text), "Release the button to erase this device: settings, pairings and Wi-Fi.");
+        break;
+    case GATE_PHASE_STUCK:
+    default:
+        render_failure_badge(fb, cx, cy);
+        snprintf(text, sizeof(text), "Button stuck? Factory reset cancelled. Starting normally.");
+        break;
+    }
+
+    fill_rect(fb, 8, 170, LCD_WIDTH - 16, 82, COL_CARD_BG);
+    draw_rect_outline(fb, 8, 170, LCD_WIDTH - 16, 82, reset_side ? COL_ACCENT_RED_DARK : COL_CARD_BORDER);
+    draw_text_wrapped(fb, 14, 178, LCD_WIDTH - 28, 7, final_msg ? final_msg : text, 1, COL_TEXT_PRIMARY);
+
+    /* Holding the button 5 s toggles the microphone privacy latch in hardware; no software can stop it. */
+    if (reset_side) {
+        draw_text_centered(fb, 262, "THE RED LIGHT MAY HAVE", 1, COL_TEXT_MUTED);
+        draw_text_centered(fb, 274, "CHANGED: HOLD THE BUTTON", 1, COL_TEXT_MUTED);
+        draw_text_centered(fb, 286, "5 S AFTER START-UP", 1, COL_TEXT_MUTED);
+    }
+}
+
+static int key_bit(const unsigned long *bits, int code) {
+    return (int)((bits[code / (8 * sizeof(long))] >> (code % (8 * sizeof(long)))) & 1);
+}
+
+/* Opens the input devices that have the front button (KEY_F2 on gpio_keys), not the touchscreen. */
+static int open_buttons(int *fds, int max) {
+    int n = 0;
+    for (int i = 0; i < 32 && n < max; i++) {
+        char path[48];
+        snprintf(path, sizeof(path), "/dev/input/event%d", i);
+        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) continue;
+        unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1];
+        char name[96] = "";
+        memset(keys, 0, sizeof(keys));
+        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+        if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0 || !key_bit(keys, KEY_F2) ||
+            strcasestr(name, "touch") || strcasestr(name, "fts_ts")) {
+            close(fd);
+            continue;
+        }
+        fds[n++] = fd;
+    }
+    return n;
+}
+
+/* 1 if the button is down, 0 if up, -1 if its state cannot be read. */
+static int button_down(const int *fds, int n) {
+    int known = 0;
+    for (int i = 0; i < n; i++) {
+        unsigned long state[KEY_MAX / (8 * sizeof(long)) + 1];
+        memset(state, 0, sizeof(state));
+        if (ioctl(fds[i], EVIOCGKEY(sizeof(state)), state) < 0) continue;
+        known = 1;
+        if (key_bit(state, KEY_F2)) return 1;
+    }
+    return known ? 0 : -1;
+}
+
+/* The key state is polled, not read from events: a lost event cannot confirm a reset. A state that
+ * cannot be read counts as still held, which can only end in "stuck, cancelled". */
+static int run_boot_gate(void) {
+    int fds[4];
+    int n = open_buttons(fds, 4);
+    if (n == 0 || button_down(fds, n) != 1) {
+        for (int i = 0; i < n; i++) close(fds[i]);
+        return GATE_EXIT_NORMAL;
+    }
+
+    lcd_fb_t fb;
+    if (lcd_fb_init(&fb, 0) != 0) {
+        /* No screen: the owner could not see what a release means, so nothing happens. */
+        for (int i = 0; i < n; i++) close(fds[i]);
+        return GATE_EXIT_NORMAL;
+    }
+    wake_backlight();
+
+    gate_result_t result = GATE_NORMAL;
+    uint64_t start = monotonic_ms(), held = 0, last_frame = 0;
+    uint32_t step = 0;
+    int first = 1;
+    while (g_running) {
+        held = monotonic_ms() - start;
+        int down = button_down(fds, n);
+        if (down == 0) {
+            result = gate_on_release(held);
+            break;
+        }
+        result = gate_on_hold(held);
+        if (result != GATE_WAIT) break;
+        if (first || held - last_frame >= FRAME_INTERVAL_MS) {
+            render_gate(&fb, held, step++, NULL);
+            lcd_fb_commit(&fb);
+            last_frame = held;
+            first = 0;
+        }
+        usleep(30000);
+    }
+    if (!g_running || result == GATE_WAIT) result = GATE_NORMAL;
+
+    const char *final_msg = result == GATE_RECOVERY ? "Starting in Recovery Mode..."
+                          : result == GATE_RESET    ? "Factory reset confirmed. Erasing..."
+                          : gate_phase(held) == GATE_PHASE_STUCK ? NULL
+                                                    : "Cancelled. Starting normally...";
+    render_gate(&fb, held, step, final_msg);
+    lcd_fb_commit(&fb);
+    sleep(1);
+
+    lcd_fb_cleanup(&fb);
+    for (int i = 0; i < n; i++) close(fds[i]);
+    return gate_exit_code(result);
 }
 
 static void trim_crlf(char *s) {
@@ -778,6 +962,7 @@ static int parse_state_name(const char *name, ui_state_t *out) {
     if (strcasecmp(name, "RESTARTING") == 0) { *out = UI_STATE_RESTARTING; return 0; }
     if (strcasecmp(name, "RECOVERY") == 0) { *out = UI_STATE_RECOVERY; return 0; }
     if (strcasecmp(name, "FAILED") == 0) { *out = UI_STATE_FAILED; return 0; }
+    if (strcasecmp(name, "ERASING") == 0) { *out = UI_STATE_ERASING; return 0; }
     return -1;
 }
 
@@ -951,14 +1136,17 @@ static void print_usage(const char *prog) {
     fprintf(stderr,
             "Usage: %s [options]\n"
             "  --version               Print version and exit\n"
-            "  --state STATE           Initial state (UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED)\n"
+            "  --state STATE           Initial state (UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED|ERASING)\n"
             "  --progress N            Initial progress (0..100)\n"
             "  --msg TEXT              Initial status or error message\n"
             "  --ip ADDR               Initial recovery IP or URL\n"
             "  --sock PATH             Unix control socket path (default %s; empty disables)\n"
             "  --no-stdin              Do not read commands from stdin\n"
             "  --headless              Render into RAM instead of opening %s\n"
-            "  --dump-ppm PATH         Render initial frame (plus stdin if enabled) and write PPM then exit\n",
+            "  --dump-ppm PATH         Render initial frame (plus stdin if enabled) and write PPM then exit\n"
+            "  --boot-gate             The button held during boot: exit 0 (normal), 10 (Recovery Mode) or 11\n"
+            "                          (factory reset); returns at once when the button is up\n"
+            "  --gate-preview MS       With --dump-ppm: render the gate's screen after MS of holding\n",
             prog, DEFAULT_SOCK_PATH, DRM_CARD);
 }
 
@@ -973,6 +1161,8 @@ int main(int argc, char **argv) {
     const char *dump_ppm = NULL;
     int use_stdin = 1;
     int headless = 0;
+    int boot_gate = 0;
+    long gate_preview = -1;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--version") == 0) {
@@ -1008,6 +1198,10 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--dump-ppm") == 0 && i + 1 < argc) {
             dump_ppm = argv[++i];
             headless = 1;
+        } else if (strcmp(argv[i], "--boot-gate") == 0) {
+            boot_gate = 1;
+        } else if (strcmp(argv[i], "--gate-preview") == 0 && i + 1 < argc) {
+            gate_preview = strtol(argv[++i], NULL, 10);
         } else {
             fprintf(stderr, "Unknown argument: %s\n", argv[i]);
             print_usage(argv[0]);
@@ -1021,6 +1215,10 @@ int main(int argc, char **argv) {
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
+
+    if (boot_gate) {
+        return run_boot_gate();
+    }
 
     lcd_fb_t fb;
     if (lcd_fb_init(&fb, headless) != 0) {
@@ -1038,7 +1236,11 @@ int main(int argc, char **argv) {
                 if (model.quit_requested) break;
             }
         }
-        render_ui(&fb, &model);
+        if (gate_preview >= 0) {
+            render_gate(&fb, (uint64_t)gate_preview, 3, model.msg[0] ? model.msg : NULL);
+        } else {
+            render_ui(&fb, &model);
+        }
         int rc = write_ppm(dump_ppm, &fb);
         lcd_fb_cleanup(&fb);
         return rc == 0 ? 0 : 1;

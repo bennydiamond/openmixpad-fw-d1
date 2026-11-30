@@ -30,7 +30,9 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
   - `src/recovery/mixpad_recovery_lcd.c` (`/orb_data/recovery/mixpad_recovery_lcd`, ~67 KB):
     Lightweight C DRM/dumb-buffer UI (`170x320` BGRA on `/dev/dri/card0`) with
     pixel font + 24-step spinner + progress bar controlled via `/tmp/mixpad_recovery_lcd.sock`
-    for `UPDATING`, `VERIFYING`, `RESTARTING`, `RECOVERY`, and `FAILED` states.
+    for `UPDATING`, `VERIFYING`, `RESTARTING`, `RECOVERY`, `FAILED` and `ERASING` (the factory reset)
+    states. `--boot-gate` is the button held during boot (`boot_gate.c`), owned by
+    [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md).
 - **Package Tool & Normal Web Console (Go)**:
   - `src/go/mixpad/cmd/mixpad_update`: host/CLI package builder
     (`--profile full|ui`) and local verifier. It is no longer installed on the

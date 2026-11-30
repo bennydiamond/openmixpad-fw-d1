@@ -124,6 +124,45 @@ chmod +x "$tmp/user_services.sh"
     check "a failed reset starts Recovery Mode with the error" \
         'grep -q "^recovery Factory reset failed: cannot erase /userdata/cfg/ui.json: I/O error. Try again from this page.$" "$tmp/us_calls"'
 
+    # The button gate: a stub mixpad_recovery_lcd that answers --boot-gate with an exit code.
+    stub_lcd() {
+        cat > "$tmp/recovery/mixpad_recovery_lcd" <<EOF
+#!/bin/sh
+echo "lcd \$*" >> "$tmp/calls"
+[ "\$1" = "--boot-gate" ] && exit $1
+exit 0
+EOF
+        chmod +x "$tmp/recovery/mixpad_recovery_lcd"
+    }
+
+    reset
+    stub_guard "$tmp/recovery" 0 ""
+    stub_lcd 0
+    boot_gate
+    check "button up: normal" '[ "$gate_result" = normal ]'
+    boot_guard_begin
+    check "button up: plain begin" 'grep -q "^boot begin$" "$tmp/calls"'
+
+    reset
+    stub_guard "$tmp/recovery" 3 "Recovery Mode was requested with the button"
+    stub_lcd 10
+    boot_gate
+    boot_guard_begin
+    check "released within 5 s: begin asks for Recovery Mode" 'grep -q "^boot begin --recovery-requested$" "$tmp/calls"'
+    check "the screen says it was requested" '[ "$recovery_msg" = "Recovery Mode was requested with the button." ]'
+
+    reset
+    stub_guard "$tmp/recovery" 5 "factory reset requested (button)"
+    stub_lcd 11
+    boot_gate
+    check "released after the countdown: a reset is requested" \
+        'grep -q "^factory-reset --request --source button$" "$tmp/calls"'
+    rm -f "$tmp/rebooted"
+    boot_guard_begin
+    factory_reset_and_reboot
+    check "the ERASING screen is shown during the reset" 'grep -q "^lcd --no-stdin --sock  --state ERASING$" "$tmp/calls"'
+    check "then the device restarts" '[ -f "$tmp/rebooted" ]'
+
     reset
     stub_guard "$tmp/recovery" 0 ""
     BOOT_GUARD_BACKSTOP_SECONDS=0

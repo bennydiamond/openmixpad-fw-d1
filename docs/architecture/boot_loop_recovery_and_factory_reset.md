@@ -456,6 +456,10 @@ screen and turns the backlight on):
 | after 15 s | **Release the button to erase this device.** | Factory reset (section 7.3) |
 | still held 30 s after that | **Button stuck? Factory reset cancelled.** | Normal boot |
 
+- **The gate polls the key state** (`EVIOCGKEY`, every 30 ms) instead of reading events, so a lost
+  event cannot confirm anything; a state it cannot read counts as still held, which can only end in
+  "stuck, cancelled". If the screen cannot be opened, the gate does nothing: a release must never act
+  on screens the owner could not see. After the release, the result is shown for one second.
 - **Release confirms the reset**, rather than the end of the countdown. A button that is jammed or wedged
   against the wall plate never releases, so it never erases the device.
 - The first phase gives a way into Recovery Mode on demand, without waiting for five failed boots: the
@@ -551,8 +555,11 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    7.2 run at boot, before `mixpad_configd`. Tests against a fixture `/userdata` copied from the device's
    layout check exactly what is erased and kept, links out of `/userdata/cfg`, a reset repeated after a
    power cut, and a failed reset that ends in Recovery Mode.
-4. **`mixpad_recovery_lcd --boot-gate`** and the `ERASING` screen. Tests with a virtual button
-   (`/dev/uinput`), as for `mixpad_btn_daemon`.
+4. **`mixpad_recovery_lcd --boot-gate`** and the `ERASING` screen (done). The timing is a pure function
+   (`src/recovery/boot_gate.c`), tested at every boundary; the screens were checked rendered headless
+   (`--gate-preview MS --dump-ppm FILE`). `system_init.sh` runs the gate before `boot begin`: exit 10 runs
+   `boot begin --recovery-requested`, exit 11 writes the reset request with `--source button`. The real
+   button is tested on the device in step 8.
 5. **Recovery page**: reason, crash reports, diagnostics, *Try a normal start*, *Factory reset*.
 6. **Web console**: the System & Time cards (crash reports, factory reset), the dialogs, the endpoints.
 7. **`scripts/status.sh`**: show the streak and the newest crash report. Add `scripts/logs.sh crash` to

@@ -721,6 +721,32 @@ static void test_reset_that_fails_does_not_trap(void) {
     CHECK(!exists("/userdata/cfg/ui.json"), "the rest was erased");
 }
 
+static void test_recovery_requested_with_the_button(void) {
+    setup();
+    new_boot(CLOCK_WARM);
+    console_clean();
+    CHECK(run("boot", "begin", "--recovery-requested") == BOOT_MODE_RECOVERY, "the button asks for Recovery Mode");
+    char *st = slurp("/tmp/mixpad_boot_guard");
+    CHECK(st && strstr(st, "reason=Recovery Mode was requested with the button"), "reason: %s", st ? st : "");
+    CHECK(orb_data_untouched(), "nothing written");
+    /* A streak is kept through a requested recovery boot. */
+    new_boot(CLOCK_WARM);
+    panic_records(1);
+    run("boot", "begin", "--recovery-requested");
+    run("boot", "healthy", NULL);
+    CHECK(failed_count() == 1, "the backstop of a recovery boot does not end the streak: %d", failed_count());
+    /* Safe Mode and a requested reset win over the button. */
+    for (int i = 2; i <= 8; i++) {
+        new_boot(CLOCK_WARM);
+        panic_records(i);
+        run("boot", "begin", NULL);
+    }
+    new_boot(CLOCK_WARM);
+    console_clean();
+    CHECK(run("boot", "begin", "--recovery-requested") == BOOT_MODE_SAFE, "safe mode stays safe");
+    CHECK(run("boot", "healthy", "--recovery-requested") == 2, "the flag belongs to begin only");
+}
+
 int main(void) {
     test_clean_reboot_writes_nothing();
     test_cold_start_writes_nothing();
@@ -741,6 +767,7 @@ int main(void) {
     test_crash_delete();
     test_crash_list_json();
     test_end_streak_after_update();
+    test_recovery_requested_with_the_button();
     test_reset_runs_only_when_requested();
     test_reset_from_the_web_keeps_wifi();
     test_reset_without_wifi();

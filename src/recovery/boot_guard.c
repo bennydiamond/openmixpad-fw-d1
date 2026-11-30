@@ -713,7 +713,8 @@ static int state_load(char *mode, size_t mode_sz, char *reason, size_t reason_sz
 
 /* ---- Commands ---- */
 
-static int cmd_begin(void) {
+/* recovery_requested: the button asked for Recovery Mode (mixpad_recovery_lcd --boot-gate). */
+static int cmd_begin(int recovery_requested) {
     char mode[16], reason[256];
     if (state_load(mode, sizeof(mode), reason, sizeof(reason)) == 0) {
         printf("mode=%s\nreason=%s\n", mode, reason);
@@ -754,6 +755,10 @@ static int cmd_begin(void) {
         snprintf(mode, sizeof(mode), "%s", s.failed >= BOOT_GUARD_SAFE_AT ? "safe" : "recovery");
         snprintf(reason, sizeof(reason), "the last %d starts did not reach a healthy state (last: %s)",
                  s.failed, last);
+    }
+    if (recovery_requested && strcmp(mode, "normal") == 0) {
+        snprintf(mode, sizeof(mode), "recovery");
+        snprintf(reason, sizeof(reason), "Recovery Mode was requested with the button");
     }
     /* A requested factory reset comes first: it also ends any streak. */
     char marker_path[512];
@@ -1106,7 +1111,8 @@ void boot_guard_end_streak(const char *root_dir, const char *why) {
 static void usage(void) {
     fprintf(stderr,
             "Usage:\n"
-            "  mixpad_updater boot begin|healthy|status|reset|retry [--root DIR]\n"
+            "  mixpad_updater boot begin [--recovery-requested] [--root DIR]\n"
+            "  mixpad_updater boot healthy|status|reset|retry [--root DIR]\n"
             "  mixpad_updater crash list [--json] [--root DIR]\n"
             "  mixpad_updater crash delete ID|--all [--root DIR]\n"
             "  mixpad_updater factory-reset --request --source web|recovery|button [--keep-wifi] [--root DIR]\n"
@@ -1119,11 +1125,12 @@ int boot_guard_cli(int argc, char **argv) {
         return 2;
     }
     const char *group = argv[1], *cmd = argv[2], *id = NULL, *source = NULL;
-    int json = 0, all = 0, keep_wifi = 0;
+    int json = 0, all = 0, keep_wifi = 0, recovery_requested = 0;
     for (int i = 3; i < argc; i++) {
         if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) g_root = argv[++i];
         else if (strcmp(argv[i], "--source") == 0 && i + 1 < argc) source = argv[++i];
         else if (strcmp(argv[i], "--keep-wifi") == 0) keep_wifi = 1;
+        else if (strcmp(argv[i], "--recovery-requested") == 0) recovery_requested = 1;
         else if (strcmp(argv[i], "--json") == 0) json = 1;
         else if (strcmp(argv[i], "--all") == 0) all = 1;
         else if (argv[i][0] != '-' && !id) id = argv[i];
@@ -1138,7 +1145,11 @@ int boot_guard_cli(int argc, char **argv) {
         if (strcmp(cmd, "--request") == 0) return cmd_reset_request(source, keep_wifi);
         if (strcmp(cmd, "--run") == 0 && !source && !keep_wifi) return cmd_reset_run();
     } else if (strcmp(group, "boot") == 0 && !id && !json && !all && !source && !keep_wifi) {
-        if (strcmp(cmd, "begin") == 0) return cmd_begin();
+        if (strcmp(cmd, "begin") == 0) return cmd_begin(recovery_requested);
+        if (recovery_requested) {
+            usage();
+            return 2;
+        }
         if (strcmp(cmd, "healthy") == 0) return cmd_healthy();
         if (strcmp(cmd, "status") == 0) return cmd_status();
         if (strcmp(cmd, "reset") == 0) return cmd_reset();

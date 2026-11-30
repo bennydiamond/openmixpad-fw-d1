@@ -21,6 +21,29 @@ boot_guard_bin() {
     return 1
 }
 
+# The button held during boot (mixpad_recovery_lcd --boot-gate): returns at once when it is up. Sets
+# gate_result: normal, recovery (released within 5 s) or reset (released after the 15-second countdown).
+# Before any program that reads the button starts, so the gate has it alone.
+boot_gate() {
+    gate_result=normal
+    boot_guard=$(boot_guard_bin) || return 0
+    lcd="${boot_guard%/*}/mixpad_recovery_lcd"
+    [ -x "$lcd" ] || return 0
+    "$lcd" --boot-gate >/dev/null 2>&1
+    case $? in
+        10)
+            gate_result=recovery
+            log_init warning "Recovery Mode requested with the button"
+            ;;
+        11)
+            gate_result=reset
+            log_init warning "Factory reset requested with the button"
+            "$boot_guard" factory-reset --request --source button >/dev/null 2>&1 ||
+                log_init err "Could not record the factory reset requested with the button"
+            ;;
+    esac
+}
+
 # Asks the boot guard how this boot starts. Sets boot_mode (normal, recovery, safe or reset), boot_reason,
 # and recovery_msg (what the recovery screen says).
 # Anything wrong with the guard itself (missing, an old suite without `boot`, a crash) gives a normal
@@ -33,14 +56,22 @@ boot_guard_begin() {
         log_init warning "Boot guard not installed (no mixpad_updater in /orb_data/recovery): normal boot"
         return 0
     }
-    out=$("$boot_guard" boot begin 2>/dev/null)
+    if [ "${gate_result:-normal}" = recovery ]; then
+        out=$("$boot_guard" boot begin --recovery-requested 2>/dev/null)
+    else
+        out=$("$boot_guard" boot begin 2>/dev/null)
+    fi
     rc=$?
     boot_reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
     case "$rc" in
         0) ;;
         3)
             boot_mode=recovery
-            recovery_msg="Boot loop: $boot_reason."
+            if [ "${gate_result:-normal}" = recovery ] && [ "$boot_reason" = "Recovery Mode was requested with the button" ]; then
+                recovery_msg="$boot_reason."
+            else
+                recovery_msg="Boot loop: $boot_reason."
+            fi
             ;;
         4)
             boot_mode=safe
@@ -63,6 +94,10 @@ boot_guard_begin() {
 # request, so a reset that cannot complete never cycles). Tests set REBOOT_CMD.
 factory_reset_and_reboot() {
     log_init warning "Factory reset requested: erasing the settings"
+    lcd="${boot_guard%/*}/mixpad_recovery_lcd"
+    if [ -x "$lcd" ]; then
+        "$lcd" --no-stdin --sock "" --state ERASING >/dev/null 2>&1 &
+    fi
     out=$("$boot_guard" factory-reset --run 2>/dev/null)
     if [ $? -eq 0 ]; then
         log_init warning "Factory reset done: restarting"
@@ -141,9 +176,11 @@ run_system_init() {
         echo high > /sys/class/gpio/gpio104/direction 2>/dev/null
     fi
 
-    # 4. Boot guard: how the previous boot ended, and how many failed in a row. Before mixpad_configd,
-    #    because Safe Mode starts none of the daemons below. It reads RAM and the RTC, and writes the
-    #    flash only after a failed boot.
+    # 4. Boot guard: the button held during boot, then how the previous boot ended and how many failed
+    #    in a row. Before mixpad_configd, because a factory reset erases its files and Safe Mode starts
+    #    none of the daemons below. It reads RAM and the RTC, and writes the flash only after a failed
+    #    boot or a reset.
+    boot_gate
     boot_guard_begin
     if [ "$boot_mode" = reset ]; then
         factory_reset_and_reboot

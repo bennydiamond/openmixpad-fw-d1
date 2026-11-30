@@ -197,6 +197,9 @@ in_test() {
 		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/boot_guard_test" \
 			"$ROOT/src/recovery/tests/boot_guard_test.c" "$ROOT/src/recovery/boot_guard.c" \
 			"$ROOT/src/recovery/sha256.c" -lz && "$out/boot_guard_test" ) || rc=1
+		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/boot_gate_test" \
+			"$ROOT/src/recovery/tests/boot_gate_test.c" "$ROOT/src/recovery/boot_gate.c" &&
+			"$out/boot_gate_test" ) || rc=1
 		rm -rf "$out"
 	fi
 	if [ "$what" = all ] || [ "$what" = shell ]; then

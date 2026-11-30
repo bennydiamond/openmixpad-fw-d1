@@ -182,10 +182,13 @@ $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c
+recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c recovery/boot_gate.h
 	$(CC) $(CFLAGS) -idirafter /usr/include -idirafter /usr/include/libdrm -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
-$(RECOVERY_LCD_TARGET): recovery/mixpad_recovery_lcd.o
+recovery/boot_gate.o: recovery/boot_gate.c recovery/boot_gate.h
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(RECOVERY_LCD_TARGET): recovery/mixpad_recovery_lcd.o recovery/boot_gate.o
 	$(CC) $(CFLAGS) -s -o $@ $^ \
 	  $(ROOTFS)/rom/usr/lib/libdrm.so.2 \
 	  $(ROOTFS)/lib/libc.so.6 $(LIBC_NONSHARED) \

@@ -419,8 +419,10 @@ button. Its button opens a confirmation dialog:
 - `POST /api/system/factory-reset` `{"keep_wifi": true}`, under the same authentication as every other
   write (when a password is set). `mixpad_webd` runs
   `/orb_data/recovery/mixpad_updater factory-reset --request --source web [--keep-wifi]`, which owns the
-  marker format, answers `202`, then reboots through its existing graceful path without saving the
-  configuration first (it is about to be erased).
+  marker format, answers `202`, then reboots through its existing graceful path (`POST /api/system/reboot`'s:
+  it flushes the settings, which the reset erases at the next boot anyway). If the request cannot be
+  recorded, it answers `503` and does not reboot. Like the recovery page, it accepts only
+  `application/json` (section 8.2), and refuses during an update (`409`).
 - The page then waits as it does after a reboot. With Wi-Fi kept, it reloads to a fresh console. Without
   it, it says how to reach the hotspot.
 - Its strings go in the central tables (`localisation_design.md`).
@@ -573,7 +575,10 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
 5. **Recovery page** (done): reason, crash reports, diagnostics, *Try a normal start*, *Factory reset*
    (section 8.2). Tested end to end: the real `mixpad_recovery_web` and `mixpad_updater`, built for the
    container, on a fixture root, driven with `curl` (`src/recovery/tests/recovery_web_test.sh`).
-6. **Web console**: the System & Time cards (crash reports, factory reset), the dialogs, the endpoints.
+6. **Web console** (done): the System & Time cards (crash reports, factory reset), the dialog, the
+   endpoints (`webd/crash_reports.go`, the same API as the recovery page minus diagnostics and retry, which
+   only make sense in Recovery Mode). The crash reports card is hidden while there is no report and no
+   streak. Go tests with a stub updater; French strings in `web.fr.json`.
 7. **`scripts/status.sh`**: show the streak and the newest crash report. Add `scripts/logs.sh crash` to
    print it.
 8. **Acceptance on the device**, with the owner's agreement: induce a loop (a test switch that makes

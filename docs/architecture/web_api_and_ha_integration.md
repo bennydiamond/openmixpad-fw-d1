@@ -191,6 +191,10 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `POST \| PUT /api/system/time` | Update `timezone`, `ntp_enabled`, `ntp_servers` (persisted via `org.mixpad.Config` `system` namespace) or set manual `datetime` / `date` + `time` and sync `/dev/rtc0` (`hwclock -w`). |
 | `POST /api/system/time/sync` | Trigger immediate one-shot NTP clock sync (`ntpd -q -n`) and write `/dev/rtc0`. |
 | `POST /api/system/reboot` | Commit settings and trigger device reboot (exposed in the Web UI `System & Time` tab reached via the header time pill). |
+| `POST /api/system/factory-reset` | `{"keep_wifi": bool}`, `application/json` only. Records a factory reset with the recovery suite, answers `202`, then reboots; the erase runs at the next boot. Owned by [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md) (section 8.1). |
+| `GET /api/crash-reports` | The crash reports and the streak of failed boots, from `mixpad_updater crash list --json`. |
+| `GET /api/crash-reports/<id>` | One crash report, as a `.txt.gz` attachment. |
+| `DELETE /api/crash-reports[/<id>]` | Delete one crash report, or all of them. |
 | `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
 | `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator` [`listen_button`, `hold_ramp_enabled`], `button`, `display` [including `media_pause_timeout_sec`, `0..86400` s, default `300`, `0` = off], `system`, `network`, `mqtt`, `syslog`). |
 | `POST \| PUT /api/config/<ns>` | Validate and persist updates to versioned JSON in `/userdata/cfg/` (e.g. `network.json` triggers `/oem/apply_network.sh` live). |

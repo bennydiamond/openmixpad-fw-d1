@@ -1110,6 +1110,24 @@
     box-shadow: 0 2px 8px rgba(16, 185, 129, 0.2);
   }
 
+  /* System & Time: crash reports and the factory reset */
+  .crash-box, .danger-zone { margin-top: 16px; }
+  .danger-zone {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+  .crash-streak { margin-top: 10px; color: var(--warning); }
+  .crash-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 0; border-top: 1px solid var(--border);
+  }
+  .crash-row:first-child { margin-top: 10px; }
+  .crash-row .crash-actions { display: flex; gap: 6px; }
+  .crash-tag { font-size: 11px; padding: 1px 8px; border-radius: 999px; margin-left: 6px; border: 1px solid var(--border); color: var(--text-secondary); }
+  .crash-tag.open { color: var(--danger); border-color: rgba(239, 68, 68, 0.45); }
+  .reset-keep-wifi { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .reset-keep-wifi input { margin-top: 3px; }
+
   /* Safety Confirmation Modal */
   .modal-backdrop {
     position: fixed;
@@ -2499,6 +2517,28 @@
           <button type="button" class="btn btn-danger" id="btnRebootDevice" onclick="rebootDevice()" title="Commit settings &amp; reboot device">Reboot Device</button>
         </div>
       </div>
+
+      <!-- Crash reports and factory reset: the boot guard of the recovery suite
+           (docs/architecture/boot_loop_recovery_and_factory_reset.md). Hidden while there is no report. -->
+      <div class="metric-box crash-box" id="crashReportsBox" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <div class="metric-label">Crash Reports</div>
+            <div class="metric-sub" style="margin-top:4px;">What the kernel left when a start ended in a panic or a reset by the hardware watchdog. The 10 newest are kept.</div>
+          </div>
+          <button type="button" class="btn btn-secondary" id="btnDeleteAllCrash" onclick="deleteCrashReports(null)">Delete All</button>
+        </div>
+        <div class="metric-sub crash-streak" id="crashStreak" style="display:none;"></div>
+        <div id="crashReportsList"></div>
+      </div>
+
+      <div class="metric-box danger-zone">
+        <div>
+          <div class="metric-label">Factory Reset</div>
+          <div class="metric-sub" style="margin-top:4px;">Erases all settings, tiles and widgets, the Home Assistant link, MQTT, the web password and Bluetooth pairings. The installed software, the SSH keys and the network address reservation are kept.</div>
+        </div>
+        <button type="button" class="btn btn-danger" id="btnFactoryReset" onclick="openFactoryReset()">Factory Reset...</button>
+      </div>
     </div>
 
     <!-- TAB 11: Software Update -->
@@ -2629,6 +2669,26 @@
   </div>
 </div>
 
+<div id="factoryResetModal" class="modal-backdrop" onclick="if(event.target === this) closeFactoryReset();">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="factoryResetTitle">
+    <div class="modal-header">
+      <div id="factoryResetTitle" class="modal-title">Erase this MixPad?</div>
+      <button type="button" class="modal-close-btn" onclick="closeFactoryReset()" aria-label="Close dialog">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin-top:0;">All settings, tiles and widgets, the Home Assistant link, MQTT, the web password and Bluetooth pairings will be erased. The installed software, the SSH keys and the device's network address reservation are kept. The device restarts twice (about two minutes).</p>
+      <label class="reset-keep-wifi">
+        <input type="checkbox" id="resetKeepWifi" checked>
+        <span>Keep the Wi-Fi connection <span class="metric-sub">(uncheck: the device opens its setup hotspot, as when new)</span></span>
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeFactoryReset()">Cancel</button>
+      <button type="button" id="btnConfirmFactoryReset" class="btn btn-danger" onclick="confirmFactoryReset()">Erase and Restart</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -2670,7 +2730,7 @@
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
     if (name === 'screen') { startScreenPolling(); loadHAEntities(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
-    if (name === 'system') { loadSystemTime(); loadLocale(); }
+    if (name === 'system') { loadSystemTime(); loadLocale(); loadCrashReports(); }
     if (name === 'homeassistant') loadHAStatus();
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
@@ -3575,6 +3635,112 @@
     } catch (e) {
       showToast(e.message, true);
       loadLocale();
+    }
+  }
+
+  // ---- Crash reports and factory reset (the recovery suite's boot guard) ----
+  function crashKindText(kind) {
+    if (kind === 'panic') return 'Kernel panic';
+    if (kind === 'watchdog') return 'Reset by the hardware watchdog';
+    return kind || '';
+  }
+
+  function crashWhen(epoch, known) {
+    return known ? new Date(epoch * 1000).toLocaleString() : 'Date unknown';
+  }
+
+  async function loadCrashReports() {
+    const box = document.getElementById('crashReportsBox');
+    let data;
+    try {
+      const res = await fetch('/api/crash-reports', { cache: 'no-store' });
+      data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    } catch (_) {
+      box.style.display = 'none'; // no recovery suite with a boot guard: nothing to show
+      return;
+    }
+    const reports = data.reports || [];
+    const streak = data.streak;
+    box.style.display = (reports.length || (streak && streak.failed > 0)) ? '' : 'none';
+    const streakEl = document.getElementById('crashStreak');
+    if (streak && streak.failed > 0) {
+      streakEl.style.display = '';
+      streakEl.textContent = `Failed starts in a row: ${streak.failed}. A start that stays healthy for a minute ends the count.`;
+    } else {
+      streakEl.style.display = 'none';
+    }
+    document.getElementById('btnDeleteAllCrash').style.display = reports.length ? '' : 'none';
+    document.getElementById('crashReportsList').innerHTML = reports.map(r => {
+      const tag = r.resolved ? '<span class="crash-tag">resolved</span>' : '<span class="crash-tag open">open</span>';
+      const size = `${Math.max(1, Math.round(r.size / 1024))} KB`;
+      const ended = r.end_uptime !== undefined ? ` • ${escapeHtml(`ended at ${r.end_uptime} s`)}` : '';
+      const id = escapeHtml(r.id);
+      return `<div class="crash-row">
+          <div>
+            <div>${escapeHtml(crashKindText(r.kind))} — ${escapeHtml(crashWhen(r.found, r.date_known))}${tag}</div>
+            <div class="metric-sub">${id} • ${escapeHtml(size)}${ended}</div>
+          </div>
+          <div class="crash-actions">
+            <a class="btn btn-secondary" href="/api/crash-reports/${encodeURIComponent(r.id)}" download>Download</a>
+            <button type="button" class="btn btn-secondary" onclick="deleteCrashReports('${id}')">Delete</button>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  async function deleteCrashReports(id) {
+    const question = id ? 'Delete this crash report? It cannot be recovered.' : 'Delete all crash reports? They cannot be recovered.';
+    if (!confirm(question)) return;
+    try {
+      const res = await fetch('/api/crash-reports' + (id ? '/' + encodeURIComponent(id) : ''), { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      showToast(id ? 'Crash report deleted' : 'Crash reports deleted');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+    loadCrashReports();
+  }
+
+  function openFactoryReset() {
+    // Kept by default: someone using this page is on that Wi-Fi.
+    document.getElementById('resetKeepWifi').checked = true;
+    document.getElementById('factoryResetModal').classList.add('show');
+  }
+
+  function closeFactoryReset() {
+    document.getElementById('factoryResetModal').classList.remove('show');
+  }
+
+  async function confirmFactoryReset() {
+    const keepWifi = document.getElementById('resetKeepWifi').checked;
+    const btn = document.getElementById('btnConfirmFactoryReset');
+    btn.disabled = true;
+    try {
+      await apiPost('/api/system/factory-reset', { keep_wifi: keepWifi });
+      closeFactoryReset();
+      document.getElementById('btnFactoryReset').disabled = true;
+      if (keepWifi) {
+        showToast('Erasing and restarting. This page reloads when the device is back, in about two minutes.');
+        setTimeout(() => {
+          const reconnectTimer = setInterval(async () => {
+            try {
+              const res = await fetch('/healthz', { cache: 'no-store' });
+              if (res.ok) {
+                clearInterval(reconnectTimer);
+                location.reload();
+              }
+            } catch (_) {}
+          }, 3000);
+        }, 20000);
+      } else {
+        showToast('Erasing and restarting. Then connect to the MixPad-D1-Recovery Wi-Fi to set the device up again.');
+      }
+    } catch (e) {
+      showToast(e.message, true);
+    } finally {
+      btn.disabled = false;
     }
   }
 

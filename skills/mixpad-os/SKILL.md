@@ -49,6 +49,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Thermal control | [`thermal_watchdog_and_governor.md`](../../docs/architecture/thermal_watchdog_and_governor.md) |
 | Update packages, integrity, recovery suite, interrupted updates | [`software_updates.md`](../../docs/architecture/software_updates.md); operator commands in [`deploy/README.md`](../../deploy/README.md) |
 | Boot-loop detection, when a boot is healthy, Recovery and Safe Mode at boot, factory reset (web, recovery page, button held at boot) | [`boot_loop_recovery_and_factory_reset.md`](../../docs/architecture/boot_loop_recovery_and_factory_reset.md) |
+| Settings backup and restore: the items, the archive, the web console and recovery page flows, applying at boot | [`settings_backup_and_restore.md`](../../docs/architecture/settings_backup_and_restore.md) |
 | Boot splash replacement | [`rockchip_boot_splash_replacement.md`](../../docs/architecture/rockchip_boot_splash_replacement.md) |
 | How the vendor firmware works (reverse engineering) | [`docs/reverse_engineering/`](../../docs/reverse_engineering/) |
 

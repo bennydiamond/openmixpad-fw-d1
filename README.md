@@ -288,6 +288,7 @@ Detail lives in [`docs/`](docs/), not here.
 | Wi-Fi failover, captive portal, BLE provisioning | [`wifi_recovery_and_provisioning.md`](docs/architecture/wifi_recovery_and_provisioning.md) |
 | Updates and recovery | [`software_updates.md`](docs/architecture/software_updates.md), [`deploy/README.md`](deploy/README.md) |
 | Boot loops and factory reset (design) | [`boot_loop_recovery_and_factory_reset.md`](docs/architecture/boot_loop_recovery_and_factory_reset.md) |
+| Settings backup and restore (design) | [`settings_backup_and_restore.md`](docs/architecture/settings_backup_and_restore.md) |
 | Thermal control | [`thermal_watchdog_and_governor.md`](docs/architecture/thermal_watchdog_and_governor.md) |
 | The stock Orvibo system: what ran on it, what we removed and kept, and why | [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md) |
 | Converting a stock device: remote access, hardening, the install procedure | [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md) |

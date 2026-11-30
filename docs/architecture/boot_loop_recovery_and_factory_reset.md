@@ -586,6 +586,8 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
 8. **Acceptance on the device**, with the owner's agreement: induce a loop (a test switch that makes
    `system_init.sh` reboot at 20 s) and check that the sixth boot is in Recovery Mode and *Try a normal start*
    works; run the three reset triggers; cut the power during `ERASING`; check the checks of section 10.
+   Before it, a full settings backup, and a restore after
+   ([`settings_backup_and_restore.md`](settings_backup_and_restore.md), section 9).
 
 The recovery suite updates itself through its two slots (`software_updates.md`), so steps 1, 3 and 4 reach
 devices through an ordinary full package. A device whose suite predates them boots normally: the guard is

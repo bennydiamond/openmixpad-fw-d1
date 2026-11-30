@@ -40,7 +40,10 @@ Widget withPopupCornerBadge({
   if (!show) return child;
   final double top = hasOuterPadding ? 0 : (isSmall ? 6 : 8);
   final double right = hasOuterPadding ? 0 : 8;
+  // The child gets the tile's own constraints (passthrough), so a card of plain text fills the tile and centres, as one
+  // without the badge does; with a loose Stack it shrank to its content and sat in the top left corner.
   return Stack(
+    fit: StackFit.passthrough,
     children: [
       isSmall && hasOuterPadding ? Padding(padding: const EdgeInsets.only(right: 16), child: child) : child,
       Positioned(

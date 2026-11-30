@@ -7,7 +7,7 @@
 #   --identity FILE       the ssh key (default: SSH_IDENTITY_FILE in scripts/local.env)
 #
 # Exit status: 0 when nothing is wrong, 1 when something is (a service is down, the device is in
-# Recovery Mode, an update was interrupted, the web console is not healthy). Files that differ from
+# Recovery Mode, an update was interrupted, the web console is not healthy, recent starts failed). Files that differ from
 # the installed update are reported but are not a problem by themselves: a dev deploy
 # (scripts/deploy.sh without a package) changes files on purpose.
 set -euo pipefail
@@ -66,6 +66,14 @@ else
 	echo "!! $out"
 fi
 [ -s /orb_data/last_update_error.log ] && echo "  last update error: $(head -n 1 /orb_data/last_update_error.log)"
+
+echo
+echo "Boot guard (failed starts and crash reports; scripts/logs.sh crash prints the newest report)"
+if [ -x $rec/mixpad_updater ] && out=$($rec/mixpad_updater boot status 2>/dev/null); then
+	printf "%s\n" "$out" | awk "/^Failed boots in a row: [1-9]/{print \"!! \" \$0; next} {print \"  \" \$0}"
+else
+	echo "  not installed: this recovery suite predates the boot guard"
+fi
 
 echo
 echo "Services"

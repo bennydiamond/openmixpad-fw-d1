@@ -579,8 +579,10 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    endpoints (`webd/crash_reports.go`, the same API as the recovery page minus diagnostics and retry, which
    only make sense in Recovery Mode). The crash reports card is hidden while there is no report and no
    streak. Go tests with a stub updater; French strings in `web.fr.json`.
-7. **`scripts/status.sh`**: show the streak and the newest crash report. Add `scripts/logs.sh crash` to
-   print it.
+7. **`scripts/status.sh`** (done): a *Boot guard* section from `mixpad_updater boot status` (this boot's
+   mode, the streak, the reports); a streak counts as a problem (`!!`). `scripts/logs.sh crash` prints the
+   newest report, whole unless `-n` is given, `-g` filters it. Both say so when the recovery suite
+   predates the guard.
 8. **Acceptance on the device**, with the owner's agreement: induce a loop (a test switch that makes
    `system_init.sh` reboot at 20 s) and check that the sixth boot is in Recovery Mode and *Try a normal start*
    works; run the three reset triggers; cut the power during `ERASING`; check the checks of section 10.

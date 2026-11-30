@@ -1,14 +1,10 @@
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../models/layout_config.dart';
-import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'climate_widget.dart';
-import 'marquee_text.dart';
-import 'popup_swipe.dart';
-import 'svg_icon.dart';
+import 'popup_controls.dart';
 
 /// What a remote Home Assistant `climate` entity can do, from the capabilities the integration sends.
 class ClimateCapabilities {
@@ -156,188 +152,6 @@ IconData climateModeIcon(String mode) {
   }
 }
 
-/// A big `-` or `+` button: a tap steps once, holding steps on repeat. Taps are `onTap` / `onLongPress`, so a swipe
-/// between pages that starts on it does not step.
-class _StepButton extends StatefulWidget {
-  final IconData icon;
-  final Color color;
-  final VoidCallback? onStep;
-
-  const _StepButton({super.key, required this.icon, required this.color, required this.onStep});
-
-  @override
-  State<_StepButton> createState() => _StepButtonState();
-}
-
-class _StepButtonState extends State<_StepButton> {
-  Timer? _repeat;
-
-  void _stop() {
-    _repeat?.cancel();
-    _repeat = null;
-  }
-
-  @override
-  void dispose() {
-    _stop();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final onStep = widget.onStep;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onStep,
-      onLongPressStart: onStep == null
-          ? null
-          : (_) {
-              onStep();
-              _repeat = Timer.periodic(const Duration(milliseconds: 140), (_) => onStep());
-            },
-      onLongPressEnd: (_) => _stop(),
-      onLongPressCancel: _stop,
-      child: Container(
-        decoration: BoxDecoration(
-          color: widget.color.withValues(alpha: onStep == null ? 0.06 : 0.20),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: onStep == null ? Colors.white12 : widget.color.withValues(alpha: 0.7)),
-        ),
-        child: Center(child: Icon(widget.icon, color: onStep == null ? Colors.white30 : Colors.white, size: 30)),
-      ),
-    );
-  }
-}
-
-/// A value with a big `-` and a big `+` under it. The value changes on the screen at once and is sent 600 ms after the
-/// last tap (and when the popup closes), so stepping from 20 to 22.5 sends one call, not five.
-class _SetpointStepper extends StatefulWidget {
-  final double value;
-  final double min;
-  final double max;
-  final double step;
-  final String Function(double) format;
-  final ValueChanged<double> onCommit;
-  final VoidCallback onTouch;
-  final Color color;
-  final String? label;
-  final double valueSize;
-  final String keyName;
-
-  const _SetpointStepper({
-    super.key,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.step,
-    required this.format,
-    required this.onCommit,
-    required this.onTouch,
-    required this.color,
-    required this.keyName,
-    this.label,
-    this.valueSize = 40,
-  });
-
-  @override
-  State<_SetpointStepper> createState() => _SetpointStepperState();
-}
-
-class _SetpointStepperState extends State<_SetpointStepper> {
-  double? _pending;
-  Timer? _commitTimer;
-  Timer? _clearTimer;
-
-  @override
-  void didUpdateWidget(covariant _SetpointStepper old) {
-    super.didUpdateWidget(old);
-    // Home Assistant has answered with the value we sent: show its value again.
-    final p = _pending;
-    if (p != null && _commitTimer?.isActive != true && (widget.value - p).abs() < widget.step / 2) {
-      _pending = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    if (_commitTimer?.isActive == true) {
-      _commitTimer!.cancel();
-      final p = _pending;
-      if (p != null) widget.onCommit(p);
-    }
-    _clearTimer?.cancel();
-    super.dispose();
-  }
-
-  double get _shown => _pending ?? widget.value;
-
-  void _bump(int dir) {
-    widget.onTouch();
-    final next = ((_shown + dir * widget.step) * 100).round() / 100;
-    final clamped = next.clamp(widget.min, widget.max).toDouble();
-    if (clamped == _shown) return;
-    setState(() => _pending = clamped);
-    _clearTimer?.cancel();
-    _commitTimer?.cancel();
-    _commitTimer = Timer(const Duration(milliseconds: 600), _commit);
-  }
-
-  void _commit() {
-    final p = _pending;
-    if (p == null) return;
-    widget.onCommit(p);
-    // Keep showing what was asked for until Home Assistant echoes it, but not for ever.
-    _clearTimer?.cancel();
-    _clearTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _pending = null);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canDown = _shown - widget.step >= widget.min - 1e-9;
-    final canUp = _shown + widget.step <= widget.max + 1e-9;
-    return Column(
-      children: [
-        if (widget.label != null)
-          Text(widget.label!, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            widget.format(_shown),
-            key: Key('${widget.keyName}_value'),
-            style: TextStyle(color: Colors.white, fontSize: widget.valueSize, fontWeight: FontWeight.w700, height: 1.1),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Expanded(
-          child: Row(
-            children: [
-              Expanded(
-                child: _StepButton(
-                  key: Key('${widget.keyName}_minus'),
-                  icon: Icons.remove,
-                  color: widget.color,
-                  onStep: canDown ? () => _bump(-1) : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _StepButton(
-                  key: Key('${widget.keyName}_plus'),
-                  icon: Icons.add,
-                  color: widget.color,
-                  onStep: canUp ? () => _bump(1) : null,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// Popup for a controllable climate entity. One page per thing to set, in this order: the temperature, the mode, the fan,
 /// the preset, the swing, the horizontal swing, the humidity. A page is a setpoint with big `-` / `+` buttons, or a grid of
 /// at most 2 columns by 5 rows of big buttons (more scroll). Swipe sideways, or `prev` / `next` from the web console's
@@ -367,14 +181,10 @@ class ClimateControlPopup extends StatefulWidget {
 enum _Page { temperature, mode, fan, preset, swing, swingH, humidity }
 
 class _ClimateControlPopupState extends State<ClimateControlPopup> {
-  Timer? _inactivityTimer;
-  final PageController _pages = LoopingPageView.newController();
-  final Map<String, ScrollController> _scrolls = {}; // one per scrolling page: a controller serves one list
-  VoidCallback? _unregisterPopupNav;
   late final ClimateCapabilities _caps;
   late final List<_Page> _order;
   late final bool _foldModes; // the modes are a row on the temperature page, not a page
-  int _page = 0;
+  VoidCallback _touch = () {};
 
   @override
   void initState() {
@@ -399,155 +209,28 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
       if (_caps.canSetSwingH) _Page.swingH,
       if (_caps.canSetHumidity) _Page.humidity,
     ];
-    _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
-    _resetInactivityTimer();
   }
 
-  @override
-  void dispose() {
-    _unregisterPopupNav?.call();
-    _inactivityTimer?.cancel();
-    _pages.dispose();
-    for (final c in _scrolls.values) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  bool _handleRemotePageStep(int delta) {
-    if (!mounted) return false;
-    _resetInactivityTimer();
-    final next = PopupNavigation.stepLooping(_pages, pageCount: _order.length, delta: delta);
-    if (next != _page) setState(() => _page = next);
-    return true;
-  }
-
-  void _resetInactivityTimer() {
-    _inactivityTimer?.cancel();
-    _inactivityTimer = Timer(const Duration(seconds: 12), _close);
-  }
-
-  void _close() {
-    if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
-  }
+  void _resetInactivityTimer() => _touch();
 
   @override
   Widget build(BuildContext context) {
-    final listenable = widget.entityListenable;
-    if (listenable == null) return _buildWithEntity(widget.entity);
-    return ValueListenableBuilder<Map<String, HaEntityState>>(
-      valueListenable: listenable,
-      builder: (context, map, _) => _buildWithEntity(map[widget.entity.entityId] ?? widget.entity),
-    );
-  }
-
-  Widget _buildWithEntity(HaEntityState ent) {
-    final ctrl = widget.controls.forEntity?.call(ent) ?? widget.controls;
-    if (widget.controls.forEntity != null && !ent.controllable) {
-      // Remote control was withdrawn while the popup was open: leave rather than show dead buttons.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _close());
-    }
-    final attrs = ent.attributes;
-    final hvacAction = (attrs['hvac_action'] ?? '').toString();
-    final color = widget.hasCustomAccent ? widget.accentColor : climateStatusColor(hvacAction, ent.state);
-
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _resetInactivityTimer(),
-      child: PopupSwipe(
-        key: const Key('climate_details_popup'),
-        onClose: _close,
-        child: Scaffold(
-          backgroundColor: const Color(0xFF0A0A0E),
-          body: SafeArea(
-            // The pages reach from edge to edge, so a swipe can start anywhere; the side margin belongs to the title and
-            // to each page, whose backdrop swipes with it.
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 10),
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: MarqueeText(
-                            key: const Key('climate_popup_title'),
-                            text: widget.title.isNotEmpty ? widget.title : t('name.climate'),
-                            style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        GestureDetector(
-                          key: const Key('climate_popup_close'),
-                          onTap: _close,
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(Icons.close, color: Colors.white70, size: 16),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: LoopingPageView(
-                      key: const Key('climate_popup_pages'),
-                      controller: _pages,
-                      onPageChanged: (i) {
-                        _resetInactivityTimer();
-                        setState(() => _page = i);
-                      },
-                      children: [
-                        for (final p in _order)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Container(
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [color.withValues(alpha: 0.18), const Color(0xFF141418)],
-                                ),
-                                borderRadius: BorderRadius.circular(14.0),
-                                border: Border.all(color: color.withValues(alpha: 0.45)),
-                              ),
-                              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
-                              child: _pageFor(p, ent, ctrl, color),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (_order.length > 1) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var i = 0; i < _order.length; i++)
-                          Container(
-                            width: 6,
-                            height: 6,
-                            margin: const EdgeInsets.symmetric(horizontal: 3),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: i == _page ? Colors.white : Colors.white24,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    return ControlPopupShell(
+      keyPrefix: 'climate',
+      title: widget.title,
+      fallbackTitle: t('name.climate'),
+      entity: widget.entity,
+      entityListenable: widget.entityListenable,
+      watchControl: widget.controls.forEntity != null,
+      colorOf: (ent) => widget.hasCustomAccent
+          ? widget.accentColor
+          : climateStatusColor((ent.attributes['hvac_action'] ?? '').toString(), ent.state),
+      pageCount: _order.length,
+      pageBuilder: (i, ent, color, touch) {
+        _touch = touch;
+        final ctrl = widget.controls.forEntity?.call(ent) ?? widget.controls;
+        return _pageFor(_order[i], ent, ctrl, color);
+      },
     );
   }
 
@@ -641,16 +324,18 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                cur != null ? fmt(cur) : '--',
-                key: const Key('climate_popup_current'),
-                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700, height: 1.0),
-              ),
+              if (cur != null)
+                Text(
+                  fmt(cur),
+                  key: const Key('climate_popup_current'),
+                  style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700, height: 1.0),
+                ),
+              // With no reading the action is the header, not a small line under nothing.
               Text(
                 climateActionLabel(hvacAction, ent.state, ent.labels),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+                style: TextStyle(color: color, fontSize: cur != null ? 12 : 18, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -710,7 +395,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
           header,
           const SizedBox(height: 8),
           Expanded(
-            child: _SetpointStepper(
+            child: SetpointStepper(
               key: const Key('climate_popup_low'),
               keyName: 'climate_popup_low',
               label: t('climate.heat_to'),
@@ -727,7 +412,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: _SetpointStepper(
+            child: SetpointStepper(
               key: const Key('climate_popup_high'),
               keyName: 'climate_popup_high',
               label: t('climate.cool_to'),
@@ -752,7 +437,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
         header,
         const SizedBox(height: 8),
         Expanded(
-          child: _SetpointStepper(
+          child: SetpointStepper(
             key: const Key('climate_popup_target'),
             keyName: 'climate_popup_target',
             label: t('climate.target'),
@@ -774,57 +459,24 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
   /// The modes as one row of big buttons under the setpoint (`_foldModes`), the active one lit.
   Widget _modeRow(HaEntityState ent, ClimateControls ctrl, Color color) {
     final modes = climateOptions(ent.attributes, 'hvac_modes');
-    return SizedBox(
-      height: 52,
-      child: Row(
-        children: [
-          for (var i = 0; i < modes.length; i++) ...[
-            if (i > 0) const SizedBox(width: 6),
-            Expanded(
-              child: GestureDetector(
-                key: Key('climate_popup_mode_$i'),
-                behavior: HitTestBehavior.opaque,
-                onTap: ctrl.onSetHvacMode == null
-                    ? null
-                    : () {
-                        _resetInactivityTimer();
-                        ctrl.onSetHvacMode!(modes[i]);
-                      },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: modes[i] == ent.state ? color.withValues(alpha: 0.28) : Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: modes[i] == ent.state ? color : Colors.white24),
-                  ),
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          LightIcon(
-                            iconSvgPath: _controlIcon(ent.attributes, 'hvac_${modes[i]}'),
-                            color: Colors.white,
-                            size: 18,
-                            fallbackIcon: climateModeIcon(modes[i]),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            climateActionLabel('', modes[i]),
-                            maxLines: 1,
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+    return ButtonRow(
+      children: [
+        for (var i = 0; i < modes.length; i++)
+          ChoiceCell(
+            key: Key('climate_popup_mode_$i'),
+            label: climateActionLabel('', modes[i]),
+            icon: climateModeIcon(modes[i]),
+            iconSvg: _controlIcon(ent.attributes, 'hvac_${modes[i]}'),
+            lit: modes[i] == ent.state,
+            color: color,
+            onTap: ctrl.onSetHvacMode == null
+                ? null
+                : () {
+                    _resetInactivityTimer();
+                    ctrl.onSetHvacMode!(modes[i]);
+                  },
+          ),
+      ],
     );
   }
 
@@ -846,7 +498,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
               key: const Key('climate_popup_humidity_now'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
         const SizedBox(height: 6),
         Expanded(
-          child: _SetpointStepper(
+          child: SetpointStepper(
             key: const Key('climate_popup_humidity'),
             keyName: 'climate_popup_humidity',
             value: target,
@@ -865,7 +517,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
 
   // ---- the option pages -----------------------------------------------------------------------------------------
 
-  /// A page of choices: a grid of 2 columns by up to 5 rows of big buttons, the active one lit; more than 10 scroll.
+  /// A page of choices: a title and the grid of big buttons, the active one lit.
   Widget _optionPage({
     required String label,
     required String keyPrefix,
@@ -877,96 +529,23 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
     required ValueChanged<String>? onPick,
     required Color color,
   }) {
-    Widget cell(int i) {
-      final m = items[i];
-      final lit = m == active;
-      return GestureDetector(
-        key: Key('${keyPrefix}_$i'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onPick == null
-            ? null
-            : () {
-                _resetInactivityTimer();
-                onPick(m);
-              },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          decoration: BoxDecoration(
-            color: lit ? color.withValues(alpha: 0.28) : Colors.white.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: lit ? color : Colors.white24),
-          ),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (iconOf != null) ...[
-                    LightIcon(iconSvgPath: iconSvgOf?.call(m), color: Colors.white, size: 18, fallbackIcon: iconOf(m)),
-                    const SizedBox(height: 2),
-                  ],
-                  Text(
-                    labelOf(m),
-                    maxLines: 1,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    final rows = (items.length + 1) ~/ 2;
-    final Widget grid = rows <= 5
-        ? Column(
-            key: Key('${keyPrefix}_grid'),
-            children: [
-              for (var r = 0; r < rows; r++) ...[
-                if (r > 0) const SizedBox(height: 6),
-                Expanded(
-                  child: Row(
-                    children: [
-                      Expanded(child: cell(r * 2)),
-                      const SizedBox(width: 6),
-                      Expanded(child: r * 2 + 1 < items.length ? cell(r * 2 + 1) : const SizedBox.shrink()),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          )
-        : ScrollbarTheme(
-            data: const ScrollbarThemeData(thickness: WidgetStatePropertyAll(4), radius: Radius.circular(2)),
-            child: Scrollbar(
-              controller: _scrolls.putIfAbsent(keyPrefix, ScrollController.new),
-              thumbVisibility: true,
-              child: ListView.separated(
-                key: Key('${keyPrefix}_grid'),
-                controller: _scrolls[keyPrefix],
-                padding: const EdgeInsets.only(right: 14),
-                itemCount: rows,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
-                itemBuilder: (_, r) => SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      Expanded(child: cell(r * 2)),
-                      const SizedBox(width: 6),
-                      Expanded(child: r * 2 + 1 < items.length ? cell(r * 2 + 1) : const SizedBox.shrink()),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
     return Column(
       children: [
         Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
-        Expanded(child: grid),
+        Expanded(
+          child: OptionGrid(
+            keyPrefix: keyPrefix,
+            items: items,
+            active: active,
+            labelOf: labelOf,
+            iconOf: iconOf,
+            iconSvgOf: iconSvgOf,
+            onPick: onPick,
+            onTouch: _resetInactivityTimer,
+            color: color,
+          ),
+        ),
       ],
     );
   }

@@ -203,10 +203,10 @@ void main() {
     await tester.pumpWidget(humPopup(
         makeHum(caps: caps, attrs: {...humAttrs, 'available_modes': ['home', 'eco', 'sleep'], 'mode': 'sleep'}), <_Sent>[]));
     await settle(tester);
-    expect(find.byKey(const Key('humidifier_popup_mode_grid')), findsNothing);
+    expect(find.byKey(const Key('humidifier_popup_mode_list')), findsNothing);
     expect(PopupNavigation.handleStep(1), isTrue);
     await settle(tester);
-    expect(find.byKey(const Key('humidifier_popup_mode_grid')), findsOneWidget);
+    expect(find.byKey(const Key('humidifier_popup_mode_list')), findsOneWidget);
     expect(find.text('Sleep'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -336,34 +336,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('water heater popup: the modes, the away switch and the power button share one page, in a grid from the top', (tester) async {
+  testWidgets('water heater popup: the modes are a vertical list, with the away switch and the power button pinned under it', (tester) async {
     final sent = <_Sent>[];
-    // Two modes without `off`, away and a power button: four cells, two to a row.
+    // Two modes without `off`, away and a power button.
     final switchHeater = makeWh(attrs: {...whAttrs, 'operation_list': ['eco', 'electric']});
     await tester.pumpWidget(whPopup(switchHeater, sent));
     await settle(tester);
     expect(find.byKey(const Key('water_heater_popup_target_plus')), findsOneWidget);
     expect(PopupNavigation.handleStep(1), isTrue);
     await settle(tester);
-    final cells = [
-      for (final k in ['water_heater_popup_mode_0', 'water_heater_popup_mode_1', 'water_heater_popup_away', 'water_heater_popup_power'])
-        tester.getRect(find.byKey(Key(k))),
-    ];
-    expect(cells[0].top, cells[1].top, reason: 'two to a row');
-    expect(cells[2].top, cells[3].top);
-    expect(cells[2].top, greaterThan(cells[0].bottom), reason: 'the second row');
-    for (final c in cells) {
-      expect(c.height, lessThanOrEqualTo(64), reason: 'a button does not stretch over the page');
-      expect(c.height, greaterThanOrEqualTo(44));
-    }
-    final grid = tester.getRect(find.byKey(const Key('water_heater_popup_mode_grid')));
-    expect(cells[0].top - grid.top, lessThan(2), reason: 'from the top of the page');
+    final eco = tester.getRect(find.byKey(const Key('water_heater_popup_mode_0')));
+    final electric = tester.getRect(find.byKey(const Key('water_heater_popup_mode_1')));
+    final away = tester.getRect(find.byKey(const Key('water_heater_popup_away')));
+    final power = tester.getRect(find.byKey(const Key('water_heater_popup_power')));
+    expect(electric.top, greaterThan(eco.bottom - 1), reason: 'the modes one under the other');
+    expect(eco.height, lessThanOrEqualTo(48));
+    expect(away.top, greaterThan(electric.bottom), reason: 'the away switch and power button are under the list');
+    expect(away.top, power.top, reason: 'side by side');
+    expect(away.height, greaterThanOrEqualTo(44));
     await tester.tap(find.byKey(const Key('water_heater_popup_away')));
     await tester.tap(find.byKey(const Key('water_heater_popup_power')));
     expect(_flat(sent), [
       ['set_away_mode', {'away_mode': true}],
       ['turn_off', <String, dynamic>{}],
     ]);
+
+    // Many modes: only the list scrolls, and the pinned buttons stay where they are.
+    sent.clear();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(whPopup(makeWh(attrs: {...whAttrs, 'operation_list': [for (var i = 0; i < 12; i++) 'mode $i']}), sent));
+    await settle(tester);
+    expect(PopupNavigation.handleStep(1), isTrue);
+    await settle(tester);
+    final pinnedBefore = tester.getRect(find.byKey(const Key('water_heater_popup_away'))).top;
+    expect(find.byKey(const Key('water_heater_popup_mode_11')).hitTestable(), findsNothing);
+    await tester.drag(find.byKey(const Key('water_heater_popup_mode_list')), const Offset(0, -2000));
+    await settle(tester);
+    expect(find.byKey(const Key('water_heater_popup_mode_11')).hitTestable(), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('water_heater_popup_away'))).top, pinnedBefore);
     expect(tester.takeException(), isNull);
   });
 
@@ -424,16 +434,20 @@ void main() {
     expect(find.byKey(const Key('water_heater_popup_current')), findsNothing);
   });
 
-  testWidgets('water heater popup: seven modes are page 2 as a grid with the active one lit; picking sends it', (tester) async {
+  testWidgets('water heater popup: seven modes are page 2 as a list with the active one lit; scroll to one and pick it', (tester) async {
     final sent = <_Sent>[];
     await tester.pumpWidget(whPopup(makeWh(), sent));
     await settle(tester);
-    expect(find.byKey(const Key('water_heater_popup_mode_grid')), findsNothing);
+    expect(find.byKey(const Key('water_heater_popup_mode_list')), findsNothing);
     expect(PopupNavigation.handleStep(1), isTrue);
     await settle(tester);
-    expect(find.byKey(const Key('water_heater_popup_mode_grid')), findsOneWidget);
+    expect(find.byKey(const Key('water_heater_popup_mode_list')), findsOneWidget);
+    expect(find.text('Eco'), findsOneWidget, reason: 'the first modes are there');
+    // Heat pump is the fifth: scroll to it.
+    await tester.dragUntilVisible(
+        find.byKey(const Key('water_heater_popup_mode_4')), find.byKey(const Key('water_heater_popup_mode_list')), const Offset(0, -80));
+    await settle(tester);
     expect(find.text('Heat pump'), findsOneWidget);
-    expect(find.text('High demand'), findsOneWidget);
     await tester.tap(find.byKey(const Key('water_heater_popup_mode_4')));
     expect(_flat(sent), [
       ['set_operation_mode', {'operation_mode': 'heat_pump'}],

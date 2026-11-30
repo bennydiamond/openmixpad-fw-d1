@@ -755,12 +755,19 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: highlighted ? color : Colors.white24),
         ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: inline
-              ? Row(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(width: 6), text])
-              : Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 2), text]),
-        ),
+        child: inline
+            // A list entry: a name that does not fit scrolls.
+            ? Row(
+                children: [
+                  glyph,
+                  const SizedBox(width: 6),
+                  Expanded(child: MarqueeText(text: label, style: text.style!)),
+                ],
+              )
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 2), text]),
+              ),
       ),
     );
   }

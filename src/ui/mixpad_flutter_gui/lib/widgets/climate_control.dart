@@ -534,7 +534,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
         Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Expanded(
-          child: OptionGrid(
+          child: OptionList(
             keyPrefix: keyPrefix,
             items: items,
             active: active,

@@ -299,7 +299,7 @@ class _HumidifierControlPopupState extends State<HumidifierControlPopup> {
         Text(t('humidifier.modes'), style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Expanded(
-          child: OptionGrid(
+          child: OptionList(
             keyPrefix: 'humidifier_popup_mode',
             items: humidifierModes(ent.attributes),
             active: (ent.attributes['mode'] ?? '').toString(),

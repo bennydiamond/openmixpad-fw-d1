@@ -10,10 +10,8 @@ import 'svg_icon.dart';
 /// The pieces the control popups are built from (climate, humidifier, water heater, and the ones to come), so that they
 /// look and behave alike and the design rules (`docs/architecture/ui_design_guidelines.md`) are kept in one place.
 
-/// The tallest the `-` and `+` buttons get, and the tallest a row of choices gets: big enough for a finger, and no taller
-/// when a page has little else on it.
+/// The tallest the `-` and `+` buttons get: big enough for a finger, and no taller when a page has little else on it.
 const double kStepButtonMaxHeight = 110;
-const double kCellRowMaxHeight = 64;
 
 /// A big `-` or `+` button: a tap steps once, holding steps on repeat. Taps are `onTap` / `onLongPress`, so a swipe
 /// between pages that starts on it does not step.
@@ -204,7 +202,9 @@ class _SetpointStepperState extends State<SetpointStepper> {
   }
 }
 
-/// One button of a popup: an icon over a short label, filled and outlined in [color] when [lit]. Big enough for a finger.
+/// One button of a popup: an icon over a short label, filled and outlined in [color] when [lit] (clearly: a fill that
+/// shows on any accent, a brighter two-pixel outline). Big enough for a finger. With [scrollLabel] a label that does not
+/// fit scrolls (a name in a list); otherwise it shrinks to fit (a short word in a row of buttons).
 class ChoiceCell extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -212,6 +212,7 @@ class ChoiceCell extends StatelessWidget {
   final bool lit;
   final Color color;
   final VoidCallback? onTap;
+  final bool scrollLabel;
 
   const ChoiceCell({
     super.key,
@@ -221,6 +222,70 @@ class ChoiceCell extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.iconSvg,
+    this.scrollLabel = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      color: onTap == null ? Colors.white38 : Colors.white,
+      fontSize: 12,
+      fontWeight: lit ? FontWeight.w800 : FontWeight.w700,
+    );
+    final glyph = icon == null ? null : LightIcon(iconSvgPath: iconSvg, color: Colors.white, size: 18, fallbackIcon: icon!);
+    final Widget content = scrollLabel
+        // A list entry is wide: the icon beside the name, which scrolls when it does not fit.
+        ? Row(
+            children: [
+              if (glyph != null) ...[glyph, const SizedBox(width: 10)],
+              Expanded(child: MarqueeText(text: label, style: style)),
+            ],
+          )
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (glyph != null) ...[glyph, const SizedBox(height: 2)],
+                Text(label, maxLines: 1, style: style),
+              ],
+            ),
+          );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: BoxDecoration(
+          color: lit ? color.withValues(alpha: 0.55) : Colors.white.withValues(alpha: onTap == null ? 0.04 : 0.08),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: lit ? (Color.lerp(color, Colors.white, 0.4) ?? color) : Colors.white24,
+            width: lit ? 2 : 1,
+          ),
+        ),
+        child: Center(child: content),
+      ),
+    );
+  }
+}
+
+/// The one big button of a page: the primary action (Start, Pause, Turn on) filling the space a page has for it, an icon
+/// over a label. [lit] fills it with [color] (the action is the thing to do); otherwise it is a plain outlined button.
+class BigButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final bool lit;
+  final VoidCallback? onTap;
+
+  const BigButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+    this.lit = true,
   });
 
   @override
@@ -229,11 +294,10 @@ class ChoiceCell extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         decoration: BoxDecoration(
-          color: lit ? color.withValues(alpha: 0.28) : Colors.white.withValues(alpha: onTap == null ? 0.04 : 0.08),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: lit ? color : Colors.white24),
+          color: lit ? color.withValues(alpha: onTap == null ? 0.10 : 0.28) : Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: lit ? color.withValues(alpha: onTap == null ? 0.3 : 1) : Colors.white24),
         ),
         child: Center(
           child: FittedBox(
@@ -241,16 +305,13 @@ class ChoiceCell extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (icon != null) ...[
-                  LightIcon(iconSvgPath: iconSvg, color: Colors.white, size: 18, fallbackIcon: icon!),
-                  const SizedBox(height: 2),
-                ],
+                Icon(icon, color: onTap == null ? Colors.white38 : Colors.white, size: 34),
+                const SizedBox(height: 6),
                 Text(
                   label,
-                  maxLines: 1,
                   style: TextStyle(
                     color: onTap == null ? Colors.white38 : Colors.white,
-                    fontSize: 12,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -285,9 +346,9 @@ class ButtonRow extends StatelessWidget {
   }
 }
 
-/// The page of a popup that is one choice among several: a grid of 2 columns by up to 5 rows of big buttons, the active
-/// one lit. More than 10 choices scroll, in a list of their own with a scrollbar in a gutter clear of the buttons.
-class OptionGrid extends StatefulWidget {
+/// The page of a popup that is one choice among several: a vertical list of full-width buttons, the active one lit, that
+/// scrolls when there are more than fit (see [CellList]). The list's key is `<keyPrefix>_list`, a button's `<keyPrefix>_<i>`.
+class OptionList extends StatelessWidget {
   final String keyPrefix;
   final List<String> items;
   final String active;
@@ -298,7 +359,7 @@ class OptionGrid extends StatefulWidget {
   final VoidCallback onTouch;
   final Color color;
 
-  const OptionGrid({
+  const OptionList({
     super.key,
     required this.keyPrefix,
     required this.items,
@@ -312,28 +373,24 @@ class OptionGrid extends StatefulWidget {
   });
 
   @override
-  State<OptionGrid> createState() => _OptionGridState();
-}
-
-class _OptionGridState extends State<OptionGrid> {
-  @override
   Widget build(BuildContext context) {
-    return CellGrid(
-      keyName: widget.keyPrefix,
+    return CellList(
+      keyName: keyPrefix,
       cells: [
-        for (var i = 0; i < widget.items.length; i++)
+        for (var i = 0; i < items.length; i++)
           ChoiceCell(
-            key: Key('${widget.keyPrefix}_$i'),
-            label: widget.labelOf(widget.items[i]),
-            icon: widget.iconOf?.call(widget.items[i]),
-            iconSvg: widget.iconSvgOf?.call(widget.items[i]),
-            lit: widget.items[i] == widget.active,
-            color: widget.color,
-            onTap: widget.onPick == null
+            key: Key('${keyPrefix}_$i'),
+            label: labelOf(items[i]),
+            icon: iconOf?.call(items[i]),
+            iconSvg: iconSvgOf?.call(items[i]),
+            scrollLabel: true,
+            lit: items[i] == active,
+            color: color,
+            onTap: onPick == null
                 ? null
                 : () {
-                    widget.onTouch();
-                    widget.onPick!(widget.items[i]);
+                    onTouch();
+                    onPick!(items[i]);
                   },
           ),
       ],
@@ -341,20 +398,21 @@ class _OptionGridState extends State<OptionGrid> {
   }
 }
 
-/// Cells laid out two to a row, from the top. A row is at most [kCellRowMaxHeight] high (a page with two choices does not
-/// stretch them over its height) and shrinks to fit when there are five rows; more than five scroll, in a list of their own
-/// with a scrollbar in a gutter clear of the buttons. The grid's key is `<keyName>_grid`.
-class CellGrid extends StatefulWidget {
+/// Cells one under the other, each the full width and [itemHeight] high, from the top, in a list that scrolls vertically
+/// when there are more than fit (the speeds of a vacuum, the areas it can clean, the presets of a fan), with a scrollbar
+/// in a gutter of its own, clear of the buttons. Few cells do not stretch over the page. The key is `<keyName>_list`.
+class CellList extends StatefulWidget {
   final String keyName;
   final List<Widget> cells;
+  final double itemHeight;
 
-  const CellGrid({super.key, required this.keyName, required this.cells});
+  const CellList({super.key, required this.keyName, required this.cells, this.itemHeight = 48});
 
   @override
-  State<CellGrid> createState() => _CellGridState();
+  State<CellList> createState() => _CellListState();
 }
 
-class _CellGridState extends State<CellGrid> {
+class _CellListState extends State<CellList> {
   final ScrollController _scroll = ScrollController();
 
   @override
@@ -363,53 +421,30 @@ class _CellGridState extends State<CellGrid> {
     super.dispose();
   }
 
-  Widget _row(int r) => Row(
-        children: [
-          Expanded(child: widget.cells[r * 2]),
-          const SizedBox(width: 6),
-          Expanded(child: r * 2 + 1 < widget.cells.length ? widget.cells[r * 2 + 1] : const SizedBox.shrink()),
-        ],
-      );
-
   @override
   Widget build(BuildContext context) {
-    final rows = (widget.cells.length + 1) ~/ 2;
-    if (rows <= 5) {
-      return LayoutBuilder(
-        builder: (context, box) {
-          const gap = 6.0;
-          final fit = (box.maxHeight - gap * (rows - 1)) / rows;
-          final rowH = fit.clamp(0.0, kCellRowMaxHeight);
-          return Align(
-            alignment: Alignment.topCenter,
-            child: Column(
-              key: Key('${widget.keyName}_grid'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var r = 0; r < rows; r++) ...[
-                  if (r > 0) const SizedBox(height: gap),
-                  SizedBox(height: rowH, child: _row(r)),
-                ],
-              ],
-            ),
-          );
-        },
-      );
-    }
-    return ScrollbarTheme(
-      data: const ScrollbarThemeData(thickness: WidgetStatePropertyAll(4), radius: Radius.circular(2)),
-      child: Scrollbar(
-        controller: _scroll,
-        thumbVisibility: true,
-        child: ListView.separated(
-          key: Key('${widget.keyName}_grid'),
+    return LayoutBuilder(
+      builder: (context, box) {
+        const gap = 6.0;
+        final n = widget.cells.length;
+        final total = n * widget.itemHeight + (n > 0 ? (n - 1) * gap : 0);
+        final scrolls = total > box.maxHeight + 0.5;
+        // Nothing to scroll: the buttons take the whole width. With a scrollbar they leave it a gutter of its own.
+        final list = ListView.separated(
+          key: Key('${widget.keyName}_list'),
           controller: _scroll,
-          padding: const EdgeInsets.only(right: 14),
-          itemCount: rows,
-          separatorBuilder: (_, __) => const SizedBox(height: 6),
-          itemBuilder: (_, r) => SizedBox(height: 44, child: _row(r)),
-        ),
-      ),
+          padding: EdgeInsets.only(right: scrolls ? 14 : 0),
+          physics: scrolls ? null : const NeverScrollableScrollPhysics(),
+          itemCount: n,
+          separatorBuilder: (_, __) => const SizedBox(height: gap),
+          itemBuilder: (_, i) => SizedBox(height: widget.itemHeight, child: widget.cells[i]),
+        );
+        if (!scrolls) return list;
+        return ScrollbarTheme(
+          data: const ScrollbarThemeData(thickness: WidgetStatePropertyAll(4), radius: Radius.circular(2)),
+          child: Scrollbar(controller: _scroll, thumbVisibility: true, child: list),
+        );
+      },
     );
   }
 }

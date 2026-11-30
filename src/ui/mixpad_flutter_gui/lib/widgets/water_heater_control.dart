@@ -339,7 +339,8 @@ class _WaterHeaterControlPopupState extends State<WaterHeaterControlPopup> {
     );
   }
 
-  /// Page 2: the modes, and with them the away switch and the power button, two to a row from the top.
+  /// Page 2: the modes, one choice (the current one lit), in a list that scrolls vertically, with the away switch and the
+  /// power button pinned under it, so they stay in reach however many modes there are.
   Widget _operationPage(HaEntityState ent, WaterHeaterControls ctrl, Color color) {
     final attrs = ent.attributes;
     final ops = waterHeaterOperations(attrs);
@@ -347,17 +348,48 @@ class _WaterHeaterControlPopupState extends State<WaterHeaterControlPopup> {
     final offline = _unavailable(ent);
     final off = waterHeaterIsOff(ent.state);
     final away = waterHeaterAway(attrs);
+    final pinned = <Widget>[
+      if (_caps.canSetAway && !off)
+        ChoiceCell(
+          key: const Key('water_heater_popup_away'),
+          label: away ? t('water_heater.away_on') : t('water_heater.away_off'),
+          icon: Icons.luggage,
+          lit: away,
+          color: color,
+          onTap: (offline || ctrl.onSetAway == null)
+              ? null
+              : () {
+                  _touch();
+                  ctrl.onSetAway!(!away);
+                },
+        ),
+      if (_showPower && !off)
+        ChoiceCell(
+          key: const Key('water_heater_popup_power'),
+          label: t('water_heater.turn_off'),
+          icon: Icons.power_settings_new,
+          lit: false,
+          color: color,
+          onTap: (offline || ctrl.onTurnOff == null)
+              ? null
+              : () {
+                  _touch();
+                  ctrl.onTurnOff!();
+                },
+        ),
+    ];
     return Column(
       children: [
         Text(t('water_heater.modes'), style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Expanded(
-          child: CellGrid(
+          child: CellList(
             keyName: 'water_heater_popup_mode',
             cells: [
               for (var i = 0; i < ops.length; i++)
                 ChoiceCell(
                   key: Key('water_heater_popup_mode_$i'),
+                  scrollLabel: true,
                   label: waterHeaterOperationLabel(ops[i]),
                   icon: Icons.tune,
                   lit: ops[i] == active,
@@ -369,37 +401,10 @@ class _WaterHeaterControlPopupState extends State<WaterHeaterControlPopup> {
                           ctrl.onSetOperation!(ops[i]);
                         },
                 ),
-              if (_caps.canSetAway && !off)
-                ChoiceCell(
-                  key: const Key('water_heater_popup_away'),
-                  label: away ? t('water_heater.away_on') : t('water_heater.away_off'),
-                  icon: Icons.luggage,
-                  lit: away,
-                  color: color,
-                  onTap: (offline || ctrl.onSetAway == null)
-                      ? null
-                      : () {
-                          _touch();
-                          ctrl.onSetAway!(!away);
-                        },
-                ),
-              if (_showPower && !off)
-                ChoiceCell(
-                  key: const Key('water_heater_popup_power'),
-                  label: t('water_heater.turn_off'),
-                  icon: Icons.power_settings_new,
-                  lit: false,
-                  color: color,
-                  onTap: (offline || ctrl.onTurnOff == null)
-                      ? null
-                      : () {
-                          _touch();
-                          ctrl.onTurnOff!();
-                        },
-                ),
             ],
           ),
         ),
+        if (pinned.isNotEmpty) ...[const SizedBox(height: 8), ButtonRow(children: pinned)],
       ],
     );
   }

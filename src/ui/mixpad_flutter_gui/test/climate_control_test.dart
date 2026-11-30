@@ -268,9 +268,9 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(popupHost(ent, <_Sent>[]));
       await settle(tester);
-      expect(find.byKey(const Key('climate_popup_mode_grid')), findsNothing, reason: 'the grid is on a page of its own');
+      expect(find.byKey(const Key('climate_popup_mode_list')), findsNothing, reason: 'the grid is on a page of its own');
       await next(tester);
-      expect(find.byKey(const Key('climate_popup_mode_grid')), findsOneWidget, reason: '${ent.capabilities}');
+      expect(find.byKey(const Key('climate_popup_mode_list')), findsOneWidget, reason: '${ent.capabilities}');
     }
     expect(tester.takeException(), isNull);
   });
@@ -375,25 +375,28 @@ void main() {
     expect(sent, isEmpty, reason: 'it cannot be turned on, only given a mode');
   });
 
-  testWidgets('a page of modes is a grid of big buttons with the active one lit; picking one sends it', (tester) async {
+  testWidgets('a page of choices is a vertical list of full-width buttons with the active one lit; picking one sends it', (tester) async {
     final sent = <_Sent>[];
     await tester.pumpWidget(popupHost(makeClimate(state: 'cool', caps: fullCaps, attrs: fullAttrs), sent));
     await settle(tester);
     await next(tester); // mode
-    expect(find.byKey(const Key('climate_popup_mode_grid')), findsOneWidget);
+    expect(find.byKey(const Key('climate_popup_mode_list')), findsOneWidget);
     bool lit(String key) {
       final box = tester.widget<Container>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(Container)).first);
       return (box.decoration as BoxDecoration).border!.top.color != Colors.white24;
     }
 
-    // Six modes: 2 columns by 3 rows. Cool is the third entry.
+    // Cool is the third entry.
     expect(lit('climate_popup_mode_2'), isTrue);
     expect(lit('climate_popup_mode_1'), isFalse);
-    final a = tester.getCenter(find.byKey(const Key('climate_popup_mode_0')));
-    final b = tester.getCenter(find.byKey(const Key('climate_popup_mode_1')));
-    final c = tester.getCenter(find.byKey(const Key('climate_popup_mode_2')));
-    expect(a.dy, b.dy, reason: 'two to a row');
-    expect(c.dy, greaterThan(a.dy + 20));
+    final a = tester.getRect(find.byKey(const Key('climate_popup_mode_0')));
+    final b = tester.getRect(find.byKey(const Key('climate_popup_mode_1')));
+    final list = tester.getRect(find.byKey(const Key('climate_popup_mode_list')));
+    expect(b.top, greaterThan(a.bottom - 1), reason: 'one under the other');
+    expect(a.left, b.left);
+    expect(a.width, greaterThan(list.width - 20), reason: 'the full width of the list');
+    expect(a.height, lessThanOrEqualTo(48));
+    expect(a.top - list.top, lessThan(2), reason: 'from the top');
     await tester.tap(find.byKey(const Key('climate_popup_mode_1')));
     expect(_flat(sent), [
       ['set_hvac_mode', {'hvac_mode': 'heat'}],
@@ -406,27 +409,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('more than ten choices scroll in a grid of their own; ten or fewer do not', (tester) async {
+  testWidgets('a long list scrolls vertically to its last entry, with a gutter for the scrollbar clear of the buttons', (tester) async {
     HaEntityState many(int n) => makeClimate(
         caps: const {'hvac_mode', 'preset_mode'},
         attrs: {
           'hvac_modes': ['heat'],
           'preset_modes': [for (var i = 0; i < n; i++) 'mode $i'],
         });
-    await tester.pumpWidget(popupHost(many(10), <_Sent>[]));
-    await settle(tester);
-    await next(tester); // the pages are mode, then preset
-    expect(find.byType(Scrollbar), findsNothing);
-    expect(find.byKey(const Key('climate_popup_preset_9')), findsOneWidget, reason: '2 by 5: all there');
-
-    await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(popupHost(many(14), <_Sent>[]));
     await settle(tester);
-    await next(tester);
+    await next(tester); // the pages are mode, then preset
     expect(find.byType(Scrollbar), findsOneWidget);
-    final list = tester.getRect(find.byKey(const Key('climate_popup_preset_grid')));
+    expect(find.byKey(const Key('climate_popup_preset_13')).hitTestable(), findsNothing, reason: 'below the fold');
+    final list = tester.getRect(find.byKey(const Key('climate_popup_preset_list')));
     final cell = tester.getRect(find.byKey(const Key('climate_popup_preset_0')));
     expect(list.right - cell.right, greaterThanOrEqualTo(12), reason: 'a gutter for the scrollbar, clear of the buttons');
+    await tester.drag(find.byKey(const Key('climate_popup_preset_list')), const Offset(0, -2000));
+    await settle(tester);
+    expect(find.byKey(const Key('climate_popup_preset_13')).hitTestable(), findsOneWidget, reason: 'scrolled to the end');
+    expect(find.byKey(const Key('climate_details_popup')), findsOneWidget, reason: 'and the popup did not close');
     expect(tester.takeException(), isNull);
   });
 

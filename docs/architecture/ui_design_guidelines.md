@@ -1,0 +1,84 @@
+# UI Design Guidelines
+
+How the 170×320 touch screen is designed: gestures, popups and the pattern that keeps them uncluttered. These rules
+apply to every widget and popup. What a given Home Assistant domain adds to them is in its plan under
+[`implementation_plans/`](implementation_plans/); the control pipeline is in
+[`ha_entity_control_design.md`](ha_entity_control_design.md); speed and cost are in
+[`flutter_ui_performance_guidelines.md`](flutter_ui_performance_guidelines.md).
+
+---
+
+## 1. The anti-clutter pattern
+
+The screen is small and fingers are not. Do not cram: split.
+
+- **One page is one thing.** A page is either one setpoint (the value, and two big `-` / `+` buttons) or one list of
+  choices, never several settings side by side. A popup with many things to set has many pages.
+- **A grid is at most 2 columns by 5 rows of big buttons.** That is the limit of what fits and what a finger can hit.
+  More choices than that scroll as a list (with a scrollbar in a gutter of its own, clear of the buttons), or, better,
+  become another page. Do not hesitate to add a page.
+- **Buttons are big:** at least about 44 px high, the setpoint buttons larger. A row of two or three is fine; four is not.
+- **No scrolling unless the content is a list.** A page that has to scroll to show its controls is two pages.
+- **Lay a choice out as Home Assistant's own dialog does.** A value that is one choice among a few (a fan's speeds and
+  its Off, a thermostat's modes) is one list with Off as an entry, not a separate power button. Many speeds are stepped
+  with arrows. A continuous level uses the dimmer's screen: a `Close` pill, one header button (icon, name, state; a
+  tap switches), and the dimmer slider filling the rest.
+- **A card shows a level as the backdrop**, as a dimmer light does (`paintProportionalBackdrop`: filled from the bottom on
+  2u and 3u, from the left on 1u), and the icon and value turn white to read over it. An entity with no level has the
+  plain card.
+- **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
+  exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
+
+## 2. Scrollables and swipes
+
+A swipe that scrolls competes with the swipes that change the page, close a popup or open a drawer, so a scrollable is placed
+so that it cannot be mistaken for one of them.
+
+- **Use a horizontal scrollable with care, and not at all in a view whose pages change by a horizontal swipe.** Every popup
+  with pages, and the main screen, changes page that way: a horizontal list, carousel or slider inside it would fight the
+  page swipe, and one would lose by accident. Find another layout (a grid, a stepper, another page).
+- **A vertical scrollable keeps ample margins to both the top and the bottom edge of the screen.** An up swipe near the
+  bottom edge closes a popup (or opens the settings drawer on the main screen) and a down swipe near the top edge brings the
+  notification drawer; a finger that starts a scroll too near an edge would do that instead, clumsily. Keep every
+  scrollable at least **30 px inside the top and the bottom edge** (the edge gestures themselves use the outer 18 px), and
+  put the fixed controls (a pinned Off entry, the page dots, the title row) between the list and the edge rather than the
+  list itself.
+- **A list that reaches its end does not hand the swipe on:** the drag belongs to the list from the moment it starts, so
+  scrolling to the end never closes the popup.
+- **Prefer no scrolling at all** (see the anti-clutter pattern): a list that needs it is usually a page too many choices
+  for one view.
+
+*Not audited yet:* the existing horizontal and vertical scrollables have not been checked against these two rules.
+
+## 3. Gestures
+
+- **A tap does the primary action and a long press opens the popup.** An action that is easy to regret opens the popup
+  on a tap instead (a thermostat, a `restart` button, a closed gas valve, anything behind a PIN). A card never changes
+  ahead of the answer, and a tap does nothing while the entity is unavailable.
+- **Taps are `onTap` / `onLongPress`, never `onPointerDown`**, so a swipe between pages always wins.
+- **Main screen:** swipe left and right between pages, with no end (the last page comes round to the first); swipe down
+  from the top edge for the notification area; swipe up on a page other than the first to go home.
+
+## 4. Popups
+
+A popup is a route over the main screen and is the whole screen. **Every popup follows this section, read-only ones (sensors, the info popups) as much as control ones.** It answers the same swipes as the main screen, wherever they start (`PopupSwipe`, `lib/widgets/popup_swipe.dart`):
+
+- **Left and right step the pages, with no end in either direction.** Swiping on from the last page comes round to the
+  first, and swiping back from the first goes to the last, as on the main screen (`LoopingPageView`: a page view that
+  starts far from its ends and shows `children[i % n]`). The same holds for `prev` / `next` from the web console's LCD
+  mirror.
+- **A swipe can start anywhere, the screen edge included.** The page view reaches from edge to edge of the popup and is
+  never inside a side margin. Each page draws its own backdrop and its own side margin, so the rounded rectangle
+  swipes with its page under the finger. A swipe from the title row or the strip under the pages steps them as well.
+- **Up closes the popup. Down closes it and brings the notification area down** (`PopupNavigation.openNotifications`, set
+  by the main screen), as a swipe down does on the main screen.
+- **A control that drags (a slider) takes its own drag first.**
+- **The close button, and 12 s without a touch, close it.** A popup also closes when remote control of its entity is
+  withdrawn, and applying a layout closes every popup.
+- **A popup with more than one page registers with `PopupNavigation`** (in `initState`, and unregisters in `dispose`) and
+  steps with `PopupNavigation.stepLooping`, so the web console's prev / next buttons cycle its pages. A popup with one
+  page needs nothing: the main screen already keeps `prev` / `next` from moving the page behind an open popup.
+- **A new multi-page popup adds a test** that swipes from the edge, from the title and across both ends, and that
+  closes with up and down (`test/popup_swipe_test.dart` is the model).
+
+**Status:** the fan and climate popups follow this (the read-only climate popup too). Every other popup does not yet: the multi-page ones (light, cover, valve, to-do, calendar, weather) keep their page view inside the side margin, stop at their first and last pages, and ignore a swipe down; the single-page ones (vacuum, lawn mower, camera, person, air quality, humidifier, water heater, media player, lock, alarm, switch, trigger and the read-only fan popup's siblings) ignore a swipe down. All are to be moved over to `PopupSwipe`, and the multi-page ones to `LoopingPageView` with full-width pages that carry their own backdrop.

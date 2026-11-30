@@ -37,6 +37,12 @@ echo 4.4.194 > "$root/proc/sys/kernel/osrelease"
 printf 'Panic#1 Part1\n<4>[   21.688622] CPU: 0 PID: 2352 Comm: ffmpeg\n<0>[   21.832000] Kernel panic - not syncing: Fatal exception\n' \
     > "$root/sys/fs/pstore/dmesg-ramoops-0"
 echo '{"version": "2026.11.30"}' > "$root/userdata/update-manifest.json"
+# Settings to back up, and the board's serial (a backup says which device it comes from).
+echo 'storagemedia=nand androidboot.serialno=c3d9b8674f4b94f6 rootwait' > "$root/proc/cmdline"
+mkdir -p "$root/userdata/cfg" "$root/userdata/lib/bluetooth"
+echo '{"pages":"original"}' > "$root/userdata/cfg/ui.json"
+echo 'network={ssid="home"}' > "$root/userdata/cfg/wpa_supplicant.conf"
+echo '{"device_name":"Cuisine"}' > "$root/userdata/cfg/system.json"
 echo 'Boot loop: the last 5 starts did not reach a healthy state.' > "$root/orb_data/last_update_error.log"
 "$bin/mixpad_updater" boot begin --root "$root" >/dev/null 2>&1
 
@@ -92,9 +98,51 @@ check "deleting it again is 404" '[ "$(code -X DELETE "$base/api/crash-reports/$
 check "delete all" '[ "$(code -X DELETE "$base/api/crash-reports")" = 200 ]'
 check "the streak is kept" 'grep -q "^failed=4$" "$root/orb_data/boot_guard"'
 
+# ---- Settings backup and restore (docs/architecture/settings_backup_and_restore.md) ----
+rm -f "$root/orb_data/.factory_reset"
+json() { curl -s -X POST -H "Content-Type: application/json" -d "$2" "$base$1"; }
+
+items=$(get "$base/api/backup/items")
+check "the backup items" 'echo "$items" | grep -q "{\"id\":\"ui\",\"files\":1," && echo "$items" | grep -q "{\"id\":\"mqtt\",\"files\":0,"'
+check "a backup needs JSON" '[ "$(code -X POST -d "{\"items\":[\"ui\"]}" "$base/api/backup")" = 415 ]'
+check "a backup needs items" '[ "$(code -X POST -H "Content-Type: application/json" -d "{\"items\":[]}" "$base/api/backup")" = 400 ]'
+made=$(json /api/backup '{"items":["ui","wifi","system"]}')
+dl=$(echo "$made" | sed -n 's/.*"download":"\([^"]*\)".*/\1/p')
+check "a backup is made" 'echo "$dl" | grep -q "^/api/backup/mixpad-backup-Cuisine-"'
+headers=$(curl -s -D - -o "$root/backup.tar.gz" "$base$dl")
+check "and downloads as an attachment" 'echo "$headers" | grep -qi "content-disposition: attachment; filename=\"mixpad-backup-Cuisine-"'
+check "gzip'd" '[ "$(head -c 2 "$root/backup.tar.gz" | od -An -tx1 | tr -d " ")" = 1f8b ]'
+check "once" '[ "$(code "$base$dl")" = 404 ] && [ ! -e "$root/tmp/mixpad-backup/backup.tar.gz" ]'
+
+echo '{"pages":"changed"}' > "$root/userdata/cfg/ui.json"
+echo 'network={ssid="other"}' > "$root/userdata/cfg/wpa_supplicant.conf"
+check "a restore needs an upload first" \
+    '[ "$(code -X POST -H "Content-Type: application/json" -d "{\"items\":[\"ui\"]}" "$base/api/restore")" = 409 ]'
+check "garbage is not a backup" '[ "$(code -X POST --data-binary "not a backup" "$base/api/restore/inspect")" = 400 ]'
+seen=$(curl -s -X POST -H "Content-Type: application/gzip" --data-binary @"$root/backup.tar.gz" "$base/api/restore/inspect")
+check "inspect: from this device" 'echo "$seen" | grep -q "\"same_device\":true" && echo "$seen" | grep -q "\"device_name\":\"Cuisine\""'
+check "inspect: its items" 'echo "$seen" | grep -q "{\"id\":\"ui\",\"known\":true" && ! echo "$seen" | grep -q "\"id\":\"mqtt\""'
+check "a restore needs JSON" '[ "$(code -X POST -d "{\"items\":[\"ui\"]}" "$base/api/restore")" = 415 ]'
+check "a restore of ui" '[ "$(code -X POST -H "Content-Type: application/json" -d "{\"items\":[\"ui\"]}" "$base/api/restore")" = 202 ]'
+check "staged for the next boot" \
+    'grep -q "^items=ui$" "$root/orb_data/.restore" && grep -q "^source=recovery$" "$root/orb_data/.restore" &&
+     [ -f "$root/userdata/.restore/backup.tar.gz" ] && [ ! -e "$root/tmp/mixpad-restore/upload.tar.gz" ]'
+"$bin/mixpad_updater" restore --run --root "$root" >/dev/null 2>&1
+check "applied at boot: ui back, Wi-Fi not chosen" \
+    'grep -q original "$root/userdata/cfg/ui.json" && grep -q other "$root/userdata/cfg/wpa_supplicant.conf"'
+
+# A backup from another unit: the page is told, to untick the identity items.
+echo 'androidboot.serialno=ffff000011112222' > "$root/proc/cmdline"
+seen=$(curl -s -X POST -H "Content-Type: application/gzip" --data-binary @"$root/backup.tar.gz" "$base/api/restore/inspect")
+check "inspect: from another device" 'echo "$seen" | grep -q "\"same_device\":false"'
+check "erase first, all items" \
+    '[ "$(code -X POST -H "Content-Type: application/json" -d "{\"items\":[\"ui\",\"wifi\",\"system\"],\"reset_first\":true}" "$base/api/restore")" = 202 ]'
+check "the factory reset is requested too" 'grep -q "^source=recovery$" "$root/orb_data/.factory_reset"'
+
 page=$(get "$base/")
 check "the page has the new cards" \
-    'echo "$page" | grep -q "Crash reports" && echo "$page" | grep -q "Try a normal start" && echo "$page" | grep -q "Erase this MixPad?"'
+    'echo "$page" | grep -q "Crash reports" && echo "$page" | grep -q "Try a normal start" && echo "$page" | grep -q "Erase this MixPad?" &&
+     echo "$page" | grep -q "Backup and restore"'
 
 echo "recovery web: $checks checks, $fails failed"
 [ "$fails" -eq 0 ]

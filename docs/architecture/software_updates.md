@@ -31,7 +31,9 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     descriptors or direct `.tar.gz`), and `POST /api/system/reboot`. The boot guard's endpoints
     (`/api/crash-reports`, `/api/diagnostics`, `POST /api/boot/retry`, `POST /api/system/factory-reset`)
     run `mixpad_updater` and are owned by
-    [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md) (section 8.2).
+    [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md) (section 8.2);
+    the settings backup and restore (`/api/backup*`, `/api/restore*`) by
+    [`settings_backup_and_restore.md`](settings_backup_and_restore.md) (section 5.3).
   - `src/recovery/mixpad_recovery_lcd.c` (`/orb_data/recovery/mixpad_recovery_lcd`, ~67 KB):
     Lightweight C DRM/dumb-buffer UI (`170x320` BGRA on `/dev/dri/card0`) with
     pixel font + 24-step spinner + progress bar controlled via `/tmp/mixpad_recovery_lcd.sock`

@@ -278,8 +278,11 @@ Each step is one commit with its tests, and updates the owning documents.
    device's `CommitSettings`), the *Backup and Restore* card in System & Time, French strings. The restore's
    confirmation is the browser's own dialog, as for deleting a crash report. Go tests with a stub updater
    (`webd/backup_test.go`).
-4. **Recovery page**: the *Backup and restore* card and endpoints. The end-to-end test of the recovery page
-   grows a backup and a restore, including a replacement (identity items from another `device_id`).
+4. **Recovery page** (done): the *Backup and restore* card and the five endpoints in
+   `mixpad_recovery_web`, which run the same `mixpad_updater` commands. The end-to-end test of the recovery
+   page (`src/recovery/tests/recovery_web_test.sh`) grows a backup, its single download, an inspect, a
+   staged restore then applied with `restore --run`, and an archive from another device with
+   *erase first*.
 5. **On the device**, with the owner's agreement: back up everything, factory reset, restore everything,
    and compare `/userdata/cfg` and the light's behaviour with before; then a partial restore; then a
    backup made from the recovery page. A restore onto another unit needs a second one: restore a backup of this one

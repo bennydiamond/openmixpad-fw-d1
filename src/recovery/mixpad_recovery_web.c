@@ -18,6 +18,9 @@
  *   - GET  /api/diagnostics     One text file: boot guard, last error, versions, newest crash report
  *   - POST /api/boot/retry      One more normal start after a boot loop, then reboot
  *   - POST /api/system/factory-reset {"keep_wifi":bool}  Request the reset, then reboot
+ *   - GET  /api/backup/items, POST /api/backup {"items":[...]}, GET /api/backup/<name>
+ *   - POST /api/restore/inspect (the archive as the body), POST /api/restore {"items":[...],"reset_first":bool}
+ *     Settings backup and restore (docs/architecture/settings_backup_and_restore.md)
  *   The boot guard, crash reports and factory reset belong to mixpad_updater (boot_guard.c): these
  *   endpoints run it, so one program writes /orb_data. See
  *   docs/architecture/boot_loop_recovery_and_factory_reset.md.
@@ -330,6 +333,15 @@ static const char RECOVERY_HTML[] =
 ".modal p{font-size:13px;color:#c9d1d9;margin:0 0 12px}\n"
 ".modal label{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:14px}\n"
 ".modal .row{justify-content:flex-end}\n"
+".items{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 14px;margin-top:8px}\n"
+".item{display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer}\n"
+".item input{margin-top:3px}\n"
+".item.absent{opacity:.5;cursor:default}\n"
+".flag{font-size:11px;padding:0 6px;border-radius:999px;margin-left:4px;border:1px solid #30363d;color:#d29922}\n"
+".part{margin-top:14px;padding-top:12px;border-top:1px solid #21262d}\n"
+".part h3{font-size:14px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}\n"
+".quick button{padding:4px 10px;font-size:12px}\n"
+".warn-line{color:#d29922;font-size:13px;margin-top:8px}\n"
 "</style>\n"
 "</head>\n"
 "<body>\n"
@@ -390,6 +402,32 @@ static const char RECOVERY_HTML[] =
 "        <button type=\"button\" class=\"sec\" id=\"deleteAllBtn\" style=\"display:none\">Delete all</button>\n"
 "      </div>\n"
 "      <div class=\"msg muted\" id=\"crashMsg\"></div>\n"
+"    </div>\n"
+"\n"
+"    <div class=\"card\" id=\"backupCard\">\n"
+"      <h2>Backup and restore</h2>\n"
+"      <div class=\"muted\">Save chosen settings to a file, or put them back from one. A restore restarts the device.</div>\n"
+"      <div class=\"part\">\n"
+"        <h3>Make a backup <span class=\"quick\"><button type=\"button\" class=\"sec\" data-ticks=\"backupItems\" data-on=\"1\">Select all</button> <button type=\"button\" class=\"sec\" data-ticks=\"backupItems\" data-on=\"0\">Select none</button></span></h3>\n"
+"        <div class=\"items\" id=\"backupItems\"></div>\n"
+"        <div class=\"warn-line\" id=\"backupSecretWarn\" style=\"display:none\">This backup holds passwords and keys, and is not encrypted: keep it like a password.</div>\n"
+"        <div class=\"row\"><button type=\"button\" id=\"backupBtn\">Download backup</button></div>\n"
+"        <div class=\"msg muted\" id=\"backupMsg\"></div>\n"
+"      </div>\n"
+"      <div class=\"part\">\n"
+"        <h3>Restore</h3>\n"
+"        <div class=\"row\"><input type=\"file\" id=\"restoreFile\" accept=\".tar.gz,.tgz,application/gzip\"></div>\n"
+"        <div id=\"restoreChoice\" style=\"display:none\">\n"
+"          <div class=\"msg muted\" id=\"restoreOrigin\"></div>\n"
+"          <div class=\"warn-line\" id=\"restoreOther\" style=\"display:none\">This backup comes from another device. Its Home Assistant link, certificate and Bluetooth pairings are not ticked: restore them only on a unit that replaces that device, never while it still runs.</div>\n"
+"          <h3 style=\"margin-top:10px\">Restore these settings <span class=\"quick\"><button type=\"button\" class=\"sec\" data-ticks=\"restoreItems\" data-on=\"1\">Select all</button> <button type=\"button\" class=\"sec\" data-ticks=\"restoreItems\" data-on=\"0\">Select none</button></span></h3>\n"
+"          <div class=\"items\" id=\"restoreItems\"></div>\n"
+"          <label class=\"item\" style=\"margin-top:10px\"><input type=\"checkbox\" id=\"restoreResetFirst\"> <span>Erase the settings that are not restored <span class=\"muted\">(a factory reset first, in the same restart)</span></span></label>\n"
+"          <div class=\"warn-line\" id=\"restoreHotspot\" style=\"display:none\">Without Wi-Fi among the restored settings, the device opens its setup hotspot after the restart.</div>\n"
+"          <div class=\"row\"><button type=\"button\" class=\"warn\" id=\"restoreBtn\">Restore and restart</button></div>\n"
+"        </div>\n"
+"        <div class=\"msg muted\" id=\"restoreMsg\"></div>\n"
+"      </div>\n"
 "    </div>\n"
 "\n"
 "    <div class=\"card row\" style=\"justify-content:space-between;align-items:center\">\n"
@@ -557,6 +595,123 @@ static const char RECOVERY_HTML[] =
 "    } else { qs('resetMsg').textContent = 'Error: ' + (j.error || ('HTTP ' + r.status)); qs('resetBtn').disabled = false; }\n"
 "  } catch (e) { qs('resetMsg').textContent = 'Request failed: ' + e; qs('resetBtn').disabled = false; }\n"
 "});\n"
+"// ---- Settings backup and restore (mixpad_updater backup|restore) ----\n"
+"const ITEMS = {\n"
+"  ui: ['Screen pages and widgets', 'The LCD layout, main page and colour presets'],\n"
+"  display: ['Display', 'Brightness, night mode, return to the main page'],\n"
+"  light: ['Light (dimmer)', 'Name, icon, curve, fades, limits, power-on behaviour, last level'],\n"
+"  button: ['Button timing', 'Click, hold and repeat timings'],\n"
+"  wifi: ['Wi-Fi and IP settings', 'Network and password, static IP or DHCP'],\n"
+"  system: ['Name, time and language', 'Device name, time zone, clock servers, languages, web console password'],\n"
+"  homeassistant: ['Home Assistant link', 'The token Home Assistant gave this device, update intervals'],\n"
+"  certificate: ['HTTPS certificate', 'The key and certificate Home Assistant trusts'],\n"
+"  mqtt: ['MQTT', 'Broker, user name, topic prefix'],\n"
+"  logging: ['Logging', 'Remote syslog, local log size'],\n"
+"  energy: ['Energy totals', 'The energy counters'],\n"
+"  volume: ['Volume', 'Volume and mute'],\n"
+"  bluetooth: ['Bluetooth pairings', 'Paired Bluetooth devices: useful only on this unit'],\n"
+"};\n"
+"const SECRET = ['wifi', 'system', 'homeassistant', 'certificate'];\n"
+"const IDENTITY = ['homeassistant', 'certificate', 'bluetooth'];\n"
+"function itemRow(list, id, enabled, ticked, note) {\n"
+"  const [label, desc] = ITEMS[id] || [id, ''];\n"
+"  const row = document.createElement('label');\n"
+"  row.className = 'item' + (enabled ? '' : ' absent');\n"
+"  const box = document.createElement('input');\n"
+"  box.type = 'checkbox';\n"
+"  box.value = id;\n"
+"  box.disabled = !enabled;\n"
+"  box.checked = ticked;\n"
+"  box.addEventListener('change', updateBackupWarnings);\n"
+"  const text = document.createElement('span');\n"
+"  text.textContent = label;\n"
+"  for (const [cond, word] of [[SECRET.includes(id), 'secret'], [IDENTITY.includes(id), 'this device']]) {\n"
+"    if (!cond) continue;\n"
+"    const f = document.createElement('span');\n"
+"    f.className = 'flag';\n"
+"    f.textContent = word;\n"
+"    text.appendChild(f);\n"
+"  }\n"
+"  const sub = document.createElement('div');\n"
+"  sub.className = 'muted';\n"
+"  sub.textContent = note || desc;\n"
+"  text.appendChild(sub);\n"
+"  row.append(box, text);\n"
+"  qs(list).appendChild(row);\n"
+"}\n"
+"function ticked(list) {\n"
+"  return Array.from(qs(list).querySelectorAll('input:checked')).map(b => b.value);\n"
+"}\n"
+"function updateBackupWarnings() {\n"
+"  qs('backupSecretWarn').style.display = ticked('backupItems').some(id => SECRET.includes(id)) ? 'block' : 'none';\n"
+"  qs('restoreHotspot').style.display = qs('restoreResetFirst').checked && !ticked('restoreItems').includes('wifi') ? 'block' : 'none';\n"
+"}\n"
+"document.querySelectorAll('[data-ticks]').forEach(b => b.addEventListener('click', () => {\n"
+"  qs(b.dataset.ticks).querySelectorAll('input').forEach(c => { if (!c.disabled) c.checked = b.dataset.on === '1'; });\n"
+"  updateBackupWarnings();\n"
+"}));\n"
+"qs('restoreResetFirst').addEventListener('change', updateBackupWarnings);\n"
+"async function loadBackupItems() {\n"
+"  try {\n"
+"    const r = await fetch('/api/backup/items', {cache: 'no-store'});\n"
+"    const j = await r.json();\n"
+"    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));\n"
+"    qs('backupItems').textContent = '';\n"
+"    for (const it of j.items || []) itemRow('backupItems', it.id, it.files > 0, it.files > 0, it.files > 0 ? '' : 'Nothing to save on this device');\n"
+"    updateBackupWarnings();\n"
+"  } catch (e) { qs('backupCard').style.display = 'none'; }\n"
+"}\n"
+"qs('backupBtn').addEventListener('click', async () => {\n"
+"  const items = ticked('backupItems');\n"
+"  if (!items.length) { qs('backupMsg').textContent = 'Choose at least one item to back up.'; return; }\n"
+"  qs('backupBtn').disabled = true;\n"
+"  try {\n"
+"    const r = await postJson('/api/backup', {items});\n"
+"    const j = await r.json().catch(() => ({}));\n"
+"    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));\n"
+"    const a = document.createElement('a');\n"
+"    a.href = j.download;\n"
+"    a.download = j.name;\n"
+"    document.body.appendChild(a);\n"
+"    a.click();\n"
+"    a.remove();\n"
+"    qs('backupMsg').textContent = 'Backup downloaded.';\n"
+"  } catch (e) { qs('backupMsg').textContent = 'Error: ' + e.message; }\n"
+"  qs('backupBtn').disabled = false;\n"
+"});\n"
+"qs('restoreFile').addEventListener('change', async () => {\n"
+"  const file = qs('restoreFile').files[0];\n"
+"  qs('restoreChoice').style.display = 'none';\n"
+"  qs('restoreMsg').textContent = '';\n"
+"  if (!file) return;\n"
+"  let j;\n"
+"  try {\n"
+"    const r = await fetch('/api/restore/inspect', {method: 'POST', headers: {'Content-Type': 'application/gzip'}, body: file});\n"
+"    j = await r.json().catch(() => ({}));\n"
+"    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));\n"
+"  } catch (e) { qs('restoreMsg').textContent = 'Error: ' + e.message; return; }\n"
+"  qs('restoreOrigin').textContent = 'Backup of ' + j.device_name + ', ' + when(j.created, j.date_known) + ', release ' + j.release;\n"
+"  qs('restoreOther').style.display = j.same_device ? 'none' : 'block';\n"
+"  qs('restoreItems').textContent = '';\n"
+"  for (const it of j.items || []) {\n"
+"    itemRow('restoreItems', it.id, it.known, it.known && (j.same_device || !IDENTITY.includes(it.id)), it.known ? '' : 'Not known to this version');\n"
+"  }\n"
+"  qs('restoreResetFirst').checked = false;\n"
+"  updateBackupWarnings();\n"
+"  qs('restoreChoice').style.display = 'block';\n"
+"});\n"
+"qs('restoreBtn').addEventListener('click', async () => {\n"
+"  const items = ticked('restoreItems');\n"
+"  if (!items.length) { qs('restoreMsg').textContent = 'Choose at least one item to restore.'; return; }\n"
+"  if (!confirm('Replace these settings and restart the device? This cannot be undone.')) return;\n"
+"  qs('restoreBtn').disabled = true;\n"
+"  try {\n"
+"    const r = await postJson('/api/restore', {items, reset_first: qs('restoreResetFirst').checked});\n"
+"    const j = await r.json().catch(() => ({}));\n"
+"    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));\n"
+"    qs('restoreMsg').textContent = 'Restoring and restarting. The web console returns in about two minutes.';\n"
+"  } catch (e) { qs('restoreMsg').textContent = 'Error: ' + e.message; qs('restoreBtn').disabled = false; }\n"
+"});\n"
 "qs('uploadForm').addEventListener('submit', e => {\n"
 "  e.preventDefault();\n"
 "  const file = qs('pkgFile').files[0];\n"
@@ -607,6 +762,7 @@ static const char RECOVERY_HTML[] =
 "});\n"
 "pollStatus();\n"
 "loadCrashReports();\n"
+"loadBackupItems();\n"
 "setInterval(pollStatus, 800);\n"
 "</script>\n"
 "</body>\n"
@@ -1736,6 +1892,271 @@ static void handle_factory_reset(int cfd, sock_stream_t *ss, const http_req_hdr_
     schedule_reboot(cfg);
 }
 
+/* ---- Settings backup and restore (mixpad_updater backup|restore, backup.c) ---- */
+
+#define BACKUP_KEEP_SEC     600            /* a backup nobody downloads goes: /tmp is RAM */
+#define RESTORE_KEEP_SEC    1800
+#define RESTORE_UPLOAD_MAX  (32ULL << 20)  /* compressed; it unpacks to 16 MB at most */
+
+/* One backup and one uploaded restore at a time. */
+static struct {
+    char file[600], name[160];
+    time_t made;
+    char upload[600];
+    time_t uploaded;
+} g_backup;
+
+static void drop_stale_backups(void) {
+    time_t now = time(NULL);
+    if (g_backup.file[0] && now - g_backup.made > BACKUP_KEEP_SEC) {
+        unlink(g_backup.file);
+        g_backup.file[0] = g_backup.name[0] = '\0';
+    }
+    if (g_backup.upload[0] && now - g_backup.uploaded > RESTORE_KEEP_SEC) {
+        unlink(g_backup.upload);
+        g_backup.upload[0] = '\0';
+    }
+}
+
+/* The reason a failed mixpad_updater command printed ("error=..."), or the fallback. */
+static void updater_error(const char *out, const char *fallback, char *dst, size_t dst_sz) {
+    const char *p = strstr(out, "error=");
+    if (p && (p == out || p[-1] == '\n')) {
+        p += 6;
+        size_t n = strcspn(p, "\n");
+        if (n >= dst_sz) n = dst_sz - 1;
+        memcpy(dst, p, n);
+        dst[n] = '\0';
+        if (n) return;
+    }
+    snprintf(dst, dst_sz, "%s", fallback);
+}
+
+/* {"items": ["ui", ...], "reset_first": bool} into "ui,..." (ids checked: a-z and _). */
+static int parse_items_body(const char *body, char *csv, size_t csv_sz, int *reset_first) {
+    pkg_json_cursor_t c = { body, body + strlen(body) };
+    csv[0] = '\0';
+    if (reset_first) *reset_first = 0;
+    if (pkg_json_consume(&c, '{') != 0) return -1;
+    int first = 1;
+    for (;;) {
+        pkg_json_skip_ws(&c);
+        if (c.p < c.end && *c.p == '}') break;
+        if (!first && pkg_json_consume(&c, ',') != 0) return -1;
+        first = 0;
+        char key[32];
+        if (pkg_json_string(&c, key, sizeof(key)) != 0 || pkg_json_consume(&c, ':') != 0) return -1;
+        if (strcmp(key, "items") == 0) {
+            if (pkg_json_consume(&c, '[') != 0) return -1;
+            pkg_json_skip_ws(&c);
+            if (c.p < c.end && *c.p == ']') {
+                c.p++;
+                continue;
+            }
+            for (;;) {
+                char id[32];
+                if (pkg_json_string(&c, id, sizeof(id)) != 0 || !id[0]) return -1;
+                for (const char *q = id; *q; q++) {
+                    if (!((*q >= 'a' && *q <= 'z') || *q == '_')) return -1;
+                }
+                size_t len = strlen(csv);
+                if (len + strlen(id) + 2 >= csv_sz) return -1;
+                snprintf(csv + len, csv_sz - len, "%s%s", len ? "," : "", id);
+                pkg_json_skip_ws(&c);
+                if (c.p < c.end && *c.p == ',') {
+                    c.p++;
+                    continue;
+                }
+                if (pkg_json_consume(&c, ']') != 0) return -1;
+                break;
+            }
+        } else if (strcmp(key, "reset_first") == 0) {
+            pkg_json_skip_ws(&c);
+            if (c.end - c.p >= 4 && memcmp(c.p, "true", 4) == 0) {
+                c.p += 4;
+                if (reset_first) *reset_first = 1;
+            } else if (c.end - c.p >= 5 && memcmp(c.p, "false", 5) == 0) {
+                c.p += 5;
+            } else {
+                return -1;
+            }
+        } else if (pkg_json_skip_value(&c) != 0) {
+            return -1;
+        }
+    }
+    return csv[0] ? 0 : -1;
+}
+
+static void handle_backup_items(int cfd, const server_cfg_t *cfg) {
+    static char out[8192];
+    const char *args[] = { "backup", "--list", "--json", NULL };
+    if (run_updater(cfg, args, out, sizeof(out)) != 0 || out[0] != '{') {
+        send_json_error(cfd, 503, "Service Unavailable", "The backup items cannot be listed.");
+        return;
+    }
+    send_http_response(cfd, 200, "OK", "application/json", out, strlen(out));
+}
+
+static void handle_backup_create(int cfd, sock_stream_t *ss, const http_req_hdr_t *req, const server_cfg_t *cfg) {
+    if (require_json(cfd, req) != 0) return;
+    char body[4096], items[512];
+    if (read_small_body(cfd, ss, req, body, sizeof(body)) != 0) return;
+    if (parse_items_body(body, items, sizeof(items), NULL) != 0) {
+        send_json_error(cfd, 400, "Bad Request", "Choose at least one item.");
+        return;
+    }
+    drop_stale_backups();
+    if (g_backup.file[0]) unlink(g_backup.file);
+    g_backup.file[0] = g_backup.name[0] = '\0';
+    char dir[512], file[600];
+    join_path(cfg->root_dir, "/tmp/mixpad-backup", dir, sizeof(dir));
+    mkdir(dir, 0700);
+    snprintf(file, sizeof(file), "%s/backup.tar.gz", dir);
+    static char out[4096];
+    const char *args[] = { "backup", "--create", "--items", items, "--out", file, NULL };
+    int rc = run_updater(cfg, args, out, sizeof(out));
+    char name[160] = "", err[256];
+    const char *p = strstr(out, "\"name\":\"");
+    if (p) {
+        p += 8;
+        size_t n = strcspn(p, "\"");
+        if (n < sizeof(name)) {
+            memcpy(name, p, n);
+            name[n] = '\0';
+        }
+    }
+    int name_ok = strncmp(name, "mixpad-backup-", 14) == 0 && strlen(name) > 21;
+    for (const char *q = name; *q; q++) {
+        if (!((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9') || *q == '-' || *q == '.')) {
+            name_ok = 0;
+        }
+    }
+    if (rc != 0 || !name_ok) {
+        unlink(file);
+        updater_error(out, "The backup could not be made.", err, sizeof(err));
+        send_json_error(cfd, rc > 0 ? 400 : 503, rc > 0 ? "Bad Request" : "Service Unavailable", err);
+        return;
+    }
+    snprintf(g_backup.file, sizeof(g_backup.file), "%s", file);
+    snprintf(g_backup.name, sizeof(g_backup.name), "%s", name);
+    g_backup.made = time(NULL);
+    char resp[512];
+    int len = snprintf(resp, sizeof(resp), "{\"ok\":true,\"name\":\"%s\",\"download\":\"/api/backup/%s\"}\n", name, name);
+    send_http_response(cfd, 200, "OK", "application/json", resp, (size_t)len);
+}
+
+static void handle_backup_download(int cfd, const char *name) {
+    drop_stale_backups();
+    if (!g_backup.file[0] || strcmp(name, g_backup.name) != 0) {
+        send_json_error(cfd, 404, "Not Found", "No such backup: make it again.");
+        return;
+    }
+    int fd = open(g_backup.file, O_RDONLY | O_CLOEXEC);
+    struct stat st;
+    char *buf = NULL;
+    size_t got = 0;
+    if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size <= (off_t)RESTORE_UPLOAD_MAX &&
+        (buf = malloc((size_t)st.st_size)) != NULL) {
+        while (got < (size_t)st.st_size) {
+            ssize_t n = read(fd, buf + got, (size_t)st.st_size - got);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            got += (size_t)n;
+        }
+    }
+    if (fd >= 0) close(fd);
+    /* Once: the archive holds secrets, and /tmp is RAM. */
+    unlink(g_backup.file);
+    char filename[160];
+    snprintf(filename, sizeof(filename), "%s", g_backup.name);
+    g_backup.file[0] = g_backup.name[0] = '\0';
+    if (!buf || got == 0) {
+        free(buf);
+        send_json_error(cfd, 404, "Not Found", "No such backup: make it again.");
+        return;
+    }
+    send_http_download(cfd, "application/gzip", filename, buf, got);
+    free(buf);
+}
+
+static void handle_restore_inspect(int cfd, sock_stream_t *ss, const http_req_hdr_t *req, const server_cfg_t *cfg) {
+    char err[256];
+    if (!req->has_content_length || req->content_length == 0) {
+        send_json_error(cfd, 400, "Bad Request", "No backup file received.");
+        return;
+    }
+    if (req->content_length > RESTORE_UPLOAD_MAX) {
+        send_json_error(cfd, 413, "Payload Too Large", "This file is too large to be a backup.");
+        return;
+    }
+    char tmp_dir[512];
+    join_path(cfg->root_dir, "/tmp", tmp_dir, sizeof(tmp_dir));
+    if (check_tmp_free_space(tmp_dir, req->content_length + FREE_SPACE_SLACK, err, sizeof(err)) != 0) {
+        send_json_error(cfd, 507, "Insufficient Storage", err);
+        return;
+    }
+    drop_stale_backups();
+    if (g_backup.upload[0]) unlink(g_backup.upload);
+    g_backup.upload[0] = '\0';
+    char dir[512], file[600];
+    join_path(cfg->root_dir, "/tmp/mixpad-restore", dir, sizeof(dir));
+    mkdir(dir, 0700);
+    snprintf(file, sizeof(file), "%s/upload.tar.gz", dir);
+    if (stream_raw_body_to_file(ss, req->content_length, file, err, sizeof(err)) != 0) {
+        send_json_error(cfd, 400, "Bad Request", err);
+        return;
+    }
+    static char out[16384];
+    const char *args[] = { "restore", "--inspect", file, "--json", NULL };
+    int rc = run_updater(cfg, args, out, sizeof(out));
+    if (rc != 0 || out[0] != '{') {
+        unlink(file);
+        updater_error(out, "This is not a MixPad backup.", err, sizeof(err));
+        send_json_error(cfd, rc > 0 ? 400 : 503, rc > 0 ? "Bad Request" : "Service Unavailable", err);
+        return;
+    }
+    snprintf(g_backup.upload, sizeof(g_backup.upload), "%s", file);
+    g_backup.uploaded = time(NULL);
+    send_http_response(cfd, 200, "OK", "application/json", out, strlen(out));
+}
+
+static void handle_restore(int cfd, sock_stream_t *ss, const http_req_hdr_t *req, const server_cfg_t *cfg) {
+    if (require_json(cfd, req) != 0) return;
+    if (proc_is_running("mixpad_updater")) {
+        send_json_error(cfd, 409, "Conflict", "An update is in progress.");
+        return;
+    }
+    char body[4096], items[512];
+    int reset_first = 0;
+    if (read_small_body(cfd, ss, req, body, sizeof(body)) != 0) return;
+    if (parse_items_body(body, items, sizeof(items), &reset_first) != 0) {
+        send_json_error(cfd, 400, "Bad Request", "Choose at least one item.");
+        return;
+    }
+    drop_stale_backups();
+    if (!g_backup.upload[0]) {
+        send_json_error(cfd, 409, "Conflict", "Upload the backup file first.");
+        return;
+    }
+    static char out[4096];
+    const char *with_reset[] = { "restore", "--request", "--archive", g_backup.upload, "--items", items,
+                                 "--source", "recovery", "--reset-first", NULL };
+    const char *without[] = { "restore", "--request", "--archive", g_backup.upload, "--items", items,
+                              "--source", "recovery", NULL };
+    int rc = run_updater(cfg, reset_first ? with_reset : without, out, sizeof(out));
+    if (rc != 0) {
+        char err[256];
+        updater_error(out, "The restore could not be prepared.", err, sizeof(err));
+        send_json_error(cfd, rc > 0 ? 400 : 503, rc > 0 ? "Bad Request" : "Service Unavailable", err);
+        return;
+    }
+    unlink(g_backup.upload); /* staged in /userdata now */
+    g_backup.upload[0] = '\0';
+    const char *resp = "{\"ok\":true,\"rebooting\":true}\n";
+    send_http_response(cfd, 202, "Accepted", "application/json", resp, strlen(resp));
+    schedule_reboot(cfg);
+}
+
 static void handle_client(int cfd, server_cfg_t *cfg) {
     struct timeval tv = { .tv_sec = 30, .tv_usec = 0 };
     setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -1782,6 +2203,16 @@ static void handle_client(int cfd, server_cfg_t *cfg) {
         handle_boot_retry(cfd, &req, cfg);
     } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/system/factory-reset") == 0) {
         handle_factory_reset(cfd, &ss, &req, cfg);
+    } else if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/api/backup/items") == 0) {
+        handle_backup_items(cfd, cfg);
+    } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/backup") == 0) {
+        handle_backup_create(cfd, &ss, &req, cfg);
+    } else if (strcmp(req.method, "GET") == 0 && strncmp(req.path, "/api/backup/", 12) == 0) {
+        handle_backup_download(cfd, req.path + 12);
+    } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/restore/inspect") == 0) {
+        handle_restore_inspect(cfd, &ss, &req, cfg);
+    } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/restore") == 0) {
+        handle_restore(cfd, &ss, &req, cfg);
     } else {
         send_json_error(cfd, 404, "Not Found", "Endpoint not found.");
     }

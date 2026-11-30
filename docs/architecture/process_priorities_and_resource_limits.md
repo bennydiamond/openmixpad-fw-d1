@@ -61,7 +61,7 @@ What recovers the device when something stops, and how:
 | The UI uses too much memory | The kernel's OOM killer kills it first (it runs at `oom_score_adj` 200, see below) and the watchdog restarts it |
 | A kernel panic or oops | `kernel.panic=10` and `kernel.panic_on_oops=1` (set first thing in `S98_lunch_init`): the device reboots 10 seconds later |
 | A hang without a panic, or the loop below dying | The **hardware watchdog**: the SoC resets about 30 seconds after the last kick |
-| The same panic or reset at every boot (a boot loop) | Nothing yet: each of the above starts the next boot. Designed in [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md) (a counter that survives reboots, Recovery Mode after 5 failed boots) |
+| The same panic or reset at every boot (a boot loop) | Nothing yet: each of the above starts the next boot. Designed in [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md) (a count of failed boots, read from pstore and written only after a failure; Recovery Mode after 5) |
 
 **The hardware watchdog.** `/dev/orb-watchdog` has a 30-second window: writing `start` arms it, `kick` feeds it and
 `stop` disarms it (these are the words Orvibo's own `monitor` used). The keepalive loop in `S50dropbear` arms it on its

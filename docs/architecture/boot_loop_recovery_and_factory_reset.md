@@ -1,7 +1,7 @@
 # Boot-Loop Recovery and Factory Reset
 
-**Status: design, not implemented (2026-11-30).** This document owns three things: how the device decides it
-is in a boot loop and what it does then, when a boot counts as healthy, and the factory reset (what it erases,
+**Status: design, not implemented (2026-11-30).** This document owns four things: how the device decides it
+is in a boot loop and what it does then, when a boot counts as healthy, the crash reports, and the factory reset (what it erases,
 and its three triggers: the web console, the recovery page, and the button held during boot). It builds on
 mechanisms owned elsewhere and links to them instead of repeating them:
 
@@ -62,8 +62,8 @@ gestures only start after this point in the boot.
 | `/orb_data/.update_in_progress` | An update that was interrupted → Recovery Mode at the next boot | Anything not caused by an update |
 | 30-second hold (`mixpad_btn_daemon`) | Rebooting a wedged system | Leaving a loop: it adds one more reboot |
 
-The gap is a **counter that survives reboots** and a rule that acts on it before the part of the boot that
-fails. Recovery Mode itself already exists and is reused unchanged: `mixpad_recovery_lcd` and
+The gap is a **count of failed boots that survives reboots** and a rule that acts on it before the part of
+the boot that fails. Recovery Mode itself already exists and is reused unchanged: `mixpad_recovery_lcd` and
 `mixpad_recovery_web` from `/orb_data/recovery`, with SSH, the package upload and the fetch from a URL.
 
 ## 3. Boot loop: definitions
@@ -74,25 +74,89 @@ after the kernel starts (measured: `S50dropbear` at 6.7 s, the watchdog armed at
 before any program of ours that drives the display or the network: early enough to catch the panic of
 2026-11-29 (20.8 s), and late enough that remote access never depends on it.
 
-**A boot attempt fails** when the device restarts, for any reason, before that boot was declared healthy
-(section 4). The guard does not need to know why. It still records the reason when it can tell
-(section 3.2), for diagnosis.
+**A boot attempt fails** when it ends **uncleanly**: a kernel panic, or a reset the kernel did not ask for
+(the hardware watchdog after a hang). The guard tells this from what the kernel left in pstore, which is RAM
+and survives a warm reset (section 3.1). A boot that ends with a clean reboot does not fail, whenever it
+happens (section 3.4).
 
-**A boot loop** is **5 consecutive failed boot attempts**. The sixth boot enters Recovery Mode instead of
-starting the user services.
+**A boot loop** is **5 consecutive failed boot attempts** with no healthy boot (section 4) between them.
+The sixth boot enters Recovery Mode instead of starting the user services.
 
-### 3.1 The counter
+### 3.1 How the previous boot ended: read, not written
+
+At each boot the guard first reads the RTC and pstore. Reading them costs nothing and writes nothing. The
+rules apply in this order:
+
+| What the guard finds | Previous boot ended by | Failed? |
+| :--- | :--- | :--- |
+| a readable `dmesg-ramoops-*` record (header `Panic` or `Oops`) | a kernel panic (as on 2026-11-29) | yes |
+| the RTC shows a cold start (below) | a power cut | no |
+| `console-ramoops-0` whose last kernel line is `reboot: Restarting system` | a clean reboot: requested from the web console or SSH, by the updater, by the 30-second hold | no |
+| `console-ramoops-0` without that line | a reset the kernel did not see coming: the hardware watchdog after a hang | yes |
+| nothing | a cold start whose RAM was fully lost | no |
+
+**A cold start is read from the RTC, not from pstore.** Whether a power cut empties pstore depends on how
+long it lasts, because the DRAM keeps its contents for a while without power (tried on 2026-11-30):
+
+| Cut | pstore at the next boot |
+| :--- | :--- |
+| a flicker, under one second | every record intact, no visible bit errors |
+| about 10 seconds | every record still there, with random bit errors in the text; one record's header damaged badly enough that pstore exposed it as `dmesg-ramoops-1.enc.z` |
+| a long outage (minutes) | empty |
+
+The console log of a cut boot has no restart line, so on pstore alone a flicker or a short cut would look like
+a watchdog reset. The RTC tells them apart. It is in the RK809 PMIC and has no
+backup supply: a power cut restarts it at **2017-08-04 09:00:00**, and it keeps counting through warm resets.
+So the guard reads `/sys/class/rtc/rtc0/since_epoch` and the uptime, and decides **cold start** when the RTC
+is within 10 seconds of `1501837200 + uptime` (the PMIC starts 2 to 3 seconds before the kernel). After a warm
+reset the RTC either holds a real date (the kernel copies the time into it every 11 minutes while `ntpd` is
+synchronised, and setting the time by hand writes it) or is ahead of that by at least the length of the
+previous boot. Measured at about 2 seconds of uptime:
+
+| Boot | RTC | RTC − (2017-08-04 09:00:00 + uptime) | Rule |
+| :--- | :--- | ---: | :--- |
+| after the flicker, the 10-second cut and the long outage | 2017-08-04 09:00:04 each time | about 2 s | cold |
+| after a clean reboot | 2017-08-04 09:00:39 | about 37 s | warm |
+| after the watchdog reset | 2026-11-30 18:06:39 | years | warm |
+
+A panic record still wins over a cold start: a panic followed by a power cut, before the guard ran, is
+still a panic. Records whose header pstore could not read (`*.enc.z`) are damaged, not evidence: the guard
+deletes them without a report. After a cold start the console log is the decayed log of the cut boot: it is
+not saved.
+
+The PMIC's own power-on reason does not help: it reads `on=0x40, off=0x00` after every kind of boot.
+
+The kernel prints `reboot: Restarting system` from `kernel_restart()`, the path every requested reboot takes,
+as the last line of the console log (read on the device, 2026-11-30). A panic reboot goes through
+`emergency_restart()` and does not print it, and the hardware watchdog gives the kernel no chance to
+print anything. Checked on the device (2026-11-30): with the watchdog feeder of `S50dropbear` stopped
+(`kill -STOP`), the SoC reset 30 to 40 seconds later, and the next boot found a console log whose last lines
+were ordinary driver messages, no restart line, and no new dmesg record.
+
+**One panic can leave two records.** The panic of 2026-11-29 left `dmesg-ramoops-0` (`Oops#1 Part1`) and
+`dmesg-ramoops-1` (`Panic#2 Part1`): the kernel dumps once at the Oops and again at the panic it causes, and
+the second holds the same lines and those logged up to the panic. The guard clears the records it saves at
+every boot, so the records it finds together all come from the previous boot: they make one crash report and
+count as one failed boot.
+
+The guard deletes each dmesg record once it is saved (section 3.3), so any record it finds is new.
+
+### 3.2 The streak file: written only after a failure
+
+There is **no write to the flash on a normal boot**. The guard keeps state only while something is wrong:
 
 | Item | Choice | Why |
 | :--- | :--- | :--- |
-| Where | `/orb_data/boot_guard` (a few lines of `key=value`) | `/orb_data` is ext4, mounted read-write before `S50`, holds the permanent recovery suite, and **a factory reset does not touch it**. `/userdata` may be what is broken, and is what a reset erases. `/tmp` does not survive. |
-| When it increments | First thing in the boot guard, written to a temporary file, `fsync`, `rename`, then `fsync` on the directory | It must reach the flash before the part of the boot that can crash. A count that is still in the page cache is lost by the panic it is meant to count. |
-| When it is cleared | When the boot is declared healthy (section 4); after a successful update; on "Try a normal start" in recovery; at the end of a factory reset | |
-| Wear | Two small writes per boot | Negligible against the flash's life. |
+| Where | `/orb_data/boot_guard` (a few lines of `key=value`: `failed`, the kind of the last failure, the date the streak began) | `/orb_data` is ext4, mounted read-write before `S50`, holds the permanent recovery suite, and **a factory reset does not touch it**. `/userdata` may be what is broken, and is what a reset erases. `/tmp` does not survive. |
+| Created | By the first failed boot found (section 3.1), with `failed=1` | The evidence is in pstore, which survives the warm reset, so nothing has to reach the flash *before* the crash. The guard writes it in the next boot. |
+| Incremented | By every further failed boot | Written to a temporary file, `fsync`, `rename`, `fsync` on the directory, so a crash during the boot that follows cannot lose it |
+| Left unchanged | By a clean reboot or a cold start | Neither proves the software sound or broken (sections 3.4 and 3.5) |
+| Deleted | When a boot is declared healthy (section 4): the loop is resolved. Also after a successful update, and at the end of a factory reset | No file means no streak |
+| Set to 4 | By *Try a normal start* in recovery (section 6) | One more failure returns to Recovery Mode |
+| Wear | Nothing on a healthy device. A few hundred bytes plus one crash report (section 3.3) per failed boot | Flash is written only when there is something to record |
 
-The counter means "boots begun since the last healthy one". At each boot the guard reads `count`,
-increments it, writes it, and uses `failed = count - 1` (the boots before this one that never became
-healthy) to decide:
+At each boot the guard reads `failed` (0 when the file is absent), adds the previous boot if it failed,
+and decides:
 
 | `failed` | Decision | What starts |
 | :--- | :--- | :--- |
@@ -106,37 +170,72 @@ In Safe Mode the kernel's own thermal trips still protect the SoC (passive at 70
 PL7211 keeps whatever output it had, because a warm reboot does not reset it. The light cannot be changed
 until the device leaves Safe Mode.
 
-A recovery boot that stays up does **not** clear the counter: it sets it back to 5 after 5 minutes (section
-4). The next reboot therefore stays in Recovery Mode, but the user restarting Recovery Mode a few times never
-escalates to Safe Mode. Only recovery boots that themselves die young do.
+Recovery and Safe Mode never delete the file. A restart of Recovery Mode is a clean reboot, which leaves the
+count as it is, so the device comes back to Recovery Mode and does not escalate. A recovery boot that stays
+up 5 minutes sets a count above 5 back to 5 (section 4), so that only recovery boots that die young reach
+Safe Mode.
 
 An interrupted update (`/orb_data/.update_in_progress`) keeps its current priority. It enters Recovery Mode
-whatever the counter says.
+whatever the count says.
 
-### 3.2 Recording why a boot ended
+### 3.3 Crash reports
 
-At each boot, before it increments the counter, the guard classifies how the previous boot ended, from what
-the kernel left in pstore:
+Every failed boot leaves a **crash report** in `/orb_data/crash/`, whether or not it is part of a loop. A
+single panic followed by a healthy boot is still worth reading later.
 
-| What pstore holds | Previous boot ended by |
+| Item | Choice |
 | :--- | :--- |
-| a new `dmesg-ramoops-*` whose header says `Panic` or `Oops` | a kernel panic (as on 2026-11-29) |
-| `console-ramoops-0`, and no new dmesg record | a warm reset without a panic: a reboot we asked for, the 30-second hold, or the hardware watchdog |
-| nothing | a cold start: the power was cut |
+| Content | For a panic: the `dmesg-ramoops-*` record and the previous boot's `console-ramoops-0`. For a watchdog reset: the console log, the only evidence |
+| Files | `<id>.txt.gz`: a short header (kind, date found, uptime at the end, kernel and software versions) followed by the records, gzip'd and never changed again. `<id>.meta`: `key=value`, the only part that changes (`resolved=<date>, after N failed boots` when the streak ends) |
+| Id | A sequence number and the date found (`0007-20261130-051214`). The crash itself happened during the previous boot, at the uptime the header gives. At 12 s the clock comes from the RTC: it is right after a warm reset once `ntpd` has synchronised for 11 minutes or the time was set, and wrong (2017) otherwise. A date before 2020 is shown as *date unknown* |
+| Size (measured, 2026-11-30) | dmesg record 95 to 105 KB raw (128 KB slot), about 25 KB gzip'd. Console log 385 KB raw (512 KB slot), about 50 KB gzip'd. **About 75 KB per report** |
+| Kept | The **10** newest. Saving the eleventh deletes the oldest. At most about 1 MB |
+| Order of writes | Report, `fsync`; streak file, `fsync`; then delete the pstore record. A power cut in between saves the same record again at the next boot: the header carries a checksum of the record, and the guard skips a record whose checksum matches the newest report, so it is neither duplicated nor counted twice |
+| Factory reset | Keeps them: diagnostics, not owner data |
 
-It appends one line per boot to `/orb_data/boot_history` (the last 20 lines are kept): the boot number,
-the classification, the counter and the decision. When the previous boot panicked, it copies that
-`dmesg-ramoops-*` file to `/orb_data/crash/last_panic.txt` (about 100 KB; the previous copy becomes
-`prev_panic.txt`), then deletes the pstore file so the next panic gets the slot. The recovery page and
-`scripts/status.sh` show both, which would have answered the question of 2026-11-29 without SSH.
+The two old Oops records that pstore holds today (never cleared) become the first two reports when the guard
+is installed.
 
-**Power cuts.** A wall dimmer loses power with its circuit, and a storm can do that several times within a
-few minutes. Five cuts in a row, each within the first minute and a half of a boot, would send a healthy
-device to Recovery Mode. To avoid that, a **cold start resets the counter to 1** instead of incrementing it:
-a boot cut short by a power cut proves nothing about the software. A real boot loop keeps building the
-count, because panics and watchdog resets are warm resets. This depends on the RAM losing the pstore
-contents when the power is cut, which has to be checked on the device (section 10). Until then, a cold
-start counts like any other failed boot, which is the conservative choice.
+**Reading and deleting them.** Both the web console and the recovery page list the reports (date, kind,
+resolved or not, size), offer each as a download, and delete one or all after a confirmation dialog
+(*"Delete this crash report? It cannot be recovered."*). The API is the same in `mixpad_webd` and
+`mixpad_recovery_web`:
+
+| Endpoint | Does |
+| :--- | :--- |
+| `GET /api/crash-reports` | The list, newest first, with the current streak (`failed`, since when) |
+| `GET /api/crash-reports/<id>` | The report as `<id>.txt.gz` |
+| `DELETE /api/crash-reports/<id>`, `DELETE /api/crash-reports` | Delete one, or all |
+
+The web servers only read `/orb_data/crash`. Deleting goes through
+`/orb_data/recovery/mixpad_updater crash delete <id>|--all`, so one program owns every write to
+`/orb_data`. In the web console the list is a **Crash reports** card on the System & Time tab, above the
+factory reset; it is empty and collapsed on a device that never crashed. Deleting a report does not touch
+the streak file.
+
+### 3.4 Accepted limitation: clean reboots are not counted
+
+A loop of **clean** reboots (section 3.1) is not detected as a boot loop: they neither count nor end a
+streak. The alternative is to count every boot that began and clear the count when it becomes healthy,
+which writes the flash twice on every boot of the device's life. To keep flash wear to what is needed, the
+guard writes only when pstore shows a failure, and accepts this gap.
+
+It is acceptable because these devices rarely reboot, and almost never by themselves. A wall dimmer reboots
+for a software update, after a power outage, or when someone asks for it. The only programs of ours that
+reboot without a person asking are the updater, which reboots once per install and has its own
+interrupted-update marker, and the 30-second hold, which needs a person. A fault that would make one of them
+reboot in a loop is not expected, and is handled within the boot by the existing crash-loop rule of
+`user_services.sh`, which ends in Recovery Mode, not in a reboot.
+
+The faults this design is for, a kernel panic or a hang, always end uncleanly and are always counted.
+
+### 3.5 Power cuts
+
+A wall dimmer loses power with its circuit, and a storm can do that several times within a few minutes. A
+cold start (section 3.1) neither counts nor ends a streak: a boot cut short by a power cut proves nothing
+about the software. A real boot loop keeps building the count, because panics and watchdog resets are warm
+resets, which leave the RTC running. If the RTC rule ever misreads a cut as a warm reset, that boot counts as
+one failure, which is the conservative outcome: a single failure never reaches Recovery Mode.
 
 ## 4. When a boot is healthy
 
@@ -145,7 +244,8 @@ A boot is declared healthy by whichever of these two comes first:
 1. **Fast path, about 60 seconds of full health.** The watchdog loop of `user_services.sh` already counts how
    long the UI and `mixpad_webd` have been well (`gui_ok_streak`, `webd_ok_streak`, in 5-second ticks).
    When both reach 60 seconds for the first time in this boot, it also checks that `mixpad_configd` and
-   `mixpad_dimmerd` are running, then clears the counter. On a normal boot that happens about 75 to 85
+   `mixpad_dimmerd` are running, then runs `mixpad_updater boot healthy`. That deletes the streak file if
+   there is one, and marks the newest report resolved; on a device with no streak it writes nothing. On a normal boot that happens about 75 to 85
    seconds after the kernel starts. It means: every service started, the UI drew and kept drawing, the
    web console answered `/api/health` on loopback, and nothing restarted for a full minute.
 2. **Backstop, 5 minutes up.** A boot that has stayed up 5 minutes in normal mode is not a boot loop, even if
@@ -157,12 +257,12 @@ A boot is declared healthy by whichever of these two comes first:
 Neither path depends on the network: the health probe is on loopback, and a device without Wi-Fi still
 becomes healthy.
 
-In **Recovery Mode or Safe Mode** the counter is never cleared automatically. The 5-minute backstop sets it
-to 5 instead (section 3.1). In Recovery Mode after an interrupted update, the marker decides, as today.
+In **Recovery Mode or Safe Mode** the streak is never ended automatically. The 5-minute backstop sets a
+count above 5 back to 5 instead (section 3.2). In Recovery Mode after an interrupted update, the marker decides, as today.
 
 Why not the first minute alone: the panic that caused this design came at 20 seconds, and UI crashes
 usually happen within seconds of a start. Sixty seconds of every service being well catches both with a
-wide margin, and keeps the window in which a power cut can count as a failure short.
+wide margin.
 
 ## 5. Where the guard sits in the boot
 
@@ -171,13 +271,13 @@ flowchart TD
     A["S50dropbear (~7 s): SSH, telnet, adb, hardware watchdog"] --> B["S98_lunch_init: panic sysctls, LCD on, zram"]
     B --> C["system_init.sh priority 0: check remote access"]
     C --> D["priority 1: proc_limits init, governor, GPIO 104"]
-    D --> G1["BOOT GUARD (~11 s)<br/>1. classify previous end, save panic<br/>2. count++ and fsync<br/>3. button held? boot gate screen"]
-    G1 -->|"factory reset requested<br/>(marker or button)"| R["Erase (screen: ERASING), clear counter, reboot"]
+    D --> G1["BOOT GUARD (~11 s)<br/>1. read pstore: how did the last boot end?<br/>2. only if it failed: save a crash report, failed++<br/>3. button held? boot gate screen"]
+    G1 -->|"factory reset requested<br/>(marker or button)"| R["Erase (screen: ERASING), end the streak, reboot"]
     G1 -->|"failed ≥ 8"| S["Safe Mode: btn daemon + recovery suite only"]
     G1 -->|"failed 0–7"| E["priority 1–2 daemons as today<br/>configd, dimmerd, buttons, Wi-Fi, thermal"]
     E -->|"failed 5–7, or button: recovery"| RM["Recovery Mode (existing)"]
     E -->|"failed 0–4"| U["user_services.sh start"]
-    U --> H["watchdog: 60 s healthy → counter = 0"]
+    U --> H["watchdog: 60 s healthy → streak file deleted"]
 ```
 
 The guard runs after priority 1 because `proc_limits.sh init` and the governor are harmless and give the
@@ -199,22 +299,22 @@ the web page are the existing ones; the page changes as follows.
 
 | Recovery page | Change |
 | :--- | :--- |
-| Reason | The reason line above, and the last lines of `/orb_data/boot_history` |
-| Diagnostics | **New.** `GET /api/diagnostics` returns the boot history, `last_panic.txt`, `last_update_error.log` and the installed versions as one text file (a *Download diagnostics* button) |
-| Upload / fetch a package | Unchanged. A successful install clears the counter: the updater's health gate is a healthy boot |
-| *Reboot* | Unchanged, now labelled **Restart in recovery**: the counter is still high, so the device comes back here |
-| *Try a normal start* | **New.** `POST /api/boot/retry`: sets the counter to 4 and reboots. One failed boot brings the device straight back here |
+| Reason | The reason line above, with the streak (`failed`, since when) |
+| Crash reports | **New.** The list, download and delete of section 3.3 |
+| Diagnostics | **New.** `GET /api/diagnostics` returns the streak, the newest crash report, `last_update_error.log` and the installed versions as one text file (a *Download diagnostics* button) |
+| Upload / fetch a package | Unchanged. A successful install ends the streak: the updater's health gate is a healthy boot |
+| *Reboot* | Unchanged, now labelled **Restart in recovery**: a clean reboot leaves the count as it is, so the device comes back here |
+| *Try a normal start* | **New.** `POST /api/boot/retry`: sets the count to 4 and reboots. One failed boot brings the device straight back here |
 | *Factory reset* | **New**, see section 8.2 |
 
 SSH and telnet work as in every boot, since `S50` does not depend on the guard. From a shell,
-`/orb_data/recovery/mixpad_updater boot status` shows the counter and the history, and `boot reset` clears
-it.
+`/orb_data/recovery/mixpad_updater boot status` shows the streak and the reports, and `boot reset` ends
+the streak.
 
-**Automatic retry (recommended).** If nobody uses Recovery Mode for 30 minutes (no SSH session, no request
-to the recovery page), the device makes one normal attempt by itself, as *Try a normal start* would. A
-transient cause (a client polling the screen capture, a router that was down) then heals without anyone
-touching the device, and a persistent one costs one boot every 30 minutes, back in Recovery Mode each time.
-This is the owner's call: without it, a boot loop always waits for a person.
+**No automatic retry (owner's decision, 2026-11-30).** The device stays in Recovery Mode until a person
+acts: *Try a normal start*, a package, a factory reset, or SSH. Entering Recovery Mode means five boots in a
+row failed, which is worth a person's attention; retrying on a timer would hide it and, with a persistent
+fault, keep crashing the kernel.
 
 ## 7. The factory reset
 
@@ -225,7 +325,8 @@ installed now**. It erases the owner's configuration and pairings. It does not:
 
 - **roll back the software.** No factory image exists: the stock Orvibo software was removed during
   conversion, updates keep no payload backups, and `/oem` has about 27 MB free. To restore the software,
-  install a package (from Recovery Mode if needed). The reset can report files that differ from the
+  install a package (from Recovery Mode if needed). A package kept on the device for this is considered,
+  not designed (section 10). The reset can report files that differ from the
   update manifest (`mixpad_updater verify-installed`) on the recovery page.
 - **touch remote access.** SSH keys, host keys and the root password survive (`/oem/ssh_keys`,
   `/oem/dropbear`, `/oem/shadow.custom`). Remote access always comes first in this project, and the reset is
@@ -251,8 +352,8 @@ From the files on a real device (2026-11-30):
 | Anything else in `/userdata` (for example a tool the owner copied there) | Keep | The reset only removes what our software writes |
 | `/oem/watchdog.off` | **Erase** | The reset leaves the safety defaults on |
 | `/orb_data/recovery*` | Keep | The recovery suite is permanent |
-| `/orb_data/boot_guard` | Clear | |
-| `/orb_data/boot_history`, `/orb_data/crash/` | Keep | Diagnostics, not owner data |
+| `/orb_data/boot_guard` | Delete | The reset ends any streak |
+| `/orb_data/crash/` | Keep | Diagnostics, not owner data. They can be deleted from either web page |
 | `/overlay` (`/etc` overrides), `/oem` programs | Keep | Installed by provisioning and updates |
 
 The configuration files are erased with a **rule plus an allowlist** (everything in `/userdata/cfg` except
@@ -267,12 +368,13 @@ All three triggers end in the **same procedure**, run at boot by the guard befor
 daemon holds a configuration file open or writes it back from memory afterwards:
 
 1. **The request is written first**: `/orb_data/.factory_reset` (`keep_wifi=0|1`, `source=web|recovery|button`),
-   with `fsync`. The web console and the recovery page write it and reboot. The button gate writes it and
+   with `fsync`. The button always writes `keep_wifi=0` (owner's decision): it is the last resort, and the
+   hotspot provisions the device again. The web console and the recovery page write it and reboot. The button gate writes it and
    continues in the same boot.
 2. The guard sees the marker. `mixpad_recovery_lcd` shows **ERASING – do not cut the power**.
 3. Erase as in 7.2 (`/oem` is remounted read-write only to remove `watchdog.off`, then back to read-only).
    `sync`.
-4. Clear the counter, append `factory reset (source)` to the history, delete the marker, `sync`.
+4. Delete the streak file, log `factory reset (source)` to syslog, delete the marker, `sync`.
 5. Reboot. The next boot is an ordinary first boot. A reboot rather than continuing makes sure that
    `wpa_supplicant`, which started before the guard with the old network, starts again with the new file.
 
@@ -325,7 +427,7 @@ what an attacker on the LAN can already do.
 
 ### 8.3 The button held during boot
 
-**Where.** In the boot guard (section 5), right after the counter is written and before `mixpad_configd`,
+**Where.** In the boot guard (section 5), right after pstore is read and before `mixpad_configd`,
 the 30-second hold daemon and the button listener start. That is about 12 seconds after the kernel starts.
 SSH, telnet and the hardware watchdog are already running. Nothing that reads the button is running yet,
 so the gate owns the button alone. It cannot trigger the 30-second reboot, the 7-press hotspot or the
@@ -339,7 +441,7 @@ screen and turns the backlight on):
 
 | Time since the screen appeared | Screen | Release now → |
 | :--- | :--- | :--- |
-| 0 to 5 s | **Release now to start in Recovery Mode.** Keep holding to erase this device. | Recovery Mode (this boot, counter untouched) |
+| 0 to 5 s | **Release now to start in Recovery Mode.** Keep holding to erase this device. | Recovery Mode (this boot, streak untouched) |
 | 5 to 15 s | **Factory reset in 10… 9… Release to cancel.** (red, progress bar) | Cancel: normal boot |
 | after 15 s | **Release the button to erase this device.** | Factory reset (section 7.3) |
 | still held 30 s after that | **Button stuck? Factory reset cancelled.** | Normal boot |
@@ -366,6 +468,8 @@ switch it back."* Whether it toggles once per hold or every 5 seconds is not kno
 | A boot counter in U-Boot (`bootcount`, `bootlimit`) | The bootloader is Orvibo's build. We do not rebuild or reflash it: an error there needs Maskrom tools and an opened device. It would also count only resets, without knowing which ones were healthy. |
 | Writing `boot-recovery` / `--wipe_data` to the `misc` partition, so U-Boot boots the Rockchip `recovery` partition | That recovery image is Orvibo's (`/userdata/recovery/last_log` dates from 2017). We do not know what it erases or restores, it has no SSH and no web page, and a wrong write to `misc` can leave the device booting into it for ever. |
 | The counter in `/userdata` or `/tmp` | `/tmp` does not survive a reboot. `/userdata` is what a reset erases and may be what is broken. |
+| Counting every boot (increment at the start, clear when healthy) | It also catches loops of clean reboots, but writes the flash twice on every boot of the device's life. Rejected to limit flash wear: section 3.4. |
+| A counter in RAM through pstore's `pmsg` (survives a warm reset, no flash) | `pmsg` is disabled on this kernel (`pmsg_size=0`, no `/dev/pmsg0`). Enabling it means changing the device tree in the boot partition, which is not worth the risk. |
 | Stopping the hardware watchdog kicks when the system is "unhealthy", or kicking it from the UI | Forbidden by `process_priorities_and_resource_limits.md`: it turns a sick UI into reboots, which is a boot loop. |
 | The guard in `S50dropbear` or `S98_lunch_init` | Only provisioning installs them, so an update could never fix or change the guard. |
 | A shell script for the button gate (`evtest` and `sleep`) | Timing and a stuck-button check are fragile in shell. The gate needs the screen anyway, which `mixpad_recovery_lcd` already draws. |
@@ -374,9 +478,9 @@ switch it back."* Whether it toggles once per hold or every 5 seconds is not kno
 
 ## 10. Open questions and hardware checks
 
-1. **Does a power cut clear pstore?** Cut the power for 5 seconds and check that `/sys/fs/pstore` is empty
-   at the next boot. If it is, the cold-start rule of 3.1 can be enabled. Also try a short flicker (under one
-   second), since DRAM can keep its contents briefly.
+1. **Power cuts.** Checked 2026-11-30 with a flicker, a cut of about 10 seconds and a long outage: only the
+   long outage empties pstore, and the RTC restarted at its 2017 value every time, even after the flicker.
+   That is the cold-start signal of section 3.1.
 2. **The privacy latch during a long hold**: hold 20 seconds and watch the red LED. Does it toggle once or
    every 5 seconds? The gate's text depends on the answer.
 3. **A hold from power-on**: hold the button, restore power, keep holding. Check that U-Boot boots normally
@@ -384,16 +488,36 @@ switch it back."* Whether it toggles once per hold or every 5 seconds is not kno
 4. **The boot-logo framebuffer**: confirm the reading in section 1 by checking whether `GETFB` on the logo
    framebuffer panics. This test crashes the device. Run it only on purpose, with SSH ready, and it reboots
    10 seconds later.
-5. **Owner decisions**: thresholds (5 and 8), the automatic retry after 30 minutes (section 6), and whether
-   the button reset keeps Wi-Fi. The recommendation is to erase it: the button is for when nothing else
-   works, and the hotspot re-provisions the device.
+5. **A watchdog reset leaves no restart line.** Checked 2026-11-30 (section 3.1).
+6. **Decided by the owner (2026-11-30)**: Recovery Mode after 5 failed boots, Safe Mode after 8; no automatic
+   retry (section 6); the button reset erases Wi-Fi (section 7.3); 10 crash reports kept (section 3.3);
+   clean reboots are not counted (section 3.4).
+7. **Considered, not designed: a recovery package on the device.** A copy of a full update package in
+   `/orb_data` would let Recovery Mode reinstall the software with no computer and no network. It fits today,
+   barely:
+
+   | `/orb_data` (`rkflash0p10`, ext4, 1 KB blocks), measured 2026-11-30 | Size |
+   | :--- | ---: |
+   | Partition | 44 MB |
+   | Free (root also gets the 1.6 MB reserved blocks) | 39.1 MB (40.8 MB for root) |
+   | Recovery suite, two slots (a third, `recovery.next`, during a self-update) | about 0.3 MB (0.5 MB) |
+   | Crash reports, at most | about 1 MB |
+   | Full package `mixpad-update.tar.gz` | 29.7 MB |
+   | Left with the package and the reports stored (root) | about 10 MB |
+
+   Constraints: only one copy fits, so replacing it means deleting the old one first; the package can grow
+   by about 25 % before it no longer fits with 3 MB kept free for ext4, the updater and its markers; and
+   `software_updates.md` currently keeps no payload on `/orb_data`. To decide first: which version to keep.
+   The installed version repairs damaged files but not a buggy release (the panic of 2026-11-29 passed the
+   60-second health check); the previous one allows a rollback, with older software reading newer settings,
+   and must never downgrade the recovery suite.
 
 ## 11. Implementation plan
 
 Each step is one commit, with its tests, and updates the owning documents (`software_updates.md` for the
 recovery suite, `web_api_and_ha_integration.md` for the endpoints).
 
-0. **Fix the panic first (independent of the rest). Done on branch `fix/screen-capture-boot-panic`.**
+0. **Fix the panic first (independent of the rest). Done: commit `8413806`.**
    `mixpad_webd` drops the `kmsgrab` capture (`503`) until the touch UI reports that its first frame is
    on the LCD (`ui_ready` to `mixpad_uid`, published as `org.mixpad.UI.UIReady`). The kernel's
    `Freeing drm_logo memory` line, which marks the logo being replaced, is absent before the crash in both
@@ -401,9 +525,10 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    kernel log wraps (on the device it was gone two hours after boot). The API document has the details. A
    possible later change is a capture made by the UI itself (it already renders offscreen for the widget
    preview), which would never ask the kernel for the framebuffer.
-1. **`mixpad_updater boot begin|healthy|status|reset|retry`**: counter file, pstore classification, history,
-   panic copy, decision as an exit code. Unit tests on a fixture tree (fake pstore files, a counter, the
-   thresholds).
+1. **`mixpad_updater boot begin|healthy|status|reset|retry` and `crash list|delete`**: pstore
+   classification, the streak file, the crash reports and their limit of 10, the decision as an exit code.
+   Unit tests on a fixture tree (fake pstore files with and without the restart line, a streak, the
+   thresholds), including that a clean or cold boot writes nothing.
 2. **`system_init.sh`**: call `boot begin` after priority 1, and act on the decision (normal, recovery, safe).
    Fall back to normal if the binary is missing. `user_services.sh` watchdog: `boot healthy` on the fast
    path. A 5-minute backstop launched by `system_init.sh`. Shell tests with stub binaries.
@@ -411,10 +536,10 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    the guard. A test against a fixture `/userdata` that checks exactly what is erased and kept.
 4. **`mixpad_recovery_lcd --boot-gate`** and the `ERASING` screen. Tests with a virtual button
    (`/dev/uinput`), as for `mixpad_btn_daemon`.
-5. **Recovery page**: reason, diagnostics, *Try a normal start*, *Factory reset*.
-6. **Web console**: the System & Time card, the dialog, the endpoint.
-7. **`scripts/status.sh`**: show the counter, the last 5 history lines and whether a panic is saved. Add
-   `scripts/logs.sh crash` to print `last_panic.txt`.
+5. **Recovery page**: reason, crash reports, diagnostics, *Try a normal start*, *Factory reset*.
+6. **Web console**: the System & Time cards (crash reports, factory reset), the dialogs, the endpoints.
+7. **`scripts/status.sh`**: show the streak and the newest crash report. Add `scripts/logs.sh crash` to
+   print it.
 8. **Acceptance on the device**, with the owner's agreement: induce a loop (a test switch that makes
    `system_init.sh` reboot at 20 s) and check that the sixth boot is in Recovery Mode and *Try a normal start*
    works; run the three reset triggers; cut the power during `ERASING`; check the checks of section 10.

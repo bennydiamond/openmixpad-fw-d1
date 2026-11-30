@@ -63,11 +63,15 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     and sends `SIGUSR1` to `mixpad_recovery_web` when entering SoftAP failover so
     `mixpad_portal` takes `:80` while recovery stays reachable on `:8080`.
 
-No payload backups or `.tar.gz` archives are retained on `/orb_data`.
+No payload backups or `.tar.gz` archives are retained on `/orb_data`. Keeping one package there for Recovery Mode
+is considered, with its space budget, in
+[`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md) (section 10).
 
-Entering Recovery Mode after repeated failed boots, and the factory reset that the recovery page will
-offer, are designed (not yet built) in
-[`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md).
+Entering Recovery Mode after repeated failed boots, the crash reports kept in `/orb_data/crash/`, and the
+factory reset that the recovery page will offer, are designed (not yet built) in
+[`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md). To limit flash
+wear, the boot guard writes only after a boot that ended in a panic or a watchdog reset, so a loop of
+clean reboots (requested ones) is not detected: an accepted limitation, explained there in section 3.4.
 
 ## Package Format & Integrity (v2)
 

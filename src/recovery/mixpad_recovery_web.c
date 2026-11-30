@@ -14,6 +14,13 @@
  *   - POST /api/update/upload   Streaming 64 KB multipart/raw upload -> Pass 1 -> launch updater
  *   - POST /api/update/fetch    Download descriptor JSON or direct .tar.gz via curl -> Pass 1 -> launch updater
  *   - POST /api/system/reboot   Sync and reboot device (or report test-mode cleanly)
+ *   - GET  /api/crash-reports, GET|DELETE /api/crash-reports/<id>, DELETE /api/crash-reports
+ *   - GET  /api/diagnostics     One text file: boot guard, last error, versions, newest crash report
+ *   - POST /api/boot/retry      One more normal start after a boot loop, then reboot
+ *   - POST /api/system/factory-reset {"keep_wifi":bool}  Request the reset, then reboot
+ *   The boot guard, crash reports and factory reset belong to mixpad_updater (boot_guard.c): these
+ *   endpoints run it, so one program writes /orb_data. See
+ *   docs/architecture/boot_loop_recovery_and_factory_reset.md.
  */
 
 #define _GNU_SOURCE
@@ -42,6 +49,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <zlib.h>
 
 #ifndef MIXPAD_VERSION
 #define MIXPAD_VERSION "0.1.0"
@@ -245,6 +253,24 @@ static void send_http_response(int fd, int status, const char *reason,
     }
 }
 
+/* A response with one extra header line (without its CRLF), for downloads. */
+static void send_http_download(int fd, const char *content_type, const char *filename,
+                               const char *body, size_t body_len) {
+    char hdr[640];
+    int hlen = snprintf(hdr, sizeof(hdr),
+                        "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: %s\r\n"
+                        "Content-Length: %zu\r\n"
+                        "Content-Disposition: attachment; filename=\"%s\"\r\n"
+                        "Cache-Control: no-store\r\n"
+                        "Connection: close\r\n"
+                        "\r\n",
+                        content_type, body_len, filename);
+    if (hlen > 0 && send_all(fd, hdr, (size_t)hlen) == 0 && body_len > 0) {
+        send_all(fd, body, body_len);
+    }
+}
+
 static void send_json_error(int fd, int status, const char *reason, const char *msg) {
     char esc[384], body[512];
     json_escape(msg ? msg : reason, esc, sizeof(esc));
@@ -274,19 +300,36 @@ static const char RECOVERY_HTML[] =
 ".badge.ok{background:#2ea04326;color:#56d364;border-color:#2ea04366}\n"
 ".card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:18px;margin-bottom:16px}\n"
 ".card h2{font-size:15px;margin:0 0 10px;color:#f0f6fc}\n"
+".card.danger{border-color:#f8514966}\n"
 ".muted{color:#8b949e;font-size:13px}\n"
 ".bar-bg{height:14px;background:#0d1117;border:1px solid #30363d;border-radius:7px;overflow:hidden;margin:10px 0}\n"
 ".bar-fill{height:100%;width:0%;background:linear-gradient(90deg,#1f6feb,#58a6ff);transition:width .25s ease}\n"
 ".err-box{background:#3b1219;border:1px solid #f85149;color:#ffdcd7;padding:10px 12px;border-radius:8px;font-size:13px;white-space:pre-wrap;margin-top:10px;display:none}\n"
+".reason{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}\n"
 ".row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}\n"
 "input[type=text],input[type=file]{flex:1;min-width:200px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px 10px;font-size:13px}\n"
-"button{background:#238636;color:#fff;border:0;border-radius:6px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer}\n"
+"button,.btn{background:#238636;color:#fff;border:0;border-radius:6px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}\n"
 "button:hover{background:#2ea043}\n"
 "button:disabled{opacity:.5;cursor:not-allowed}\n"
-"button.sec{background:#21262d;border:1px solid #30363d}\n"
-"button.sec:hover{background:#30363d}\n"
+"button.sec,.btn.sec{background:#21262d;border:1px solid #30363d}\n"
+"button.sec:hover,.btn.sec:hover{background:#30363d}\n"
 "button.warn{background:#da3633}\n"
+"button.warn:hover{background:#f85149}\n"
 ".msg{margin-top:10px;font-size:13px}\n"
+".rep{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #21262d}\n"
+".rep:first-child{border-top:0}\n"
+".rep .what{font-size:13px}\n"
+".rep .acts{display:flex;gap:6px}\n"
+".rep .acts button,.rep .acts .btn{padding:6px 10px;font-size:12px}\n"
+".tag{font-size:11px;padding:1px 7px;border-radius:999px;margin-left:6px;border:1px solid #30363d;color:#8b949e}\n"
+".tag.open{color:#ff7b72;border-color:#f8514966}\n"
+".modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:16px}\n"
+".modal.show{display:flex}\n"
+".modal .box{background:#161b22;border:1px solid #f8514966;border-radius:10px;padding:18px;max-width:440px;width:100%}\n"
+".modal h3{margin:0 0 10px;font-size:16px}\n"
+".modal p{font-size:13px;color:#c9d1d9;margin:0 0 12px}\n"
+".modal label{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:14px}\n"
+".modal .row{justify-content:flex-end}\n"
 "</style>\n"
 "</head>\n"
 "<body>\n"
@@ -297,6 +340,16 @@ static const char RECOVERY_HTML[] =
 "      <div class=\"muted\" id=\"verLine\">Recovery runtime</div>\n"
 "    </div>\n"
 "    <span class=\"badge\" id=\"modeBadge\">RECOVERY</span>\n"
+"  </div>\n"
+"\n"
+"  <div class=\"card\" id=\"reasonCard\" style=\"display:none\">\n"
+"    <h2>Why the device is in Recovery Mode</h2>\n"
+"    <div class=\"reason\" id=\"reasonText\"></div>\n"
+"    <div class=\"msg muted\" id=\"streakLine\"></div>\n"
+"    <div class=\"row\" id=\"retryRow\" style=\"display:none\">\n"
+"      <button type=\"button\" id=\"retryBtn\">Try a normal start</button>\n"
+"    </div>\n"
+"    <div class=\"msg muted\" id=\"retryMsg\"></div>\n"
 "  </div>\n"
 "\n"
 "  <div class=\"card\">\n"
@@ -328,9 +381,39 @@ static const char RECOVERY_HTML[] =
 "      <div class=\"msg muted\" id=\"fetchMsg\"></div>\n"
 "    </div>\n"
 "\n"
+"    <div class=\"card\">\n"
+"      <h2>Crash reports</h2>\n"
+"      <div class=\"muted\">What the kernel left when a start ended in a panic or a reset by the hardware watchdog. The 10 newest are kept.</div>\n"
+"      <div id=\"crashList\" class=\"msg muted\">Loading...</div>\n"
+"      <div class=\"row\">\n"
+"        <a class=\"btn sec\" href=\"/api/diagnostics\" download>Download diagnostics</a>\n"
+"        <button type=\"button\" class=\"sec\" id=\"deleteAllBtn\" style=\"display:none\">Delete all</button>\n"
+"      </div>\n"
+"      <div class=\"msg muted\" id=\"crashMsg\"></div>\n"
+"    </div>\n"
+"\n"
 "    <div class=\"card row\" style=\"justify-content:space-between;align-items:center\">\n"
-"      <span class=\"muted\">Physical safety note: holding the wall button 30s also forces a hardware reboot.</span>\n"
+"      <span class=\"muted\" id=\"rebootNote\">Physical safety note: holding the wall button 30s also forces a hardware reboot.</span>\n"
 "      <button type=\"button\" class=\"sec\" id=\"rebootBtn\">Reboot Device</button>\n"
+"    </div>\n"
+"\n"
+"    <div class=\"card danger\">\n"
+"      <h2>Factory reset</h2>\n"
+"      <div class=\"muted\">Erases all settings, tiles and widgets, the Home Assistant link, MQTT, the web password and Bluetooth pairings. The installed software, the SSH keys and the network address reservation are kept.</div>\n"
+"      <div class=\"row\"><button type=\"button\" class=\"warn\" id=\"resetBtn\">Factory reset...</button></div>\n"
+"      <div class=\"msg muted\" id=\"resetMsg\"></div>\n"
+"    </div>\n"
+"  </div>\n"
+"</div>\n"
+"\n"
+"<div class=\"modal\" id=\"resetModal\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"resetTitle\">\n"
+"  <div class=\"box\">\n"
+"    <h3 id=\"resetTitle\">Erase this MixPad?</h3>\n"
+"    <p>All settings, tiles and widgets, the Home Assistant link, MQTT, the web password and Bluetooth pairings will be erased. The installed software, the SSH keys and the device's network address reservation are kept. The device restarts twice (about two minutes).</p>\n"
+"    <label><input type=\"checkbox\" id=\"keepWifi\" checked> <span>Keep the Wi-Fi connection <span class=\"muted\">(uncheck: the device opens its setup hotspot, as when new)</span></span></label>\n"
+"    <div class=\"row\">\n"
+"      <button type=\"button\" class=\"sec\" id=\"resetCancel\">Cancel</button>\n"
+"      <button type=\"button\" class=\"warn\" id=\"resetConfirm\">Erase and restart</button>\n"
 "    </div>\n"
 "  </div>\n"
 "</div>\n"
@@ -340,6 +423,13 @@ static const char RECOVERY_HTML[] =
 "function setBusy(busy) {\n"
 "  qs('uploadBtn').disabled = busy;\n"
 "  qs('fetchBtn').disabled = busy;\n"
+"}\n"
+"const KINDS = {panic: 'Kernel panic', watchdog: 'Reset by the hardware watchdog'};\n"
+"function when(epoch, known) {\n"
+"  return known ? new Date(epoch * 1000).toLocaleString() : 'Date unknown';\n"
+"}\n"
+"function postJson(url, body) {\n"
+"  return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});\n"
 "}\n"
 "async function pollStatus() {\n"
 "  try {\n"
@@ -356,9 +446,9 @@ static const char RECOVERY_HTML[] =
 "    const pct = Math.max(0, Math.min(100, Number(s.progress || 0)));\n"
 "    qs('barFill').style.width = pct + '%';\n"
 "    qs('pctLine').textContent = pct + '% (' + (s.phase || 'idle') + ')';\n"
-"    const errTxt = s.error || s.last_error_log || '';\n"
-"    if (errTxt) { qs('errBox').style.display = 'block'; qs('errBox').textContent = errTxt; }\n"
+"    if (s.error) { qs('errBox').style.display = 'block'; qs('errBox').textContent = s.error; }\n"
 "    else { qs('errBox').style.display = 'none'; }\n"
+"    if (s.last_error_log) { qs('reasonCard').style.display = 'block'; qs('reasonText').textContent = s.last_error_log.trim(); }\n"
 "    qs('formsWrap').style.display = active ? 'none' : 'block';\n"
 "    if (s.phase === 'complete' && sawUpdate) {\n"
 "      setTimeout(() => location.replace('/'), 1500);\n"
@@ -370,6 +460,103 @@ static const char RECOVERY_HTML[] =
 "    }\n"
 "  }\n"
 "}\n"
+"async function loadCrashReports() {\n"
+"  const list = qs('crashList');\n"
+"  let j;\n"
+"  try {\n"
+"    const r = await fetch('/api/crash-reports', {cache: 'no-store'});\n"
+"    if (!r.ok) throw new Error('HTTP ' + r.status);\n"
+"    j = await r.json();\n"
+"  } catch (e) { list.textContent = 'Could not load the crash reports.'; return; }\n"
+"  const st = j.streak;\n"
+"  if (st && st.failed > 0) {\n"
+"    qs('reasonCard').style.display = 'block';\n"
+"    qs('streakLine').textContent = 'Failed starts in a row: ' + st.failed + ' (since ' + when(st.since, st.date_known) +\n"
+"      '; last: ' + (KINDS[st.last_kind] || st.last_kind) + ').';\n"
+"    qs('retryRow').style.display = 'flex';\n"
+"  } else {\n"
+"    qs('streakLine').textContent = '';\n"
+"    qs('retryRow').style.display = 'none';\n"
+"  }\n"
+"  const inLoop = st && st.failed >= 5;\n"
+"  qs('rebootBtn').textContent = inLoop ? 'Restart in Recovery Mode' : 'Reboot Device';\n"
+"  qs('rebootNote').textContent = inLoop\n"
+"    ? 'A restart comes back to Recovery Mode. Use Try a normal start to leave it.'\n"
+"    : 'Physical safety note: holding the wall button 30s also forces a hardware reboot.';\n"
+"  const reports = j.reports || [];\n"
+"  qs('deleteAllBtn').style.display = reports.length ? 'inline-block' : 'none';\n"
+"  list.textContent = '';\n"
+"  if (!reports.length) { list.textContent = 'No crash reports.'; return; }\n"
+"  list.className = 'msg';\n"
+"  for (const rep of reports) {\n"
+"    const row = document.createElement('div');\n"
+"    row.className = 'rep';\n"
+"    const what = document.createElement('div');\n"
+"    what.className = 'what';\n"
+"    what.textContent = (KINDS[rep.kind] || rep.kind) + ' — ' + when(rep.found, rep.date_known);\n"
+"    const tag = document.createElement('span');\n"
+"    tag.className = 'tag' + (rep.resolved ? '' : ' open');\n"
+"    tag.textContent = rep.resolved ? 'resolved' : 'open';\n"
+"    what.appendChild(tag);\n"
+"    const size = document.createElement('div');\n"
+"    size.className = 'muted';\n"
+"    size.textContent = rep.id + ' • ' + Math.max(1, Math.round(rep.size / 1024)) + ' KB' +\n"
+"      (rep.end_uptime !== undefined ? ' • ended at ' + rep.end_uptime + ' s' : '');\n"
+"    what.appendChild(size);\n"
+"    const acts = document.createElement('div');\n"
+"    acts.className = 'acts';\n"
+"    const dl = document.createElement('a');\n"
+"    dl.className = 'btn sec';\n"
+"    dl.href = '/api/crash-reports/' + encodeURIComponent(rep.id);\n"
+"    dl.setAttribute('download', '');\n"
+"    dl.textContent = 'Download';\n"
+"    const del = document.createElement('button');\n"
+"    del.className = 'sec';\n"
+"    del.type = 'button';\n"
+"    del.textContent = 'Delete';\n"
+"    del.addEventListener('click', () => deleteReports(rep.id));\n"
+"    acts.append(dl, del);\n"
+"    row.append(what, acts);\n"
+"    list.appendChild(row);\n"
+"  }\n"
+"}\n"
+"async function deleteReports(id) {\n"
+"  const q = id ? 'Delete this crash report? It cannot be recovered.' : 'Delete all crash reports? They cannot be recovered.';\n"
+"  if (!confirm(q)) return;\n"
+"  try {\n"
+"    const r = await fetch('/api/crash-reports' + (id ? '/' + encodeURIComponent(id) : ''), {method: 'DELETE'});\n"
+"    const j = await r.json().catch(() => ({}));\n"
+"    qs('crashMsg').textContent = r.ok ? '' : 'Error: ' + (j.error || ('HTTP ' + r.status));\n"
+"  } catch (e) { qs('crashMsg').textContent = 'Request failed: ' + e; }\n"
+"  loadCrashReports();\n"
+"}\n"
+"qs('deleteAllBtn').addEventListener('click', () => deleteReports(null));\n"
+"qs('retryBtn').addEventListener('click', async () => {\n"
+"  if (!confirm('Try a normal start? If it fails again, the device comes back to Recovery Mode.')) return;\n"
+"  qs('retryBtn').disabled = true;\n"
+"  try {\n"
+"    const r = await postJson('/api/boot/retry');\n"
+"    const j = await r.json().catch(() => ({}));\n"
+"    if (r.ok) qs('retryMsg').textContent = 'Restarting normally... The web console returns in about two minutes.';\n"
+"    else { qs('retryMsg').textContent = 'Error: ' + (j.error || ('HTTP ' + r.status)); qs('retryBtn').disabled = false; }\n"
+"  } catch (e) { qs('retryMsg').textContent = 'Request failed: ' + e; qs('retryBtn').disabled = false; }\n"
+"});\n"
+"qs('resetBtn').addEventListener('click', () => { qs('keepWifi').checked = true; qs('resetModal').classList.add('show'); });\n"
+"qs('resetCancel').addEventListener('click', () => qs('resetModal').classList.remove('show'));\n"
+"qs('resetConfirm').addEventListener('click', async () => {\n"
+"  const keep = qs('keepWifi').checked;\n"
+"  qs('resetModal').classList.remove('show');\n"
+"  qs('resetBtn').disabled = true;\n"
+"  try {\n"
+"    const r = await postJson('/api/system/factory-reset', {keep_wifi: keep});\n"
+"    const j = await r.json().catch(() => ({}));\n"
+"    if (r.ok) {\n"
+"      qs('resetMsg').textContent = keep\n"
+"        ? 'Erasing and restarting. The web console returns at this address in about two minutes.'\n"
+"        : 'Erasing and restarting. Then connect to the MixPad-D1-Recovery Wi-Fi to set the device up again.';\n"
+"    } else { qs('resetMsg').textContent = 'Error: ' + (j.error || ('HTTP ' + r.status)); qs('resetBtn').disabled = false; }\n"
+"  } catch (e) { qs('resetMsg').textContent = 'Request failed: ' + e; qs('resetBtn').disabled = false; }\n"
+"});\n"
 "qs('uploadForm').addEventListener('submit', e => {\n"
 "  e.preventDefault();\n"
 "  const file = qs('pkgFile').files[0];\n"
@@ -406,11 +593,7 @@ static const char RECOVERY_HTML[] =
 "  setBusy(true);\n"
 "  qs('fetchMsg').textContent = 'Downloading & verifying...';\n"
 "  try {\n"
-"    const r = await fetch('/api/update/fetch', {\n"
-"      method: 'POST',\n"
-"      headers: {'Content-Type': 'application/json'},\n"
-"      body: JSON.stringify({url: qs('urlInput').value.trim()})\n"
-"    });\n"
+"    const r = await postJson('/api/update/fetch', {url: qs('urlInput').value.trim()});\n"
 "    const j = await r.json();\n"
 "    if (r.ok) { sawUpdate = true; qs('fetchMsg').textContent = 'Verified! Applying update...'; pollStatus(); }\n"
 "    else { qs('fetchMsg').textContent = 'Error: ' + (j.error || ('HTTP ' + r.status)); }\n"
@@ -423,6 +606,7 @@ static const char RECOVERY_HTML[] =
 "  qs('stepLine').textContent = 'Rebooting device...';\n"
 "});\n"
 "pollStatus();\n"
+"loadCrashReports();\n"
 "setInterval(pollStatus, 800);\n"
 "</script>\n"
 "</body>\n"
@@ -1227,6 +1411,331 @@ static void handle_post_fetch(int cfd, sock_stream_t *ss, const http_req_hdr_t *
     }
 }
 
+/* ---- Boot guard, crash reports, factory reset (run through mixpad_updater) ---- */
+
+/* Runs mixpad_updater with the given arguments and --root, capturing its standard output. Returns its
+ * exit status, or -1 if it could not run. */
+static int run_updater(const server_cfg_t *cfg, const char *const *args, char *out, size_t out_sz) {
+    char updater_bin[560];
+    snprintf(updater_bin, sizeof(updater_bin), "%s/mixpad_updater", cfg->recovery_dir);
+    if (out && out_sz) out[0] = '\0';
+    if (access(updater_bin, X_OK) != 0) return -1;
+    int pipefd[2];
+    if (pipe2(pipefd, O_CLOEXEC) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        dup2(pipefd[1], STDOUT_FILENO);
+        int nfd = open("/dev/null", O_RDWR);
+        if (nfd >= 0) {
+            dup2(nfd, STDIN_FILENO);
+            dup2(nfd, STDERR_FILENO);
+        }
+        const char *argv[16];
+        int argc = 0;
+        argv[argc++] = updater_bin;
+        for (int i = 0; args[i] && argc < 12; i++) argv[argc++] = args[i];
+        argv[argc++] = "--root";
+        argv[argc++] = cfg->root_dir;
+        argv[argc] = NULL;
+        execv(updater_bin, (char *const *)argv);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    size_t len = 0;
+    for (;;) {
+        char tmp[4096];
+        ssize_t n = read(pipefd[0], tmp, sizeof(tmp));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        if (out && len + 1 < out_sz) {
+            size_t take = (size_t)n < out_sz - 1 - len ? (size_t)n : out_sz - 1 - len;
+            memcpy(out + len, tmp, take);
+            len += take;
+        }
+    }
+    close(pipefd[0]);
+    if (out && out_sz) out[len] = '\0';
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static void schedule_reboot(const server_cfg_t *cfg) {
+    if (cfg->no_services) return;
+    pid_t p = fork();
+    if (p == 0) {
+        setsid();
+        pid_t gp = fork();
+        if (gp != 0) _exit(0);
+        usleep(300000);
+        sync();
+        char *const argv[] = { "/sbin/reboot", NULL };
+        execv("/sbin/reboot", argv);
+        _exit(0);
+    }
+    if (p > 0) {
+        int st = 0;
+        while (waitpid(p, &st, 0) < 0 && errno == EINTR) {}
+    }
+}
+
+/* Destructive requests must be JSON: a page on another site cannot send that cross-origin without a
+ * CORS preflight, which this server never answers. */
+static int require_json(int cfd, const http_req_hdr_t *req) {
+    if (strncasecmp(req->content_type, "application/json", 16) == 0) return 0;
+    send_json_error(cfd, 415, "Unsupported Media Type", "Send this request as application/json.");
+    return -1;
+}
+
+static int read_small_body(int cfd, sock_stream_t *ss, const http_req_hdr_t *req, char *body, size_t body_sz) {
+    body[0] = '\0';
+    if (!req->has_content_length || req->content_length == 0) return 0;
+    if (req->content_length >= body_sz) {
+        send_json_error(cfd, 413, "Payload Too Large", "Request body too large.");
+        return -1;
+    }
+    size_t got = 0;
+    while (got < req->content_length) {
+        ssize_t n = ss_read_chunk(ss, (uint8_t *)body + got, req->content_length - got);
+        if (n <= 0) {
+            send_json_error(cfd, 400, "Bad Request", "Truncated request body.");
+            return -1;
+        }
+        got += (size_t)n;
+    }
+    body[got] = '\0';
+    return 0;
+}
+
+/* `"key": true` in a small JSON object. */
+static int json_bool_true(const char *json, const char *key) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return 0;
+    p += strlen(pat);
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (*p != ':') return 0;
+    p++;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    return strncmp(p, "true", 4) == 0;
+}
+
+static int valid_report_id(const char *id) {
+    if (!id || !*id || strlen(id) >= 64) return 0;
+    for (const char *p = id; *p; p++) {
+        if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || *p == '-')) return 0;
+    }
+    return 1;
+}
+
+static void handle_crash_list(int cfd, const server_cfg_t *cfg) {
+    static char out[32768];
+    const char *args[] = { "crash", "list", "--json", NULL };
+    if (run_updater(cfg, args, out, sizeof(out)) != 0 || out[0] != '{') {
+        send_json_error(cfd, 500, "Internal Server Error", "Could not list the crash reports.");
+        return;
+    }
+    send_http_response(cfd, 200, "OK", "application/json", out, strlen(out));
+}
+
+static void handle_crash_get(int cfd, const server_cfg_t *cfg, const char *id) {
+    if (!valid_report_id(id)) {
+        send_json_error(cfd, 400, "Bad Request", "Invalid report id.");
+        return;
+    }
+    char rel[128], path[640];
+    snprintf(rel, sizeof(rel), "/orb_data/crash/%s.txt.gz", id);
+    join_path(cfg->root_dir, rel, path, sizeof(path));
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) != 0 || st.st_size <= 0 || st.st_size > 4 * 1024 * 1024) {
+        if (fd >= 0) close(fd);
+        send_json_error(cfd, 404, "Not Found", "No such crash report.");
+        return;
+    }
+    char *buf = malloc((size_t)st.st_size);
+    size_t got = 0;
+    while (buf && got < (size_t)st.st_size) {
+        ssize_t n = read(fd, buf + got, (size_t)st.st_size - got);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    close(fd);
+    if (!buf || got != (size_t)st.st_size) {
+        free(buf);
+        send_json_error(cfd, 500, "Internal Server Error", "Could not read the crash report.");
+        return;
+    }
+    char filename[96];
+    snprintf(filename, sizeof(filename), "mixpad-crash-%s.txt.gz", id);
+    send_http_download(cfd, "application/gzip", filename, buf, got);
+    free(buf);
+}
+
+static void handle_crash_delete(int cfd, const server_cfg_t *cfg, const char *id) {
+    const char *args_all[] = { "crash", "delete", "--all", NULL };
+    const char *args_one[] = { "crash", "delete", id, NULL };
+    if (id && !valid_report_id(id)) {
+        send_json_error(cfd, 400, "Bad Request", "Invalid report id.");
+        return;
+    }
+    int rc = run_updater(cfg, id ? args_one : args_all, NULL, 0);
+    if (rc == 1 && id) {
+        send_json_error(cfd, 404, "Not Found", "No such crash report.");
+    } else if (rc != 0) {
+        send_json_error(cfd, 500, "Internal Server Error", "Could not delete the crash report.");
+    } else {
+        send_http_response(cfd, 200, "OK", "application/json", "{\"ok\":true}\n", 12);
+    }
+}
+
+typedef struct {
+    char *data;
+    size_t len, cap;
+} textbuf_t;
+
+static void tb_add(textbuf_t *tb, const char *s, size_t n) {
+    if (tb->len + n + 1 > tb->cap) {
+        size_t cap = tb->cap ? tb->cap : 65536;
+        while (tb->len + n + 1 > cap) cap *= 2;
+        char *nd = realloc(tb->data, cap);
+        if (!nd) return;
+        tb->data = nd;
+        tb->cap = cap;
+    }
+    memcpy(tb->data + tb->len, s, n);
+    tb->len += n;
+    tb->data[tb->len] = '\0';
+}
+
+static void tb_printf(textbuf_t *tb, const char *fmt, ...) {
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    if (n > 0) tb_add(tb, line, strlen(line));
+}
+
+static void tb_file(textbuf_t *tb, const char *root_dir, const char *abs_path, const char *missing) {
+    char path[512], buf[4096];
+    join_path(root_dir, abs_path, path, sizeof(path));
+    int n = read_small_file(path, buf, sizeof(buf));
+    if (n > 0) {
+        tb_add(tb, buf, (size_t)n);
+        if (buf[n - 1] != '\n') tb_add(tb, "\n", 1);
+    } else {
+        tb_printf(tb, "%s\n", missing);
+    }
+}
+
+/* The guard's state, the last error, the versions and the newest crash report, as one text file. */
+static void handle_diagnostics(int cfd, const server_cfg_t *cfg) {
+    textbuf_t tb = { 0 };
+    static char out[32768];
+    time_t now = time(NULL);
+    struct tm tm;
+    gmtime_r(&now, &tm);
+    char date[40];
+    strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S UTC", &tm);
+    tb_printf(&tb, "MixPad D1 diagnostics, %s\nRecovery suite: %s\n", date, MIXPAD_VERSION);
+
+    char manifest_path[512];
+    join_path(cfg->root_dir, "/userdata/update-manifest.json", manifest_path, sizeof(manifest_path));
+    char manifest[8192], release[96] = "unknown";
+    if (read_small_file(manifest_path, manifest, sizeof(manifest)) > 0) {
+        json_extract_string_field(manifest, "version", release, sizeof(release));
+    }
+    tb_printf(&tb, "Installed release: %s\n", release);
+
+    const char *status_args[] = { "boot", "status", NULL };
+    run_updater(cfg, status_args, out, sizeof(out));
+    tb_printf(&tb, "\n== Boot guard ==\n");
+    tb_add(&tb, out, strlen(out));
+
+    tb_printf(&tb, "\n== Last recovery reason or update error (/orb_data/last_update_error.log) ==\n");
+    tb_file(&tb, cfg->root_dir, "/orb_data/last_update_error.log", "(none)");
+
+    const char *list_args[] = { "crash", "list", "--json", NULL };
+    run_updater(cfg, list_args, out, sizeof(out));
+    char newest[64] = "";
+    const char *p = strstr(out, "\"reports\":[{\"id\":\"");
+    if (p) {
+        p += strlen("\"reports\":[{\"id\":\"");
+        size_t n = strcspn(p, "\"");
+        if (n < sizeof(newest)) {
+            memcpy(newest, p, n);
+            newest[n] = '\0';
+        }
+    }
+    if (valid_report_id(newest)) {
+        tb_printf(&tb, "\n== Newest crash report (%s) ==\n", newest);
+        char rel[128], path[640];
+        snprintf(rel, sizeof(rel), "/orb_data/crash/%s.txt.gz", newest);
+        join_path(cfg->root_dir, rel, path, sizeof(path));
+        gzFile gz = gzopen(path, "rb");
+        if (gz) {
+            char buf[16384];
+            int n;
+            size_t total = 0;
+            while ((n = gzread(gz, buf, sizeof(buf))) > 0 && total < 2u * 1024u * 1024u) {
+                tb_add(&tb, buf, (size_t)n);
+                total += (size_t)n;
+            }
+            gzclose(gz);
+        } else {
+            tb_printf(&tb, "(could not be read)\n");
+        }
+    } else {
+        tb_printf(&tb, "\n== Crash reports ==\n(none)\n");
+    }
+
+    if (!tb.data) {
+        send_json_error(cfd, 500, "Internal Server Error", "Out of memory.");
+        return;
+    }
+    send_http_download(cfd, "text/plain; charset=utf-8", "mixpad-diagnostics.txt", tb.data, tb.len);
+    free(tb.data);
+}
+
+static void handle_boot_retry(int cfd, const http_req_hdr_t *req, const server_cfg_t *cfg) {
+    if (require_json(cfd, req) != 0) return;
+    const char *args[] = { "boot", "retry", NULL };
+    if (run_updater(cfg, args, NULL, 0) != 0) {
+        send_json_error(cfd, 500, "Internal Server Error", "Could not prepare the normal start.");
+        return;
+    }
+    send_http_response(cfd, 200, "OK", "application/json", "{\"ok\":true}\n", 12);
+    schedule_reboot(cfg);
+}
+
+static void handle_factory_reset(int cfd, sock_stream_t *ss, const http_req_hdr_t *req, const server_cfg_t *cfg) {
+    if (require_json(cfd, req) != 0) return;
+    if (proc_is_running("mixpad_updater")) {
+        send_json_error(cfd, 409, "Conflict", "An update is in progress.");
+        return;
+    }
+    char body[1024];
+    if (read_small_body(cfd, ss, req, body, sizeof(body)) != 0) return;
+    int keep_wifi = json_bool_true(body, "keep_wifi");
+    const char *args_keep[] = { "factory-reset", "--request", "--source", "recovery", "--keep-wifi", NULL };
+    const char *args_erase[] = { "factory-reset", "--request", "--source", "recovery", NULL };
+    if (run_updater(cfg, keep_wifi ? args_keep : args_erase, NULL, 0) != 0) {
+        send_json_error(cfd, 500, "Internal Server Error", "Could not record the factory reset.");
+        return;
+    }
+    const char *resp = keep_wifi ? "{\"ok\":true,\"keep_wifi\":true}\n" : "{\"ok\":true,\"keep_wifi\":false}\n";
+    send_http_response(cfd, 202, "Accepted", "application/json", resp, strlen(resp));
+    schedule_reboot(cfg);
+}
+
 static void handle_client(int cfd, server_cfg_t *cfg) {
     struct timeval tv = { .tv_sec = 30, .tv_usec = 0 };
     setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -1258,23 +1767,21 @@ static void handle_client(int cfd, server_cfg_t *cfg) {
         handle_post_fetch(cfd, &ss, &req, cfg);
     } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/system/reboot") == 0) {
         send_http_response(cfd, 200, "OK", "application/json", "{\"ok\":true}\n", 12);
-        if (!cfg->no_services) {
-            pid_t p = fork();
-            if (p == 0) {
-                setsid();
-                pid_t gp = fork();
-                if (gp != 0) _exit(0);
-                usleep(200000);
-                sync();
-                char *const argv[] = { "/sbin/reboot", NULL };
-                execv("/sbin/reboot", argv);
-                _exit(0);
-            }
-            if (p > 0) {
-                int st = 0;
-                while (waitpid(p, &st, 0) < 0 && errno == EINTR) {}
-            }
-        }
+        schedule_reboot(cfg);
+    } else if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/api/crash-reports") == 0) {
+        handle_crash_list(cfd, cfg);
+    } else if (strcmp(req.method, "GET") == 0 && strncmp(req.path, "/api/crash-reports/", 19) == 0) {
+        handle_crash_get(cfd, cfg, req.path + 19);
+    } else if (strcmp(req.method, "DELETE") == 0 && strcmp(req.path, "/api/crash-reports") == 0) {
+        handle_crash_delete(cfd, cfg, NULL);
+    } else if (strcmp(req.method, "DELETE") == 0 && strncmp(req.path, "/api/crash-reports/", 19) == 0) {
+        handle_crash_delete(cfd, cfg, req.path + 19);
+    } else if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/api/diagnostics") == 0) {
+        handle_diagnostics(cfd, cfg);
+    } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/boot/retry") == 0) {
+        handle_boot_retry(cfd, &req, cfg);
+    } else if (strcmp(req.method, "POST") == 0 && strcmp(req.path, "/api/system/factory-reset") == 0) {
+        handle_factory_reset(cfd, &ss, &req, cfg);
     } else {
         send_json_error(cfd, 404, "Not Found", "Endpoint not found.");
     }

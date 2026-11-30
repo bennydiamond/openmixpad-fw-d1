@@ -207,9 +207,9 @@ resolved or not, size), offer each as a download, and delete one or all after a 
 | `GET /api/crash-reports/<id>` | The report as `<id>.txt.gz` |
 | `DELETE /api/crash-reports/<id>`, `DELETE /api/crash-reports` | Delete one, or all |
 
-The web servers only read `/orb_data/crash`. Deleting goes through
-`/orb_data/recovery/mixpad_updater crash delete <id>|--all`, so one program owns every write to
-`/orb_data`. In the web console the list is a **Crash reports** card on the System & Time tab, above the
+The list comes from `mixpad_updater crash list --json`, and a download is the file read as it is.
+Deleting goes through `/orb_data/recovery/mixpad_updater crash delete <id>|--all`, so one program owns
+every write to `/orb_data`. An id is checked (`0-9`, `a-z`, `-`) before it reaches a path. In the web console the list is a **Crash reports** card on the System & Time tab, above the
 factory reset; it is empty and collapsed on a device that never crashed. Deleting a report does not touch
 the streak file.
 
@@ -433,7 +433,17 @@ them off until they provision the device again.
 The same dialog and the same endpoint, `POST /api/system/factory-reset` in `mixpad_recovery_web`, which
 writes the marker by running the same `mixpad_updater` subcommand and reboots. The recovery page has never
 required authentication (it already accepts packages and reboots from the LAN), so this adds nothing to
-what an attacker on the LAN can already do.
+what an attacker on the LAN can already do. It does stop a page on another website from triggering it
+through a browser on the LAN: `POST /api/system/factory-reset` and `POST /api/boot/retry` accept only
+`application/json`, which a cross-site page cannot send without a CORS preflight that this server never
+answers, and `DELETE` always needs one.
+
+The page also shows the reason Recovery Mode started (`last_update_error.log`, which
+`user_services.sh recovery` writes), the streak, the crash reports (download, delete one or all after a
+confirmation), *Download diagnostics* (`GET /api/diagnostics`: the guard's status, the last reason, the
+installed release and the newest crash report uncompressed), *Try a normal start* when there is a streak
+(`POST /api/boot/retry`, after a confirmation), and *Restart in Recovery Mode* in place of *Reboot* during
+a boot loop.
 
 ### 8.3 The button held during boot
 
@@ -560,7 +570,9 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    (`--gate-preview MS --dump-ppm FILE`). `system_init.sh` runs the gate before `boot begin`: exit 10 runs
    `boot begin --recovery-requested`, exit 11 writes the reset request with `--source button`. The real
    button is tested on the device in step 8.
-5. **Recovery page**: reason, crash reports, diagnostics, *Try a normal start*, *Factory reset*.
+5. **Recovery page** (done): reason, crash reports, diagnostics, *Try a normal start*, *Factory reset*
+   (section 8.2). Tested end to end: the real `mixpad_recovery_web` and `mixpad_updater`, built for the
+   container, on a fixture root, driven with `curl` (`src/recovery/tests/recovery_web_test.sh`).
 6. **Web console**: the System & Time cards (crash reports, factory reset), the dialogs, the endpoints.
 7. **`scripts/status.sh`**: show the streak and the newest crash report. Add `scripts/logs.sh crash` to
    print it.

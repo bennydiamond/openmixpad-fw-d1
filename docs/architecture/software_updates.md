@@ -26,7 +26,10 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     `GET /api/update/status`, `GET /healthz` & `GET /api/health` (`503`),
     streaming `POST /api/update/upload` (64 KB chunks with `statvfs` space
     guard), `POST /api/update/fetch` (via `/rom/usr/bin/curl` for release
-    descriptors or direct `.tar.gz`), and `POST /api/system/reboot`.
+    descriptors or direct `.tar.gz`), and `POST /api/system/reboot`. The boot guard's endpoints
+    (`/api/crash-reports`, `/api/diagnostics`, `POST /api/boot/retry`, `POST /api/system/factory-reset`)
+    run `mixpad_updater` and are owned by
+    [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md) (section 8.2).
   - `src/recovery/mixpad_recovery_lcd.c` (`/orb_data/recovery/mixpad_recovery_lcd`, ~67 KB):
     Lightweight C DRM/dumb-buffer UI (`170x320` BGRA on `/dev/dri/card0`) with
     pixel font + 24-step spinner + progress bar controlled via `/tmp/mixpad_recovery_lcd.sock`

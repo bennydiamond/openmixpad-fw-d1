@@ -118,6 +118,7 @@ type Device interface {
 	SendScreenLongPress(x, y int32) error
 	SetUIPage(page uint32) error
 	PreviewWidget(slotJSON, entitiesJSON string) error
+	UIReady() (bool, error)
 	SetHAStatus(associated, connected bool)
 	SetHAEntityStates(entitiesJSON string)
 	SendHAActionResult(reqID string, ok bool, errMsg string)

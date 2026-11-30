@@ -98,6 +98,7 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<property name="ListenButton" type="b" access="readwrite"/>
 	<property name="ConnectedClients" type="i" access="read"/>
 	<property name="EntityName" type="s" access="readwrite"/>
+	<property name="UIReady" type="b" access="read"/>
 </interface>`
 
 // API exposes the org.mixpad.UI D-Bus methods.

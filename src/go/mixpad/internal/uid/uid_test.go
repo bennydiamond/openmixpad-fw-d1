@@ -422,3 +422,54 @@ func TestUIDaemonSendsTheLCDsLanguage(t *testing.T) {
 	next(c)
 	none(dial(), "a late client when the language is English")
 }
+
+// UIReady follows the client that said ui_ready: another client (webd's own short connections) does not set it, and it
+// ends when that client goes.
+func TestUIDaemonUIReadyFollowsTheUIConnection(t *testing.T) {
+	sockPath := filepath.Join(t.TempDir(), "test_ui_ready.sock")
+	d := New(Options{UnixPath: sockPath})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond)
+
+	ready := func() bool { return d.Snapshot()["UIReady"].Value().(bool) }
+	waitFor := func(want bool, what string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for ready() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("UIReady = %v, want %v %s", !want, want, what)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	other, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer other.Close()
+	ui, err := net.Dial("unix", sockPath)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if ready() {
+		t.Fatal("UIReady before any client said ui_ready")
+	}
+
+	if _, err := ui.Write([]byte(`{"cmd":"ui_ready"}` + "\n")); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+	waitFor(true, "after the UI said ui_ready")
+
+	_ = other.Close()
+	time.Sleep(50 * time.Millisecond)
+	if !ready() {
+		t.Fatal("UIReady dropped when another client left")
+	}
+
+	_ = ui.Close()
+	waitFor(false, "after the UI disconnected")
+}

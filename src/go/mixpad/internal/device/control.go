@@ -517,6 +517,19 @@ func (m *Manager) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	_ = obj.Call(uid.Iface+".SetMediaState", 0, volumePct, muted, videoActive).Err
 }
 
+// UIReady reports whether the touch UI has its first frame on the LCD (org.mixpad.UI's UIReady property).
+func (m *Manager) UIReady() (bool, error) {
+	if m.conn == nil {
+		return false, fmt.Errorf("no dbus connection")
+	}
+	v, err := m.conn.Object(uid.BusName, uid.Path).GetProperty(uid.Iface + ".UIReady")
+	if err != nil {
+		return false, err
+	}
+	ready, _ := v.Value().(bool)
+	return ready, nil
+}
+
 // GetMediaStatus queries the current media status from org.mixpad.UI.
 func (m *Manager) GetMediaStatus() (map[string]any, error) {
 	if m.conn == nil {

@@ -31,6 +31,15 @@ String widgetPreviewPath = '/tmp/mixpad_preview.png';
 const Size kPagePreviewSize = Size(170, 320);
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Frame timings arrive once the engine has rasterised a frame, so the first batch means our picture has replaced the
+  // boot logo on the LCD (see UiIpcService.markOnScreen).
+  void onFirstFrames(List<ui.FrameTiming> _) {
+    WidgetsBinding.instance.removeTimingsCallback(onFirstFrames);
+    UiIpcService.instance.markOnScreen();
+  }
+
+  WidgetsBinding.instance.addTimingsCallback(onFirstFrames);
   runApp(const MixPadApp());
 }
 

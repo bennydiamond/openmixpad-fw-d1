@@ -41,6 +41,9 @@ type State struct {
 	ListenButton      bool
 	ConnectedClients  int32
 	EntityName        string
+	// UIReady: the touch UI has put its first frame on the LCD and is still connected. The web console's screen capture
+	// waits for it: before that frame the LCD shows the kernel's boot logo, and capturing that panics the kernel.
+	UIReady bool
 }
 
 // Options configures the UI daemon.
@@ -72,6 +75,7 @@ type Daemon struct {
 	mu                    sync.RWMutex
 	st                    State
 	clients               map[net.Conn]*clientConn
+	readyConn             net.Conn // the client that sent ui_ready, while it stays connected
 	busConn               *dbus.Conn
 	mode                  string // dimmer operating mode ("dimmer" | "switch"); empty until configd reports it
 	iconSVG               string // HA-supplied light icon SVG path (24x24 viewBox), or "" for default power icon
@@ -172,6 +176,7 @@ func (d *Daemon) Snapshot() map[string]dbus.Variant {
 		"ListenButton":      dbus.MakeVariant(d.st.ListenButton),
 		"ConnectedClients":  dbus.MakeVariant(d.st.ConnectedClients),
 		"EntityName":        dbus.MakeVariant(d.st.EntityName),
+		"UIReady":           dbus.MakeVariant(d.st.UIReady),
 	}
 }
 
@@ -977,8 +982,7 @@ func (d *Daemon) broadcast(msg any) {
 		if err := client.enc.Encode(msg); err != nil {
 			d.o.Log.Printf("client write error: %v; closing", err)
 			c.Close()
-			delete(d.clients, c)
-			d.st.ConnectedClients = int32(len(d.clients))
+			d.dropClientLocked(c)
 			go d.notifyChange()
 		}
 	}
@@ -1022,7 +1026,33 @@ func (d *Daemon) Run(ctx context.Context) {
 		c.Close()
 	}
 	d.clients = make(map[net.Conn]*clientConn)
+	d.readyConn = nil
+	d.st.UIReady = false
 	d.mu.Unlock()
+}
+
+// dropClientLocked forgets a client; when it was the UI that reported ready, the UI is no longer ready.
+func (d *Daemon) dropClientLocked(c net.Conn) {
+	delete(d.clients, c)
+	d.st.ConnectedClients = int32(len(d.clients))
+	if d.readyConn == c {
+		d.readyConn = nil
+		d.st.UIReady = false
+	}
+}
+
+// markUIReady records that the client on conn has its first frame on the LCD.
+func (d *Daemon) markUIReady(conn net.Conn) {
+	d.mu.Lock()
+	if _, ok := d.clients[conn]; !ok || d.readyConn == conn {
+		d.mu.Unlock()
+		return
+	}
+	d.readyConn = conn
+	d.st.UIReady = true
+	d.mu.Unlock()
+	d.o.Log.Printf("the touch UI is on screen")
+	d.notifyChange()
 }
 
 func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string) {
@@ -1114,8 +1144,7 @@ func (d *Daemon) handleClient(conn net.Conn) {
 	defer func() {
 		conn.Close()
 		d.mu.Lock()
-		delete(d.clients, conn)
-		d.st.ConnectedClients = int32(len(d.clients))
+		d.dropClientLocked(conn)
 		d.mu.Unlock()
 		d.notifyChange()
 	}()
@@ -1168,6 +1197,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 
 				cmd := msg.Cmd
+				if cmd == "ui_ready" {
+					d.markUIReady(conn)
+					continue
+				}
 				if (cmd == "dimmer" || cmd == "brightness") && msg.Brightness != nil {
 					go func(b uint32) {
 						_ = d.SetDimmerBrightness(b)

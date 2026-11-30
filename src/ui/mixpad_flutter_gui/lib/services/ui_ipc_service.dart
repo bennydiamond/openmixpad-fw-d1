@@ -9,6 +9,7 @@ class UiIpcService {
   Socket? _socket;
   bool _running = false;
   Timer? _reconnectTimer;
+  bool _onScreen = false;
 
   void start({
     required Function(String cmd, Map<String, dynamic> params) onCommand,
@@ -23,6 +24,21 @@ class UiIpcService {
     _reconnectTimer?.cancel();
     _socket?.destroy();
     _socket = null;
+  }
+
+  /// Tells mixpad_uid, now and after every reconnection, that the UI's first frame is on the LCD. The web console does
+  /// not capture the screen before that: until then the LCD shows the kernel's boot logo, and capturing it panics the
+  /// kernel.
+  void markOnScreen() {
+    if (_onScreen) return;
+    _onScreen = true;
+    _sendReady();
+  }
+
+  void _sendReady() {
+    try {
+      _socket?.write(jsonEncode({'cmd': 'ui_ready'}) + '\n');
+    } catch (_) {}
   }
 
   void sendState(int page, bool notifications, bool settings) {
@@ -285,6 +301,7 @@ class UiIpcService {
       }
 
       _socket = socket;
+      if (_onScreen) _sendReady();
 
       socket
           .cast<List<int>>()

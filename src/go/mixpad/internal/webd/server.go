@@ -1422,6 +1422,21 @@ func (s *Server) handleScreenShot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only once the touch UI has its first frame on the LCD, and the request is dropped otherwise. Before that frame the
+	// LCD shows the kernel's boot logo, which the Rockchip 4.4 kernel scans out of reserved memory with no GEM object
+	// behind it: ffmpeg's GETFB on it dereferences NULL and the kernel panics. A browser tab left on the Screen page put
+	// the device in a reboot loop that way (pstore, 2026-11-29: Oops in ffmpeg, drm_mode_getfb ->
+	// rockchip_drm_fb_create_handle, about 20 s into each boot). mixpad_uid knows from the UI itself (UIReady), so nothing
+	// here has to be remembered across a restart of webd.
+	if ready, _ := s.dev.UIReady(); !ready {
+		w.Header().Set("Retry-After", "2")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error":       "the LCD UI is not on screen yet",
+			"ui_starting": true,
+		})
+		return
+	}
+
 	screenShotMu.Lock()
 	defer screenShotMu.Unlock()
 

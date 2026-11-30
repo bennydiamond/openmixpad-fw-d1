@@ -18,6 +18,7 @@ type mockDevice struct {
 	previewEnts  []string                     // the entity states that came with each
 	previewErr   error                        // what PreviewWidget returns
 	previewPNG   []byte                       // written to previewPNGPath when a draft arrives (the UI's part)
+	uiNotReady   bool                         // what UIReady answers, inverted so that the zero value is a running UI
 }
 
 func newMockDevice() *mockDevice {
@@ -220,6 +221,10 @@ func (m *mockDevice) SendScreenClick(x, y int32) error {
 
 func (m *mockDevice) SendScreenLongPress(x, y int32) error {
 	return nil
+}
+
+func (m *mockDevice) UIReady() (bool, error) {
+	return !m.uiNotReady, nil
 }
 
 func (m *mockDevice) SetUIPage(page uint32) error {

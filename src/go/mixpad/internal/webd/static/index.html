@@ -853,6 +853,20 @@
     font-weight: 600;
   }
 
+  .lcd-screen-starting {
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    text-align: center;
+    background: #000;
+  }
+
+  .lcd-screen-starting-detail {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
+
   .lcd-click-ripple {
     position: absolute;
     width: 24px;
@@ -2051,8 +2065,11 @@
           <div class="lcd-device-frame" id="lcdDeviceFrame">
             <div class="lcd-device-bezel">
               <div class="lcd-screen-container" id="lcdScreenContainer">
-                <img id="screenMirrorImg" src="/api/screen/shot" alt="MixPad D1 LCD Mirror" />
-                <div class="lcd-screen-overlay" id="screenMirrorOverlay" style="display:none;">Capturing...</div>
+                <img id="screenMirrorImg" alt="MixPad D1 LCD Mirror" />
+                <div class="lcd-screen-overlay lcd-screen-starting" id="screenMirrorOverlay" style="display:none;">
+                  <div>The LCD UI is starting…</div>
+                  <div class="lcd-screen-starting-detail">The screen appears here once the touch UI has finished loading.</div>
+                </div>
               </div>
             </div>
           </div>
@@ -6213,7 +6230,25 @@
     }
   }
 
-  function refreshScreenMirror(manual = false) {
+  // The device drops a capture until the touch UI has its first frame on the LCD (503, ui_starting): capturing the boot
+  // logo before it panics the kernel. The page then says so in the LCD's place and asks again in a few seconds.
+  let screenObjectUrl = null;
+
+  function showScreenStarting(starting) {
+    const overlay = document.getElementById('screenMirrorOverlay');
+    if (overlay) overlay.style.display = starting ? 'flex' : 'none';
+  }
+
+  function scheduleScreenRefresh(delayMs) {
+    const autoEl = document.getElementById('screenAutoRefresh');
+    const isTabActive = document.getElementById('tab-screen')?.classList.contains('active');
+    if (autoEl && autoEl.checked && isTabActive) {
+      clearTimeout(screenRefreshTimer);
+      screenRefreshTimer = setTimeout(() => refreshScreenMirror(false), delayMs);
+    }
+  }
+
+  async function refreshScreenMirror(manual = false) {
     if (screenFetching && !manual) return;
     screenFetching = true;
     const t0 = performance.now();
@@ -6223,36 +6258,39 @@
     const latencyVal = document.getElementById('screenLatencyVal');
     const captureTime = document.getElementById('screenCaptureTime');
     const downloadBtn = document.getElementById('btnDownloadScreen');
-    const nextUrl = '/api/screen/shot?t=' + Date.now();
 
-    const tempImg = new Image();
-    tempImg.onload = () => {
-      const elapsed = Math.round(performance.now() - t0);
-      if (imgEl) imgEl.src = tempImg.src;
-      if (downloadBtn) downloadBtn.href = tempImg.src;
-      if (latencyVal) latencyVal.textContent = elapsed + ' ms';
+    try {
+      const res = await fetch('/api/screen/shot?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        if (body.ui_starting) {
+          showScreenStarting(true);
+          if (statusPill) statusPill.className = 'pill warn';
+          if (statusText) statusText.textContent = 'LCD UI starting';
+          scheduleScreenRefresh(2000);
+          return;
+        }
+        throw new Error(body.error || res.statusText);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      if (imgEl) imgEl.src = url;
+      if (downloadBtn) downloadBtn.href = url;
+      if (screenObjectUrl) URL.revokeObjectURL(screenObjectUrl);
+      screenObjectUrl = url;
+      showScreenStarting(false);
+      if (latencyVal) latencyVal.textContent = Math.round(performance.now() - t0) + ' ms';
       if (captureTime) captureTime.textContent = 'Last: ' + new Date().toLocaleTimeString();
       if (statusPill) statusPill.className = 'pill live';
       if (statusText) statusText.textContent = 'Live Feed';
-      screenFetching = false;
-
-      const autoEl = document.getElementById('screenAutoRefresh');
-      const isTabActive = document.getElementById('tab-screen')?.classList.contains('active');
-      if (autoEl && autoEl.checked && isTabActive) {
-        screenRefreshTimer = setTimeout(() => refreshScreenMirror(false), 1500);
-      }
-    };
-    tempImg.onerror = () => {
-      screenFetching = false;
+      scheduleScreenRefresh(1500);
+    } catch (_) {
+      showScreenStarting(false);
       if (statusPill) statusPill.className = 'pill err';
       if (statusText) statusText.textContent = 'Capture Error';
-      const autoEl = document.getElementById('screenAutoRefresh');
-      const isTabActive = document.getElementById('tab-screen')?.classList.contains('active');
-      if (autoEl && autoEl.checked && isTabActive) {
-        screenRefreshTimer = setTimeout(() => refreshScreenMirror(false), 3000);
-      }
-    };
-    tempImg.src = nextUrl;
+      scheduleScreenRefresh(3000);
+    } finally {
+      screenFetching = false;
+    }
   }
 
   async function sendScreenCmd(cmd, x = null, y = null) {

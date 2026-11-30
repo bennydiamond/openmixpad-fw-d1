@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'humidifier_control.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -103,8 +104,9 @@ String humidifierStatusLine(String state, Map<String, dynamic> attrs, [Map<Strin
 
 IconData humidifierFallbackIcon(String state) => humidifierIsOn(state) ? Icons.water_drop : Icons.water_drop_outlined;
 
-/// Read-only 1u/2u/3u card for Home Assistant `humidifier.*` entities: the humidity now and the target, and what the
-/// device is doing.
+/// 1u/2u/3u card for Home Assistant `humidifier.*` entities: the humidity now and the target, and what the device is doing.
+/// Read-only, a tap opens the popup; with [controls] (remote control allowed) a tap switches it and a long press opens the
+/// popup that sets the target humidity and the mode.
 class HumidifierCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
@@ -112,6 +114,7 @@ class HumidifierCard extends StatelessWidget {
   final bool hasCustomAccent;
   final bool isUnlisted;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final HumidifierControls? controls;
 
   const HumidifierCard({
     Key? key,
@@ -121,7 +124,10 @@ class HumidifierCard extends StatelessWidget {
     required this.hasCustomAccent,
     required this.isUnlisted,
     this.entityListenable,
+    this.controls,
   }) : super(key: key);
+
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
 
   @override
   Widget build(BuildContext context) {
@@ -165,9 +171,17 @@ class HumidifierCard extends StatelessWidget {
       );
     }
 
+    final ctrl = controls;
+    final stateLower = state.trim().toLowerCase();
+    // A tap never changes the card ahead of Home Assistant, and does nothing while the humidifier is offline.
+    final bool canTap = _interactive &&
+        ctrl!.onToggle != null &&
+        stateLower != 'unavailable' &&
+        stateLower != 'unknown';
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _openDetailsPopup(context),
+      onTap: _interactive ? (canTap ? ctrl.onToggle : null) : () => _openDetailsPopup(context),
+      onLongPress: _interactive ? () => _openDetailsPopup(context) : null,
       child: Container(
         key: const Key('humidifier_card'),
         width: double.infinity,
@@ -178,6 +192,8 @@ class HumidifierCard extends StatelessWidget {
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
+          icon: _interactive ? Icons.tune : Icons.info_outline,
+          badgeKey: _interactive ? const Key('humidifier_card_more_icon') : null,
           child: _buildBody(name: name, state: state, attrs: attrs, color: color),
         ),
       ),
@@ -187,18 +203,28 @@ class HumidifierCard extends StatelessWidget {
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
     if (ent == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => HumidifierDetailsPopup(
-          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
-          entity: ent,
-          accentColor: accentColor,
-          hasCustomAccent: hasCustomAccent,
-          entityListenable: entityListenable,
-        ),
+        pageBuilder: (_, __, ___) => _interactive
+            ? HumidifierControlPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+                controls: controls!,
+              )
+            : HumidifierDetailsPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+              ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );

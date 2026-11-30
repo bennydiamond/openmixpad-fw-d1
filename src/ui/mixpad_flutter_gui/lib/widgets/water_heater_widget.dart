@@ -6,6 +6,7 @@ import 'climate_widget.dart' show ClimateCard;
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'water_heater_control.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -16,15 +17,26 @@ const Color _kOff = Color(0xFF64748B);
 
 bool waterHeaterIsOff(String state) => state.trim().toLowerCase() == 'off';
 
-bool _unavailable(String state) {
+bool _unavailable(String state, [Map<String, dynamic> attrs = const {}]) {
   final s = state.trim().toLowerCase();
+  // A water heater with no operation modes has nothing to be the state: Home Assistant says `unknown` and the heater is
+  // simply on.
+  if (s == 'unknown' && waterHeaterHasNoModes(attrs)) return false;
   return s.isEmpty || s == 'unknown' || s == 'unavailable';
 }
+
+/// True for a water heater that has no operation modes at all (no mode, no list of them), whatever its state says.
+bool waterHeaterHasNoModes(Map<String, dynamic> attrs) =>
+    attrs.isNotEmpty && !attrs.containsKey('operation_mode') && !attrs.containsKey('operation_list');
+
+/// Whether the state means the water heater cannot be reached (an `unknown` with no modes does not).
+bool waterHeaterUnavailable(String state, Map<String, dynamic> attrs) => _unavailable(state, attrs);
 
 /// The operation mode as text: `Eco`, `High demand`, `Heat pump`; `Off` when off. A water heater's state is its
 /// operation mode, so there is no separate on and off.
 String waterHeaterModeLabel(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
-  if (_unavailable(state)) return t('state.unavailable');
+  if (_unavailable(state, attrs)) return t('state.unavailable');
+  if (state.trim().toLowerCase() == 'unknown') return t('state.on');
   final word = labels['state'];
   if (word != null && word.isNotEmpty) return word;
   final english = haEnglishWord('water_heater.', '', 'state', state.trim().toLowerCase());
@@ -37,7 +49,7 @@ String waterHeaterModeLabel(String state, Map<String, dynamic> attrs, [Map<Strin
 }
 
 Color waterHeaterColor(String state, Map<String, dynamic> attrs) {
-  if (_unavailable(state) || waterHeaterIsOff(state)) return _kOff;
+  if (_unavailable(state, attrs) || waterHeaterIsOff(state)) return _kOff;
   final mode = (attrs['operation_mode'] ?? state).toString().trim().toLowerCase();
   switch (mode) {
     case 'eco':
@@ -87,7 +99,7 @@ String waterHeaterTargetLine(Map<String, dynamic> attrs, String unit) {
 
 /// The 1u card's second line: `52°C → 55°C`, `Target 55°C`, the temperature alone, or the mode.
 String waterHeaterShortLine(String state, Map<String, dynamic> attrs, String unit, [Map<String, String> labels = const {}]) {
-  if (waterHeaterIsOff(state) || _unavailable(state)) return waterHeaterModeLabel(state, attrs, labels);
+  if (waterHeaterIsOff(state) || _unavailable(state, attrs)) return waterHeaterModeLabel(state, attrs, labels);
   final now = waterHeaterNow(attrs, unit);
   final target = waterHeaterTarget(attrs, unit);
   if (now.isNotEmpty && target.isNotEmpty) return '$now → $target';
@@ -99,15 +111,16 @@ String waterHeaterShortLine(String state, Map<String, dynamic> attrs, String uni
 /// The last line of the 2u and 3u cards: the mode, and `Away` after it when away mode is on (`Eco · Away`).
 String waterHeaterStatusLine(String state, Map<String, dynamic> attrs, [Map<String, String> labels = const {}]) {
   final label = waterHeaterModeLabel(state, attrs, labels);
-  final away = !waterHeaterIsOff(state) && !_unavailable(state) && waterHeaterAway(attrs);
+  final away = !waterHeaterIsOff(state) && !_unavailable(state, attrs) && waterHeaterAway(attrs);
   return away ? t('water_heater.mode_away', {'label': label}) : label;
 }
 
 IconData waterHeaterFallbackIcon(String state) =>
     waterHeaterIsOff(state) ? Icons.hot_tub_outlined : Icons.hot_tub;
 
-/// Read-only 1u/2u/3u card for Home Assistant `water_heater.*` entities: the temperature now and the target, and the
-/// operation mode.
+/// 1u/2u/3u card for Home Assistant `water_heater.*` entities: the temperature now and the target, and the operation mode.
+/// A tap opens the popup: read-only, or with [controls] (remote control allowed) the popup that sets the target, the mode
+/// and away mode. A tap never changes anything itself: cutting the hot water by brushing the glass is too easy.
 class WaterHeaterCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
@@ -115,6 +128,7 @@ class WaterHeaterCard extends StatelessWidget {
   final bool hasCustomAccent;
   final bool isUnlisted;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final WaterHeaterControls? controls;
 
   const WaterHeaterCard({
     Key? key,
@@ -124,7 +138,10 @@ class WaterHeaterCard extends StatelessWidget {
     required this.hasCustomAccent,
     required this.isUnlisted,
     this.entityListenable,
+    this.controls,
   }) : super(key: key);
+
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +198,8 @@ class WaterHeaterCard extends StatelessWidget {
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
+          icon: _interactive ? Icons.tune : Icons.info_outline,
+          badgeKey: _interactive ? const Key('water_heater_card_more_icon') : null,
           child: _buildBody(name: name, state: state, attrs: attrs, color: color),
         ),
       ),
@@ -190,18 +209,28 @@ class WaterHeaterCard extends StatelessWidget {
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
     if (ent == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => WaterHeaterDetailsPopup(
-          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
-          entity: ent,
-          accentColor: accentColor,
-          hasCustomAccent: hasCustomAccent,
-          entityListenable: entityListenable,
-        ),
+        pageBuilder: (_, __, ___) => _interactive
+            ? WaterHeaterControlPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+                controls: controls!,
+              )
+            : WaterHeaterDetailsPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+              ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
@@ -248,7 +277,7 @@ class WaterHeaterCard extends StatelessWidget {
     }
 
     final large = slot.size == WidgetSize.large;
-    final active = !waterHeaterIsOff(state) && !_unavailable(state);
+    final active = !waterHeaterIsOff(state) && !_unavailable(state, attrs);
     final headline = active ? waterHeaterHeadline(attrs, unit) : '';
     final targetLine = active ? waterHeaterTargetLine(attrs, unit) : '';
     // The content sits a little above the middle; the safety net scales it down a touch rather than overflow.
@@ -367,7 +396,7 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
   Widget _buildWithEntity(HaEntityState ent) {
     final attrs = ent.attributes;
     final state = ent.state;
-    final active = !waterHeaterIsOff(state) && !_unavailable(state);
+    final active = !waterHeaterIsOff(state) && !_unavailable(state, attrs);
     final color = widget.hasCustomAccent ? widget.accentColor : waterHeaterColor(state, attrs);
     final unit = waterHeaterUnit(ent);
     final now = active ? waterHeaterNow(attrs, unit) : '';

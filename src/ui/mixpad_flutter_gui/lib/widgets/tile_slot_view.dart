@@ -20,10 +20,12 @@ import 'todo_widget.dart';
 import 'timestamp_format.dart';
 import 'fan_widget.dart';
 import 'humidifier_widget.dart';
+import 'humidifier_control.dart';
 import 'air_quality_widget.dart';
 import 'camera_widget.dart';
 import 'valve_widget.dart';
 import 'water_heater_widget.dart';
+import 'water_heater_control.dart';
 import 'switch_widget.dart';
 import 'trigger_widget.dart';
 import 'minute_ticker.dart';
@@ -319,6 +321,9 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isHumidifier) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : HumidifierControls.forHaEntity(entity);
       return HumidifierCard(
         slot: slot,
         entity: entity,
@@ -326,6 +331,7 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 
@@ -367,6 +373,9 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isWaterHeater) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : WaterHeaterControls.forHaEntity(entity);
       return WaterHeaterCard(
         slot: slot,
         entity: entity,
@@ -374,6 +383,7 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 

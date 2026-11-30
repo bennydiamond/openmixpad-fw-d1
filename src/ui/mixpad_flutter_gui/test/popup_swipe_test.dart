@@ -5,6 +5,8 @@ import 'package:mixpad_flutter_gui/services/popup_navigation.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_control.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/fan_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/humidifier_control.dart';
+import 'package:mixpad_flutter_gui/widgets/water_heater_control.dart';
 
 /// The swipes a multi-page popup answers from anywhere on the screen: sideways between its pages (from the edge, from the
 /// backdrop, from the title), up to close, down to close and bring the notification area.
@@ -34,6 +36,39 @@ void main() {
     },
   );
 
+  final humidifier = HaEntityState(
+    entityId: 'humidifier.h',
+    name: 'Humidifier',
+    state: 'on',
+    controllable: true,
+    capabilities: const {'turn_on', 'turn_off', 'toggle', 'set_humidity', 'mode'},
+    attributes: const {
+      'min_humidity': 30,
+      'max_humidity': 80,
+      'current_humidity': 45,
+      'humidity': 55,
+      'available_modes': ['home', 'eco', 'sleep'],
+      'mode': 'home',
+    },
+  );
+  final waterHeater = HaEntityState(
+    entityId: 'water_heater.w',
+    name: 'Tank',
+    state: 'eco',
+    unit: '°C',
+    controllable: true,
+    capabilities: const {'target_temperature', 'operation_mode', 'away_mode'},
+    attributes: const {
+      'operation_list': ['eco', 'electric', 'heat_pump', 'off'],
+      'min_temp': 40.0,
+      'max_temp': 60.0,
+      'temperature': 50.0,
+      'current_temperature': 48.0,
+      'operation_mode': 'eco',
+      'away_mode': 'off',
+    },
+  );
+
   final popups = <String, (Widget Function(HaEntityState), HaEntityState, String, String, String, String)>{
     'fan': (
       (e) => FanDetailsPopup(
@@ -48,6 +83,34 @@ void main() {
       'fan_popup_pages',
       'fan_popup_speed_1',
       'fan_popup_oscillate_btn',
+    ),
+    'humidifier': (
+      (e) => HumidifierControlPopup(
+            title: 'Humidifier',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: HumidifierControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      humidifier,
+      'humidifier_details_popup',
+      'humidifier_popup_pages',
+      'humidifier_popup_target_plus',
+      'humidifier_popup_mode_0',
+    ),
+    'water heater': (
+      (e) => WaterHeaterControlPopup(
+            title: 'Tank',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: WaterHeaterControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      waterHeater,
+      'water_heater_details_popup',
+      'water_heater_popup_pages',
+      'water_heater_popup_target_plus',
+      'water_heater_popup_mode_0',
     ),
     'climate': (
       (e) => ClimateControlPopup(

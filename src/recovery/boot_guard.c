@@ -350,14 +350,20 @@ static double last_timestamp(const char *data, size_t len) {
     return last;
 }
 
+/* The process that was running when the kernel failed: the "Comm:" of the first register dump after the
+ * error. A dump goes on with the other CPUs' backtraces, whose processes were only running beside it. */
 static void find_comm(const char *data, char *out, size_t out_sz) {
-    const char *p = data, *found = NULL;
-    while ((p = strstr(p, "Comm: ")) != NULL) {
-        found = p + 6;
-        p = found;
+    static const char *const errors[] = { "Internal error:", "Unable to handle kernel", "Kernel panic", "BUG:" };
+    const char *from = NULL;
+    for (size_t i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {
+        const char *e = strstr(data, errors[i]);
+        if (e && (!from || e < from)) from = e;
     }
+    const char *found = from ? strstr(from, "Comm: ") : NULL;
+    if (!found) found = strstr(data, "Comm: ");
     out[0] = '\0';
     if (!found) return;
+    found += 6;
     size_t n = strcspn(found, " \n\t");
     if (n >= out_sz) n = out_sz - 1;
     memcpy(out, found, n);
@@ -446,7 +452,8 @@ static void classify(evidence_t *ev) {
             double t = last_timestamp(ev->record_data[i], ev->record_len[i]);
             if (t > ev->end_uptime) ev->end_uptime = t;
         }
-        find_comm(ev->record_data[ev->nrecords - 1], ev->comm, sizeof(ev->comm));
+        /* The first record is the original dump (Oops#1); a later one (Panic#2) repeats it. */
+        for (int i = 0; i < ev->nrecords && !ev->comm[0]; i++) find_comm(ev->record_data[i], ev->comm, sizeof(ev->comm));
     } else if (rtc_says_cold_start()) {
         ev->kind = END_COLD;
     } else if (ev->console) {

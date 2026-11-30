@@ -277,6 +277,24 @@ static void test_panic_pair_is_one_failure(void) {
     CHECK(st && strstr(st, "previous=panic"), "state says panic");
 }
 
+static void test_panic_names_the_faulting_process(void) {
+    setup();
+    /* As on 2026-11-30: a warning earlier in the log, the oops in sh, then other CPUs' backtraces. */
+    for (int i = 0; i < 5; i++) {
+        new_boot(CLOCK_WARM);
+        char rec[600];
+        snprintf(rec, sizeof(rec),
+                 "Oops#1 Part1\n<4>[    9.100000] CPU: 1 PID: 300 Comm: mixpad_dimmerd Not tainted\n"
+                 "<6>[   20.739958] sysrq: SysRq : Trigger a crash\n<0>[   20.740129] Internal error: Oops: 96000046 [#1] SMP\n"
+                 "<4>[   20.740191] CPU: 2 PID: %d Comm: sh Tainted: G O 4.4.194 #14\n"
+                 "<4>[   20.749600] CPU: 0 PID: 1984 Comm: mixpad_webd Tainted: G O 4.4.194 #14\n", 2574 + i);
+        put("/sys/fs/pstore/dmesg-ramoops-0", rec);
+        run("boot", "begin", NULL);
+    }
+    char *st = slurp("/tmp/mixpad_boot_guard");
+    CHECK(st && strstr(st, "kernel panic in sh)"), "the faulting process, not another CPU's: %s", st ? st : "");
+}
+
 static void test_panic_wins_over_cold_start(void) {
     setup();
     new_boot(CLOCK_COLD);
@@ -774,6 +792,7 @@ int main(void) {
     test_watchdog_with_unset_rtc_counts();
     test_panic_pair_is_one_failure();
     test_panic_wins_over_cold_start();
+    test_panic_names_the_faulting_process();
     test_damaged_records_are_dropped();
     test_loop_reaches_recovery_then_safe();
     test_clean_reboot_keeps_the_count();

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import 'climate_control.dart';
+import 'popup_swipe.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -174,7 +176,9 @@ class _ClimateStatusIconState extends State<ClimateStatusIcon> with SingleTicker
   }
 }
 
-/// Read-only 1u/2u/3u thermostat card for Home Assistant `climate.*` entities.
+/// 1u/2u/3u thermostat card for Home Assistant `climate.*` entities. A tap opens the popup: read-only, or with [controls]
+/// (remote control allowed) the popup that sets the temperature, mode, fan, preset, swing and humidity. A tap never changes
+/// anything itself: turning a heating off by brushing the glass is too easy.
 class ClimateCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
@@ -182,6 +186,7 @@ class ClimateCard extends StatelessWidget {
   final bool hasCustomAccent;
   final bool isUnlisted;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final ClimateControls? controls;
 
   const ClimateCard({
     Key? key,
@@ -191,6 +196,7 @@ class ClimateCard extends StatelessWidget {
     required this.hasCustomAccent,
     required this.isUnlisted,
     this.entityListenable,
+    this.controls,
   }) : super(key: key);
 
   static String formatTemp(dynamic raw) {
@@ -300,6 +306,8 @@ class ClimateCard extends StatelessWidget {
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
+          icon: _interactive ? Icons.tune : Icons.info_outline,
+          badgeKey: _interactive ? const Key('climate_card_more_icon') : null,
           child: _buildBody(
             title: title,
             statusColor: statusColor,
@@ -315,21 +323,34 @@ class ClimateCard extends StatelessWidget {
     );
   }
 
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
+
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
     if (ent == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
+    final ctrl = controls;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => ClimateDetailsPopup(
-          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
-          entity: ent,
-          accentColor: accentColor,
-          hasCustomAccent: hasCustomAccent,
-          entityListenable: entityListenable,
-        ),
+        pageBuilder: (_, __, ___) => _interactive
+            ? ClimateControlPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+                controls: ctrl!,
+              )
+            : ClimateDetailsPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+              ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
@@ -648,6 +669,34 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
     }
   }
 
+  /// One detail of the read-only popup: an icon over its value, filling its cell of the grid.
+  Widget _detailPill(_ClimateMetric d, Color statusColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(d.icon, size: 14, color: statusColor),
+              const SizedBox(height: 2),
+              Text(
+                d.value,
+                maxLines: 1,
+                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final listenable = widget.entityListenable;
@@ -699,14 +748,9 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('climate_details_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) < -250) {
-            _close();
-          }
-        },
+        onClose: _close,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(
@@ -755,74 +799,71 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
                         border: Border.all(color: statusColor.withValues(alpha: 0.45)),
                       ),
                       padding: const EdgeInsets.all(10),
+                      // The header gives way to the details: the card is only about 215 px tall and the details sit two to a
+                      // row, three rows at most, so neither can push the other off the bottom.
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Column(
-                            children: [
-                              ClimateStatusIcon(
-                                hvacAction: hvacAction,
-                                hvacMode: hvacMode,
-                                color: statusColor,
-                                size: 64,
-                                animate: true,
-                              ),
-                              const SizedBox(height: 4),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  curDisplay,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 34,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.05,
+                          Expanded(
+                            flex: 10,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ClimateStatusIcon(
+                                    hvacAction: hvacAction,
+                                    hvacMode: hvacMode,
+                                    color: statusColor,
+                                    size: 56,
+                                    animate: true,
                                   ),
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                climateActionLabel(hvacAction, hvacMode, currentEntity.labels),
-                                style: TextStyle(color: statusColor, fontSize: 15, fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                          if (details.isNotEmpty)
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              alignment: WrapAlignment.center,
-                              children: [
-                                for (final d in details.take(6))
-                                  Container(
-                                    width: 62,
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.06),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(d.icon, size: 14, color: statusColor),
-                                        const SizedBox(height: 2),
-                                        FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            d.value,
-                                            maxLines: 1,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    curDisplay,
+                                    key: const Key('climate_popup_current'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 34,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.05,
                                     ),
                                   ),
-                              ],
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    climateActionLabel(hvacAction, hvacMode, currentEntity.labels),
+                                    style: TextStyle(color: statusColor, fontSize: 15, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
                             ),
+                          ),
+                          if (details.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Expanded(
+                              flex: details.length > 4 ? 11 : 8,
+                              child: Column(
+                                key: const Key('climate_popup_details'),
+                                children: [
+                                  for (var r = 0; r < (math.min(details.length, 6) + 1) ~/ 2; r++) ...[
+                                    if (r > 0) const SizedBox(height: 6),
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Expanded(child: _detailPill(details[r * 2], statusColor)),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: r * 2 + 1 < math.min(details.length, 6)
+                                                ? _detailPill(details[r * 2 + 1], statusColor)
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

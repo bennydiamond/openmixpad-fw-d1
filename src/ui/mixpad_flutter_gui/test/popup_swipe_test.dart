@@ -1,0 +1,202 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'package:mixpad_flutter_gui/services/popup_navigation.dart';
+import 'package:mixpad_flutter_gui/widgets/climate_control.dart';
+import 'package:mixpad_flutter_gui/widgets/climate_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/fan_widget.dart';
+
+/// The swipes a multi-page popup answers from anywhere on the screen: sideways between its pages (from the edge, from the
+/// backdrop, from the title), up to close, down to close and bring the notification area.
+void main() {
+  final fan = HaEntityState(
+    entityId: 'fan.f',
+    name: 'Fan',
+    state: 'on',
+    controllable: true,
+    capabilities: const {'turn_on', 'turn_off', 'toggle', 'set_speed', 'oscillate', 'direction'},
+    attributes: const {'percentage': 67, 'percentage_step': 33.333333333333336, 'oscillating': false, 'direction': 'forward'},
+  );
+  final climate = HaEntityState(
+    entityId: 'climate.c',
+    name: 'Thermostat',
+    state: 'cool',
+    unit: '°C',
+    controllable: true,
+    capabilities: const {'hvac_mode', 'target_temperature', 'fan_mode'},
+    attributes: const {
+      'hvac_modes': ['off', 'cool', 'heat'],
+      'fan_modes': ['auto', 'low'],
+      'min_temp': 7,
+      'max_temp': 35,
+      'current_temperature': 22,
+      'temperature': 21,
+    },
+  );
+
+  final popups = <String, (Widget Function(HaEntityState), HaEntityState, String, String, String, String)>{
+    'fan': (
+      (e) => FanDetailsPopup(
+            title: 'Fan',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: FanControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      fan,
+      'fan_details_popup',
+      'fan_popup_pages',
+      'fan_popup_speed_1',
+      'fan_popup_oscillate_btn',
+    ),
+    'climate': (
+      (e) => ClimateControlPopup(
+            title: 'Thermostat',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: ClimateControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      climate,
+      'climate_details_popup',
+      'climate_popup_pages',
+      'climate_popup_target_plus',
+      'climate_popup_fan_0',
+    ),
+  };
+
+  // The popup is pushed as a route, as a card pushes it, over a page that is not it.
+  Future<Rect> open(WidgetTester tester, Widget popup) async {
+    tester.view.physicalSize = const Size(170, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(MaterialApp(home: const Scaffold(body: SizedBox.expand())));
+    tester.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute<void>(builder: (_) => popup));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    return tester.getRect(find.byType(Scaffold).last);
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+  }
+
+  for (final entry in popups.entries) {
+    final (build, entity, popupKey, pagesKey, firstPageKey, lastPageKey) = entry.value;
+
+    testWidgets('${entry.key}: the pages reach from edge to edge of the popup', (tester) async {
+      final screen = await open(tester, build(entity));
+      final pages = tester.getRect(find.byKey(Key(pagesKey)));
+      expect(pages.left, screen.left);
+      expect(pages.right, screen.right);
+      expect(find.byKey(Key(firstPageKey)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('${entry.key}: a swipe from the very edge of the screen changes page, and so does one from the title',
+        (tester) async {
+      final screen = await open(tester, build(entity));
+      // Right edge to the left: the next page.
+      await tester.flingFrom(Offset(screen.right - 2, screen.center.dy), const Offset(-120, 0), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(firstPageKey)), findsNothing, reason: 'moved on from the first page');
+      // Left edge to the right: back.
+      await tester.flingFrom(Offset(screen.left + 2, screen.center.dy), const Offset(120, 0), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(firstPageKey)), findsOneWidget, reason: 'back on the first page');
+      // From the title row, which is not on a page.
+      await tester.flingFrom(Offset(screen.center.dx, screen.top + 24), const Offset(-120, 0), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(firstPageKey)), findsNothing, reason: 'a swipe from the title row steps too');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('${entry.key}: the backdrop follows the finger with its page', (tester) async {
+      final screen = await open(tester, build(entity));
+      final before = tester.getRect(find.byKey(Key(firstPageKey))).left;
+      final gesture = await tester.startGesture(Offset(screen.center.dx, screen.center.dy));
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      expect(tester.getRect(find.byKey(Key(firstPageKey))).left, lessThan(before - 30),
+          reason: 'the page, with its backdrop, moves while the finger is down');
+      await gesture.up();
+      await settle(tester);
+    });
+
+    testWidgets('${entry.key}: swipe up closes it; swipe down closes it and brings the notification area', (tester) async {
+      var notifications = 0;
+      PopupNavigation.openNotifications = () => notifications++;
+      addTearDown(() => PopupNavigation.openNotifications = null);
+
+      var screen = await open(tester, build(entity));
+      await tester.flingFrom(Offset(screen.center.dx, screen.bottom - 30), const Offset(0, -150), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(popupKey)), findsNothing, reason: 'swipe up closed it');
+      expect(notifications, 0);
+
+      screen = await open(tester, build(entity));
+      await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(popupKey)), findsNothing, reason: 'swipe down closed it');
+      expect(notifications, 1, reason: 'and asked for the notification area');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('${entry.key}: the pages have no end: right from the first goes to the last, and on from the last to the first',
+        (tester) async {
+      final screen = await open(tester, build(entity));
+      final swipeRight = Offset(screen.left + 20, screen.center.dy);
+      // Back from the first page: the last one, not a stop.
+      await tester.flingFrom(swipeRight, const Offset(120, 0), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(firstPageKey)), findsNothing, reason: 'left the first page');
+      expect(find.byKey(Key(lastPageKey)), findsOneWidget, reason: 'and is on the last');
+      // On from the last page: the first again.
+      await tester.flingFrom(Offset(screen.right - 20, screen.center.dy), const Offset(-120, 0), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(firstPageKey)), findsOneWidget, reason: 'round to the first');
+      // prev and next from the web console go round as well.
+      expect(PopupNavigation.handleStep(-1), isTrue);
+      await settle(tester);
+      expect(find.byKey(Key(lastPageKey)), findsOneWidget, reason: 'prev from the first');
+      expect(PopupNavigation.handleStep(1), isTrue);
+      await settle(tester);
+      expect(find.byKey(Key(firstPageKey)), findsOneWidget, reason: 'next from the last');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  // A read-only popup has one page, and still answers up and down.
+  testWidgets('a read-only popup: swipe up closes it; swipe down closes it and brings the notification area', (tester) async {
+    var notifications = 0;
+    PopupNavigation.openNotifications = () => notifications++;
+    addTearDown(() => PopupNavigation.openNotifications = null);
+    final readOnly = HaEntityState(
+      entityId: 'climate.c',
+      name: 'Thermostat',
+      state: 'cool',
+      unit: '°C',
+      attributes: const {'current_temperature': 22, 'temperature': 21},
+    );
+    Widget popup() => ClimateDetailsPopup(title: 'Thermostat', entity: readOnly, accentColor: Colors.white, hasCustomAccent: false);
+
+    var screen = await open(tester, popup());
+    await tester.flingFrom(Offset(screen.center.dx, screen.bottom - 30), const Offset(0, -150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('climate_details_popup')), findsNothing);
+    expect(notifications, 0);
+
+    screen = await open(tester, popup());
+    await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('climate_details_popup')), findsNothing);
+    expect(notifications, 1);
+    expect(tester.takeException(), isNull);
+  });
+}

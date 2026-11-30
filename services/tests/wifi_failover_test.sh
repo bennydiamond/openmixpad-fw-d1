@@ -1,0 +1,180 @@
+#!/bin/sh
+# Tests of the Wi-Fi supervisor's modes (wifi_failover.sh, docs/architecture/wifi_recovery_and_provisioning.md
+# section 6). The script is sourced with MIXPAD_SOURCE_ONLY=1, everything that touches the radio, the screen or
+# the clock is replaced by a stub, and supervise_once is driven one pass at a time.
+# Run by `scripts/test.sh shell`.
+# The variables set here are read by the sourced script's functions.
+# shellcheck disable=SC2034
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+checks=0
+
+check() {
+    checks=$((checks + 1))
+    if ! eval "$2"; then
+        fails=$((fails + 1))
+        echo "FAIL: $1 ($2)"
+    fi
+}
+
+FORCE_AP=$tmp/force_ap FORCE_STA=$tmp/force_sta STATE_FILE=$tmp/state WPA_CONF=$tmp/wpa.conf BLE_ACTIVE=$tmp/ble
+MIXPAD_SOURCE_ONLY=1
+# shellcheck source=../wifi_failover.sh
+. "$here/../wifi_failover.sh"
+
+# The world, as the stubs see it.
+HEALTHY=1 CLIENT=0 GUI=1 RECOVERY=0 UPTIME=100
+log_msg() { :; }
+is_station_healthy() { [ "$HEALTHY" = 1 ]; }
+has_active_ap_client() { [ "$CLIENT" = 1 ]; }
+gui_running() { [ "$GUI" = 1 ]; }
+update_recovery_active() { [ "$RECOVERY" = 1 ]; }
+uptime_s() { echo "$UPTIME"; }
+refresh_scan_cache() { :; }
+ensure_ap_services_healthy() { :; }
+wpa_cli() { echo "wpa_cli $*" >> "$tmp/calls"; }
+start_station_mode() { echo station >> "$tmp/calls"; }
+start_silent_ap() { echo silent_ap >> "$tmp/calls"; }
+start_full_ap() { echo full_ap >> "$tmp/calls"; }
+release_display() { echo release_display >> "$tmp/calls"; }
+
+configured() { printf 'ctrl_interface=/var/run/wpa_supplicant\nnetwork={\n\tssid="my-wifi-iot"\n\tpsk="x"\n}\n' > "$WPA_CONF"; }
+unconfigured() { printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > "$WPA_CONF"; }
+fresh() {
+    : > "$tmp/calls"
+    rm -f "$FORCE_AP" "$FORCE_STA" "$BLE_ACTIVE"
+    HEALTHY=1 CLIENT=0 GUI=1 RECOVERY=0
+    configured
+    enter_mode "$1"
+}
+# Runs n passes (PROBE_INTERVAL seconds each).
+passes() { n=0; while [ "$n" -lt "$1" ]; do supervise_once; n=$((n + 1)); done; }
+state() { sed -n "s/^$1=//p" "$STATE_FILE"; }
+called() { grep -qx "$1" "$tmp/calls"; }
+count() { grep -cx "$1" "$tmp/calls"; }
+
+# Connected: nothing happens.
+fresh STA
+passes 3
+check "connected: stays in station" '[ "$CURRENT_MODE" = STA ] && [ "$(state mode)" = sta ] && [ "$(state page)" = 0 ]'
+check "connected: no hotspot" '! called silent_ap && ! called full_ap'
+
+# Configured, the router gone: the page at 30 s, the silent hotspot at 180 s.
+fresh STA
+HEALTHY=0
+passes 5
+check "25 s: lost, no page yet" '[ "$(state mode)" = lost ] && [ "$(state page)" = 0 ] && [ "$(state hotspot_in)" = 155 ]'
+passes 1
+check "30 s: the Wi-Fi page" '[ "$(state page)" = 1 ]'
+check "reconnect asked every 30 s" '[ "$(count "wpa_cli -i wlan0 reconnect")" = 1 ]'
+check "the network named" '[ "$(state network)" = my-wifi-iot ] && [ "$(state configured)" = 1 ]'
+passes 29
+check "175 s: still no hotspot" '! called silent_ap'
+passes 1
+check "180 s: the silent hotspot" 'called silent_ap && [ "$CURRENT_MODE" = SILENT_AP ] && [ "$(state mode)" = silent_ap ]'
+check "the touch UI is never killed for it" '! called full_ap && ! called release_display'
+check "the next try in 180 s" '[ "$(state next_probe)" = 180 ]'
+
+# The router back within the grace period.
+fresh STA
+HEALTHY=0
+passes 10
+HEALTHY=1
+passes 1
+check "recovered: back to sta, no page" '[ "$(state mode)" = sta ] && [ "$(state page)" = 0 ] && ! called silent_ap'
+
+# The silent hotspot tries the network every 180 s, for 30 s.
+fresh SILENT_AP
+HEALTHY=0
+passes 35
+check "175 s on the hotspot: no try yet" '! called station && [ "$(state next_probe)" = 5 ]'
+passes 1
+check "180 s: a try of the network" 'called station && [ "$CURRENT_MODE" = PROBE ] && [ "$(state mode)" = probe ]'
+passes 5
+check "25 s of try: still trying" '[ "$CURRENT_MODE" = PROBE ] && ! called silent_ap'
+passes 1
+check "30 s without: back to the silent hotspot" 'called silent_ap && [ "$CURRENT_MODE" = SILENT_AP ]'
+
+fresh SILENT_AP
+passes 36
+HEALTHY=1
+passes 1
+check "the network answers: station" '[ "$CURRENT_MODE" = STA ] && [ "$(state mode)" = sta ]'
+
+# Someone on the hotspot: no try while they are connected.
+fresh SILENT_AP
+HEALTHY=0 CLIENT=1
+passes 60
+check "a client keeps the hotspot up" '! called station && [ "$CURRENT_MODE" = SILENT_AP ]'
+
+# BLE Improv testing credentials: the hotspot is left alone.
+fresh SILENT_AP
+HEALTHY=0
+touch "$BLE_ACTIVE"
+passes 60
+check "BLE Improv provisioning: no try" '! called station'
+
+# "Try my Wi-Fi now", or a setup just made through the portal or BLE Improv.
+fresh SILENT_AP
+touch "$FORCE_STA"
+passes 1
+check "try now: the network at once" 'called station && [ "$CURRENT_MODE" = PROBE ] && [ ! -e "$FORCE_STA" ]'
+
+# A new or reset device: the silent hotspot at once, and never a try.
+fresh STA
+unconfigured
+HEALTHY=0
+passes 1
+check "no Wi-Fi configured: the silent hotspot at once" 'called silent_ap && [ "$CURRENT_MODE" = SILENT_AP ]'
+check "no page countdown" '[ "$(state configured)" = 0 ] && [ -z "$(state next_probe)" ]'
+: > "$tmp/calls"
+passes 100
+check "nothing to try" '! called station'
+
+# The full mode: 7 presses or the LCD's button, from every mode, first.
+for m in STA SILENT_AP PROBE; do
+    fresh "$m"
+    touch "$FORCE_AP" "$FORCE_STA"
+    passes 1
+    check "the full mode wins from $m" 'called full_ap && [ "$CURRENT_MODE" = FULL_AP ] && ! called station'
+    check "both triggers consumed ($m)" '[ ! -e "$FORCE_AP" ] && [ ! -e "$FORCE_STA" ]'
+    check "the state says full_ap ($m)" '[ "$(state mode)" = full_ap ]'
+done
+
+# The full mode returns as today: a try of the network after 180 s without a client.
+fresh FULL_AP
+HEALTHY=0
+passes 36
+check "full mode, 180 s idle: a try" 'called station && [ "$CURRENT_MODE" = PROBE ]'
+fresh FULL_AP
+unconfigured
+passes 36
+check "full mode with no Wi-Fi: the touch UI back, the hotspot kept" \
+    'called release_display && ! called station && [ "$CURRENT_MODE" = SILENT_AP ]'
+
+# No touch UI during the silent hotspot: the full mode's screen, so that someone always sees what to do.
+fresh SILENT_AP
+GUI=0
+passes 3
+check "15 s without the UI: not yet" '! called full_ap'
+passes 1
+check "20 s without the UI: the recovery screen" 'called full_ap && [ "$CURRENT_MODE" = FULL_AP ]'
+fresh SILENT_AP
+GUI=0 RECOVERY=1
+passes 10
+check "Recovery Mode or an update owns the screen: left alone" '! called full_ap'
+
+# The state is written atomically, with every field.
+fresh SILENT_AP
+UPTIME=4242
+enter_mode SILENT_AP
+passes 1
+check "state fields" '[ "$(state since)" = 4242 ] && [ "$(state ap_ssid)" = MixPad-D1-Recovery ] && [ "$(state ap_ip)" = 10.201.126.1 ]'
+check "no temporary file left" '[ ! -e "$STATE_FILE.tmp" ]'
+
+echo "wifi supervisor: $checks checks, $fails failed"
+[ "$fails" -eq 0 ]

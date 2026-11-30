@@ -1,31 +1,36 @@
 #!/bin/sh
-# /oem/wifi_failover.sh - Continuous Wi-Fi Monitor with 3-Minute Recovery SoftAP Fallback
+# /oem/wifi_failover.sh - Wi-Fi supervisor: station, setup hotspot, and the full recovery hotspot
 #
-# Behaviors:
-# 1. Continuous Health Monitoring:
-#    - Monitors link status (wpa_state=COMPLETED, valid IPv4 address, and gateway ping).
-# 2. 3-Minute (180s) Grace Period:
-#    - If connection drops (router reboot, AP channel hop, interference), the timer starts.
-#    - Re-attempts station link every 5 seconds.
-#    - If connection recovers within 180s, the timer resets to 0 with zero interruption.
-# 3. Emergency SoftAP Failover:
-#    - After 180 seconds of continuous outage (or 7 button clicks), tears down station mode.
-#    - Spawns hostapd (SSID: MixPad-D1-Recovery, open/no password, Channel 6).
-#    - Spawns dnsmasq DHCP & Captive Portal DNS server (10.201.126.1, leasing 10.201.126.50-150).
-#    - Spawns mixpad_portal (Port 80 HTTP Captive Portal) and mixpad_ble_improv (BLE Improv).
-# 4. Admin Session Protection:
-#    - While an administrator PC/phone is connected to the recovery AP, the AP stays online.
-# 5. Periodic Self-Healing:
-#    - If no client connects to the recovery AP within 3 minutes, it attempts a probe of the main AP.
+# The modes (docs/architecture/wifi_recovery_and_provisioning.md, section 6):
+#   STA        connected, or reconnecting ("lost") after an outage. From 30 s of outage the LCD shows a
+#              Wi-Fi page; after 180 s the setup hotspot opens silently.
+#   SILENT_AP  the setup hotspot (SSID MixPad-D1-Recovery, captive portal, BLE Improv) with the touch UI
+#              kept. Entered at once when no Wi-Fi is configured (a new or reset device). With a network
+#              configured and nobody on the hotspot, it tries the network every 180 s (PROBE).
+#   PROBE      the configured network tried for 30 s; back to SILENT_AP if it does not connect.
+#   FULL_AP    today's recovery: the same hotspot, the touch UI killed and a still image shown. The last
+#              resort, entered only by 7 button presses or the setup button of the LCD (/tmp/wifi_force_ap),
+#              checked every second and winning over every other mode.
+# A client connected to the hotspot keeps it up. /tmp/wifi_force_sta (the portal or BLE Improv after a setup,
+# or "Try my Wi-Fi now") tries the network at once. /tmp/wifi_setup_state tells mixpad_uid the mode.
 
-FAIL_TIMEOUT=180      # 3 minutes continuous outage before raising AP
-AP_IDLE_TIMEOUT=180   # 3 minutes idle in AP mode without client before reverting to Station mode
+FAIL_TIMEOUT=180      # outage before the setup hotspot opens (silently)
+LOST_PAGE_AFTER=30    # outage before the LCD shows the Wi-Fi page
+AP_IDLE_TIMEOUT=180   # with nobody on the hotspot, how often the configured network is tried
+PROBE_TIMEOUT=30      # how long one try of the configured network lasts
+GUI_MISSING_TIMEOUT=20 # in SILENT_AP, the touch UI gone this long: the full mode's screen instead
 PROBE_INTERVAL=5      # Health check every 5 seconds
 RECOVERY_SSID="MixPad-D1-Recovery"
 RECOVERY_IP="10.201.126.1"
 DHCP_START="10.201.126.50"
 DHCP_END="10.201.126.150"
 PID_FILE="/var/run/wifi_failover.pid"
+# Tests set these.
+FORCE_AP=${FORCE_AP:-/tmp/wifi_force_ap}
+FORCE_STA=${FORCE_STA:-/tmp/wifi_force_sta}
+STATE_FILE=${STATE_FILE:-/tmp/wifi_setup_state}
+WPA_CONF=${WPA_CONF:-/userdata/cfg/wpa_supplicant.conf}
+BLE_ACTIVE=${BLE_ACTIVE:-/tmp/ble_provisioning_active}
 
 # Locate binaries across standard and ROM paths
 find_bin() {
@@ -89,10 +94,22 @@ update_recovery_active() {
     return 1
 }
 
+# Gives the screen back after the full mode's still image. Only then is /dev/dri/card0 freed: the rest of
+# the time the touch UI holds it, and freeing it would kill the UI. Removing the marker lets the UI watchdog
+# of user_services.sh start the UI again (it keeps mixpad_webd off while the portal holds port 80).
+release_display() {
+    rm -f /tmp/wifi_recovery_ap.pid
+    if pidof mixpad_drm_view >/dev/null 2>&1; then
+        killall -9 mixpad_drm_view 2>/dev/null
+        fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
+        rm -f /tmp/mixpad_screen.sock
+        sleep 1
+    fi
+}
+
 start_station_mode() {
     log_msg "Switching to Station Mode (connecting to configured AP)..."
-    rm -f /tmp/wifi_recovery_ap.pid
-    rm -f /tmp/ble_provisioning_active
+    rm -f "$BLE_ACTIVE"
     killall mixpad_ble_improv 2>/dev/null
     killall -9 hostapd dnsmasq mixpad_ble_improv mixpad_portal 2>/dev/null
     /usr/bin/hcitool -i hci0 cmd 0x08 0x000a 00 >/dev/null 2>&1
@@ -103,11 +120,7 @@ start_station_mode() {
     killall bluetoothd 2>/dev/null
     sleep 1
 
-    # Kill recovery DRM display viewer so /dev/dri/card0 is free for Flutter UI
-    killall -9 mixpad_drm_view 2>/dev/null
-    fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
-    rm -f /tmp/mixpad_screen.sock
-    sleep 1
+    release_display
 
     # Restart user services & Flutter UI if not running (unless updating or in Recovery Mode)
     if ! update_recovery_active && ! pidof mixpad_gui >/dev/null 2>&1; then
@@ -131,7 +144,7 @@ start_station_mode() {
     sleep 1
 
     killall -9 wpa_supplicant dhcpcd 2>/dev/null
-    /usr/sbin/wpa_supplicant -u -B -i wlan0 -c /userdata/cfg/wpa_supplicant.conf 2>/dev/null
+    /usr/sbin/wpa_supplicant -u -B -i wlan0 -c "$WPA_CONF" 2>/dev/null
     sleep 2
     if [ -x /oem/apply_network.sh ]; then
         /oem/apply_network.sh
@@ -183,16 +196,30 @@ takeover_display_recovery() {
     fi
 }
 
-start_recovery_ap_mode() {
-    log_msg "Launching Emergency Recovery Hotspot ($RECOVERY_SSID)..."
+# The full recovery mode: the still image first, so that someone at the device sees it at once, then the
+# hotspot (already up when coming from SILENT_AP). Unchanged in substance, and still the last resort.
+start_full_ap() {
+    log_msg "Launching Emergency Recovery Hotspot ($RECOVERY_SSID), full screen..."
     # Tells the UI watchdog in user_services.sh to leave the display and port 80 alone (see
-    # is_update_or_recovery_active). Removed again in start_station_mode.
+    # is_update_or_recovery_active). Removed again by release_display.
     echo "$$" > /tmp/wifi_recovery_ap.pid
-    rm -f /tmp/ble_provisioning_active
-
-    # Forcefully acquire display first so user immediately sees recovery status
+    rm -f "$BLE_ACTIVE"
     takeover_display_recovery
+    if [ "${CURRENT_MODE:-}" != SILENT_AP ]; then
+        bring_up_hotspot
+    fi
+}
 
+# The setup hotspot with the touch UI kept.
+start_silent_ap() {
+    log_msg "Opening the setup hotspot ($RECOVERY_SSID) with the touch UI kept..."
+    rm -f "$BLE_ACTIVE"
+    bring_up_hotspot
+}
+
+# The hotspot, its DHCP and DNS, the captive portal and BLE Improv (BLE Improv runs whenever the hotspot
+# is up, and only then). The screen is the caller's business.
+bring_up_hotspot() {
     # Pre-cache visible 2.4GHz networks BEFORE bringing wlan0 down
     # (ifconfig wlan0 down flushes the kernel cfg80211 BSS scan cache;
     #  use 'scan trigger' + 'scan dump' so iw never blocks on netlink multicast)
@@ -346,6 +373,175 @@ has_active_ap_client() {
     return 1
 }
 
+wifi_configured() {
+    grep -q '^[[:space:]]*network={' "$WPA_CONF" 2>/dev/null
+}
+
+configured_ssid() {
+    sed -n 's/^[[:space:]]*ssid="\(.*\)"[[:space:]]*$/\1/p' "$WPA_CONF" 2>/dev/null | head -n 1
+}
+
+gui_running() {
+    pidof mixpad_gui >/dev/null 2>&1
+}
+
+uptime_s() {
+    cut -d. -f1 /proc/uptime 2>/dev/null
+}
+
+# Keep a warm multi-SSID scan cache in RAM while in Station mode (the captive portal lists it).
+refresh_scan_cache() {
+    if [ ! -s /tmp/wifi_scan_cache.txt ] || [ "$(wc -l < /tmp/wifi_scan_cache.txt 2>/dev/null || echo 0)" -lt 4 ]; then
+        /usr/sbin/iw dev wlan0 scan trigger 2>/dev/null
+        sleep 2
+        /usr/sbin/iw dev wlan0 scan dump 2>/dev/null | grep -E 'SSID:|signal:' > /tmp/wifi_scan_cache.new 2>/dev/null
+        if [ -s /tmp/wifi_scan_cache.new ]; then
+            mv -f /tmp/wifi_scan_cache.new /tmp/wifi_scan_cache.txt
+        fi
+    fi
+}
+
+enter_mode() {
+    CURRENT_MODE=$1
+    MODE_SINCE=$(uptime_s)
+    FAIL_TIMER=0
+    AP_IDLE_TIMER=0
+    PROBE_TIMER=0
+    GUI_MISSING=0
+}
+
+# What mixpad_uid shows: the mode, whether the LCD's Wi-Fi page is due, and the countdowns.
+publish_state() {
+    mode=sta page=0 next_probe="" hotspot_in=""
+    case "$CURRENT_MODE" in
+        STA)
+            if [ "$FAIL_TIMER" -gt 0 ]; then
+                mode=lost
+                [ "$FAIL_TIMER" -ge "$LOST_PAGE_AFTER" ] && page=1
+                hotspot_in=$((FAIL_TIMEOUT - FAIL_TIMER))
+            fi
+            ;;
+        SILENT_AP)
+            mode=silent_ap page=1
+            wifi_configured && next_probe=$((AP_IDLE_TIMEOUT - AP_IDLE_TIMER))
+            ;;
+        PROBE) mode=probe page=1 ;;
+        FULL_AP) mode=full_ap page=1 ;;
+    esac
+    configured=0
+    wifi_configured && configured=1
+    printf 'mode=%s\nsince=%s\npage=%s\nconfigured=%s\nnetwork=%s\nap_ssid=%s\nap_ip=%s\nnext_probe=%s\nhotspot_in=%s\n' \
+        "$mode" "$MODE_SINCE" "$page" "$configured" "$(configured_ssid)" "$RECOVERY_SSID" "$RECOVERY_IP" \
+        "$next_probe" "$hotspot_in" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+}
+
+# One pass of the supervisor, every PROBE_INTERVAL seconds (or at once on a trigger).
+supervise_once() {
+    # The full recovery mode first, whatever else is going on: the last resort.
+    if [ -f "$FORCE_AP" ]; then
+        rm -f "$FORCE_AP" "$FORCE_STA"
+        log_msg "Immediate Failsafe Triggered (via button or $FORCE_AP)!"
+        start_full_ap
+        enter_mode FULL_AP
+        publish_state
+        return
+    fi
+    # A setup just made through the portal or BLE Improv, or "Try my Wi-Fi now".
+    if [ -f "$FORCE_STA" ]; then
+        rm -f "$FORCE_STA"
+        log_msg "Trying the configured Wi-Fi now..."
+        start_station_mode
+        enter_mode PROBE
+        publish_state
+        return
+    fi
+
+    case "$CURRENT_MODE" in
+        STA)
+            refresh_scan_cache
+            if is_station_healthy; then
+                if [ "$FAIL_TIMER" -gt 0 ]; then
+                    log_msg "Wi-Fi link recovered! Resetting failure timer."
+                    FAIL_TIMER=0
+                fi
+            elif ! wifi_configured; then
+                log_msg "No Wi-Fi configured: opening the setup hotspot"
+                start_silent_ap
+                enter_mode SILENT_AP
+            else
+                FAIL_TIMER=$((FAIL_TIMER + PROBE_INTERVAL))
+                log_msg "Wi-Fi disconnected for ${FAIL_TIMER}s / ${FAIL_TIMEOUT}s..."
+                # Trigger background reconnect request every 30s during outage
+                if [ $((FAIL_TIMER % 30)) -eq 0 ]; then
+                    wpa_cli -i wlan0 reconnect >/dev/null 2>&1
+                fi
+                if [ "$FAIL_TIMER" -ge "$FAIL_TIMEOUT" ]; then
+                    start_silent_ap
+                    enter_mode SILENT_AP
+                fi
+            fi
+            ;;
+        PROBE)
+            if is_station_healthy; then
+                log_msg "Wi-Fi connected."
+                enter_mode STA
+            else
+                PROBE_TIMER=$((PROBE_TIMER + PROBE_INTERVAL))
+                if [ "$PROBE_TIMER" -ge "$PROBE_TIMEOUT" ]; then
+                    log_msg "The configured Wi-Fi did not connect within ${PROBE_TIMEOUT}s: back to the setup hotspot"
+                    start_silent_ap
+                    enter_mode SILENT_AP
+                fi
+            fi
+            ;;
+        SILENT_AP|FULL_AP)
+            # BLE Improv is testing new credentials: do not touch wlan0 or dnsmasq.
+            if [ -f "$BLE_ACTIVE" ]; then
+                AP_IDLE_TIMER=0
+                publish_state
+                return
+            fi
+            ensure_ap_services_healthy
+            # Someone at the device must always see how to set it up: without the touch UI, the full
+            # mode's screen.
+            if [ "$CURRENT_MODE" = SILENT_AP ]; then
+                if update_recovery_active || gui_running; then
+                    GUI_MISSING=0
+                else
+                    GUI_MISSING=$((GUI_MISSING + PROBE_INTERVAL))
+                    if [ "$GUI_MISSING" -ge "$GUI_MISSING_TIMEOUT" ]; then
+                        log_msg "The touch UI is gone during the setup hotspot: showing the recovery screen"
+                        start_full_ap
+                        enter_mode FULL_AP
+                        publish_state
+                        return
+                    fi
+                fi
+            fi
+            if has_active_ap_client; then
+                AP_IDLE_TIMER=0
+            else
+                AP_IDLE_TIMER=$((AP_IDLE_TIMER + PROBE_INTERVAL))
+                if [ "$AP_IDLE_TIMER" -ge "$AP_IDLE_TIMEOUT" ]; then
+                    if wifi_configured; then
+                        log_msg "No client connected to Recovery AP for ${AP_IDLE_TIMEOUT}s. Probing primary Wi-Fi..."
+                        start_station_mode
+                        enter_mode PROBE
+                    elif [ "$CURRENT_MODE" = FULL_AP ]; then
+                        # Nothing to try: the hotspot stays, the touch UI comes back.
+                        log_msg "No client connected to Recovery AP for ${AP_IDLE_TIMEOUT}s and no Wi-Fi configured: back to the touch UI"
+                        release_display
+                        enter_mode SILENT_AP
+                    else
+                        AP_IDLE_TIMER=0
+                    fi
+                fi
+            fi
+            ;;
+    esac
+    publish_state
+}
+
 daemon_is_running() {
     if [ -f "$PID_FILE" ]; then
         old_pid=$(cat "$PID_FILE" 2>/dev/null)
@@ -356,19 +552,24 @@ daemon_is_running() {
     return 1
 }
 
+# Tests source this file for its functions only.
+if [ -n "${MIXPAD_SOURCE_ONLY:-}" ]; then
+    return 0
+fi
+
 # Handle direct CLI overrides (signal supervisor daemon if running to avoid race conditions)
 case "$1" in
     ap|force_ap)
         if daemon_is_running; then
-            touch /tmp/wifi_force_ap
+            touch "$FORCE_AP"
         else
-            start_recovery_ap_mode
+            start_full_ap
         fi
         exit 0
         ;;
     sta|station)
         if daemon_is_running; then
-            touch /tmp/wifi_force_sta
+            touch "$FORCE_STA"
         else
             start_station_mode
         fi
@@ -386,114 +587,35 @@ echo "$$" > "$PID_FILE"
 # ------------------------------------------------------------------------------
 # Main Supervisor Loop
 # ------------------------------------------------------------------------------
-CURRENT_MODE="STA"
-FAIL_TIMER=0
-AP_IDLE_TIMER=0
+enter_mode STA
 
 # Ensure Bluetooth is powered down in normal Station mode at startup
 hciconfig hci0 noscan 2>/dev/null
 hciconfig hci0 down 2>/dev/null
 
+if ! wifi_configured; then
+    # A new or reset device: the setup hotspot at once, with the touch UI kept.
+    log_msg "No Wi-Fi configured: opening the setup hotspot"
+    start_silent_ap
+    enter_mode SILENT_AP
 # Only re-initialize station daemons if neither wpa_supplicant nor dhcpcd is running
 # (At early boot, S36load_wifi_modules and S41dhcpcd have already launched them)
-if ! pidof wpa_supplicant >/dev/null 2>&1 || ! pidof dhcpcd >/dev/null 2>&1; then
+elif ! pidof wpa_supplicant >/dev/null 2>&1 || ! pidof dhcpcd >/dev/null 2>&1; then
     if ! is_station_healthy; then
         start_station_mode
     fi
 fi
+publish_state
 
 while true; do
-    # Sleep in 1s increments so button triggers (/tmp/wifi_force_ap) respond within 1s
+    # Sleep in 1s increments so button triggers ($FORCE_AP) respond within 1s
     tick=0
     while [ $tick -lt $PROBE_INTERVAL ]; do
-        if [ -f /tmp/wifi_force_ap ] || [ -f /tmp/wifi_force_sta ]; then
+        if [ -f "$FORCE_AP" ] || [ -f "$FORCE_STA" ]; then
             break
         fi
         sleep 1
         tick=$((tick + 1))
     done
-
-    # Check for external force AP trigger from button daemon or user
-    if [ -f /tmp/wifi_force_ap ]; then
-        rm -f /tmp/wifi_force_ap
-        log_msg "Immediate Failsafe Triggered (via button or /tmp/wifi_force_ap)!"
-        start_recovery_ap_mode
-        CURRENT_MODE="AP"
-        FAIL_TIMER=0
-        AP_IDLE_TIMER=0
-        continue
-    fi
-
-    # Check for external force STA trigger from captive portal or BLE Improv
-    if [ -f /tmp/wifi_force_sta ]; then
-        rm -f /tmp/wifi_force_sta
-        log_msg "Provisioning complete! Returning to Station Mode..."
-        start_station_mode
-        CURRENT_MODE="STA"
-        FAIL_TIMER=0
-        AP_IDLE_TIMER=0
-        continue
-    fi
-
-    if [ "$CURRENT_MODE" = "STA" ]; then
-        # Keep a warm multi-SSID Wi-Fi scan cache in RAM while in Station mode
-        if [ ! -s /tmp/wifi_scan_cache.txt ] || [ "$(wc -l < /tmp/wifi_scan_cache.txt 2>/dev/null || echo 0)" -lt 4 ]; then
-            /usr/sbin/iw dev wlan0 scan trigger 2>/dev/null
-            sleep 2
-            /usr/sbin/iw dev wlan0 scan dump 2>/dev/null | grep -E 'SSID:|signal:' > /tmp/wifi_scan_cache.new 2>/dev/null
-            if [ -s /tmp/wifi_scan_cache.new ]; then
-                mv -f /tmp/wifi_scan_cache.new /tmp/wifi_scan_cache.txt
-            fi
-        fi
-
-        if is_station_healthy; then
-            if [ $FAIL_TIMER -gt 0 ]; then
-                log_msg "Wi-Fi link recovered! Resetting failure timer."
-                FAIL_TIMER=0
-            fi
-        else
-            FAIL_TIMER=$((FAIL_TIMER + PROBE_INTERVAL))
-            log_msg "Wi-Fi disconnected for ${FAIL_TIMER}s / ${FAIL_TIMEOUT}s..."
-
-            # Trigger background reconnect request every 30s during outage
-            if [ $((FAIL_TIMER % 30)) -eq 0 ]; then
-                wpa_cli -i wlan0 reconnect >/dev/null 2>&1
-            fi
-
-            # Check if grace period expired
-            if [ $FAIL_TIMER -ge $FAIL_TIMEOUT ]; then
-                start_recovery_ap_mode
-                CURRENT_MODE="AP"
-                FAIL_TIMER=0
-                AP_IDLE_TIMER=0
-            fi
-        fi
-
-    elif [ "$CURRENT_MODE" = "AP" ]; then
-        # If BLE Improv is actively testing new station credentials, do not touch wlan0 or dnsmasq!
-        if [ -f /tmp/ble_provisioning_active ]; then
-            AP_IDLE_TIMER=0
-            continue
-        fi
-
-        # Keep AP IP, dnsmasq, and captive portal alive
-        ensure_ap_services_healthy
-
-        if has_active_ap_client; then
-            # Admin client is connected to Recovery AP - protect the session!
-            AP_IDLE_TIMER=0
-        else
-            # No client connected to Recovery AP; track idle time
-            AP_IDLE_TIMER=$((AP_IDLE_TIMER + PROBE_INTERVAL))
-
-            # After idle timeout in AP mode, attempt one station retry in case router came back
-            if [ $AP_IDLE_TIMER -ge $AP_IDLE_TIMEOUT ]; then
-                log_msg "No client connected to Recovery AP for ${AP_IDLE_TIMEOUT}s. Probing primary Wi-Fi..."
-                start_station_mode
-                CURRENT_MODE="STA"
-                FAIL_TIMER=0
-                AP_IDLE_TIMER=0
-            fi
-        fi
-    fi
+    supervise_once
 done

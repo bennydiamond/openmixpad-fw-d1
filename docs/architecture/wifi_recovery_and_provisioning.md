@@ -242,7 +242,13 @@ router is only down loses its UI for as long as the router is.
   Improv after a setup; from `silent_ap` it now starts a `probe`).
 - **The UI watchdog** (`user_services.sh`) leaves the screen alone only in `full_ap`: the marker it reads,
   `/tmp/wifi_recovery_ap.pid`, is written in `full_ap` only. In `silent_ap` it goes on restarting a crashed UI,
-  and keeps `mixpad_webd` stopped (port 80), through a second marker, `/tmp/wifi_setup_ap.pid`.
+  and already keeps `mixpad_webd` stopped while `mixpad_portal` runs (port 80): no second marker is needed.
+- **The screen is freed only after the still image.** `start_station_mode` used to free `/dev/dri/card0` every
+  time, which would have killed the touch UI at each try from `silent_ap`; `release_display` now does it only
+  when `mixpad_drm_view` runs. Leaving `full_ap` with no network configured goes back to `silent_ap`: the marker
+  removed, the UI watchdog starts the UI again, the hotspot stays.
+- **After the full mode,** a try of the network that fails continues in `silent_ap` (the touch UI back), not in a
+  new 3-minute station grace period.
 
 ### 6.5 On the LCD
 
@@ -273,9 +279,10 @@ router is only down loses its UI for as long as the router is.
 
 ### 6.6 Implementation plan
 
-1. **`wifi_failover.sh`**: the modes of 6.3, the state file, `silent_ap` without the screen, `probe`, the start
-   with no Wi-Fi configured, the takeover when the UI is missing, the watchdog markers. The transitions move into
-   functions, tested in the shell suite with stubs (as `system_init.sh`).
+1. **`wifi_failover.sh`** (done): the modes of 6.3 in `supervise_once`, the state file (`publish_state`),
+   `silent_ap` without the screen (`start_silent_ap`; the hotspot itself in `bring_up_hotspot`, shared with
+   `start_full_ap`), `probe`, the start with no Wi-Fi configured, the takeover when the UI is missing. Tested in
+   the shell suite with stubs (`services/tests/wifi_failover_test.sh`).
 2. **`mixpad_uid`**: the state from `/tmp/wifi_setup_state` in the system status, and the two commands. Go tests.
 3. **The UI**: the Wi-Fi page and its place in the ring, the drawer row, the confirmation, the texts. Dart tests,
    including that adding and removing the page keeps the page on screen. `configd`: the default layout without the

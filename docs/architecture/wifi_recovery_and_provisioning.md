@@ -13,6 +13,9 @@ Both services are tied to the same dual-trigger failover architecture:
 2. **180-Second Continuous Wi-Fi Outage** (via `/oem/wifi_failover.sh`).
 3. **3-Minute Idle Auto-Revert**: If no client connects to `MixPad-D1-Recovery` within 180 seconds (`AP_IDLE_TIMEOUT` in `services/wifi_failover.sh`), the device automatically exits recovery mode and retries the configured Wi-Fi network.
 
+Section 6 designs the next behaviour (not built yet): the hotspot opened without leaving the touch UI, at once on
+a device with no Wi-Fi, and a Wi-Fi setup page on the LCD.
+
 ---
 
 ## 2. Improv Wi-Fi BLE GATT Specification
@@ -174,3 +177,116 @@ On the MixPad D1, running `/oem/mixpad_ble_improv` logs:
 3. Select **`MixPad-D1-Improv`** in the Bluetooth scan list.
 4. Enter your Wi-Fi SSID and password, and click **Save / Connect**.
 5. The MixPad D1 connects to your Wi-Fi network, plays an audio confirmation chime, reverts the display to Home Assistant standby, shuts down `hci0` (`DOWN` / undiscoverable), and returns `http://192.168.1.xxx` to the client.
+
+---
+
+## 6. Wi-Fi setup with the touch UI kept (design, not built, 2026-11-30)
+
+### 6.1 Why
+
+Today every way into the hotspot (180 s without Wi-Fi, or 7 presses) kills the touch UI and shows a still image
+(`/oem/recovery_screen.raw` through `mixpad_drm_view`). A device with no Wi-Fi at all, just reset or new, waits 3
+minutes before anything can be set up, and nothing on the screen says what is happening until then. A device whose
+router is only down loses its UI for as long as the router is.
+
+### 6.2 What the owner wants (decided 2026-11-30)
+
+1. **The UI is never killed for Wi-Fi**, except by the full setup mode of today, entered by 7 presses or by the
+   new button below. That mode stays as it is, **with its high priority**: it is the last resort that must work
+   when nothing else does.
+2. **No Wi-Fi configured** (a reset or new device: no `network={...}` block in
+   `/userdata/cfg/wpa_supplicant.conf`): the hotspot, the captive portal and BLE Improv start **at once**, the UI
+   stays.
+3. **Wi-Fi configured but not connected**:
+   - **after 30 s**, a **Wi-Fi setup page** appears to the **left of page 0** (a person who knows swipes right
+     from page 0 to it). It does not change page 0, nor which page is on screen. Its button starts the full setup
+     mode (UI killed). The notification drawer gets the same button.
+   - **after 3 min**, the hotspot, portal and BLE Improv start **silently**: the UI stays. Every 3 minutes the
+     device tries its Wi-Fi again, in case the router came back. While the silent hotspot is up, the page and the
+     drawer offer **Try my Wi-Fi now**, which skips the wait.
+
+### 6.3 Modes of `wifi_failover.sh`
+
+| Mode | Entered | The radio | The screen | Left |
+| :--- | :--- | :--- | :--- | :--- |
+| `sta` | Connected | Station | Touch UI | Outage: `lost` |
+| **`silent_ap` from the start** | **A new or reset device: no Wi-Fi configured** (no `network={...}` block in `wpa_supplicant.conf`). Entered as soon as `wifi_failover.sh` starts, with no 30 s or 3 min wait | Hotspot, portal, BLE Improv | **Touch UI kept**, with the Wi-Fi page and a **Wi-Fi setup icon on page 0** (6.5) | Wi-Fi set through the portal or BLE: `sta`. Nothing to probe until then. Full button or 7 presses: `full_ap` |
+| `lost` | Not connected, Wi-Fi configured | Station, reconnecting (as today) | Touch UI; from 30 s the Wi-Fi page and the drawer button | Connected: `sta`. 180 s: `silent_ap`. Full button or 7 presses: `full_ap` |
+| `silent_ap` | 180 s in `lost`, Wi-Fi configured | Hotspot, portal, BLE Improv (as today's AP) | **Touch UI kept**; page and drawer show the hotspot and *Try my Wi-Fi now* | Wi-Fi set through the portal or BLE: `sta`. Every 180 s without a client on the hotspot, and on *Try now*: `probe`. Full button or 7 presses: `full_ap` |
+| `probe` | From `silent_ap` | Station, **30 s** (owner's decision: plenty to reassociate with a router that is there) | Touch UI | Connected: `sta`. 30 s without: back to `silent_ap` |
+| `full_ap` | 7 presses, the full button, `wifi_failover.sh ap` | Hotspot, portal, BLE Improv | **Today's still image; the UI killed** | **Unchanged from today**, including its 3-minute idle return to the station |
+
+- **The full mode keeps its priority.** `/tmp/wifi_force_ap` (the 7 presses) is read every second, as today, and
+  wins from every mode, including `silent_ap` (the hotspot stays up, the screen is taken). Nothing new runs before
+  it in the loop; `wifi_failover.sh` stays at nice −5, Tier 2.
+- **No device stays without instructions.** In `silent_ap`, if `mixpad_gui` is not running for 20 s (a crash,
+  the OOM killer, an install), `wifi_failover.sh` takes the screen as in `full_ap`: someone at the device always
+  sees how to set it up.
+- **A client on the hotspot is protected**, as today: no probe while someone is connected to `MixPad-D1-Recovery`.
+- **A device with no Wi-Fi configured** has nothing to probe: it stays in `silent_ap` until it is set up.
+- **Bluetooth.** BLE Improv is part of the Wi-Fi setup: it runs **whenever the hotspot is up**, in `silent_ap`
+  and `full_ap`, and stops with it. Bluetooth will serve other purposes later, but **only in `sta`**, connected
+  to a configured network: the two never share the radio's Bluetooth side. Leaving `sta` (to `lost`) stops those
+  other uses; entering a hotspot mode starts Improv (owner's decision, 2026-11-30).
+- The web console stays off while the hotspot is up (the portal needs port 80; there is no network to serve it
+  on anyway), as today. The UI needs only `mixpad_uid`, which keeps running.
+
+### 6.4 Between `wifi_failover.sh`, `mixpad_uid` and the UI
+
+- **State**: `wifi_failover.sh` writes `/tmp/wifi_setup_state` (RAM) at every change: `mode=`, `since=` (uptime),
+  `configured=0|1`, `ap_ssid=MixPad-D1-Recovery`, `ap_ip=10.201.126.1`, `next_probe=` (seconds, in `silent_ap`).
+  `mixpad_uid` reads it in its existing 5-second poll (the one that already feeds the drawer's Wi-Fi icon) and
+  sends it to the UI with the system status.
+- **Commands**: the UI sends `wifi_setup_full` (`mixpad_uid` creates `/tmp/wifi_force_ap`, as the 7 presses do)
+  and `wifi_try_now` (`/tmp/wifi_force_sta`, which already means "go back to the station" for the portal and BLE
+  Improv after a setup; from `silent_ap` it now starts a `probe`).
+- **The UI watchdog** (`user_services.sh`) leaves the screen alone only in `full_ap`: the marker it reads,
+  `/tmp/wifi_recovery_ap.pid`, is written in `full_ap` only. In `silent_ap` it goes on restarting a crashed UI,
+  and keeps `mixpad_webd` stopped (port 80), through a second marker, `/tmp/wifi_setup_ap.pid`.
+
+### 6.5 On the LCD
+
+**The Wi-Fi setup page**, to the left of page 0, only while the mode is `lost` (from 30 s) or `silent_ap`:
+
+| Mode | The page shows |
+| :--- | :--- |
+| `lost` | *Not connected to <network>* and for how long; *The setup hotspot opens by itself in m:ss*; **Set up Wi-Fi now** (full mode, after a confirmation: *The screen shows the setup instructions until the device is set up, or 3 minutes without anyone connecting*) |
+| `silent_ap`, Wi-Fi configured | *Setup hotspot open: MixPad-D1-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*; **Try my Wi-Fi now**; **Set up Wi-Fi now** (full mode) |
+| `silent_ap`, no Wi-Fi configured | The same hotspot and Bluetooth instructions, *This device has no Wi-Fi yet*; **Set up Wi-Fi now** |
+| `probe` | *Trying <network>…* |
+
+- **Placing it.** The pages wrap around today (after the last page comes page 0). The Wi-Fi page joins the ring
+  at its start: swiping right from page 0 reaches it, swiping left from it returns to page 0. Adding or removing it
+  never changes the page on screen. If it is on screen when the Wi-Fi comes back, the UI goes to page 0. The
+  return-to-main-page timer works as on any other page.
+- **A new or reset device** (no Wi-Fi configured) shows a **small Wi-Fi setup icon** in a corner of page 0,
+  above the light's controls without moving them. A tap goes to the Wi-Fi page. It disappears once a network is
+  configured. It is the one addition to page 0, so that a new owner sees where to start (owner's decision); a
+  configured device whose router is down gets no icon, only the page and the drawer.
+- **The notification drawer** gets one Wi-Fi row while the page exists: in `lost`, *Wi-Fi not connected* and
+  **Set up Wi-Fi**; in `silent_ap`, *Setup hotspot open* and **Try my Wi-Fi now** (and, configured or not,
+  **Set up Wi-Fi** for the full mode).
+- Texts go in the LCD's tables, English and French (`localisation_design.md`).
+- **The performance test page** (`test_slider` layout) leaves the **default** layout: `defaultUIPagesJSON` in
+  `configd/daemon.go` becomes empty, so a new or reset device has page 0 only. The layout and its code stay, and a
+  device that already has the page keeps it until its owner removes it in the editor.
+
+### 6.6 Implementation plan
+
+1. **`wifi_failover.sh`**: the modes of 6.3, the state file, `silent_ap` without the screen, `probe`, the start
+   with no Wi-Fi configured, the takeover when the UI is missing, the watchdog markers. The transitions move into
+   functions, tested in the shell suite with stubs (as `system_init.sh`).
+2. **`mixpad_uid`**: the state from `/tmp/wifi_setup_state` in the system status, and the two commands. Go tests.
+3. **The UI**: the Wi-Fi page and its place in the ring, the drawer row, the confirmation, the texts. Dart tests,
+   including that adding and removing the page keeps the page on screen. `configd`: the default layout without the
+   test page.
+4. **On the device**: a reset without Wi-Fi (the hotspot at once, the UI kept); the router "gone" (the network
+   disabled with `wpa_cli`): the page at 30 s, the silent hotspot at 3 minutes, a probe every 3 minutes, *Try now*;
+   the full mode from the page, the drawer and 7 presses; a setup through the portal and through BLE Improv from
+   `silent_ap`; the icon on page 0 of a reset device.
+
+### 6.7 Decided (owner, 2026-11-30)
+
+1. A new or reset device starts the silent hotspot at once, and shows a small Wi-Fi setup icon on page 0.
+2. The probe lasts 30 s.
+3. BLE Improv runs whenever the hotspot is up; other Bluetooth uses, later, only when connected (`sta`).

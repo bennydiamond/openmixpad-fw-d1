@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'vacuum_control.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -82,7 +83,9 @@ List<MapEntry<String, String>> vacuumExtraAttributes(Map<String, dynamic> attrs)
   return out;
 }
 
-/// Read-only 1u/2u/3u card for Home Assistant `vacuum.*` entities; tap opens a read-only popup.
+/// 1u/2u/3u card for Home Assistant `vacuum.*` entities. A tap opens the popup: read-only, or with [controls] (remote
+/// control allowed) the popup that starts, pauses and docks it. A tap never starts it: a vacuum that sets off when the
+/// glass is brushed is a nuisance.
 class VacuumCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
@@ -90,6 +93,7 @@ class VacuumCard extends StatelessWidget {
   final bool hasCustomAccent;
   final bool isUnlisted;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final VacuumControls? controls;
 
   const VacuumCard({
     Key? key,
@@ -99,7 +103,10 @@ class VacuumCard extends StatelessWidget {
     required this.hasCustomAccent,
     required this.isUnlisted,
     this.entityListenable,
+    this.controls,
   }) : super(key: key);
+
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
 
   @override
   Widget build(BuildContext context) {
@@ -164,6 +171,8 @@ class VacuumCard extends StatelessWidget {
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
+          icon: _interactive ? Icons.tune : Icons.info_outline,
+          badgeKey: _interactive ? const Key('vacuum_card_more_icon') : null,
           child: _buildBody(
             title: title,
             icon: vacuumStatusIcon(rawState),
@@ -180,18 +189,28 @@ class VacuumCard extends StatelessWidget {
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
     if (ent == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => VacuumDetailsPopup(
-          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
-          entity: ent,
-          accentColor: accentColor,
-          hasCustomAccent: hasCustomAccent,
-          entityListenable: entityListenable,
-        ),
+        pageBuilder: (_, __, ___) => _interactive
+            ? VacuumControlPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+                controls: controls!,
+              )
+            : VacuumDetailsPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+              ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
@@ -415,8 +434,8 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                             ),
                             for (final e in extras) ...[
                               const SizedBox(height: 2),
-                              Text(
-                                e,
+                              MarqueeText(
+                                text: e,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(color: Colors.white70, fontSize: 12),
                               ),
@@ -428,15 +447,21 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                                   padding: const EdgeInsets.symmetric(vertical: 2),
                                   child: Row(
                                     children: [
-                                      Text(d.key, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                      // What does not fit scrolls, so a long label or value can always be read in full.
+                                      Flexible(
+                                        flex: 3,
+                                        child: MarqueeText(
+                                          text: d.key,
+                                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                        ),
+                                      ),
                                       const SizedBox(width: 8),
                                       Expanded(
-                                        child: Text(
-                                          d.value,
+                                        flex: 2,
+                                        child: MarqueeText(
                                           key: Key('vacuum_popup_${d.key.toLowerCase().replaceAll(' ', '_')}'),
+                                          text: d.value,
                                           textAlign: TextAlign.right,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                               color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
                                         ),

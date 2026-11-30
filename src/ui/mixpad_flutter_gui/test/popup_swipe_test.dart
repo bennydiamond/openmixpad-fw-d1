@@ -6,6 +6,8 @@ import 'package:mixpad_flutter_gui/widgets/climate_control.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/fan_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/humidifier_control.dart';
+import 'package:mixpad_flutter_gui/widgets/lawn_mower_control.dart';
+import 'package:mixpad_flutter_gui/widgets/vacuum_control.dart';
 import 'package:mixpad_flutter_gui/widgets/water_heater_control.dart';
 
 /// The swipes a multi-page popup answers from anywhere on the screen: sideways between its pages (from the edge, from the
@@ -69,6 +71,26 @@ void main() {
     },
   );
 
+  final vacuum = HaEntityState(
+    entityId: 'vacuum.v',
+    name: 'Robot',
+    state: 'cleaning',
+    controllable: true,
+    capabilities: const {'start', 'pause', 'stop', 'return_home', 'fan_speed', 'locate'},
+    attributes: const {
+      'fan_speed_list': ['min', 'medium', 'high', 'max'],
+      'fan_speed': 'medium',
+    },
+  );
+  final mower = HaEntityState(
+    entityId: 'lawn_mower.m',
+    name: 'Mower',
+    state: 'mowing',
+    controllable: true,
+    capabilities: const {'start_mowing', 'pause', 'dock'},
+    attributes: const {'current_zone': 'Front lawn', 'mowed_area': 42.5},
+  );
+
   final popups = <String, (Widget Function(HaEntityState), HaEntityState, String, String, String, String)>{
     'fan': (
       (e) => FanDetailsPopup(
@@ -111,6 +133,34 @@ void main() {
       'water_heater_popup_pages',
       'water_heater_popup_target_plus',
       'water_heater_popup_mode_0',
+    ),
+    'vacuum': (
+      (e) => VacuumControlPopup(
+            title: 'Robot',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: VacuumControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      vacuum,
+      'vacuum_details_popup',
+      'vacuum_popup_pages',
+      'vacuum_popup_primary',
+      'vacuum_popup_locate',
+    ),
+    'lawn mower': (
+      (e) => LawnMowerControlPopup(
+            title: 'Mower',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: LawnMowerControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      mower,
+      'lawn_mower_details_popup',
+      'lawn_mower_popup_pages',
+      'lawn_mower_popup_primary',
+      'lawn_mower_popup_current_zone',
     ),
     'climate': (
       (e) => ClimateControlPopup(

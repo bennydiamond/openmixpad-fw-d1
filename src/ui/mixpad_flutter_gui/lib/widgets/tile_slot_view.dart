@@ -11,7 +11,9 @@ import 'lock_widget.dart';
 import 'cover_widget.dart';
 import 'alarm_widget.dart';
 import 'vacuum_widget.dart';
+import 'vacuum_control.dart';
 import 'lawn_mower_widget.dart';
+import 'lawn_mower_control.dart';
 import 'person_widget.dart';
 import 'media_player_widget.dart';
 import 'light_widget.dart';
@@ -221,6 +223,9 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isVacuum) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : VacuumControls.forHaEntity(entity);
       return VacuumCard(
         slot: slot,
         entity: entity,
@@ -228,10 +233,14 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 
     if (slot.isLawnMower) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : LawnMowerControls.forHaEntity(entity);
       return LawnMowerCard(
         slot: slot,
         entity: entity,
@@ -239,6 +248,7 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 

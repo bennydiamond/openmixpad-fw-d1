@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'lawn_mower_control.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -90,7 +91,9 @@ List<MapEntry<String, String>> lawnMowerExtraAttributes(Map<String, dynamic> att
   return out;
 }
 
-/// Read-only 1u/2u/3u card for Home Assistant `lawn_mower.*` entities.
+/// 1u/2u/3u card for Home Assistant `lawn_mower.*` entities. A tap opens the popup when there is something in it: the
+/// details a mower reports, or with [controls] (remote control allowed) the buttons that start, pause and dock it. A tap
+/// never starts it.
 class LawnMowerCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
@@ -98,6 +101,7 @@ class LawnMowerCard extends StatelessWidget {
   final bool hasCustomAccent;
   final bool isUnlisted;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final LawnMowerControls? controls;
 
   const LawnMowerCard({
     Key? key,
@@ -107,7 +111,10 @@ class LawnMowerCard extends StatelessWidget {
     required this.hasCustomAccent,
     required this.isUnlisted,
     this.entityListenable,
+    this.controls,
   }) : super(key: key);
+
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
 
   @override
   Widget build(BuildContext context) {
@@ -159,7 +166,7 @@ class LawnMowerCard extends StatelessWidget {
     final statusLabel = lawnMowerStatusLabel(rawState, wordsOf(entity));
     final icon = lawnMowerStatusIcon(rawState);
 
-    final hasDetails = lawnMowerExtraAttributes(entity!.attributes, rawState).isNotEmpty;
+    final hasDetails = _interactive || lawnMowerExtraAttributes(entity!.attributes, rawState).isNotEmpty;
     final card = Container(
       key: const Key('lawn_mower_card'),
       width: double.infinity,
@@ -171,6 +178,8 @@ class LawnMowerCard extends StatelessWidget {
       child: withPopupCornerBadge(
         show: hasDetails,
         isSmall: slot.size == WidgetSize.small,
+        icon: _interactive ? Icons.tune : Icons.info_outline,
+        badgeKey: _interactive ? const Key('lawn_mower_card_more_icon') : null,
         child: _buildBody(
           title: title,
           icon: icon,
@@ -191,18 +200,28 @@ class LawnMowerCard extends StatelessWidget {
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
     if (ent == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => LawnMowerDetailsPopup(
-          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
-          entity: ent,
-          accentColor: accentColor,
-          hasCustomAccent: hasCustomAccent,
-          entityListenable: entityListenable,
-        ),
+        pageBuilder: (_, __, ___) => _interactive
+            ? LawnMowerControlPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+                controls: controls!,
+              )
+            : LawnMowerDetailsPopup(
+                title: title,
+                entity: ent,
+                accentColor: accentColor,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: entityListenable,
+              ),
         transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
@@ -407,15 +426,21 @@ class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
                                 padding: const EdgeInsets.symmetric(vertical: 2),
                                 child: Row(
                                   children: [
-                                    Text(d.key, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                    // What does not fit scrolls, so a long label or value can always be read in full.
+                                    Flexible(
+                                      flex: 3,
+                                      child: MarqueeText(
+                                        text: d.key,
+                                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                      ),
+                                    ),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: Text(
-                                        d.value,
+                                      flex: 2,
+                                      child: MarqueeText(
                                         key: Key('lawn_mower_popup_${d.key.toLowerCase().replaceAll(' ', '_')}'),
+                                        text: d.value,
                                         textAlign: TextAlign.right,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                             color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
                                       ),

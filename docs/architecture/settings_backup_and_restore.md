@@ -283,7 +283,8 @@ Each step is one commit with its tests, and updates the owning documents.
    page (`src/recovery/tests/recovery_web_test.sh`) grows a backup, its single download, an inspect, a
    staged restore then applied with `restore --run`, and an archive from another device with
    *erase first*.
-5. **On the device**, with the owner's agreement: back up everything, factory reset, restore everything,
+5. **On the device** (done, except a restore onto a second unit: the plan and results are in
+   [`settings_backup_and_restore_test_plan.md`](settings_backup_and_restore_test_plan.md)), with the owner's agreement: back up everything, factory reset, restore everything,
    and compare `/userdata/cfg` and the light's behaviour with before; then a partial restore; then a
    backup made from the recovery page. A restore onto another unit needs a second one: restore a backup of this one
    there with every item, and check the steps of section 3.1.

@@ -24,6 +24,8 @@ import 'camera_widget.dart';
 import 'valve_widget.dart';
 import 'water_heater_widget.dart';
 import 'switch_widget.dart';
+import 'trigger_widget.dart';
+import 'minute_ticker.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
 
@@ -396,6 +398,21 @@ class TileSlotPage extends StatelessWidget {
       );
     }
 
+    if (slot.isTrigger && slot.isHaControl) {
+      // The read-only card of the entity, as it is drawn without control, run by a tap and with a popup on a long press.
+      final controls = (isUnlisted || entity == null || !entity.controllable) ? null : TriggerControls.forHaEntity(entity);
+      return TriggerCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
+        child: _buildSensorCard(slot, entity, accentColor, hasCustomAccent, isUnlisted: isUnlisted),
+      );
+    }
+
     if (!isControl) {
       // A colour rule (set per widget in the web console) colours the icon and value by the entity's number, and the card
       // too when it asks for a tint. It wins over the accent while the state is a number.
@@ -478,9 +495,26 @@ class TileSlotPage extends StatelessWidget {
     bool hasCustomAccent, {
     bool isUnlisted = false,
     bool wrapped = false,
+    bool ticked = false,
     int revealLeft = 0,
     bool valueColored = false,
   }) {
+    // A card that counts time ("5 minutes ago") is drawn again every minute, so the words do not go stale.
+    if (!ticked && !isUnlisted && _showsRelativeTime(entity)) {
+      return MinuteTicker(
+        builder: (_) => _buildSensorCard(
+          slot,
+          entity,
+          accentColor,
+          hasCustomAccent,
+          isUnlisted: isUnlisted,
+          wrapped: wrapped,
+          ticked: true,
+          revealLeft: revealLeft,
+          valueColored: valueColored,
+        ),
+      );
+    }
     // A password-mode text is masked; a long press reveals it for a few seconds.
     if (!wrapped && !isUnlisted && _isSecretText(entity)) {
       return _RevealOnLongPress(
@@ -847,6 +881,18 @@ class TileSlotPage extends StatelessWidget {
       slot.isSwitchToggle ||
       slot.isTodo;
 
+  /// Whether the generic card writes this entity's state or last activity as a time that counts ("5 minutes ago").
+  static bool _showsRelativeTime(HaEntityState? entity) {
+    if (entity == null) return false;
+    final id = entity.entityId;
+    return id.startsWith('button.') ||
+        id.startsWith('input_button.') ||
+        id.startsWith('scene.') ||
+        id.startsWith('event.') ||
+        id.startsWith('script.') ||
+        entity.deviceClass.toLowerCase() == 'timestamp';
+  }
+
   /// The Material icon drawn while the card has no icon from Home Assistant: before the first push after a boot, or when
   /// the integration sent none. Home Assistant's own icon replaces it as soon as one arrives. The entity may not be known
   /// yet, so the domain comes from the slot's entity id.
@@ -985,6 +1031,24 @@ class TileSlotPage extends StatelessWidget {
     }
     final attrs = entity.attributes;
     final details = <String>[];
+
+    // A script is `on` while it runs; its last run is an attribute, drawn as a button's or a scene's moment is.
+    if (domain == 'script') {
+      if (lower == 'on') {
+        return _SensorPresentation(primaryValue: t('script.running'), unit: '', isActiveAlert: true, details: details);
+      }
+      final ranAt = parseStateTimestamp((attrs['last_triggered'] ?? '').toString());
+      if (ranAt == null) {
+        return _SensorPresentation(primaryValue: t('sensor.never'), unit: '', chip: t('sensor.no_event_yet'));
+      }
+      final parts = relativeTimeParts(ranAt, at);
+      return _SensorPresentation(
+        primaryValue: momentOneLine(parts),
+        unit: '',
+        details: details,
+        valueLines: _momentLines(parts),
+      );
+    }
 
     // The helper-like domains: what they hold, read as they should be (and a password never shown).
     if (domain == 'text' || domain == 'input_text') {

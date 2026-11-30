@@ -185,6 +185,13 @@ class SlotConfig {
       entityId.startsWith('input_boolean.') ||
       entityId.startsWith('automation.');
 
+  /// A one-shot Home Assistant entity: a button, an input button, a scene or a script.
+  bool get isTrigger =>
+      entityId.startsWith('button.') ||
+      entityId.startsWith('input_button.') ||
+      entityId.startsWith('scene.') ||
+      entityId.startsWith('script.');
+
   bool get isControl => isHaControl;
 
   factory SlotConfig.fromJson(Map<String, dynamic> json) {

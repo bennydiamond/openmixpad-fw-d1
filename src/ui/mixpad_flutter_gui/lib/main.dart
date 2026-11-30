@@ -361,6 +361,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (!mounted) return;
       final target = (params['target']?.toString() ?? cmd).toLowerCase();
 
+      if (cmd == 'ha_action_result') {
+        UiIpcService.instance.handleActionResult(params);
+        return;
+      }
+
       // Isolate dimmer state changes from root tree rebuilds during active touch
       if (target == 'dimmer_state' || cmd == 'dimmer_state') {
         final actualLevel = (params['actual_level'] as num?)?.toDouble();

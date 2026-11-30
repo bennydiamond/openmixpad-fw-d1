@@ -124,20 +124,48 @@ class UiIpcService {
 
   /// Dispatches an interactive Home Assistant service call through mixpad_uid -> mixpad_webd -> openmixpad.
   void sendHaAction(String entityId, String domain, String service, [Map<String, dynamic>? data]) {
+    _writeHaAction(entityId, domain, service, data);
+  }
+
+  final Map<String, Completer<bool>> _pendingActions = {};
+
+  /// The same call, completing with whether Home Assistant did it: `true` when it answered ok, `false` when it refused,
+  /// when it did not answer in time (the integration is not connected), or when the request could not be sent.
+  Future<bool> sendHaActionForResult(String entityId, String domain, String service, [Map<String, dynamic>? data]) {
+    final reqId = _writeHaAction(entityId, domain, service, data);
+    if (reqId == null) return Future.value(false);
+    final done = Completer<bool>();
+    _pendingActions[reqId] = done;
+    return done.future.timeout(const Duration(seconds: 6), onTimeout: () {
+      _pendingActions.remove(reqId);
+      return false;
+    });
+  }
+
+  /// `mixpad_uid` forwards the integration's answer to a `ha_action` as `ha_action_result` (`req_id`, `ok`, `error`).
+  void handleActionResult(Map<String, dynamic> result) {
+    _pendingActions.remove(result['req_id']?.toString() ?? '')?.complete(result['ok'] == true);
+  }
+
+  /// Writes the request; its id, or null when there is no connection to send it on.
+  String? _writeHaAction(String entityId, String domain, String service, Map<String, dynamic>? data) {
     try {
-      if (_socket != null) {
-        final reqId = 'ha_${DateTime.now().microsecondsSinceEpoch}';
-        final payload = jsonEncode({
-          'cmd': 'ha_action',
-          'req_id': reqId,
-          'entity_id': entityId,
-          'domain': domain,
-          'service': service,
-          'data': data ?? const <String, dynamic>{},
-        }) + '\n';
-        _socket!.write(payload);
-      }
-    } catch (_) {}
+      final socket = _socket;
+      if (socket == null) return null;
+      final reqId = 'ha_${DateTime.now().microsecondsSinceEpoch}';
+      final payload = jsonEncode({
+        'cmd': 'ha_action',
+        'req_id': reqId,
+        'entity_id': entityId,
+        'domain': domain,
+        'service': service,
+        'data': data ?? const <String, dynamic>{},
+      }) + '\n';
+      socket.write(payload);
+      return reqId;
+    } catch (_) {
+      return null;
+    }
   }
 
   void sendMediaVolume(int pct) {

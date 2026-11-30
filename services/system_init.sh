@@ -35,6 +35,7 @@ boot_gate() {
             gate_result=recovery
             log_init warning "Recovery Mode requested with the button"
             ;;
+        12) log_init info "Button held during boot: factory reset cancelled, normal start" ;;
         11)
             gate_result=reset
             log_init warning "Factory reset requested with the button"
@@ -91,7 +92,7 @@ boot_guard_begin() {
             ;;
     esac
     if [ "$boot_mode" = recovery ] || [ "$boot_mode" = safe ]; then
-        log_init err "Boot loop: $boot_reason; starting in $boot_mode mode"
+        log_init err "$recovery_msg Starting in $boot_mode mode"
     fi
 }
 

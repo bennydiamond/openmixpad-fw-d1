@@ -150,6 +150,15 @@ EOF
     check "button up: plain begin" 'grep -q "^boot begin$" "$tmp/calls"'
 
     reset
+    stub_guard "$tmp/recovery" 0 ""
+    stub_lcd 12
+    boot_gate
+    check "held, then cancelled: normal" '[ "$gate_result" = normal ]'
+    boot_guard_begin
+    check "cancelled: a plain begin, no reset requested" \
+        'grep -q "^boot begin$" "$tmp/calls" && ! grep -q "factory-reset" "$tmp/calls"'
+
+    reset
     stub_guard "$tmp/recovery" 3 "Recovery Mode was requested with the button"
     stub_lcd 10
     boot_gate

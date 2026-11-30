@@ -20,6 +20,9 @@
 #define GATE_EXIT_NORMAL   0
 #define GATE_EXIT_RECOVERY 10
 #define GATE_EXIT_RESET    11
+/* The button was held, then the reset cancelled (or the button stuck): a normal start, said apart from a
+ * button that was not held at all so that the boot can log it. */
+#define GATE_EXIT_CANCELLED 12
 
 typedef enum {
     GATE_PHASE_RECOVERY,   /* release now: Recovery Mode */

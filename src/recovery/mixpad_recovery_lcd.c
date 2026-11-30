@@ -948,7 +948,7 @@ static int run_boot_gate(void) {
 
     lcd_fb_cleanup(&fb);
     for (int i = 0; i < n; i++) close(fds[i]);
-    return gate_exit_code(result);
+    return result == GATE_NORMAL ? GATE_EXIT_CANCELLED : gate_exit_code(result);
 }
 
 static void trim_crlf(char *s) {
@@ -1153,8 +1153,8 @@ static void print_usage(const char *prog) {
             "  --no-stdin              Do not read commands from stdin\n"
             "  --headless              Render into RAM instead of opening %s\n"
             "  --dump-ppm PATH         Render initial frame (plus stdin if enabled) and write PPM then exit\n"
-            "  --boot-gate             The button held during boot: exit 0 (normal), 10 (Recovery Mode) or 11\n"
-            "                          (factory reset); returns at once when the button is up\n"
+            "  --boot-gate             The button held during boot: exit 0 (not held), 10 (Recovery Mode), 11\n"
+            "                          (factory reset) or 12 (held, then cancelled); returns at once when it is up\n"
             "  --gate-preview MS       With --dump-ppm: render the gate's screen after MS of holding\n",
             prog, DEFAULT_SOCK_PATH, DRM_CARD);
 }

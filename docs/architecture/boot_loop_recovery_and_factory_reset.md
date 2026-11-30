@@ -487,7 +487,8 @@ screen and turns the backlight on):
 **The privacy latch.** Holding the button for 5 seconds toggles the microphone privacy latch and its red LED
 in hardware. No software can prevent that (`lean_system_and_boot.md`, 5.2). Any hold long enough for the
 gate toggles it. The gate's last screens say *"The red light may have changed: hold 5 s after start-up to
-switch it back."* Whether it toggles once per hold or every 5 seconds is not known (section 10).
+switch it back."* It toggles once per hold, at 5 seconds, and not again until the button is released
+(checked on the device, 2026-11-30).
 
 ## 9. Alternatives considered
 
@@ -509,8 +510,7 @@ switch it back."* Whether it toggles once per hold or every 5 seconds is not kno
 1. **Power cuts.** Checked 2026-11-30 with a flicker, a cut of about 10 seconds and a long outage: only the
    long outage empties pstore, and the RTC restarted at its 2017 value every time, even after the flicker.
    That is the cold-start signal of section 3.1.
-2. **The privacy latch during a long hold**: hold 20 seconds and watch the red LED. Does it toggle once or
-   every 5 seconds? The gate's text depends on the answer.
+2. **The privacy latch during a long hold**: checked 2026-11-30, it toggles once per hold (section 8.3).
 3. **A hold from power-on**: hold the button, restore power, keep holding. Check that U-Boot boots normally
    and the gate sees the button at about 12 seconds.
 4. **The boot-logo framebuffer**: confirm the reading in section 1 by checking whether `GETFB` on the logo

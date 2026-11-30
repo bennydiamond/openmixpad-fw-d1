@@ -4,6 +4,7 @@ import 'package:mixpad_flutter_gui/widgets/marquee_text.dart';
 import 'package:mixpad_flutter_gui/widgets/popup_controls.dart';
 
 void main() {
+  pressFeedbackTests();
   test('choices are listed with Off last and, for levels, the highest first', () {
     expect(orderChoices(['off', 'heat', 'cool', 'auto']), ['heat', 'cool', 'auto', 'off'], reason: 'off goes last, the rest keep their order');
     expect(orderChoices(['min', 'medium', 'high', 'max'], levels: true), ['max', 'high', 'medium', 'min']);
@@ -48,5 +49,39 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.hasRunningAnimations, isFalse);
+  });
+}
+
+void pressFeedbackTests() {
+  testWidgets('a button shows it is pressed under a finger and for a moment after a tap', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 100,
+            height: 60,
+            child: BigButton(
+              key: const Key('b'),
+              label: 'Locate',
+              icon: Icons.volume_up,
+              color: Colors.green,
+              onTap: () => taps++,
+            ),
+          ),
+        ),
+      ),
+    );
+    double scale() => tester.widget<AnimatedScale>(find.descendant(of: find.byKey(const Key('b')), matching: find.byType(AnimatedScale))).scale;
+    expect(scale(), 1);
+    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('b'))));
+    await tester.pump();
+    expect(scale(), lessThan(1));
+    await g.up();
+    await tester.pump();
+    expect(taps, 1);
+    expect(scale(), lessThan(1), reason: 'the pressed look is held briefly after a quick tap');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(scale(), 1);
   });
 }

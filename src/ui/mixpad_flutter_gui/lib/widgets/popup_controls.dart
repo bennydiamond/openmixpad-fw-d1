@@ -202,6 +202,68 @@ class _SetpointStepperState extends State<SetpointStepper> {
   }
 }
 
+/// [base] brightened toward white while [pressed]: the fill of a button under a finger.
+Color _pressedFill(Color base, bool pressed) =>
+    pressed ? Color.alphaBlend(Colors.white.withValues(alpha: 0.30), base.withValues(alpha: (base.a + 0.25).clamp(0, 1))) : base;
+
+/// Touch feedback for a popup button: while a finger is down, and for a moment after a quick tap (an instant action such
+/// as Locate changes nothing else on screen), [builder] is told it is pressed so the button can show it. A button with no
+/// [onTap] is never pressed.
+class PressFeedback extends StatefulWidget {
+  final VoidCallback? onTap;
+  final Widget Function(BuildContext context, bool pressed) builder;
+
+  const PressFeedback({super.key, required this.onTap, required this.builder});
+
+  @override
+  State<PressFeedback> createState() => _PressFeedbackState();
+}
+
+class _PressFeedbackState extends State<PressFeedback> {
+  bool _down = false;
+  bool _flash = false;
+  Timer? _flashTimer;
+
+  @override
+  void dispose() {
+    _flashTimer?.cancel();
+    super.dispose();
+  }
+
+  void _setDown(bool v) {
+    if (widget.onTap == null || _down == v) return;
+    setState(() => _down = v);
+  }
+
+  void _tapped() {
+    final onTap = widget.onTap;
+    if (onTap == null) return;
+    _flashTimer?.cancel();
+    setState(() => _flash = true);
+    _flashTimer = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _flash = false);
+    });
+    onTap();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pressed = widget.onTap != null && (_down || _flash);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _setDown(true),
+      onTapUp: (_) => _setDown(false),
+      onTapCancel: () => _setDown(false),
+      onTap: widget.onTap == null ? null : _tapped,
+      child: AnimatedScale(
+        scale: pressed ? 0.95 : 1,
+        duration: const Duration(milliseconds: 80),
+        child: widget.builder(context, pressed),
+      ),
+    );
+  }
+}
+
 /// One button of a popup: an icon over a short label, filled and outlined in [color] when [lit] (clearly: a fill that
 /// shows on any accent, a brighter two-pixel outline). Big enough for a finger. With [scrollLabel] a label that does not
 /// fit scrolls (a name in a list); otherwise it shrinks to fit (a short word in a row of buttons).
@@ -262,13 +324,15 @@ class ChoiceCell extends StatelessWidget {
               ],
             ),
           );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return PressFeedback(
       onTap: onTap,
-      child: Container(
+      builder: (context, pressed) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         decoration: BoxDecoration(
-          color: lit ? color.withValues(alpha: 0.55) : Colors.white.withValues(alpha: onTap == null ? 0.04 : 0.08),
+          color: _pressedFill(
+            lit ? color.withValues(alpha: 0.55) : Colors.white.withValues(alpha: onTap == null ? 0.04 : 0.08),
+            pressed,
+          ),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: lit ? (Color.lerp(color, Colors.white, 0.4) ?? color) : Colors.white24,
@@ -301,12 +365,14 @@ class BigButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return PressFeedback(
       onTap: onTap,
-      child: Container(
+      builder: (context, pressed) => Container(
         decoration: BoxDecoration(
-          color: lit ? color.withValues(alpha: onTap == null ? 0.10 : 0.28) : Colors.white.withValues(alpha: 0.08),
+          color: _pressedFill(
+            lit ? color.withValues(alpha: onTap == null ? 0.10 : 0.28) : Colors.white.withValues(alpha: 0.08),
+            pressed,
+          ),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: lit ? color.withValues(alpha: onTap == null ? 0.3 : 1) : Colors.white24),
         ),

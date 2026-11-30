@@ -320,6 +320,9 @@ func ApplyNTP(enabled bool, rawServers string) error {
 }
 
 // SyncNTPNow performs a one-shot NTP step/sync and persists the time to the RTC.
+//
+// The RTC holds UTC (`hwclock -u`): the kernel reads it as UTC at boot, and BusyBox's hwclock would
+// otherwise write local time (there is no /etc/adjtime), leaving every boot hours off until NTP.
 func SyncNTPNow(rawServers string) error {
 	servers := ParseNTPServers(rawServers)
 	conf := BuildNTPConf(servers)
@@ -335,7 +338,7 @@ func SyncNTPNow(rawServers string) error {
 	defer cancel()
 	err := exec.CommandContext(ctx, "/usr/sbin/ntpd", "-q", "-g", "-c", DefaultNTPConfPath).Run()
 	if err == nil {
-		_ = exec.Command("/sbin/hwclock", "-w").Run()
+		_ = exec.Command("/sbin/hwclock", "-w", "-u").Run()
 	}
 	if wasRunning {
 		_ = exec.Command("/usr/sbin/ntpd", "-g", "-c", DefaultNTPConfPath).Run()
@@ -354,6 +357,6 @@ func SetManualTime(t time.Time) error {
 			return fmt.Errorf("settimeofday: %v (date fallback: %v)", err, cmdErr)
 		}
 	}
-	_ = exec.Command("/sbin/hwclock", "-w").Run()
+	_ = exec.Command("/sbin/hwclock", "-w", "-u").Run()
 	return nil
 }

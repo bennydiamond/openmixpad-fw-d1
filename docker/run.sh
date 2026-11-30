@@ -205,6 +205,10 @@ in_test() {
 		for f in "$ROOT"/scripts/*.sh "$ROOT"/deploy/*.sh "$ROOT"/docker/run.sh "$ROOT"/services/*.sh; do
 			bash -n "$f" || rc=1
 		done
+		echo "== Boot script tests =="
+		for f in "$ROOT"/services/tests/*.sh; do
+			sh "$f" || rc=1
+		done
 	fi
 	return $rc
 }
@@ -235,6 +239,7 @@ in_lint() {
 	cd "$ROOT"
 	shellcheck -x -S warning scripts/*.sh docker/run.sh deploy/*.sh || rc=1
 	shellcheck -S error services/*.sh || rc=1
+	shellcheck -x -S warning services/tests/*.sh || rc=1
 	return $rc
 }
 

@@ -531,9 +531,12 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    prints `mode=` and `reason=` lines, and exits 0 (normal), 3 (Recovery Mode) or 4 (Safe Mode).
    `crash list --json` gives the web pages the list and the streak. Unit tests on a fixture root
    (`src/recovery/tests`, `scripts/test.sh c`), including that a clean or cold boot writes nothing.
-2. **`system_init.sh`**: call `boot begin` after priority 1, and act on the decision (normal, recovery, safe).
-   Fall back to normal if the binary is missing. `user_services.sh` watchdog: `boot healthy` on the fast
-   path. A 5-minute backstop launched by `system_init.sh`. Shell tests with stub binaries.
+2. **`system_init.sh`** (done): `boot begin` after priority 1 (`boot_guard_begin`), and the decision acted on
+   by `start_priority_3`: normal, Recovery Mode with the guard's reason, or Safe Mode (only
+   `mixpad_btn_daemon`, then Recovery Mode). A missing guard, or an old suite that answers `boot` with its
+   usage, gives a normal boot. The 5-minute backstop (`boot_guard_backstop`) runs `boot healthy` in every
+   mode. `user_services.sh` watchdog: `report_healthy_once` on the fast path. Shell tests with stub
+   binaries in `services/tests` (`scripts/test.sh shell`).
 3. **`mixpad_updater factory-reset --request|--run [--keep-wifi]`**: the marker, and the erase of 7.2 run by
    the guard. A test against a fixture `/userdata` that checks exactly what is erased and kept.
 4. **`mixpad_recovery_lcd --boot-gate`** and the `ERASING` screen. Tests with a virtual button

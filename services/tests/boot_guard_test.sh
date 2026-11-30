@@ -1,0 +1,180 @@
+#!/bin/sh
+# Tests of the boot guard's hooks in system_init.sh and user_services.sh, with stub binaries.
+# The scripts are sourced with MIXPAD_SOURCE_ONLY=1, which defines their functions and starts nothing.
+# Run by `scripts/test.sh shell`.
+# The variables set here are read by the sourced scripts' functions.
+# shellcheck disable=SC2034
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+checks=0
+
+check() {
+    checks=$((checks + 1))
+    if ! eval "$2"; then
+        fails=$((fails + 1))
+        echo "FAIL: $1 ($2)"
+    fi
+}
+
+# A stub mixpad_updater: records its arguments, and answers `boot begin` with an exit code and a reason.
+stub_guard() {
+    dir=$1 rc=$2 reason=$3
+    mkdir -p "$dir"
+    cat > "$dir/mixpad_updater" <<EOF
+#!/bin/sh
+echo "\$*" >> "$tmp/calls"
+if [ "\$1 \$2" = "boot begin" ]; then
+    echo "mode=whatever"
+    echo "reason=$reason"
+    exit $rc
+fi
+exit 0
+EOF
+    chmod +x "$dir/mixpad_updater"
+}
+
+reset() {
+    rm -rf "$tmp/recovery" "$tmp/recovery.prev" "$tmp/calls" "$tmp/us_calls"
+    : > "$tmp/calls"
+    : > "$tmp/us_calls"
+}
+
+calls() { cat "$tmp/calls"; }
+
+# A stub user_services.sh that records how system_init.sh called it.
+cat > "$tmp/user_services.sh" <<EOF
+#!/bin/sh
+echo "\$*" >> "$tmp/us_calls"
+EOF
+chmod +x "$tmp/user_services.sh"
+
+# ---- system_init.sh ----
+(
+    set +u
+    checks=0 fails=0
+    logger() { :; }
+    BOOT_GUARD_DIRS="$tmp/recovery $tmp/recovery.prev"
+    USER_SERVICES="$tmp/user_services.sh"
+    MIXPAD_SOURCE_ONLY=1
+    # shellcheck source=../system_init.sh
+    . "$here/../system_init.sh"
+
+    reset
+    boot_guard_begin
+    check "no guard installed: normal boot" '[ "$boot_mode" = normal ]'
+
+    reset
+    stub_guard "$tmp/recovery" 0 ""
+    boot_guard_begin
+    check "guard says normal" '[ "$boot_mode" = normal ] && [ "$(calls)" = "boot begin" ]'
+
+    reset
+    stub_guard "$tmp/recovery" 3 "the last 5 starts did not reach a healthy state (last: kernel panic in ffmpeg)"
+    boot_guard_begin
+    check "exit 3: recovery" '[ "$boot_mode" = recovery ]'
+    check "reason read from the guard" '[ "$boot_reason" = "the last 5 starts did not reach a healthy state (last: kernel panic in ffmpeg)" ]'
+    start_priority_3
+    check "recovery starts Recovery Mode with the reason" \
+        'grep -q "^recovery Boot loop: the last 5 starts did not reach a healthy state (last: kernel panic in ffmpeg).$" "$tmp/us_calls"'
+
+    reset
+    stub_guard "$tmp/recovery" 4 "the last 8 starts did not reach a healthy state (last: kernel panic)"
+    boot_guard_begin
+    check "exit 4: safe" '[ "$boot_mode" = safe ]'
+    start_priority_3
+    check "safe mode starts Recovery Mode" 'grep -q "^recovery Safe Mode, boot loop: the last 8 starts" "$tmp/us_calls"'
+
+    reset
+    stub_guard "$tmp/recovery" 2 ""
+    boot_guard_begin
+    check "an old suite without boot (usage, exit 2): normal" '[ "$boot_mode" = normal ] && [ -z "$boot_reason" ]'
+    start_priority_3
+    check "normal starts the user services" '[ "$(cat "$tmp/us_calls")" = start ]'
+
+    reset
+    stub_guard "$tmp/recovery.prev" 3 "x"
+    boot_guard_begin
+    check "the previous slot is used when the current one is missing" '[ "$boot_mode" = recovery ]'
+
+    reset
+    stub_guard "$tmp/recovery" 0 ""
+    BOOT_GUARD_BACKSTOP_SECONDS=0
+    boot_guard_backstop
+    n=0
+    while [ "$n" -lt 50 ] && ! grep -q "boot healthy" "$tmp/calls"; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    check "the backstop reports a healthy boot" 'grep -q "^boot healthy$" "$tmp/calls"'
+
+    echo "$checks $fails" > "$tmp/result_system_init"
+)
+read -r c f < "$tmp/result_system_init" || { c=0; f=1; }
+checks=$((checks + c))
+fails=$((fails + f))
+
+# ---- user_services.sh ----
+(
+    set +u
+    checks=0 fails=0
+    logger() { :; }
+    running="mixpad_configd mixpad_dimmerd"
+    pidof() {
+        case " $running " in *" $1 "*) return 0 ;; esac
+        return 1
+    }
+    BOOT_GUARD_DIRS="$tmp/recovery $tmp/recovery.prev"
+    MIXPAD_SOURCE_ONLY=1
+    # shellcheck source=../user_services.sh
+    . "$here/../user_services.sh"
+
+    healthy_calls() { grep -c "^boot healthy$" "$tmp/calls"; }
+
+    reset
+    stub_guard "$tmp/recovery" 0 ""
+    healthy_reported='' gui_needed=1 webd_needed=1 gui_ok_streak=55 webd_ok_streak=60
+    report_healthy_once
+    check "UI well for 55 s: not yet" '[ "$(healthy_calls)" = 0 ]'
+    gui_ok_streak=60
+    report_healthy_once
+    check "UI and webd well for 60 s: healthy" '[ "$(healthy_calls)" = 1 ]'
+    report_healthy_once
+    check "reported once per boot" '[ "$(healthy_calls)" = 1 ]'
+
+    reset
+    stub_guard "$tmp/recovery" 0 ""
+    healthy_reported='' gui_needed=1 webd_needed=1 gui_ok_streak=60 webd_ok_streak=40
+    report_healthy_once
+    check "webd not well long enough: not yet" '[ "$(healthy_calls)" = 0 ]'
+
+    reset
+    stub_guard "$tmp/recovery" 0 ""
+    running="mixpad_configd"
+    healthy_reported='' gui_needed=1 webd_needed=1 gui_ok_streak=60 webd_ok_streak=60
+    report_healthy_once
+    check "mixpad_dimmerd not running: not healthy" '[ "$(healthy_calls)" = 0 ] && [ -z "$healthy_reported" ]'
+    running="mixpad_configd mixpad_dimmerd"
+
+    reset
+    stub_guard "$tmp/recovery" 0 ""
+    healthy_reported='' gui_needed=0 webd_needed=1 gui_ok_streak=0 webd_ok_streak=60
+    report_healthy_once
+    check "no UI installed: webd alone decides" '[ "$(healthy_calls)" = 1 ]'
+
+    reset
+    healthy_reported='' gui_needed=1 webd_needed=1 gui_ok_streak=60 webd_ok_streak=60
+    report_healthy_once
+    check "no guard installed: nothing fails" '[ "$healthy_reported" = 1 ]'
+
+    echo "$checks $fails" > "$tmp/result_user_services"
+)
+read -r c f < "$tmp/result_user_services" || { c=0; f=1; }
+checks=$((checks + c))
+fails=$((fails + f))
+
+echo "boot guard hooks: $checks checks, $fails failed"
+[ "$fails" -eq 0 ]

@@ -61,6 +61,39 @@ resolve_recovery_dir() {
     return 1
 }
 
+# The boot guard (`mixpad_updater boot`, see docs/architecture/boot_loop_recovery_and_factory_reset.md).
+# Tests set BOOT_GUARD_DIRS.
+boot_guard_bin() {
+    for d in ${BOOT_GUARD_DIRS:-/orb_data/recovery /orb_data/recovery.prev}; do
+        if [ -x "$d/mixpad_updater" ]; then
+            printf '%s\n' "$d/mixpad_updater"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The fast path of the healthy check (the 5-minute backstop is in system_init.sh): once per boot, when
+# the UI and mixpad_webd have both been well for 60 s and mixpad_configd and mixpad_dimmerd are running,
+# the boot guard ends a streak of failed boots. Without a streak it writes nothing.
+report_healthy_once() {
+    [ -z "${healthy_reported:-}" ] || return 0
+    if [ "${gui_needed:-0}" = 1 ] && [ "${gui_ok_streak:-0}" -lt 60 ]; then
+        return 0
+    fi
+    if [ "${webd_needed:-0}" = 1 ] && [ "${webd_ok_streak:-0}" -lt 60 ]; then
+        return 0
+    fi
+    for d in mixpad_configd mixpad_dimmerd; do
+        pidof "$d" >/dev/null 2>&1 || return 0
+    done
+    healthy_reported=1
+    guard=$(boot_guard_bin) || return 0
+    if ! "$guard" boot healthy >/dev/null 2>&1; then
+        logger -t mixpad_user_services -p daemon.warning "Boot guard could not record the healthy boot" 2>/dev/null
+    fi
+}
+
 find_curl_bin() {
     if [ -x /rom/usr/bin/curl ]; then
         printf '%s\n' /rom/usr/bin/curl
@@ -153,6 +186,9 @@ run_watchdog() {
     webd_fails=0
     gui_ok_streak=0
     webd_ok_streak=0
+    gui_needed=0
+    webd_needed=0
+    healthy_reported=
     warmup_left=10
 
     sleep 5
@@ -165,7 +201,9 @@ run_watchdog() {
             continue
         fi
 
+        gui_needed=0
         if [ -x /userdata/flutter_gui/mixpad_gui ]; then
+            gui_needed=1
             if ! pidof mixpad_gui >/dev/null 2>&1; then
                 gui_fails=$((gui_fails + 1))
                 gui_ok_streak=0
@@ -183,6 +221,8 @@ run_watchdog() {
             fi
         fi
 
+        webd_needed=0
+        [ -x /oem/mixpad_webd ] && webd_needed=1
         if [ -x /oem/mixpad_webd ] && ! pidof mixpad_portal >/dev/null 2>&1; then
             webd_ok=1
             if ! pidof mixpad_webd >/dev/null 2>&1; then
@@ -208,6 +248,8 @@ run_watchdog() {
                 fi
             fi
         fi
+
+        report_healthy_once
 
         if [ "$warmup_left" -gt 0 ]; then
             warmup_left=$((warmup_left - 5))
@@ -299,6 +341,11 @@ stop_user_services() {
     stop_watchdog
     killall mixpad_gui mixpad_uid mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
 }
+
+# Tests source this file for its functions only.
+if [ -n "${MIXPAD_SOURCE_ONLY:-}" ]; then
+    return 0
+fi
 
 case "$1" in
     start)

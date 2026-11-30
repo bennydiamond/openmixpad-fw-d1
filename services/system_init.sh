@@ -2,6 +2,81 @@
 # /oem/system_init.sh - Core System Hardening, Resource Limits & Failsafe Orchestrator
 # Invoked by /etc/init.d/S98_lunch_init; delegates user-facing services to /oem/user_services.sh.
 
+# Tests set USER_SERVICES.
+USER_SERVICES=${USER_SERVICES:-/oem/user_services.sh}
+
+log_init() {
+    logger -t mixpad_system_init -p "daemon.$1" "$2" 2>/dev/null
+}
+
+# The boot guard is `mixpad_updater boot` of the permanent recovery suite (see
+# docs/architecture/boot_loop_recovery_and_factory_reset.md). Tests set BOOT_GUARD_DIRS.
+boot_guard_bin() {
+    for d in ${BOOT_GUARD_DIRS:-/orb_data/recovery /orb_data/recovery.prev}; do
+        if [ -x "$d/mixpad_updater" ]; then
+            printf '%s\n' "$d/mixpad_updater"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Asks the boot guard how this boot starts. Sets boot_mode (normal, recovery or safe) and boot_reason.
+# Anything wrong with the guard itself (missing, an old suite without `boot`, a crash) gives a normal
+# boot: a fault in the guard must never stop every boot.
+boot_guard_begin() {
+    boot_mode=normal
+    boot_reason=
+    boot_guard=$(boot_guard_bin) || {
+        log_init warning "Boot guard not installed (no mixpad_updater in /orb_data/recovery): normal boot"
+        return 0
+    }
+    out=$("$boot_guard" boot begin 2>/dev/null)
+    rc=$?
+    boot_reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
+    case "$rc" in
+        0) ;;
+        3) boot_mode=recovery ;;
+        4) boot_mode=safe ;;
+        *)
+            log_init warning "Boot guard failed (exit $rc): normal boot"
+            boot_reason=
+            ;;
+    esac
+    if [ "$boot_mode" != normal ]; then
+        log_init err "Boot loop: $boot_reason; starting in $boot_mode mode"
+    fi
+}
+
+# The backstop of the healthy check: a boot that stays up 5 minutes is not a boot loop, even if the
+# watchdog of user_services.sh never saw 60 s of full health (the hotspot or the password recovery can
+# pause it). In Recovery and Safe Mode the guard sets the count back to 5 instead of ending the streak.
+boot_guard_backstop() {
+    boot_guard=$(boot_guard_bin) || return 0
+    (
+        sleep "${BOOT_GUARD_BACKSTOP_SECONDS:-300}"
+        exec "$boot_guard" boot healthy
+    ) >/dev/null 2>&1 &
+}
+
+# Where user-facing services start: the interrupted-update marker first, then the boot guard's decision.
+start_priority_3() {
+    if [ -f /orb_data/.update_in_progress ] && ! pidof mixpad_updater >/dev/null 2>&1; then
+        log_init err "Interrupted update marker /orb_data/.update_in_progress present; starting Recovery Mode"
+        if [ -x "$USER_SERVICES" ]; then
+            "$USER_SERVICES" recovery "Interrupted update detected on boot (/orb_data/.update_in_progress)."
+        fi
+    elif [ ! -x "$USER_SERVICES" ]; then
+        log_init err "$USER_SERVICES missing: no user services and no Recovery Mode"
+    elif [ "$boot_mode" = recovery ]; then
+        "$USER_SERVICES" recovery "Boot loop: $boot_reason."
+    elif [ "$boot_mode" = safe ]; then
+        "$USER_SERVICES" recovery "Safe Mode, boot loop: $boot_reason. Only the 30-second hold and recovery run."
+    else
+        "$USER_SERVICES" start
+    fi
+}
+
 run_system_init() {
     # ==========================================================================
     # PRIORITY 0: VERIFY S50 REMOTE ACCESS (FALLBACK IF S50 OVERLAY WAS MISSING)
@@ -39,7 +114,21 @@ run_system_init() {
         echo high > /sys/class/gpio/gpio104/direction 2>/dev/null
     fi
 
-    # 4. Central Configuration Daemon (org.mixpad.Config - launched before hardware/user daemons)
+    # 4. Boot guard: how the previous boot ended, and how many failed in a row. Before mixpad_configd,
+    #    because Safe Mode starts none of the daemons below. It reads RAM and the RTC, and writes the
+    #    flash only after a failed boot.
+    boot_guard_begin
+    boot_guard_backstop
+    if [ "$boot_mode" = safe ]; then
+        if [ -x /oem/mixpad_btn_daemon ]; then
+            killall -9 mixpad_btn_daemon 2>/dev/null
+            /oem/mixpad_btn_daemon -d
+        fi
+        start_priority_3
+        return 0
+    fi
+
+    # 4b. Central Configuration Daemon (org.mixpad.Config - launched before hardware/user daemons)
     if [ -x /oem/mixpad_configd ]; then
         killall mixpad_configd 2>/dev/null
         (
@@ -104,17 +193,15 @@ run_system_init() {
     fi
 
     # ==========================================================================
-    # PRIORITY 3: USER-FACING SERVICES (OR COLD-BOOT RECOVERY CHECK)
+    # PRIORITY 3: USER-FACING SERVICES (OR RECOVERY MODE)
     # ==========================================================================
-    if [ -f /orb_data/.update_in_progress ] && ! pidof mixpad_updater >/dev/null 2>&1; then
-        logger -t mixpad_system_init -p daemon.err "Interrupted update marker /orb_data/.update_in_progress present; starting Recovery Mode" 2>/dev/null
-        if [ -x /oem/user_services.sh ]; then
-            /oem/user_services.sh recovery "Interrupted update detected on boot (/orb_data/.update_in_progress)."
-        fi
-    elif [ -x /oem/user_services.sh ]; then
-        /oem/user_services.sh start
-    fi
+    start_priority_3
 }
+
+# Tests source this file for its functions only.
+if [ -n "${MIXPAD_SOURCE_ONLY:-}" ]; then
+    return 0
+fi
 
 case "$1" in
     start)

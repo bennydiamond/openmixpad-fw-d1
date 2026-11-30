@@ -115,6 +115,42 @@ All interactive entity domains share one generic command pipeline:
 2. **Web Console & Flutter UI** let users place either a read-only tile (`widget_type: "ha_sensor"`, from `exposed_entities`) or an interactive control tile (`widget_type: "ha_control"`, from `controllable_entities`). Interactive tiles send `ha_action` (`entity_id`, `domain`, `service`, `data`, `req_id`) via `UiIpcService` → `mixpad_uid` → `mixpad_webd` → `openmixpad`. Swipe-safe `GestureDetector(onTap: ...)` and explicit confirmation/PIN guards on high-impact entities (`lock`, `alarm_control_panel`, `siren`, `update`, `garage`/`gate`/`gas` covers/valves, `restart` buttons) prevent accidental actuation on the 170×320 screen. **Extended-popup indicator:** every control widget (`ha_control` and `local_control`) that opens an extended control popup displays a subtle `Icons.tune` icon in the top-right corner (`13px` on `1u`, `16px` on `2u`/`3u`, `Colors.white54`), while read-only widgets that open an extended info popup (`ha_sensor` `media_player`, `weather`, `climate`, `water_heater`, `todo`, `vacuum`, `camera`, `person`, `lawn_mower` when details exist, `air_quality`, `calendar` when an event is present, `fan`, `humidifier`) display `Icons.info_outline` in the same corner (`13px` on `1u`, `16px` on `2u`/`3u`, `Colors.white54`), distinguishing popup-capable tiles from plain single-glance cards.
 3. **`openmixpad`** enforces `entity_id in controllable_entities` and a per-domain safe service + parameter allowlist before calling `hass.services.async_call`, returning `ha.action_result` (`req_id`, `ok`, `error`) without storing Home Assistant credentials on the wall switch. Any sensitive argument (`data.code` for `lock` / `alarm_control_panel`) is redacted from logs across `mixpad_uid`, `mixpad_webd`, and `openmixpad` and is never written to flash.
 
+### 4.1 Conventions Shared by Every Control Card and Popup
+
+These rules were settled while building the first control cards (switch, trigger, fan) and apply to every domain plan below. A plan documents only what differs.
+
+**Gestures and feedback**
+
+- **A tap does the primary action, a long press opens the popup.** Gestures are `onTap` / `onLongPress`, never `onPointerDown`, so a swipe between pages always wins. The card never changes ahead of Home Assistant (no optimistic state); it redraws when the entity's state arrives.
+- **A tap does nothing while the entity is `unavailable`** (or `unknown`, for a domain where that means "cannot act"). A one-shot action (`button`, `scene`, `script`) ignores a second tap within 500 ms.
+- **An action that is easy to regret opens the popup on a tap instead:** a `restart` button, a closed gas valve, and the PIN-guarded domains (`lock`, `alarm_control_panel`).
+- **The outcome reaches the card.** `ha_action_result` is delivered to the UI (`UiIpcService.sendHaActionForResult` waits for it by `req_id`); no answer within 6 s counts as a refusal (the integration is not connected). A one-shot card flashes its outline once when sent and rose for a second when refused; the trigger popup also says `Failed`. The other popups send their actions without waiting for the answer, and show whatever state Home Assistant then reports.
+- **A card that counts time ("5 minutes ago": `button`, `input_button`, `scene`, `event`, `script`, a `timestamp` sensor, and the popups that show one) redraws once a minute (`MinuteTicker`), read-only cards included.
+
+**What the integration allows**
+
+- **Only the services the UI uses, each with checked arguments:** numbers are rounded and clamped to the range the UI offers, enumerations are matched exactly, a mode or preset must be one the entity lists, any other key is dropped. A service the UI never calls (for example `fan.increase_speed`) is not on the allowlist.
+- **No free-form arguments.** A `script` is run with `script.turn_on`, which returns at once, and never with `variables`; the per-script service waits for the script to end and takes arguments, so it is refused. A panel of 170×320 cannot ask for them.
+- **A capability follows what Home Assistant says the entity supports** (`supported_features`), so a control is offered only where Home Assistant's own dialog offers it. The one exception is the baseline every entity of a domain has (a fan can always be switched). An attribute that merely lists options is not a feature: the demo fan lists `preset_modes` without the preset flag, and Home Assistant offers it no presets, so neither do we.
+
+**Icons**
+
+- **Home Assistant's own icon, for the entity's current state**, resolved by the integration from Home Assistant's icon files and the whole Material Design Icons set, so nothing is listed by hand and the card changes icon when the entity does (`icon_svg`). The few domains whose defaults live only in Home Assistant's frontend code (`input_select`, `input_number`, `input_text`, `zone`, `sun`) have a short default in `mdi.py`.
+- **A Material icon of the card's own until the first push after a boot** (`mixpad_webd` keeps the catalog in memory, so with Home Assistant down after a reboot a card has no icon from it). A card never needs an icon from Home Assistant to render, and an empty or malformed path falls back the same way.
+- **Climate, weather and media player keep icons of their own** (animated, or tied to what they show).
+- **Buttons inside a popup wear Home Assistant's icons too** where its own dialog draws them, sent with a controllable entity as `control_icons` (a map of name to path; the fan's speeds, oscillation and direction), each with a Material fallback.
+
+**Popups**
+
+- **One screen, no scrolling, unless the content is a list.** 12 s without a touch, a swipe up, or the close button closes it; it also closes when remote control of the entity is withdrawn.
+- **Laid out as Home Assistant's own dialog:** a value that is one choice among a few (the speeds of a fan and its Off) is one list with Off as an entry, not a separate power button. A list too long for the screen steps or scrolls: arrows beyond three speeds; for presets, only the presets scroll, with a scrollbar in a gutter of its own and the Off entry pinned under them. A continuous level (a fan with a fine step) uses the dimmer's screen: a Close pill, one header button (icon, name, state; a tap switches), and the dimmer slider.
+- **Every popup with more than one page registers with `PopupNavigation`** (see the Flutter UI row in §2) so the web console's prev / next buttons step its pages.
+- **Preset and mode names are shown capitalised** (`auto` as `Auto`), as Home Assistant's dialog shows them; what is sent and compared is what the entity reports.
+
+**Cards**
+
+- **An entity with a level fills the card's backdrop with it, as a dimmer light does** (`paintProportionalBackdrop`: from the bottom on 2u and 3u, from the left on 1u); the icon and the value turn white to read over it. An entity with no level (off, or presets only) has the plain card.
+
 ### Intentionally Read-Only or Out-of-Scope Domains
 
 - **`sensor`, `binary_sensor`, `weather`, `person`, `device_tracker`, `air_quality`, `image`, `geo_location`, `event`, `sun`, `zone`, `schedule`:** Non-actionable by nature; never permitted in `controllable_entities`.

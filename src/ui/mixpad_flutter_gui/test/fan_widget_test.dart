@@ -102,7 +102,7 @@ void main() {
     expect(fanIsReverse({}), isFalse);
 
     expect(fanHeadline('on', {'percentage': 66}), '66%');
-    expect(fanHeadline('on', {'preset_mode': 'auto'}), 'auto');
+    expect(fanHeadline('on', {'preset_mode': 'auto'}), 'Auto');
     expect(fanHeadline('on', {}), 'On');
     expect(fanHeadline('off', {'percentage': 66}), 'Off', reason: 'a fan that is off shows off, whatever it last said');
     expect(fanHeadline('unavailable', {}), t('state.unavailable'));
@@ -187,7 +187,7 @@ void main() {
         expect(find.byKey(const Key('fan_card_preset')), findsNothing);
         expect(find.byKey(const Key('fan_card_tags')), findsNothing);
       } else {
-        expect(find.text('auto'), findsOneWidget, reason: 'the preset sits under the speed');
+        expect(find.text('Auto'), findsOneWidget, reason: 'the preset sits under the speed');
         expect(find.byKey(const Key('fan_card_tags')), findsOneWidget);
         expect(find.text(t('fan.reverse')), findsOneWidget);
         expect(find.text(t('fan.oscillating')), findsOneWidget);
@@ -266,7 +266,7 @@ void main() {
     // Preset only: no speed, so the preset is the headline and is not repeated underneath.
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeFan(attrs: const {'preset_mode': 'auto'})));
     await tester.pump();
-    expect(find.text('auto'), findsOneWidget);
+    expect(find.text('Auto'), findsOneWidget);
     expect(find.byKey(const Key('fan_card_preset')), findsNothing);
 
     await tester.pumpWidget(cardHost(WidgetSize.small, makeFan()));
@@ -329,6 +329,72 @@ void main() {
       await settle(tester);
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('fan_details_popup')), findsNothing, reason: byButton ? 'button' : 'swipe up');
+    }
+  });
+
+  testWidgets('2u and 3u: speed, preset under it and both tags all sit in the card, in that order, unclipped', (tester) async {
+    final variants = <String, Map<String, dynamic>>{
+      'speed, preset, two tags': full,
+      'a long preset name': {...full, 'preset_mode': 'Natural breeze with night sleep'},
+      'speed, preset, one tag': {...full, 'direction': null},
+    };
+    for (final size in [WidgetSize.medium, WidgetSize.large]) {
+      for (final v in variants.entries) {
+        await tester.pumpWidget(cardHost(size, makeFan(attrs: v.value)));
+        await tester.pump();
+        final card = tester.getRect(find.byKey(const Key('fan_card')));
+        final parts = [
+          find.byKey(const Key('fan_icon')),
+          find.byKey(const Key('fan_card_headline')),
+          find.byKey(const Key('fan_card_preset')),
+          find.byKey(const Key('fan_card_tags')),
+        ];
+        var previousBottom = card.top;
+        for (final f in parts) {
+          final r = tester.getRect(f);
+          final why = '$size ${v.key}: ${f.describeMatch(Plurality.one)}';
+          expect(r.top, greaterThanOrEqualTo(previousBottom - 0.5), reason: '$why starts below the one before');
+          expect(card.contains(r.topLeft) && card.contains(r.bottomRight), isTrue, reason: '$why is inside the card');
+          previousBottom = r.bottom;
+        }
+        // A long preset stays on one line.
+        expect(tester.getSize(find.byKey(const Key('fan_card_preset'))).height, lessThan(24), reason: '${v.key} on one line');
+        expect(tester.takeException(), isNull, reason: '$size ${v.key}');
+      }
+    }
+  });
+
+  test('how much of its power a fan runs at fills the backdrop', () {
+    expect(fanFillFraction('on', {'percentage': 66}), closeTo(0.66, 1e-9));
+    expect(fanFillFraction('on', {'percentage': 100}), 1);
+    expect(fanFillFraction('on', {'percentage': 33}), closeTo(0.33, 1e-9));
+    expect(fanFillFraction('on', {}), 0, reason: 'a fan with no speed (presets only) has no level to show');
+    expect(fanFillFraction('on', {'percentage': 0}), 0);
+    expect(fanFillFraction('off', {'percentage': 66}), 0, reason: 'off, whatever it last said');
+    expect(fanFillFraction('unavailable', {'percentage': 66}), 0);
+  });
+
+  testWidgets('a fan with a speed fills the card as a dimmer does; one without, or off, has the plain card', (tester) async {
+    CustomPaint backdrop() => tester.widget<CustomPaint>(find.byKey(const Key('fan_backdrop_paint')));
+    for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
+      await tester.pumpWidget(cardHost(size, makeFan(attrs: full)));
+      await tester.pump();
+      expect(find.byKey(const Key('fan_backdrop_paint')), findsOneWidget, reason: '$size');
+      expect(backdrop().painter.toString(), contains('_FanBackdropPainter'));
+      // The value reads white over the fill (on 2u and 3u it is its own Text).
+      if (size != WidgetSize.small) {
+        expect(tester.widget<Text>(find.byKey(const Key('fan_card_headline'))).style!.color, Colors.white, reason: '$size');
+      }
+      expect(tester.takeException(), isNull);
+    }
+    for (final ent in [
+      makeFan(state: 'off', attrs: full),
+      makeFan(attrs: const {'preset_mode': 'auto'}),
+      makeFan(attrs: const {}),
+    ]) {
+      await tester.pumpWidget(cardHost(WidgetSize.medium, ent));
+      await tester.pump();
+      expect(find.byKey(const Key('fan_backdrop_paint')), findsNothing, reason: '${ent.state} ${ent.attributes}');
     }
   });
 }

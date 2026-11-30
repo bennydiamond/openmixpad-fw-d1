@@ -299,6 +299,9 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isFan) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : FanControls.forHaEntity(entity);
       return FanCard(
         slot: slot,
         entity: entity,
@@ -306,6 +309,7 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 

@@ -20,9 +20,10 @@ check() {
     fi
 }
 
-# A stub mixpad_updater: records its arguments, and answers `boot begin` with an exit code and a reason.
+# A stub mixpad_updater: records its arguments, answers `boot begin` with an exit code and a reason, and
+# `factory-reset --run` with run_rc (and an error line when it fails).
 stub_guard() {
-    dir=$1 rc=$2 reason=$3
+    dir=$1 rc=$2 reason=$3 run_rc=${4:-0}
     mkdir -p "$dir"
     cat > "$dir/mixpad_updater" <<EOF
 #!/bin/sh
@@ -31,6 +32,10 @@ if [ "\$1 \$2" = "boot begin" ]; then
     echo "mode=whatever"
     echo "reason=$reason"
     exit $rc
+fi
+if [ "\$1 \$2" = "factory-reset --run" ]; then
+    [ "$run_rc" -eq 0 ] || echo "error=cannot erase /userdata/cfg/ui.json: I/O error"
+    exit $run_rc
 fi
 exit 0
 EOF
@@ -99,6 +104,25 @@ chmod +x "$tmp/user_services.sh"
     stub_guard "$tmp/recovery.prev" 3 "x"
     boot_guard_begin
     check "the previous slot is used when the current one is missing" '[ "$boot_mode" = recovery ]'
+
+    reset
+    stub_guard "$tmp/recovery" 5 "factory reset requested (web)"
+    REBOOT_CMD="touch $tmp/rebooted"
+    boot_guard_begin
+    check "exit 5: reset" '[ "$boot_mode" = reset ]'
+    factory_reset_and_reboot
+    check "the reset runs, then the device restarts" \
+        'grep -q "^factory-reset --run$" "$tmp/calls" && [ -f "$tmp/rebooted" ] && [ "$boot_mode" = rebooting ]'
+
+    reset
+    rm -f "$tmp/rebooted"
+    stub_guard "$tmp/recovery" 5 "factory reset requested (web)" 1
+    boot_guard_begin
+    factory_reset_and_reboot
+    check "a failed reset does not restart" '[ ! -f "$tmp/rebooted" ] && [ "$boot_mode" = recovery ]'
+    start_priority_3
+    check "a failed reset starts Recovery Mode with the error" \
+        'grep -q "^recovery Factory reset failed: cannot erase /userdata/cfg/ui.json: I/O error. Try again from this page.$" "$tmp/us_calls"'
 
     reset
     stub_guard "$tmp/recovery" 0 ""

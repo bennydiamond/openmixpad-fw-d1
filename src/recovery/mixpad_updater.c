@@ -1288,8 +1288,9 @@ static void print_usage(const char *prog) {
             "  %s apply --package PATH [--root DIR] [--status-file PATH] [--no-services] [--no-reboot] [--recovery-handoff]\n"
             "  %s install --url URL [--sha256 HEX] [--root DIR] [--status-file PATH] [--no-services]\n"
             "  %s boot begin|healthy|status|reset|retry [--root DIR]\n"
-            "  %s crash list [--json] | delete ID|--all [--root DIR]\n",
-            prog, prog, prog, prog, prog, prog, prog, prog, prog);
+            "  %s crash list [--json] | delete ID|--all [--root DIR]\n"
+            "  %s factory-reset --request --source web|recovery|button [--keep-wifi] | --run [--root DIR]\n",
+            prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv) {
@@ -1308,7 +1309,7 @@ int main(int argc, char **argv) {
 
     signal(SIGPIPE, SIG_IGN);
 
-    if (strcmp(argv[1], "boot") == 0 || strcmp(argv[1], "crash") == 0) {
+    if (strcmp(argv[1], "boot") == 0 || strcmp(argv[1], "crash") == 0 || strcmp(argv[1], "factory-reset") == 0) {
         return boot_guard_cli(argc, argv);
     }
 

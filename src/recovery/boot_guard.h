@@ -1,7 +1,8 @@
 /*
- * boot_guard.h - Boot-loop guard and crash reports of the recovery suite (mixpad_updater boot|crash).
+ * boot_guard.h - Boot-loop guard, crash reports and factory reset of the recovery suite
+ * (mixpad_updater boot|crash|factory-reset).
  *
- * Design and rules: docs/architecture/boot_loop_recovery_and_factory_reset.md (sections 3 and 4).
+ * Design and rules: docs/architecture/boot_loop_recovery_and_factory_reset.md (sections 3, 4 and 7).
  */
 #ifndef MIXPAD_RECOVERY_BOOT_GUARD_H
 #define MIXPAD_RECOVERY_BOOT_GUARD_H
@@ -10,6 +11,8 @@
 #define BOOT_MODE_NORMAL   0
 #define BOOT_MODE_RECOVERY 3
 #define BOOT_MODE_SAFE     4
+/* A factory reset was requested: run `factory-reset --run`, then reboot. */
+#define BOOT_MODE_RESET    5
 
 /* Failed boots in a row that send the device to Recovery Mode, then to Safe Mode. */
 #define BOOT_GUARD_RECOVERY_AT 5
@@ -19,8 +22,8 @@
 /* Crash reports kept in /orb_data/crash. */
 #define BOOT_GUARD_KEEP_REPORTS 10
 
-/* Runs `mixpad_updater boot ...` (argv[1] == "boot") or `mixpad_updater crash ...` (argv[1] == "crash").
- * Returns the process exit status. */
+/* Runs `mixpad_updater boot ...`, `mixpad_updater crash ...` or `mixpad_updater factory-reset ...`
+ * (argv[1] names the group). Returns the process exit status. */
 int boot_guard_cli(int argc, char **argv);
 
 /* Ends a streak of failed boots after a successful update (the update's health gate passed).

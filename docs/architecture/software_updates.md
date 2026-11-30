@@ -14,8 +14,9 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     `/userdata/update-manifest.json`, replacing the retired Go `/oem/mixpad_update`),
     and `check-leftovers` (see Interrupted Updates), two-slot self-update (`/orb_data/recovery.next` -> `--recovery-handoff` ->
     `/orb_data/recovery.prev`), `/oem` rw/ro remount handling, startup health
-    gating, and automatic Recovery Mode fallback. `boot begin|healthy|status|reset|retry`
-    and `crash list|delete` (`boot_guard.c`) are the boot-loop guard and its crash reports,
+    gating, and automatic Recovery Mode fallback. `boot begin|healthy|status|reset|retry`,
+    `crash list|delete` and `factory-reset --request|--run` (`boot_guard.c`) are the boot-loop
+    guard, its crash reports and the factory reset,
     owned by [`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md);
     a successful update ends a streak of failed boots.
   - `src/recovery/mixpad_recovery_web.c` (`/orb_data/recovery/mixpad_recovery_web`, ~67 KB):

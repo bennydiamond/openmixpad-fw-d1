@@ -1,5 +1,5 @@
 /*
- * boot_guard.c - Boot-loop guard and crash reports (mixpad_updater boot|crash).
+ * boot_guard.c - Boot-loop guard, crash reports and factory reset (mixpad_updater boot|crash|factory-reset).
  *
  * At every boot, `boot begin` reads how the previous boot ended, from RAM and the RTC only:
  *   - a dmesg record in pstore: a kernel panic (failed);
@@ -10,8 +10,12 @@
  * /orb_data/boot_guard. A healthy device never writes either. The number of failed boots in a row
  * decides the mode: normal, Recovery Mode (5) or Safe Mode (8). `boot healthy` ends the streak.
  *
+ * A factory reset is requested by writing a marker (`factory-reset --request`); the next `boot begin`
+ * sees it before any daemon has opened its configuration, and system_init.sh runs `factory-reset --run`
+ * and reboots.
+ *
  * The rules, and the measurements they rest on, are in
- * docs/architecture/boot_loop_recovery_and_factory_reset.md (sections 3 and 4).
+ * docs/architecture/boot_loop_recovery_and_factory_reset.md (sections 3, 4 and 7).
  */
 #define _GNU_SOURCE
 #include "boot_guard.h"
@@ -24,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <syslog.h>
@@ -42,6 +47,11 @@
 #define RTC_PATH     "/sys/class/rtc/rtc0/since_epoch"
 #define UPTIME_PATH  "/proc/uptime"
 #define OSREL_PATH   "/proc/sys/kernel/osrelease"
+#define RESET_MARKER "/orb_data/.factory_reset"
+#define CFG_DIR      "/userdata/cfg"
+#define HOSTS_PATH   "/userdata/cfg/hosts"     /* /etc/hosts links here */
+#define HOSTNAME_PATH "/etc/hostname"
+#define WATCHDOG_OFF "/oem/watchdog.off"
 
 /* The RK809 RTC has no backup supply: after a power cut it restarts at 2017-08-04 09:00:00 UTC. */
 #define RTC_RESET_EPOCH 1501837200LL
@@ -686,6 +696,7 @@ static void reports_mark_resolved(long long now, int after) {
 static int mode_code(const char *mode) {
     if (strcmp(mode, "recovery") == 0) return BOOT_MODE_RECOVERY;
     if (strcmp(mode, "safe") == 0) return BOOT_MODE_SAFE;
+    if (strcmp(mode, "reset") == 0) return BOOT_MODE_RESET;
     return BOOT_MODE_NORMAL;
 }
 
@@ -743,6 +754,17 @@ static int cmd_begin(void) {
         snprintf(mode, sizeof(mode), "%s", s.failed >= BOOT_GUARD_SAFE_AT ? "safe" : "recovery");
         snprintf(reason, sizeof(reason), "the last %d starts did not reach a healthy state (last: %s)",
                  s.failed, last);
+    }
+    /* A requested factory reset comes first: it also ends any streak. */
+    char marker_path[512];
+    path_of(RESET_MARKER, marker_path, sizeof(marker_path));
+    char *marker = read_file(marker_path, 1024, NULL);
+    if (marker) {
+        char source[32] = "unknown";
+        kv_get(marker, "source", source, sizeof(source));
+        free(marker);
+        snprintf(mode, sizeof(mode), "reset");
+        snprintf(reason, sizeof(reason), "factory reset requested (%s)", source);
     }
     log_msg(s.failed > 0 ? LOG_WARNING : LOG_INFO, "previous boot ended: %s; failed boots in a row: %d; mode: %s",
             kind_name(ev.kind), s.failed, mode);
@@ -899,6 +921,177 @@ static int cmd_crash_delete(const char *id, int all) {
     return 0;
 }
 
+/* ---- Factory reset (docs/architecture/boot_loop_recovery_and_factory_reset.md, section 7) ---- */
+
+/* What survives in /userdata/cfg: everything else there is erased, so a settings file added later is
+ * reset without changing this list. */
+static const char *const cfg_keep[] = { "dhcpcd.duid", ".wpa_supplicant.conf.bak", NULL };
+static const char *const cfg_keep_wifi[] = { "wpa_supplicant.conf", "wpa_supplicant.conf.lock", NULL };
+/* Directories whose contents are erased (the directories stay: /var/lib/bluetooth links to the first). */
+static const char *const emptied_dirs[] = { "/userdata/lib/bluetooth", "/userdata/mixpad_ui", NULL };
+
+static int in_list(const char *name, const char *const *list) {
+    for (; *list; list++) {
+        if (strcmp(name, *list) == 0) return 1;
+    }
+    return 0;
+}
+
+static char reset_error[256];
+
+static void reset_fail(const char *what, const char *path) {
+    log_msg(LOG_ERR, "factory reset: %s %s: %s", what, path, strerror(errno));
+    if (!reset_error[0]) snprintf(reset_error, sizeof(reset_error), "%s %s: %s", what, path, strerror(errno));
+}
+
+/* Removes an entry of an open directory, recursively, never following a symbolic link: a link is
+ * removed, what it points to is not touched. */
+static int remove_at(int parent, const char *name) {
+    struct stat st;
+    if (fstatat(parent, name, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno == ENOENT ? 0 : -1;
+    if (S_ISDIR(st.st_mode)) {
+        int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) return -1;
+        DIR *d = fdopendir(fd);
+        if (!d) {
+            close(fd);
+            return -1;
+        }
+        int rc = 0;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+            if (remove_at(dirfd(d), e->d_name) != 0) rc = -1;
+        }
+        closedir(d);
+        if (rc == 0 && unlinkat(parent, name, AT_REMOVEDIR) != 0) rc = -1;
+        return rc;
+    }
+    return unlinkat(parent, name, 0) == 0 || errno == ENOENT ? 0 : -1;
+}
+
+/* Erases the entries of a directory, except those in keep (NULL-terminated lists, either may be NULL). */
+static void empty_dir(const char *abs_dir, const char *const *keep, const char *const *keep2) {
+    char dir[512];
+    path_of(abs_dir, dir, sizeof(dir));
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        if (errno != ENOENT) reset_fail("cannot open", abs_dir);
+        return;
+    }
+    DIR *d = fdopendir(fd);
+    if (!d) {
+        close(fd);
+        reset_fail("cannot read", abs_dir);
+        return;
+    }
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        if ((keep && in_list(e->d_name, keep)) || (keep2 && in_list(e->d_name, keep2))) continue;
+        if (remove_at(dirfd(d), e->d_name) != 0) {
+            char shown[600];
+            snprintf(shown, sizeof(shown), "%s/%s", abs_dir, e->d_name);
+            reset_fail("cannot erase", shown);
+        }
+    }
+    fsync(dirfd(d));
+    closedir(d);
+}
+
+/* hosts as the stock system has it: localhost and the stock host name. Lines the owner added go. */
+static void rewrite_hosts(void) {
+    char path[512], text[256];
+    path_of(HOSTNAME_PATH, path, sizeof(path));
+    char *name = read_file(path, 128, NULL);
+    if (name) name[strcspn(name, " \t\r\n")] = '\0';
+    if (name && name[0]) snprintf(text, sizeof(text), "127.0.0.1\tlocalhost\n127.0.1.1\t%s\n", name);
+    else snprintf(text, sizeof(text), "127.0.0.1\tlocalhost\n");
+    free(name);
+    path_of(HOSTS_PATH, path, sizeof(path));
+    if (write_durable(path, text) != 0) reset_fail("cannot write", HOSTS_PATH);
+}
+
+/* The watchdog's maintenance switch goes: the reset leaves the safety defaults on. /oem is read-only;
+ * it is made writable only for this, and only on the device (not under a test root). */
+static void remove_watchdog_off(void) {
+    char path[512];
+    path_of(WATCHDOG_OFF, path, sizeof(path));
+    if (unlink(path) == 0 || errno == ENOENT) return;
+    if (errno != EROFS || strcmp(g_root, "/") != 0) {
+        reset_fail("cannot remove", WATCHDOG_OFF);
+        return;
+    }
+    if (mount(NULL, "/oem", NULL, MS_REMOUNT, NULL) != 0) {
+        reset_fail("cannot make writable", "/oem");
+        return;
+    }
+    if (unlink(path) != 0 && errno != ENOENT) reset_fail("cannot remove", WATCHDOG_OFF);
+    sync();
+    if (mount(NULL, "/oem", NULL, MS_REMOUNT | MS_RDONLY, NULL) != 0) {
+        log_msg(LOG_WARNING, "factory reset: /oem stays writable until the next boot: %s", strerror(errno));
+    }
+}
+
+static int cmd_reset_request(const char *source, int keep_wifi) {
+    if (!source || (strcmp(source, "web") != 0 && strcmp(source, "recovery") != 0 && strcmp(source, "button") != 0)) {
+        fprintf(stderr, "factory-reset --request needs --source web|recovery|button\n");
+        return 2;
+    }
+    /* The button is the last resort: it always erases the Wi-Fi, and the hotspot provisions again. */
+    if (strcmp(source, "button") == 0) keep_wifi = 0;
+    char path[512], text[128];
+    path_of(RESET_MARKER, path, sizeof(path));
+    snprintf(text, sizeof(text), "keep_wifi=%d\nsource=%s\nrequested=%lld\n", keep_wifi, source,
+             (long long)time(NULL));
+    if (write_durable(path, text) != 0) {
+        fprintf(stderr, "cannot write %s: %s\n", RESET_MARKER, strerror(errno));
+        return 1;
+    }
+    log_msg(LOG_WARNING, "factory reset requested (%s, Wi-Fi %s): it runs at the next boot", source,
+            keep_wifi ? "kept" : "erased");
+    printf("requested\n");
+    return 0;
+}
+
+/* Erases what section 7.2 lists, run by system_init.sh at the boot after the request, before any
+ * daemon has opened its configuration. Every step can be repeated: a power cut leaves the marker,
+ * and the next boot runs it again. On failure the marker is deleted all the same, so that a reset that
+ * cannot complete never traps the device in a cycle of reboots; the caller then starts Recovery Mode. */
+static int cmd_reset_run(void) {
+    char marker_path[512];
+    path_of(RESET_MARKER, marker_path, sizeof(marker_path));
+    char *marker = read_file(marker_path, 1024, NULL);
+    if (!marker) {
+        fprintf(stderr, "no factory reset requested (%s missing)\n", RESET_MARKER);
+        printf("error=no factory reset requested\n");
+        return 1;
+    }
+    char source[32] = "unknown";
+    kv_get(marker, "source", source, sizeof(source));
+    int keep_wifi = kv_ll(marker, "keep_wifi", 0) == 1 && strcmp(source, "button") != 0;
+    free(marker);
+    log_msg(LOG_WARNING, "factory reset (%s): erasing the settings%s", source, keep_wifi ? ", Wi-Fi kept" : "");
+
+    reset_error[0] = '\0';
+    empty_dir(CFG_DIR, cfg_keep, keep_wifi ? cfg_keep_wifi : NULL);
+    rewrite_hosts();
+    for (const char *const *d = emptied_dirs; *d; d++) empty_dir(*d, NULL, NULL);
+    remove_watchdog_off();
+    sync();
+
+    streak_delete();
+    if (unlink_durable(marker_path) != 0) reset_fail("cannot remove", RESET_MARKER);
+    sync();
+    if (reset_error[0]) {
+        printf("error=%s\n", reset_error);
+        return 1;
+    }
+    log_msg(LOG_WARNING, "factory reset (%s) done", source);
+    printf("done\n");
+    return 0;
+}
+
 void boot_guard_end_streak(const char *root_dir, const char *why) {
     const char *saved = g_root;
     g_root = root_dir ? root_dir : "/";
@@ -915,7 +1108,9 @@ static void usage(void) {
             "Usage:\n"
             "  mixpad_updater boot begin|healthy|status|reset|retry [--root DIR]\n"
             "  mixpad_updater crash list [--json] [--root DIR]\n"
-            "  mixpad_updater crash delete ID|--all [--root DIR]\n");
+            "  mixpad_updater crash delete ID|--all [--root DIR]\n"
+            "  mixpad_updater factory-reset --request --source web|recovery|button [--keep-wifi] [--root DIR]\n"
+            "  mixpad_updater factory-reset --run [--root DIR]\n");
 }
 
 int boot_guard_cli(int argc, char **argv) {
@@ -923,10 +1118,12 @@ int boot_guard_cli(int argc, char **argv) {
         usage();
         return 2;
     }
-    const char *group = argv[1], *cmd = argv[2], *id = NULL;
-    int json = 0, all = 0;
+    const char *group = argv[1], *cmd = argv[2], *id = NULL, *source = NULL;
+    int json = 0, all = 0, keep_wifi = 0;
     for (int i = 3; i < argc; i++) {
         if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) g_root = argv[++i];
+        else if (strcmp(argv[i], "--source") == 0 && i + 1 < argc) source = argv[++i];
+        else if (strcmp(argv[i], "--keep-wifi") == 0) keep_wifi = 1;
         else if (strcmp(argv[i], "--json") == 0) json = 1;
         else if (strcmp(argv[i], "--all") == 0) all = 1;
         else if (argv[i][0] != '-' && !id) id = argv[i];
@@ -937,7 +1134,10 @@ int boot_guard_cli(int argc, char **argv) {
     }
     openlog("mixpad_updater", LOG_PID | LOG_NDELAY, LOG_DAEMON);
 
-    if (strcmp(group, "boot") == 0 && !id && !json && !all) {
+    if (strcmp(group, "factory-reset") == 0 && !id && !json && !all) {
+        if (strcmp(cmd, "--request") == 0) return cmd_reset_request(source, keep_wifi);
+        if (strcmp(cmd, "--run") == 0 && !source && !keep_wifi) return cmd_reset_run();
+    } else if (strcmp(group, "boot") == 0 && !id && !json && !all && !source && !keep_wifi) {
         if (strcmp(cmd, "begin") == 0) return cmd_begin();
         if (strcmp(cmd, "healthy") == 0) return cmd_healthy();
         if (strcmp(cmd, "status") == 0) return cmd_status();

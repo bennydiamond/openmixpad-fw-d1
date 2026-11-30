@@ -21,12 +21,14 @@ boot_guard_bin() {
     return 1
 }
 
-# Asks the boot guard how this boot starts. Sets boot_mode (normal, recovery or safe) and boot_reason.
+# Asks the boot guard how this boot starts. Sets boot_mode (normal, recovery, safe or reset), boot_reason,
+# and recovery_msg (what the recovery screen says).
 # Anything wrong with the guard itself (missing, an old suite without `boot`, a crash) gives a normal
 # boot: a fault in the guard must never stop every boot.
 boot_guard_begin() {
     boot_mode=normal
     boot_reason=
+    recovery_msg=
     boot_guard=$(boot_guard_bin) || {
         log_init warning "Boot guard not installed (no mixpad_updater in /orb_data/recovery): normal boot"
         return 0
@@ -36,16 +38,43 @@ boot_guard_begin() {
     boot_reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
     case "$rc" in
         0) ;;
-        3) boot_mode=recovery ;;
-        4) boot_mode=safe ;;
+        3)
+            boot_mode=recovery
+            recovery_msg="Boot loop: $boot_reason."
+            ;;
+        4)
+            boot_mode=safe
+            recovery_msg="Safe Mode, boot loop: $boot_reason. Only the 30-second hold and recovery run."
+            ;;
+        5) boot_mode=reset ;;
         *)
             log_init warning "Boot guard failed (exit $rc): normal boot"
             boot_reason=
             ;;
     esac
-    if [ "$boot_mode" != normal ]; then
+    if [ "$boot_mode" = recovery ] || [ "$boot_mode" = safe ]; then
         log_init err "Boot loop: $boot_reason; starting in $boot_mode mode"
     fi
+}
+
+# A factory reset requested from the web console, the recovery page or the button: the guard erases
+# the settings before any daemon opens them, then the device restarts. If the erase fails, the device
+# starts in Recovery Mode with the error instead of rebooting (the guard has already dropped the
+# request, so a reset that cannot complete never cycles). Tests set REBOOT_CMD.
+factory_reset_and_reboot() {
+    log_init warning "Factory reset requested: erasing the settings"
+    out=$("$boot_guard" factory-reset --run 2>/dev/null)
+    if [ $? -eq 0 ]; then
+        log_init warning "Factory reset done: restarting"
+        sync
+        ${REBOOT_CMD:-reboot}
+        boot_mode=rebooting
+        return 0
+    fi
+    boot_reason=$(printf '%s\n' "$out" | sed -n 's/^error=//p')
+    log_init err "Factory reset failed: ${boot_reason:-unknown error}"
+    boot_mode=recovery
+    recovery_msg="Factory reset failed: ${boot_reason:-unknown error}. Try again from this page."
 }
 
 # The backstop of the healthy check: a boot that stays up 5 minutes is not a boot loop, even if the
@@ -68,10 +97,8 @@ start_priority_3() {
         fi
     elif [ ! -x "$USER_SERVICES" ]; then
         log_init err "$USER_SERVICES missing: no user services and no Recovery Mode"
-    elif [ "$boot_mode" = recovery ]; then
-        "$USER_SERVICES" recovery "Boot loop: $boot_reason."
-    elif [ "$boot_mode" = safe ]; then
-        "$USER_SERVICES" recovery "Safe Mode, boot loop: $boot_reason. Only the 30-second hold and recovery run."
+    elif [ "$boot_mode" = recovery ] || [ "$boot_mode" = safe ]; then
+        "$USER_SERVICES" recovery "$recovery_msg"
     else
         "$USER_SERVICES" start
     fi
@@ -118,6 +145,10 @@ run_system_init() {
     #    because Safe Mode starts none of the daemons below. It reads RAM and the RTC, and writes the
     #    flash only after a failed boot.
     boot_guard_begin
+    if [ "$boot_mode" = reset ]; then
+        factory_reset_and_reboot
+        [ "$boot_mode" = rebooting ] && return 0
+    fi
     boot_guard_backstop
     if [ "$boot_mode" = safe ]; then
         if [ -x /oem/mixpad_btn_daemon ]; then

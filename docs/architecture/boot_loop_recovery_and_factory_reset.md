@@ -342,9 +342,9 @@ From the files on a real device (2026-11-30):
 | `/userdata/cfg/*.json`, `*.json.bak`, `*.json.lock` (`button`, `dimmer`, `dimmer_coordinator`, `display`, `energy`, `ha_link`, `homeassistant`, `locale`, `media`, `mqtt`, `network`, `syslog`, `system`, `ui`, and any added later) | **Erase** | Settings, tiles and widgets, Home Assistant link and token, MQTT, web password, device name, time zone, energy totals. `mixpad_configd` recreates defaults (it already self-heals a missing file) |
 | `/userdata/cfg/tls.crt`, `tls.key` | **Erase** | `mixpad_webd` generates a new certificate. Home Assistant has to add the device again anyway, since its token is gone, and pins the new certificate then |
 | `/userdata/cfg/wpa_supplicant.conf` (and `.lock`) | **Erase**, unless *keep Wi-Fi* | Stock `S36load_wifi_modules` copies the empty template `/etc/wpa_supplicant.conf` when the file is missing or empty (read on the device), so Wi-Fi starts with no network. `wifi_failover.sh` opens the recovery hotspot and BLE Improv after its 180-second outage rule |
-| `/userdata/cfg/hosts` | **Rewrite** with `localhost` only | `/etc/hosts` links to it. It holds the device name and any host the owner added |
-| `/userdata/lib/bluetooth/*` | **Erase** | BlueZ pairings (`/var/lib/bluetooth` links here) |
-| `/userdata/mixpad_ui/` | **Erase** | UI state |
+| `/userdata/cfg/hosts` | **Rewrite** as stock: `127.0.0.1 localhost` and `127.0.1.1` with the stock host name from `/etc/hostname` (`rk3326_64`) | `/etc/hosts` links to it. Nothing of ours writes it; any host the owner added goes. `mixpad_configd` sets the device's host name at run time, independently |
+| `/userdata/lib/bluetooth/*` | **Erase** the contents | BlueZ pairings (`/var/lib/bluetooth` links here, so the directory stays) |
+| `/userdata/mixpad_ui/*` | **Erase** the contents | UI state (`flutter_engine/`) |
 | `/userdata/cfg/dhcpcd.duid` | Keep | The DHCP identity: the device gets its reserved address back |
 | `/userdata/cfg/.wpa_supplicant.conf.bak`, `wifi_chip`, `bt_pcba_test`, `bin/`, `recovery/`, `config/speech/` | Keep | Stock files the base system needs or recreates (`lean_system_and_boot.md`, 4.2) |
 | `/userdata/flutter_gui/`, `/userdata/update-manifest.json` | Keep | Installed software and its record |
@@ -360,7 +360,8 @@ The configuration files are erased with a **rule plus an allowlist** (everything
 `dhcpcd.duid`, `.wpa_supplicant.conf.bak`, and `wpa_supplicant.conf` when Wi-Fi is kept), so a namespace
 added later is reset without updating the list. The other directories are named explicitly. One table
 owns the list: the code of `mixpad_updater factory-reset` and this section must agree, and a test checks
-the code against a fixture tree.
+the code against a fixture tree. The erase never follows a symbolic link: a link is removed, what it points
+to is kept.
 
 ### 7.3 How it runs (any trigger)
 
@@ -380,6 +381,15 @@ daemon holds a configuration file open or writes it back from memory afterwards:
 
 If the power is cut during steps 2 to 4, the marker is still there and the next boot runs the reset again
 from the start. Every step can be repeated safely. The erase never touches what step 1 wrote.
+
+**If the erase fails** (a file that cannot be removed), the marker is deleted all the same and the device
+starts in Recovery Mode with the error, instead of rebooting: a reset that cannot complete must not turn
+into a cycle of reboots, which the guard would not count (section 3.4). The recovery page offers the reset
+again.
+
+In code: `mixpad_updater factory-reset --request --source web|recovery|button [--keep-wifi]` writes the
+marker; `boot begin` exits 5 when it is present; `system_init.sh` (`factory_reset_and_reboot`) then runs
+`mixpad_updater factory-reset --run`, which refuses to run without the marker, and reboots.
 
 ### 7.4 After the reset
 
@@ -537,8 +547,10 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    usage, gives a normal boot. The 5-minute backstop (`boot_guard_backstop`) runs `boot healthy` in every
    mode. `user_services.sh` watchdog: `report_healthy_once` on the fast path. Shell tests with stub
    binaries in `services/tests` (`scripts/test.sh shell`).
-3. **`mixpad_updater factory-reset --request|--run [--keep-wifi]`**: the marker, and the erase of 7.2 run by
-   the guard. A test against a fixture `/userdata` that checks exactly what is erased and kept.
+3. **`mixpad_updater factory-reset --request|--run [--keep-wifi]`** (done): the marker, and the erase of
+   7.2 run at boot, before `mixpad_configd`. Tests against a fixture `/userdata` copied from the device's
+   layout check exactly what is erased and kept, links out of `/userdata/cfg`, a reset repeated after a
+   power cut, and a failed reset that ends in Recovery Mode.
 4. **`mixpad_recovery_lcd --boot-gate`** and the `ERASING` screen. Tests with a virtual button
    (`/dev/uinput`), as for `mixpad_btn_daemon`.
 5. **Recovery page**: reason, crash reports, diagnostics, *Try a normal start*, *Factory reset*.

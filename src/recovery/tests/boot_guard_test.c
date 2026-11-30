@@ -543,6 +543,184 @@ static void test_end_streak_after_update(void) {
     CHECK(count_dir("/orb_data/crash", ".meta") == 1, "reports stay");
 }
 
+/* ---- Factory reset ---- */
+
+/* /userdata as on a real device (2026-11-30), plus a settings file added later, a file the owner put
+ * elsewhere in /userdata, and links out of /userdata/cfg that must not be followed. */
+static const char *const cfg_settings[] = {
+    "button.json", "button.json.bak", "button.json.lock", "dimmer.json", "dimmer.json.bak", "dimmer.json.lock",
+    "dimmer_coordinator.json", "display.json", "energy.json", "energy.json.lock", "ha_link.json",
+    "homeassistant.json", "locale.json", "media.json", "mqtt.json", "network.json", "syslog.json",
+    "system.json", "system.json.bak", "tls.crt", "tls.key", "ui.json", "ui.json.bak", "ui.json.lock",
+    "future_namespace.json", NULL,
+};
+static const char *const kept_files[] = {
+    "/userdata/cfg/dhcpcd.duid", "/userdata/cfg/.wpa_supplicant.conf.bak", "/userdata/wifi_chip",
+    "/userdata/bt_pcba_test", "/userdata/bin/tool", "/userdata/recovery/last_log",
+    "/userdata/config/speech/model", "/userdata/audio/chime.wav", "/userdata/flutter_gui/mixpad_gui",
+    "/userdata/update-manifest.json", "/userdata/owner_tool", "/outside_target", NULL,
+};
+
+static void fixture_userdata(void) {
+    mkdirs("/userdata/cfg");
+    mkdirs("/userdata/lib/bluetooth/00:11:22:12:34:57");
+    mkdirs("/userdata/mixpad_ui/flutter_engine");
+    mkdirs("/userdata/bin");
+    mkdirs("/userdata/recovery");
+    mkdirs("/userdata/config/speech");
+    mkdirs("/userdata/audio");
+    mkdirs("/userdata/flutter_gui");
+    mkdirs("/oem");
+    mkdirs("/etc");
+    for (const char *const *f = cfg_settings; *f; f++) {
+        char rel[128];
+        snprintf(rel, sizeof(rel), "/userdata/cfg/%s", *f);
+        put(rel, "{}\n");
+    }
+    put("/userdata/cfg/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\trk3326_64\n192.168.0.22 host-pc\n");
+    put("/userdata/cfg/wpa_supplicant.conf", "network={ssid=\"home\"}\n");
+    put("/userdata/cfg/wpa_supplicant.conf.lock", "");
+    put("/userdata/lib/bluetooth/00:11:22:12:34:57/settings", "pairing\n");
+    put("/userdata/mixpad_ui/flutter_engine/state", "x\n");
+    for (const char *const *f = kept_files; *f; f++) put(*f, "keep\n");
+    put("/oem/watchdog.off", "");
+    put("/etc/hostname", "rk3326_64\n");
+    /* Links in /userdata/cfg: removed as links, what they point to is kept. */
+    char link[512], target[512];
+    pathf(link, sizeof(link), "/userdata/cfg/link_to_file");
+    pathf(target, sizeof(target), "/outside_target");
+    if (symlink(target, link) != 0) perror("symlink");
+    pathf(link, sizeof(link), "/userdata/cfg/link_to_dir");
+    pathf(target, sizeof(target), "/userdata/audio");
+    if (symlink(target, link) != 0) perror("symlink");
+}
+
+static int run_reset(const char *what, const char *source, int keep_wifi) {
+    char *argv[10];
+    int argc = 0;
+    argv[argc++] = "mixpad_updater";
+    argv[argc++] = "factory-reset";
+    argv[argc++] = (char *)what;
+    if (source) {
+        argv[argc++] = "--source";
+        argv[argc++] = (char *)source;
+    }
+    if (keep_wifi) argv[argc++] = "--keep-wifi";
+    argv[argc++] = "--root";
+    argv[argc++] = root;
+    argv[argc] = NULL;
+    fflush(stdout);
+    fflush(stderr);
+    int out = dup(1), err = dup(2), devnull = open("/dev/null", O_WRONLY);
+    dup2(devnull, 1);
+    dup2(devnull, 2);
+    int rc = boot_guard_cli(argc, argv);
+    fflush(stdout);
+    fflush(stderr);
+    dup2(out, 1);
+    dup2(err, 2);
+    close(out);
+    close(err);
+    close(devnull);
+    return rc;
+}
+
+static void check_erased_and_kept(int wifi_kept) {
+    for (const char *const *f = cfg_settings; *f; f++) {
+        char rel[128];
+        snprintf(rel, sizeof(rel), "/userdata/cfg/%s", *f);
+        CHECK(!exists(rel), "erased: %s", rel);
+    }
+    for (const char *const *f = kept_files; *f; f++) CHECK(exists(*f), "kept: %s", *f);
+    CHECK(!exists("/userdata/cfg/link_to_file") && !exists("/userdata/cfg/link_to_dir"), "links in cfg removed");
+    CHECK(exists("/userdata/lib/bluetooth") && count_dir("/userdata/lib/bluetooth", "") == 0, "pairings erased, directory kept");
+    CHECK(exists("/userdata/mixpad_ui") && count_dir("/userdata/mixpad_ui", "") == 0, "UI state erased");
+    CHECK(!exists("/oem/watchdog.off"), "watchdog.off removed");
+    char *hosts = slurp("/userdata/cfg/hosts");
+    CHECK(hosts && strcmp(hosts, "127.0.0.1\tlocalhost\n127.0.1.1\trk3326_64\n") == 0, "hosts as stock: %s",
+          hosts ? hosts : "(none)");
+    CHECK(exists("/userdata/cfg/wpa_supplicant.conf") == wifi_kept, "Wi-Fi %s", wifi_kept ? "kept" : "erased");
+    CHECK(exists("/userdata/cfg/wpa_supplicant.conf.lock") == wifi_kept, "Wi-Fi lock %s", wifi_kept ? "kept" : "erased");
+    CHECK(!exists("/orb_data/.factory_reset"), "marker deleted");
+    CHECK(!exists("/orb_data/boot_guard"), "streak ended");
+}
+
+static void test_reset_runs_only_when_requested(void) {
+    setup();
+    fixture_userdata();
+    CHECK(run_reset("--run", NULL, 0) == 1, "--run without a request fails");
+    CHECK(exists("/userdata/cfg/ui.json") && exists("/userdata/cfg/wpa_supplicant.conf"), "nothing erased");
+    CHECK(run_reset("--request", "elsewhere", 0) == 2, "unknown source refused");
+    CHECK(run_reset("--request", NULL, 0) == 2, "missing source refused");
+    CHECK(!exists("/orb_data/.factory_reset"), "no marker written");
+}
+
+static void test_reset_from_the_web_keeps_wifi(void) {
+    setup();
+    fixture_userdata();
+    for (int i = 1; i <= 2; i++) { /* a streak to end */
+        new_boot(CLOCK_WARM);
+        panic_records(i);
+        run("boot", "begin", NULL);
+    }
+    CHECK(run_reset("--request", "web", 1) == 0, "request");
+    char *m = slurp("/orb_data/.factory_reset");
+    CHECK(m && strstr(m, "keep_wifi=1\nsource=web\n"), "marker: %s", m ? m : "(none)");
+    CHECK(exists("/userdata/cfg/ui.json"), "a request erases nothing by itself");
+    new_boot(CLOCK_WARM);
+    console_clean();
+    CHECK(run("boot", "begin", NULL) == BOOT_MODE_RESET, "the next boot sees the request");
+    CHECK(run_reset("--run", NULL, 0) == 0, "the reset runs");
+    check_erased_and_kept(1);
+    CHECK(count_dir("/orb_data/crash", ".meta") == 2, "crash reports kept");
+}
+
+static void test_reset_without_wifi(void) {
+    setup();
+    fixture_userdata();
+    run_reset("--request", "recovery", 0);
+    CHECK(run_reset("--run", NULL, 0) == 0, "the reset runs");
+    check_erased_and_kept(0);
+}
+
+static void test_button_reset_always_erases_wifi(void) {
+    setup();
+    fixture_userdata();
+    run_reset("--request", "button", 1);
+    char *m = slurp("/orb_data/.factory_reset");
+    CHECK(m && strstr(m, "keep_wifi=0\nsource=button\n"), "button marker: %s", m ? m : "(none)");
+    run_reset("--run", NULL, 0);
+    check_erased_and_kept(0);
+}
+
+static void test_reset_repeats_after_a_power_cut(void) {
+    setup();
+    fixture_userdata();
+    run_reset("--request", "web", 0);
+    /* As if the power was cut half-way: some files already gone, the marker still there. */
+    char path[512];
+    pathf(path, sizeof(path), "/userdata/cfg/ui.json");
+    unlink(path);
+    pathf(path, sizeof(path), "/userdata/cfg/hosts");
+    unlink(path);
+    CHECK(run_reset("--run", NULL, 0) == 0, "the reset completes");
+    check_erased_and_kept(0);
+}
+
+static void test_reset_that_fails_does_not_trap(void) {
+    setup();
+    fixture_userdata();
+    /* Something the reset cannot handle: a file where a directory should be. */
+    char path[512];
+    pathf(path, sizeof(path), "/userdata/mixpad_ui");
+    rm_tree(path);
+    put("/userdata/mixpad_ui", "not a directory\n");
+    run_reset("--request", "web", 0);
+    CHECK(run_reset("--run", NULL, 0) == 1, "the failure is reported");
+    CHECK(!exists("/orb_data/.factory_reset"), "the marker is gone: no cycle of reboots");
+    CHECK(!exists("/userdata/cfg/ui.json"), "the rest was erased");
+}
+
 int main(void) {
     test_clean_reboot_writes_nothing();
     test_cold_start_writes_nothing();
@@ -563,6 +741,12 @@ int main(void) {
     test_crash_delete();
     test_crash_list_json();
     test_end_streak_after_update();
+    test_reset_runs_only_when_requested();
+    test_reset_from_the_web_keeps_wifi();
+    test_reset_without_wifi();
+    test_button_reset_always_erases_wifi();
+    test_reset_repeats_after_a_power_cut();
+    test_reset_that_fails_does_not_trap();
     if (root[0]) rm_tree(root);
     printf("boot guard: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

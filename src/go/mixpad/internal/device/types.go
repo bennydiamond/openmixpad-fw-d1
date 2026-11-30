@@ -128,6 +128,8 @@ type Device interface {
 	ExecuteWSCommand(cmd WSCommand) (any, error)
 	ConnectWiFi(ssid, password string) error
 	Reboot() error
+	// CommitSettings writes the settings still held in memory to flash (as before a reboot, without it).
+	CommitSettings() error
 
 	// Pub/Sub
 	Subscribe() (ch <-chan Event, cancel func())

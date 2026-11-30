@@ -93,6 +93,9 @@ type Server struct {
 	mu      sync.Mutex
 	clients map[chan sseEvent]struct{}
 
+	backupMu sync.Mutex
+	backup   backupState
+
 	updateMu       sync.Mutex
 	pendingUpdate  string
 	pendingVersion string
@@ -368,6 +371,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/system/time/sync", s.handleSystemTimeSync)
 	s.mux.HandleFunc("/api/system/reboot", s.handleSystemReboot)
 	s.mux.HandleFunc("/api/system/factory-reset", s.handleFactoryReset)
+	s.mux.HandleFunc(backupPath+"/items", s.handleBackupItems)
+	s.mux.HandleFunc(backupPath, s.handleBackup)
+	s.mux.HandleFunc(backupPath+"/", s.handleBackup)
+	s.mux.HandleFunc("/api/restore/inspect", s.handleRestoreInspect)
+	s.mux.HandleFunc("/api/restore", s.handleRestore)
 	s.mux.HandleFunc(crashReportsPath, s.handleCrashReports)
 	s.mux.HandleFunc(crashReportsPath+"/", s.handleCrashReport)
 	s.mux.HandleFunc("/api/auth/status", s.handleAuthStatus)

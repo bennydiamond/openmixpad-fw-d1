@@ -571,6 +571,13 @@ func (m *Manager) Reboot() error {
 	return nil
 }
 
+// CommitSettings flushes mixpad_configd's debounced writes and mixpad_energyd's counters to flash, so a
+// settings backup reads current files.
+func (m *Manager) CommitSettings() error {
+	sysreboot.CommitState(m.conn, m.o.Log.Printf)
+	return nil
+}
+
 // GetTime returns current system clock, timezone, NTP status, and installed timezones.
 func (m *Manager) GetTime() map[string]any {
 	tz := systime.DetectTimezone("", "")

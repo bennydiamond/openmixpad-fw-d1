@@ -195,6 +195,11 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/crash-reports` | The crash reports and the streak of failed boots, from `mixpad_updater crash list --json`. |
 | `GET /api/crash-reports/<id>` | One crash report, as a `.txt.gz` attachment. |
 | `DELETE /api/crash-reports[/<id>]` | Delete one crash report, or all of them. |
+| `GET /api/backup/items` | The settings backup's items and what this device holds of each. Owned by [`settings_backup_and_restore.md`](settings_backup_and_restore.md) (section 5.3), as are the four below. |
+| `POST /api/backup` | `{"items": [...]}`, `application/json` only. Writes the pending settings to flash, makes the archive in `/tmp`, answers its name and download path. |
+| `GET /api/backup/<name>` | Downloads that archive once, then deletes it (also deleted after 10 minutes). |
+| `POST /api/restore/inspect` | The archive as the body (32 MB at most). Keeps it in `/tmp` and answers what it holds, and whether it comes from this device. |
+| `POST /api/restore` | `{"items": [...], "reset_first": bool}`, `application/json` only. Stages the inspected archive for the next boot and reboots (`202`). |
 | `GET /api/config` | Return all configuration namespaces from `org.mixpad.Config`. |
 | `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator` [`listen_button`, `hold_ramp_enabled`], `button`, `display` [including `media_pause_timeout_sec`, `0..86400` s, default `300`, `0` = off], `system`, `network`, `mqtt`, `syslog`). |
 | `POST \| PUT /api/config/<ns>` | Validate and persist updates to versioned JSON in `/userdata/cfg/` (e.g. `network.json` triggers `/oem/apply_network.sh` live). |

@@ -1110,8 +1110,19 @@
     box-shadow: 0 2px 8px rgba(16, 185, 129, 0.2);
   }
 
-  /* System & Time: crash reports and the factory reset */
-  .crash-box, .danger-zone { margin-top: 16px; }
+  /* System & Time: crash reports, backup and restore, and the factory reset */
+  .crash-box, .danger-zone, .backup-box { margin-top: 16px; }
+  .backup-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .backup-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .backup-title { font-weight: 600; font-size: 14px; }
+  .backup-quick { display: flex; gap: 6px; }
+  .btn-small { padding: 4px 10px; font-size: 12px; }
+  .backup-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 14px; }
+  .backup-item { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; font-size: 13px; }
+  .backup-item input { margin-top: 3px; }
+  .backup-item.absent { opacity: 0.5; cursor: default; }
+  .backup-flag { font-size: 11px; padding: 0 6px; border-radius: 999px; margin-left: 4px; border: 1px solid var(--border); color: var(--warning); }
+  .backup-warn { color: var(--warning); margin-top: 8px; }
   .danger-zone {
     display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
     border-color: rgba(239, 68, 68, 0.45);
@@ -2532,6 +2543,55 @@
         <div id="crashReportsList"></div>
       </div>
 
+      <!-- Settings backup and restore (docs/architecture/settings_backup_and_restore.md): the items and the
+           archive belong to the recovery suite; this card only chooses. -->
+      <div class="metric-box backup-box" id="backupBox">
+        <div class="metric-label">Backup and Restore</div>
+        <div class="metric-sub" style="margin-top:4px;">Save chosen settings to a file, or put them back from one. A restore restarts the device.</div>
+
+        <div class="backup-part">
+          <div class="backup-head">
+            <span class="backup-title">Make a backup</span>
+            <span class="backup-quick">
+              <button type="button" class="btn btn-secondary btn-small" onclick="setBackupTicks('backupItems', true)">Select All</button>
+              <button type="button" class="btn btn-secondary btn-small" onclick="setBackupTicks('backupItems', false)">Select None</button>
+            </span>
+          </div>
+          <div id="backupItems" class="backup-items"></div>
+          <div class="metric-sub backup-warn" id="backupSecretWarn" style="display:none;">This backup holds passwords and keys, and is not encrypted: keep it like a password.</div>
+          <div class="actions-bar">
+            <button type="button" class="btn btn-primary" id="btnMakeBackup" onclick="makeBackup()">Download Backup</button>
+          </div>
+        </div>
+
+        <div class="backup-part">
+          <div class="backup-head"><span class="backup-title">Restore</span></div>
+          <div class="actions-bar" style="justify-content:flex-start;">
+            <input type="file" id="restoreFile" accept=".tar.gz,.tgz,application/gzip" onchange="inspectBackup()">
+          </div>
+          <div id="restoreChoice" style="display:none;">
+            <div class="metric-sub" id="restoreOrigin"></div>
+            <div class="metric-sub backup-warn" id="restoreOtherDevice" style="display:none;">This backup comes from another device. Its Home Assistant link, certificate and Bluetooth pairings are not ticked: restore them only on a unit that replaces that device, never while it still runs.</div>
+            <div class="backup-head">
+              <span class="backup-title">Restore these settings</span>
+              <span class="backup-quick">
+                <button type="button" class="btn btn-secondary btn-small" onclick="setBackupTicks('restoreItems', true)">Select All</button>
+                <button type="button" class="btn btn-secondary btn-small" onclick="setBackupTicks('restoreItems', false)">Select None</button>
+              </span>
+            </div>
+            <div id="restoreItems" class="backup-items"></div>
+            <label class="reset-keep-wifi" style="margin-top:10px;">
+              <input type="checkbox" id="restoreResetFirst" onchange="updateRestoreWarnings()">
+              <span>Erase the settings that are not restored <span class="metric-sub">(a factory reset first, in the same restart)</span></span>
+            </label>
+            <div class="metric-sub backup-warn" id="restoreHotspotWarn" style="display:none;">Without Wi-Fi among the restored settings, the device opens its setup hotspot after the restart.</div>
+            <div class="actions-bar">
+              <button type="button" class="btn btn-danger" id="btnRestore" onclick="restoreBackup()">Restore and Restart</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="metric-box danger-zone">
         <div>
           <div class="metric-label">Factory Reset</div>
@@ -2730,7 +2790,7 @@
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
     if (name === 'screen') { startScreenPolling(); loadHAEntities(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
-    if (name === 'system') { loadSystemTime(); loadLocale(); loadCrashReports(); }
+    if (name === 'system') { loadSystemTime(); loadLocale(); loadCrashReports(); loadBackupItems(); }
     if (name === 'homeassistant') loadHAStatus();
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
@@ -3701,6 +3761,150 @@
       showToast(e.message, true);
     }
     loadCrashReports();
+  }
+
+  // ---- Settings backup and restore (the recovery suite's mixpad_updater backup|restore) ----
+  // Labels by item id; an id this page does not know is shown as itself.
+  const BACKUP_ITEMS = {
+    ui: ['Screen pages and widgets', 'The LCD layout, main page and colour presets'],
+    display: ['Display', 'Brightness, night mode, return to the main page'],
+    light: ['Light (dimmer)', 'Name, icon, curve, fades, limits, power-on behaviour, last level'],
+    button: ['Button timing', 'Click, hold and repeat timings'],
+    wifi: ['Wi-Fi and IP settings', 'Network and password, static IP or DHCP'],
+    system: ['Name, time and language', 'Device name, time zone, clock servers, languages, web console password'],
+    homeassistant: ['Home Assistant link', 'The token Home Assistant gave this device, update intervals'],
+    certificate: ['HTTPS certificate', 'The key and certificate Home Assistant trusts'],
+    mqtt: ['MQTT', 'Broker, user name, topic prefix'],
+    logging: ['Logging', 'Remote syslog, local log size'],
+    energy: ['Energy totals', 'The energy counters'],
+    volume: ['Volume', 'Volume and mute'],
+    bluetooth: ['Bluetooth pairings', 'Paired Bluetooth devices: useful only on this unit'],
+  };
+  const BACKUP_SECRET = ['wifi', 'system', 'homeassistant', 'certificate'];
+  const BACKUP_IDENTITY = ['homeassistant', 'certificate', 'bluetooth'];
+  let restoreInfo = null;
+
+  function backupItemRow(listId, id, enabled, ticked, extra) {
+    const [label, desc] = BACKUP_ITEMS[id] || [id, ''];
+    const flags = (BACKUP_SECRET.includes(id) ? '<span class="backup-flag">secret</span>' : '') +
+      (BACKUP_IDENTITY.includes(id) ? '<span class="backup-flag">this device</span>' : '');
+    return `<label class="backup-item${enabled ? '' : ' absent'}">
+        <input type="checkbox" data-list="${listId}" value="${escapeHtml(id)}" ${enabled ? '' : 'disabled'} ${ticked ? 'checked' : ''}
+          onchange="updateRestoreWarnings(); updateBackupWarning();">
+        <span>${escapeHtml(label)}${flags}<br><span class="metric-sub">${escapeHtml(extra || desc)}</span></span>
+      </label>`;
+  }
+
+  function tickedItems(listId) {
+    return Array.from(document.querySelectorAll(`#${listId} input[type=checkbox]:checked`)).map(c => c.value);
+  }
+
+  function setBackupTicks(listId, on) {
+    document.querySelectorAll(`#${listId} input[type=checkbox]`).forEach(c => { if (!c.disabled) c.checked = on; });
+    updateBackupWarning();
+    updateRestoreWarnings();
+  }
+
+  function updateBackupWarning() {
+    document.getElementById('backupSecretWarn').style.display =
+      tickedItems('backupItems').some(id => BACKUP_SECRET.includes(id)) ? '' : 'none';
+  }
+
+  async function loadBackupItems() {
+    const box = document.getElementById('backupItems');
+    try {
+      const res = await fetch('/api/backup/items', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      box.innerHTML = (data.items || []).map(it =>
+        backupItemRow('backupItems', it.id, it.files > 0, it.files > 0, it.files > 0 ? '' : 'Nothing to save on this device')).join('');
+      updateBackupWarning();
+    } catch (_) {
+      document.getElementById('backupBox').style.display = 'none'; // no recovery suite with backups
+    }
+  }
+
+  async function makeBackup() {
+    const items = tickedItems('backupItems');
+    if (!items.length) { showToast('Choose at least one item to back up', true); return; }
+    const btn = document.getElementById('btnMakeBackup');
+    btn.disabled = true;
+    try {
+      const made = await apiPost('/api/backup', { items });
+      const a = document.createElement('a');
+      a.href = made.download;
+      a.download = made.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('Backup downloaded');
+    } catch (e) {
+      showToast(e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function inspectBackup() {
+    const file = document.getElementById('restoreFile').files[0];
+    const choice = document.getElementById('restoreChoice');
+    choice.style.display = 'none';
+    restoreInfo = null;
+    if (!file) return;
+    try {
+      const res = await fetch('/api/restore/inspect', { method: 'POST', headers: { 'Content-Type': 'application/gzip' }, body: file });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      restoreInfo = data;
+    } catch (e) {
+      showToast(e.message, true);
+      return;
+    }
+    const when = restoreInfo.date_known ? new Date(restoreInfo.created * 1000).toLocaleString() : 'Date unknown';
+    document.getElementById('restoreOrigin').textContent =
+      `Backup of ${restoreInfo.device_name}, ${when}, release ${restoreInfo.release}`;
+    document.getElementById('restoreOtherDevice').style.display = restoreInfo.same_device ? 'none' : '';
+    document.getElementById('restoreItems').innerHTML = (restoreInfo.items || []).map(it => {
+      const usable = it.known;
+      const ticked = usable && (restoreInfo.same_device || !BACKUP_IDENTITY.includes(it.id));
+      return backupItemRow('restoreItems', it.id, usable, ticked, usable ? '' : 'Not known to this version');
+    }).join('');
+    document.getElementById('restoreResetFirst').checked = false;
+    updateRestoreWarnings();
+    choice.style.display = '';
+  }
+
+  function updateRestoreWarnings() {
+    const warn = document.getElementById('restoreHotspotWarn');
+    if (!warn) return;
+    warn.style.display = document.getElementById('restoreResetFirst').checked &&
+      !tickedItems('restoreItems').includes('wifi') ? '' : 'none';
+  }
+
+  async function restoreBackup() {
+    const items = tickedItems('restoreItems');
+    if (!items.length) { showToast('Choose at least one item to restore', true); return; }
+    if (!confirm('Replace these settings and restart the device? This cannot be undone.')) return;
+    const btn = document.getElementById('btnRestore');
+    btn.disabled = true;
+    try {
+      await apiPost('/api/restore', { items, reset_first: document.getElementById('restoreResetFirst').checked });
+      showToast('Restoring and restarting. This page reloads when the device is back, in about two minutes.');
+      setTimeout(() => {
+        const reconnectTimer = setInterval(async () => {
+          try {
+            const res = await fetch('/healthz', { cache: 'no-store' });
+            if (res.ok) {
+              clearInterval(reconnectTimer);
+              location.reload();
+            }
+          } catch (_) {}
+        }, 3000);
+      }, 20000);
+    } catch (e) {
+      showToast(e.message, true);
+      btn.disabled = false;
+    }
   }
 
   function openFactoryReset() {

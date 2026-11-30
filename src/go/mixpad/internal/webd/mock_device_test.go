@@ -11,6 +11,7 @@ type mockDevice struct {
 	mu           sync.Mutex
 	subscribers  map[chan device.Event]struct{}
 	rebootCalled bool
+	committed    int
 	cfg          map[string]map[string]string // settings written through SetConfigNamespace
 	lastDimmer   device.DimmerControl         // what SetDimmer last received
 	lastWS       device.WSCommand             // what ExecuteWSCommand last received
@@ -247,6 +248,13 @@ func (m *mockDevice) SetMediaState(volumePct uint32, muted, videoActive bool) {}
 func (m *mockDevice) GetMediaStatus() (map[string]any, error)                 { return nil, errors.New("mock") }
 func (m *mockDevice) MediaControl(cmdJSON string) (map[string]any, error) {
 	return nil, errors.New("mock")
+}
+
+func (m *mockDevice) CommitSettings() error {
+	m.mu.Lock()
+	m.committed++
+	m.mu.Unlock()
+	return nil
 }
 
 func (m *mockDevice) Reboot() error {

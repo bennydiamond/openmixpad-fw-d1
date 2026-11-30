@@ -274,8 +274,10 @@ Each step is one commit with its tests, and updates the owning documents.
    line); `system_init.sh` (`run_pending_and_reboot`) runs the reset under `ERASING`, then the restore under
    `RESTORING`, then restarts, or starts Recovery Mode with the error of the step that failed. Shell tests
    with stub binaries, as for the factory reset.
-3. **Web console**: the endpoints (with the flush before `--create`), the *Backup and Restore* card, the
-   dialogs, French strings. Go tests with a stub updater.
+3. **Web console** (done): the endpoints (`webd/backup.go`, with the flush before `--create` through the
+   device's `CommitSettings`), the *Backup and Restore* card in System & Time, French strings. The restore's
+   confirmation is the browser's own dialog, as for deleting a crash report. Go tests with a stub updater
+   (`webd/backup_test.go`).
 4. **Recovery page**: the *Backup and restore* card and endpoints. The end-to-end test of the recovery page
    grows a backup and a restore, including a replacement (identity items from another `device_id`).
 5. **On the device**, with the owner's agreement: back up everything, factory reset, restore everything,

@@ -283,7 +283,9 @@ router is only down loses its UI for as long as the router is.
    `silent_ap` without the screen (`start_silent_ap`; the hotspot itself in `bring_up_hotspot`, shared with
    `start_full_ap`), `probe`, the start with no Wi-Fi configured, the takeover when the UI is missing. Tested in
    the shell suite with stubs (`services/tests/wifi_failover_test.sh`).
-2. **`mixpad_uid`**: the state from `/tmp/wifi_setup_state` in the system status, and the two commands. Go tests.
+2. **`mixpad_uid`** (done, `uid/wifi_setup.go`): the state from `/tmp/wifi_setup_state`, read in the 5-second
+   poll, sent as a `wifi_setup` message when it changes and to every UI that connects; the commands
+   `wifi_setup_full` and `wifi_try_now`. The message is in the UI's README. Go tests.
 3. **The UI**: the Wi-Fi page and its place in the ring, the drawer row, the confirmation, the texts. Dart tests,
    including that adding and removing the page keeps the page on screen. `configd`: the default layout without the
    test page.

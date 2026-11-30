@@ -320,6 +320,7 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 				poll := func() {
 					wConn, wSSID, wRSSI, ip, socT := readSystemStatus()
 					d.SetSystemStatus(wConn, wSSID, wRSSI, ip, socT)
+					d.PollWiFiSetup()
 					if assoc, conn, ok := readHAStatus(); ok {
 						d.SetHAStatus(assoc, conn)
 					}

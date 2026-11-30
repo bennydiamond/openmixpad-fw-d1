@@ -62,6 +62,10 @@ type Options struct {
 	RebootFn       func() error
 	MediaStatePath string
 	MediaBackend   media.Backend
+	// The Wi-Fi supervisor's state file and its two triggers (wifi_setup.go); empty for the defaults in /tmp.
+	WiFiStatePath    string
+	WiFiForceAPPath  string
+	WiFiForceSTAPath string
 }
 
 type clientConn struct {
@@ -110,6 +114,8 @@ type Daemon struct {
 	mediaKnown            bool
 	media                 *media.Manager
 	sysKnown              bool
+	wifiSetup             WiFiSetup
+	wifiSetupKnown        bool
 	wifiConnected         bool
 	wifiSSID              string
 	wifiRSSI              int
@@ -1093,6 +1099,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 			mediaPayload = d.mediaStatePayloadLocked()
 		}
 		sysKnown := d.sysKnown
+		wifiSetup, wifiSetupKnown := d.wifiSetup, d.wifiSetupKnown
 		wConn := d.wifiConnected
 		wSSID := d.wifiSSID
 		wRSSI := d.wifiRSSI
@@ -1120,6 +1127,9 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		if mediaKnown {
 			_ = client.enc.Encode(mediaPayload)
+		}
+		if wifiSetupKnown {
+			_ = client.enc.Encode(wifiSetup.message())
 		}
 		if sysKnown {
 			_ = client.enc.Encode(map[string]any{
@@ -1199,6 +1209,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				cmd := msg.Cmd
 				if cmd == "ui_ready" {
 					d.markUIReady(conn)
+					continue
+				}
+				if cmd == "wifi_setup_full" || cmd == "wifi_try_now" {
+					d.requestWiFi(cmd)
 					continue
 				}
 				if (cmd == "dimmer" || cmd == "brightness") && msg.Brightness != nil {

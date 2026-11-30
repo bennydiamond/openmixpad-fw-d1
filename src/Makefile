@@ -182,7 +182,7 @@ $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c recovery/boot_gate.h
+recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c recovery/boot_gate.h FORCE_COMPONENT_VERSION
 	$(CC) $(CFLAGS) -idirafter /usr/include -idirafter /usr/include/libdrm -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
 recovery/boot_gate.o: recovery/boot_gate.c recovery/boot_gate.h
@@ -203,13 +203,13 @@ recovery/sha256.o: recovery/sha256.c recovery/sha256.h
 recovery/pkg_stream.o: recovery/pkg_stream.c recovery/pkg_stream.h recovery/sha256.h
 	$(CC) $(CFLAGS) -idirafter /usr/include -c $< -o $@
 
-recovery/mixpad_updater.o: recovery/mixpad_updater.c recovery/backup.h recovery/boot_guard.h recovery/pkg_stream.h recovery/sha256.h
+recovery/mixpad_updater.o: recovery/mixpad_updater.c recovery/backup.h recovery/boot_guard.h recovery/pkg_stream.h recovery/sha256.h FORCE_COMPONENT_VERSION
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
-recovery/backup.o: recovery/backup.c recovery/backup.h recovery/boot_guard.h recovery/pkg_stream.h recovery/sha256.h
+recovery/backup.o: recovery/backup.c recovery/backup.h recovery/boot_guard.h recovery/pkg_stream.h recovery/sha256.h FORCE_COMPONENT_VERSION
 	$(CC) $(CFLAGS) -idirafter /usr/include -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
-recovery/boot_guard.o: recovery/boot_guard.c recovery/boot_guard.h recovery/sha256.h
+recovery/boot_guard.o: recovery/boot_guard.c recovery/boot_guard.h recovery/sha256.h FORCE_COMPONENT_VERSION
 	$(CC) $(CFLAGS) -idirafter /usr/include -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
 $(RECOVERY_UPDATER_TARGET): recovery/mixpad_updater.o recovery/boot_guard.o recovery/backup.o recovery/pkg_stream.o recovery/sha256.o
@@ -221,7 +221,7 @@ $(RECOVERY_UPDATER_TARGET): recovery/mixpad_updater.o recovery/boot_guard.o reco
 	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-recovery/mixpad_recovery_web.o: recovery/mixpad_recovery_web.c recovery/pkg_stream.h recovery/sha256.h
+recovery/mixpad_recovery_web.o: recovery/mixpad_recovery_web.c recovery/pkg_stream.h recovery/sha256.h FORCE_COMPONENT_VERSION
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
 $(RECOVERY_WEB_TARGET): recovery/mixpad_recovery_web.o recovery/pkg_stream.o recovery/sha256.o

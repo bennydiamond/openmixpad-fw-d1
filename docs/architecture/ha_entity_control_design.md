@@ -142,7 +142,7 @@ Entity-specific capability mappings, bounded attribute lists, UI layouts, safety
 | `media_player` | [`remote_media_player_control.md`](implementation_plans/remote_media_player_control.md) | Implemented |
 | `light` | [`remote_light_control.md`](implementation_plans/remote_light_control.md) | Implemented |
 | `switch`, `input_boolean`, `automation` | [`remote_switch_and_toggle_control.md`](implementation_plans/remote_switch_and_toggle_control.md) | Implemented |
-| `button`, `input_button`, `scene`, `script` | [`remote_trigger_control.md`](implementation_plans/remote_trigger_control.md) | Planned |
+| `button`, `input_button`, `scene`, `script` | [`remote_trigger_control.md`](implementation_plans/remote_trigger_control.md) | Implemented |
 | `cover`, `valve` | [`remote_cover_and_valve_control.md`](implementation_plans/remote_cover_and_valve_control.md) | Implemented |
 | `climate` | [`remote_climate_control.md`](implementation_plans/remote_climate_control.md) | Planned |
 | `fan` | [`remote_fan_control.md`](implementation_plans/remote_fan_control.md) | Planned |

@@ -123,7 +123,7 @@ These rules were settled while building the first control cards (switch, trigger
 
 - **A tap does the primary action, a long press opens the popup.** Gestures are `onTap` / `onLongPress`, never `onPointerDown`, so a swipe between pages always wins. The card never changes ahead of Home Assistant (no optimistic state); it redraws when the entity's state arrives.
 - **A tap does nothing while the entity is `unavailable`** (or `unknown`, for a domain where that means "cannot act"). A one-shot action (`button`, `scene`, `script`) ignores a second tap within 500 ms.
-- **An action that is easy to regret opens the popup on a tap instead:** a `restart` button, a closed gas valve, and the PIN-guarded domains (`lock`, `alarm_control_panel`).
+- **An action that is easy to regret opens the popup on a tap instead:** a `restart` button, a closed gas valve, a `climate` (turning a heating off by brushing the glass), and the PIN-guarded domains (`lock`, `alarm_control_panel`).
 - **The outcome reaches the card.** `ha_action_result` is delivered to the UI (`UiIpcService.sendHaActionForResult` waits for it by `req_id`); no answer within 6 s counts as a refusal (the integration is not connected). A one-shot card flashes its outline once when sent and rose for a second when refused; the trigger popup also says `Failed`. The other popups send their actions without waiting for the answer, and show whatever state Home Assistant then reports.
 - **A card that counts time ("5 minutes ago": `button`, `input_button`, `scene`, `event`, `script`, a `timestamp` sensor, and the popups that show one) redraws once a minute (`MinuteTicker`), read-only cards included.
 
@@ -180,7 +180,7 @@ Entity-specific capability mappings, bounded attribute lists, UI layouts, safety
 | `switch`, `input_boolean`, `automation` | [`remote_switch_and_toggle_control.md`](implementation_plans/remote_switch_and_toggle_control.md) | Implemented |
 | `button`, `input_button`, `scene`, `script` | [`remote_trigger_control.md`](implementation_plans/remote_trigger_control.md) | Implemented |
 | `cover`, `valve` | [`remote_cover_and_valve_control.md`](implementation_plans/remote_cover_and_valve_control.md) | Implemented |
-| `climate` | [`remote_climate_control.md`](implementation_plans/remote_climate_control.md) | Planned |
+| `climate` | [`remote_climate_control.md`](implementation_plans/remote_climate_control.md) | Implemented |
 | `fan` | [`remote_fan_control.md`](implementation_plans/remote_fan_control.md) | Implemented |
 | `humidifier`, `water_heater` | [`remote_humidifier_and_water_heater_control.md`](implementation_plans/remote_humidifier_and_water_heater_control.md) | Planned |
 | `lock`, `alarm_control_panel` | [`remote_lock_and_alarm_control.md`](implementation_plans/remote_lock_and_alarm_control.md) | Planned |

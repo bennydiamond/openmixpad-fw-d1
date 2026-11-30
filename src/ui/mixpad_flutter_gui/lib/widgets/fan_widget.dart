@@ -6,6 +6,7 @@ import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'dimmer_slider.dart';
 import 'marquee_text.dart';
+import 'popup_swipe.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import '../l10n/ha_words.dart';
@@ -666,7 +667,7 @@ class FanDetailsPopup extends StatefulWidget {
 class _FanDetailsPopupState extends State<FanDetailsPopup> {
   Timer? _inactivityTimer;
   final ValueNotifier<double?> _previewSpeed = ValueNotifier<double?>(null);
-  final PageController _pages = PageController();
+  final PageController _pages = LoopingPageView.newController();
   final ScrollController _presetScroll = ScrollController();
   VoidCallback? _unregisterPopupNav;
   int _page = 0;
@@ -684,12 +685,7 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
   bool _handleRemotePageStep(int delta) {
     if (!mounted) return false;
     _resetInactivityTimer();
-    final next = PopupNavigation.cyclePageController(
-      _pages,
-      currentPage: _page,
-      pageCount: _pageCount,
-      delta: delta,
-    );
+    final next = PopupNavigation.stepLooping(_pages, pageCount: _pageCount, delta: delta);
     if (next != _page) setState(() => _page = next);
     return true;
   }
@@ -1271,21 +1267,31 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
     );
   }
 
-  Widget _controlBody(HaEntityState ent, FanControls ctrl, Color color) {
+  /// The control pages. The page view reaches from edge to edge of the popup, so a swipe can start anywhere; [frame] puts
+  /// each page in its own backdrop with the side margin, so the backdrop swipes with its page.
+  Widget _controlBody(
+    HaEntityState ent,
+    FanControls ctrl,
+    Color color, {
+    required Widget Function(Widget page) frame,
+  }) {
     final split = _hasOptionsPage(ctrl, ent.attributes);
     _pageCount = split ? 2 : 1;
-    if (!split) return _controlPage(ent, ctrl, color, inline: true);
+    if (!split) return frame(_controlPage(ent, ctrl, color, inline: true));
     return Column(
       children: [
         Expanded(
-          child: PageView(
+          child: LoopingPageView(
             key: const Key('fan_popup_pages'),
             controller: _pages,
             onPageChanged: (i) {
               _resetInactivityTimer();
               setState(() => _page = i);
             },
-            children: [_controlPage(ent, ctrl, color, inline: false), _optionsPage(ent, ctrl, color)],
+            children: [
+              frame(_controlPage(ent, ctrl, color, inline: false)),
+              frame(_optionsPage(ent, ctrl, color)),
+            ],
           ),
         ),
         const SizedBox(height: 6),
@@ -1328,12 +1334,9 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
       return Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) => _resetInactivityTimer(),
-        child: GestureDetector(
+        child: PopupSwipe(
           key: const Key('fan_details_popup'),
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragEnd: (d) {
-            if ((d.primaryVelocity ?? 0) < -250) _close();
-          },
+          onClose: _close,
           child: Scaffold(
             backgroundColor: Colors.black,
             body: SafeArea(
@@ -1366,8 +1369,13 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                   const SizedBox(height: 6),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                      child: _controlBody(ent, ctrl, color),
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _controlBody(
+                        ent,
+                        ctrl,
+                        color,
+                        frame: (page) => Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: page),
+                      ),
                     ),
                   ),
                 ],
@@ -1381,20 +1389,20 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('fan_details_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) < -250) _close();
-        },
+        onClose: _close,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(
+            // The control pages reach from edge to edge, so the side margin belongs to the title and to each page.
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              padding: EdgeInsets.fromLTRB(ctrl != null ? 0 : 10, 8, ctrl != null ? 0 : 10, 10),
               child: Column(
                 children: [
-                  Row(
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: ctrl != null ? 10 : 0),
+                    child: Row(
                     children: [
                       Expanded(
                         child: MarqueeText(
@@ -1418,9 +1426,33 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                       ),
                     ],
                   ),
+                  ),
                   const SizedBox(height: 6),
                   Expanded(
-                    child: Container(
+                    child: ctrl != null
+                        ? _controlBody(
+                            ent,
+                            ctrl,
+                            color,
+                            frame: (page) => Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: Container(
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [color.withValues(alpha: 0.18), const Color(0xFF141418)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(14.0),
+                                  border: Border.all(color: color.withValues(alpha: 0.45)),
+                                ),
+                                padding: const EdgeInsets.all(12),
+                                child: page,
+                              ),
+                            ),
+                          )
+                        : Container(
                       width: double.infinity,
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
@@ -1434,9 +1466,7 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                       padding: const EdgeInsets.all(12),
                       // Everything here is short and fixed, but the safety net keeps it on the page whatever the
                       // fan reports: it scales down a little rather than overflow.
-                      child: ctrl != null
-                          ? _controlBody(ent, ctrl, color)
-                          : LayoutBuilder(
+                      child: LayoutBuilder(
                         builder: (context, box) => FittedBox(
                           fit: BoxFit.scaleDown,
                           child: SizedBox(

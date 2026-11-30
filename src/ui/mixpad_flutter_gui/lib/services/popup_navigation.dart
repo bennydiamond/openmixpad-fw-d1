@@ -13,6 +13,10 @@ class PopupNavigation {
 
   static final List<PopupPageStep> _handlers = <PopupPageStep>[];
 
+  /// Opens the notification area on the main screen. The main screen sets it; a popup (a route above it) calls it after
+  /// closing itself when it is swiped down.
+  static VoidCallback? openNotifications;
+
   /// Registers the active popup's step handler and returns an unregister callback for `dispose()`.
   static VoidCallback register(PopupPageStep onStep) {
     _handlers.add(onStep);
@@ -46,5 +50,22 @@ class PopupNavigation {
       curve: Curves.easeOutCubic,
     );
     return next;
+  }
+
+  /// The page a looping page view (see `LoopingPageView`) starts on: far from either end, and a multiple of every page
+  /// count up to 10, so it shows the first page.
+  static const int loopStart = 2520 * 50;
+
+  /// Steps a looping page view by [delta] (`-1` back, `+1` on), with no end: after the last page comes the first, and
+  /// before the first comes the last. Returns the page it goes to.
+  static int stepLooping(PageController? controller, {required int pageCount, required int delta}) {
+    if (pageCount <= 1 || controller == null || !controller.hasClients) return 0;
+    final int from = (controller.page ?? loopStart.toDouble()).round();
+    controller.animateToPage(
+      from + delta,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+    return (from + delta) % pageCount;
   }
 }

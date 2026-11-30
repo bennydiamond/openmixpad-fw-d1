@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+import '../services/popup_navigation.dart';
+
+/// The swipes every popup answers, wherever on the screen they start (a popup is the whole screen, and its pages reach
+/// from edge to edge):
+///
+/// - **up** closes the popup;
+/// - **down** closes it and brings the notification area, as a swipe down does on the main screen;
+/// - **left and right** step the popup's pages, wrapping, for a swipe that starts outside the pages (the title row, the
+///   strip under them). A swipe that starts on a page is the page view's own, so the page follows the finger.
+///
+/// A control inside the popup that drags (a slider) takes its own drag first, as it does anywhere.
+class PopupSwipe extends StatelessWidget {
+  final VoidCallback onClose;
+  final Widget child;
+
+  const PopupSwipe({super.key, required this.onClose, required this.child});
+
+  static const double _minVelocity = 250;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v < -_minVelocity) {
+          onClose();
+        } else if (v > _minVelocity) {
+          onClose();
+          PopupNavigation.openNotifications?.call();
+        }
+      },
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v < -_minVelocity) {
+          PopupNavigation.handleStep(1);
+        } else if (v > _minVelocity) {
+          PopupNavigation.handleStep(-1);
+        }
+      },
+      child: child,
+    );
+  }
+}
+
+/// The pages of a popup, with no end in either direction: swiping on from the last page comes round to the first, and
+/// swiping back from the first goes to the last, as the main screen's pages do. Give it a controller made by
+/// [LoopingPageView.newController] (it starts far from the ends); with one page it is an ordinary page view.
+class LoopingPageView extends StatelessWidget {
+  final PageController controller;
+  final List<Widget> children;
+
+  /// Called with the index in [children] of the page that is now showing.
+  final ValueChanged<int> onPageChanged;
+
+  const LoopingPageView({super.key, required this.controller, required this.children, required this.onPageChanged});
+
+  static PageController newController() => PageController(initialPage: PopupNavigation.loopStart);
+
+  @override
+  Widget build(BuildContext context) {
+    final n = children.length;
+    // One page has nothing to loop to, and the controller starts far from it: a plain page view, without it.
+    if (n <= 1) return PageView(onPageChanged: onPageChanged, children: children);
+    return PageView.builder(
+      controller: controller,
+      onPageChanged: (i) => onPageChanged(i % n),
+      itemBuilder: (_, i) => children[i % n],
+    );
+  }
+}

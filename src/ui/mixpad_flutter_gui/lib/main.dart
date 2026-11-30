@@ -180,6 +180,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   @override
   void initState() {
     super.initState();
+    PopupNavigation.openNotifications = _openNotificationsFromPopup;
     _layout = UiLayout.defaultLayout();
     _mainPage = UiLayout.defaultMainPage();
     _loadInitialConfig();
@@ -744,6 +745,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   @override
   void dispose() {
+    if (PopupNavigation.openNotifications == _openNotificationsFromPopup) PopupNavigation.openNotifications = null;
     _wakeAbsorbTimer?.cancel();
     _autoHomeTimer?.cancel();
     _dimmerPopupTimer?.cancel();
@@ -2093,6 +2095,16 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         ),
       ],
     );
+  }
+
+  /// A popup was swiped down: it has closed itself, and the notification area comes down as it does from the top edge.
+  void _openNotificationsFromPopup() {
+    if (!mounted || _showNotifications) return;
+    setState(() {
+      _showNotifications = true;
+      _showSettings = false;
+    });
+    _reportUiState();
   }
 
   void _closeNotifications() {

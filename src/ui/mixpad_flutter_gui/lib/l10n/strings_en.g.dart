@@ -213,6 +213,7 @@ const Map<String, String> kStringsEn = {
   'trigger.run': 'Run',
   'trigger.stop': 'Stop',
   'vacuum.areas': 'Areas',
+  'vacuum.clean_multiple': 'Clean multiple areas',
   'vacuum.clean_named': 'Clean {names}',
   'vacuum.cleaned_area': 'Cleaned area',
   'vacuum.cleaning_time': 'Cleaning time',

@@ -386,9 +386,15 @@ void main() {
       return (box.decoration as BoxDecoration).border!.top.color != Colors.white24;
     }
 
-    // Cool is the third entry.
-    expect(lit('climate_popup_mode_2'), isTrue);
-    expect(lit('climate_popup_mode_1'), isFalse);
+    // Off is last, the others in the order the thermostat gives them: Heat, Cool, Auto, Dry, Fan only, Off. Cool is lit.
+    expect(lit('climate_popup_mode_1'), isTrue);
+    expect(lit('climate_popup_mode_0'), isFalse);
+    await tester.dragUntilVisible(
+        find.byKey(const Key('climate_popup_mode_5')), find.byKey(const Key('climate_popup_mode_list')), const Offset(0, -80));
+    await settle(tester);
+    expect(find.descendant(of: find.byKey(const Key('climate_popup_mode_5')), matching: find.text('Off')), findsOneWidget);
+    await tester.drag(find.byKey(const Key('climate_popup_mode_list')), const Offset(0, 2000));
+    await settle(tester);
     final a = tester.getRect(find.byKey(const Key('climate_popup_mode_0')));
     final b = tester.getRect(find.byKey(const Key('climate_popup_mode_1')));
     final list = tester.getRect(find.byKey(const Key('climate_popup_mode_list')));
@@ -397,15 +403,20 @@ void main() {
     expect(a.width, greaterThan(list.width - 20), reason: 'the full width of the list');
     expect(a.height, lessThanOrEqualTo(48));
     expect(a.top - list.top, lessThan(2), reason: 'from the top');
-    await tester.tap(find.byKey(const Key('climate_popup_mode_1')));
+    await tester.tap(find.byKey(const Key('climate_popup_mode_0')));
     expect(_flat(sent), [
       ['set_hvac_mode', {'hvac_mode': 'heat'}],
     ]);
 
-    // Fan modes are worded from their keys.
+    // Fan modes are worded from their keys, the highest first and Off last: Auto high, Auto low, On high, On low, Off.
     await next(tester);
     expect(find.text('On low'), findsOneWidget);
     expect(find.text('Auto high'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('climate_popup_fan_0')), matching: find.text('Auto high')), findsOneWidget);
+    await tester.dragUntilVisible(
+        find.byKey(const Key('climate_popup_fan_4')), find.byKey(const Key('climate_popup_fan_list')), const Offset(0, -80));
+    await settle(tester);
+    expect(find.descendant(of: find.byKey(const Key('climate_popup_fan_4')), matching: find.text('Off')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

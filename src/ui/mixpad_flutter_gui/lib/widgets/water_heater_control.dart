@@ -161,7 +161,7 @@ class _WaterHeaterControlPopupState extends State<WaterHeaterControlPopup> {
     final off = waterHeaterIsOff(ent.state);
     final offline = _unavailable(ent);
     final now = waterHeaterNow(attrs, unit);
-    final ops = waterHeaterOperations(attrs);
+    final ops = orderChoices(waterHeaterOperations(attrs));
 
     final header = Row(
       children: [
@@ -343,7 +343,7 @@ class _WaterHeaterControlPopupState extends State<WaterHeaterControlPopup> {
   /// power button pinned under it, so they stay in reach however many modes there are.
   Widget _operationPage(HaEntityState ent, WaterHeaterControls ctrl, Color color) {
     final attrs = ent.attributes;
-    final ops = waterHeaterOperations(attrs);
+    final ops = orderChoices(waterHeaterOperations(attrs));
     final active = (attrs['operation_mode'] ?? ent.state).toString();
     final offline = _unavailable(ent);
     final off = waterHeaterIsOff(ent.state);

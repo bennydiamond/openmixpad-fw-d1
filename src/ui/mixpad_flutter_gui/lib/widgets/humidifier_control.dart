@@ -235,7 +235,7 @@ class _HumidifierControlPopupState extends State<HumidifierControlPopup> {
     final max = _num(attrs['max_humidity']) ?? 100;
     final step = _num(attrs['target_humidity_step']) ?? 1;
     final target = _num(attrs['humidity']) ?? current?.toDouble() ?? min;
-    final modes = humidifierModes(attrs);
+    final modes = orderChoices(humidifierModes(attrs));
     final activeMode = (attrs['mode'] ?? '').toString();
     return Column(
       children: [

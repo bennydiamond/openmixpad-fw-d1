@@ -207,7 +207,11 @@ void main() {
     }
     expect(rects[0].height, lessThanOrEqualTo(48));
     expect(find.byKey(const Key('vacuum_popup_locate')), findsNothing);
-    await tester.tap(find.byKey(const Key('vacuum_popup_fan_2')));
+    // Highest first: Max, High, Medium, Min.
+    for (final (i, name) in ['Max', 'High', 'Medium', 'Min'].indexed) {
+      expect(find.descendant(of: find.byKey(Key('vacuum_popup_fan_$i')), matching: find.text(name)), findsOneWidget, reason: name);
+    }
+    await tester.tap(find.byKey(const Key('vacuum_popup_fan_1')));
     expect(_flat(sent), [
       ['set_fan_speed', {'fan_speed': 'high'}],
     ]);
@@ -245,7 +249,7 @@ void main() {
     expect(find.byKey(const Key('vacuum_popup_fan_9')).hitTestable(), findsOneWidget);
     await tester.tap(find.byKey(const Key('vacuum_popup_fan_9')));
     expect(_flat(sent), [
-      ['set_fan_speed', {'fan_speed': 'speed 9'}],
+      ['set_fan_speed', {'fan_speed': 'speed 0'}], // the slowest is last: the highest is first
     ]);
     expect(find.byKey(const Key('vacuum_details_popup')), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -296,7 +300,7 @@ void main() {
     await tester.tap(find.byKey(const Key('vacuum_popup_area_1')));
     await tester.tap(find.byKey(const Key('vacuum_popup_area_0')));
     await tester.pump();
-    expect(find.text('Clean Attic, Bathroom'), findsOneWidget, reason: 'the button names what is ticked, in the list\'s order');
+    expect(find.text('Clean multiple areas'), findsOneWidget, reason: 'two areas: the button says so');
     expect(find.byKey(const Key('vacuum_popup_area_11')).hitTestable(), findsNothing, reason: 'below the fold');
     final pinnedBefore = tester.getRect(find.byKey(const Key('vacuum_popup_clean_areas'))).top;
     await tester.drag(find.byKey(const Key('vacuum_popup_areas_list')), const Offset(0, -2000));
@@ -305,13 +309,14 @@ void main() {
     expect(tester.getRect(find.byKey(const Key('vacuum_popup_clean_areas'))).top, pinnedBefore, reason: 'Clean did not move');
     await tester.tap(find.byKey(const Key('vacuum_popup_area_11')));
     await tester.pump();
-    expect(find.text('Clean Attic, Bathroom, Study'), findsOneWidget);
+    expect(find.text('Clean multiple areas'), findsOneWidget);
     // A second tap unticks.
     await tester.tap(find.byKey(const Key('vacuum_popup_area_11')));
     await tester.pump();
-    expect(find.text('Clean Attic, Bathroom'), findsOneWidget);
+    expect(find.text('Clean multiple areas'), findsOneWidget);
     await tester.tap(find.byKey(const Key('vacuum_popup_area_11')));
     await tester.pump();
+    expect(find.text('Clean multiple areas'), findsOneWidget);
     await tester.tap(find.byKey(const Key('vacuum_popup_clean_areas')));
     await tester.pump();
     expect(_flat(sent), [
@@ -594,13 +599,13 @@ void main() {
     await settle(tester);
     BoxDecoration deco(String key) =>
         tester.widget<Container>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(Container)).first).decoration as BoxDecoration;
-    final lit = deco('vacuum_popup_fan_1'); // medium is the vacuum's speed
+    final lit = deco('vacuum_popup_fan_2'); // medium is the vacuum's speed, the third from the top (Max, High, Medium, Min)
     final plain = deco('vacuum_popup_fan_0');
     expect(lit.color!.a, greaterThanOrEqualTo(0.5), reason: 'a fill that shows');
     expect((lit.border as Border).top.width, 2, reason: 'and a thicker outline');
     expect(plain.color!.a, lessThan(0.2));
     expect((plain.border as Border).top.width, 1);
-    expect(find.descendant(of: find.byKey(const Key('vacuum_popup_fan_1')), matching: find.byType(MarqueeText)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('vacuum_popup_fan_2')), matching: find.byType(MarqueeText)), findsOneWidget);
   });
 
   testWidgets('a card of plain text is centred in its tile, with the corner badge or without', (tester) async {

@@ -214,6 +214,9 @@ class ChoiceCell extends StatelessWidget {
   final VoidCallback? onTap;
   final bool scrollLabel;
 
+  /// The label wraps onto a second line instead of shrinking or scrolling (the Clean button, whose text can be long).
+  final bool wrapLabel;
+
   const ChoiceCell({
     super.key,
     required this.label,
@@ -223,6 +226,7 @@ class ChoiceCell extends StatelessWidget {
     this.icon,
     this.iconSvg,
     this.scrollLabel = false,
+    this.wrapLabel = false,
   });
 
   @override
@@ -233,7 +237,14 @@ class ChoiceCell extends StatelessWidget {
       fontWeight: lit ? FontWeight.w800 : FontWeight.w700,
     );
     final glyph = icon == null ? null : LightIcon(iconSvgPath: iconSvg, color: Colors.white, size: 18, fallbackIcon: icon!);
-    final Widget content = scrollLabel
+    final Widget content = wrapLabel
+        ? Row(
+            children: [
+              if (glyph != null) ...[glyph, const SizedBox(width: 8)],
+              Expanded(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: style)),
+            ],
+          )
+        : scrollLabel
         // A list entry is wide: the icon beside the name, which scrolls when it does not fit.
         ? Row(
             children: [
@@ -346,6 +357,20 @@ class ButtonRow extends StatelessWidget {
   }
 }
 
+/// The order choices are listed in: what is `off` (or `none`) last, and, for [levels] (speeds, in the order Home Assistant
+/// lists them, slowest first), the highest first, so a list reads Max, High, Medium, Min, Off from the top. The other
+/// choices keep the order the entity gives them.
+List<String> orderChoices(List<String> items, {bool levels = false}) {
+  bool isOff(String s) {
+    final v = s.trim().toLowerCase();
+    return v == 'off' || v == 'none';
+  }
+
+  final rest = [for (final i in items) if (!isOff(i)) i];
+  final offs = [for (final i in items) if (isOff(i)) i];
+  return [...(levels ? rest.reversed : rest), ...offs];
+}
+
 /// The page of a popup that is one choice among several: a vertical list of full-width buttons, the active one lit, that
 /// scrolls when there are more than fit (see [CellList]). The list's key is `<keyPrefix>_list`, a button's `<keyPrefix>_<i>`.
 class OptionList extends StatelessWidget {
@@ -359,6 +384,9 @@ class OptionList extends StatelessWidget {
   final VoidCallback onTouch;
   final Color color;
 
+  /// The choices are levels (speeds): list the highest first. `off` is last either way (see [orderChoices]).
+  final bool levels;
+
   const OptionList({
     super.key,
     required this.keyPrefix,
@@ -370,27 +398,29 @@ class OptionList extends StatelessWidget {
     required this.color,
     this.iconOf,
     this.iconSvgOf,
+    this.levels = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final shown = orderChoices(items, levels: levels);
     return CellList(
       keyName: keyPrefix,
       cells: [
-        for (var i = 0; i < items.length; i++)
+        for (var i = 0; i < shown.length; i++)
           ChoiceCell(
             key: Key('${keyPrefix}_$i'),
-            label: labelOf(items[i]),
-            icon: iconOf?.call(items[i]),
-            iconSvg: iconSvgOf?.call(items[i]),
+            label: labelOf(shown[i]),
+            icon: iconOf?.call(shown[i]),
+            iconSvg: iconSvgOf?.call(shown[i]),
             scrollLabel: true,
-            lit: items[i] == active,
+            lit: shown[i] == active,
             color: color,
             onTap: onPick == null
                 ? null
                 : () {
                     onTouch();
-                    onPick!(items[i]);
+                    onPick!(shown[i]);
                   },
           ),
       ],

@@ -254,6 +254,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
       case _Page.fan:
         return _optionPage(
           label: t('climate.fan'),
+          levels: true,
           keyPrefix: 'climate_popup_fan',
           items: climateOptions(attrs, 'fan_modes'),
           active: (attrs['fan_mode'] ?? '').toString(),
@@ -274,6 +275,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
       case _Page.swing:
         return _optionPage(
           label: t('climate.swing'),
+          levels: true,
           keyPrefix: 'climate_popup_swing',
           items: climateOptions(attrs, 'swing_modes'),
           active: (attrs['swing_mode'] ?? '').toString(),
@@ -284,6 +286,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
       case _Page.swingH:
         return _optionPage(
           label: t('climate.swing_h'),
+          levels: true,
           keyPrefix: 'climate_popup_swing_h',
           items: climateOptions(attrs, 'swing_horizontal_modes'),
           active: (attrs['swing_horizontal_mode'] ?? '').toString(),
@@ -458,7 +461,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
 
   /// The modes as one row of big buttons under the setpoint (`_foldModes`), the active one lit.
   Widget _modeRow(HaEntityState ent, ClimateControls ctrl, Color color) {
-    final modes = climateOptions(ent.attributes, 'hvac_modes');
+    final modes = orderChoices(climateOptions(ent.attributes, 'hvac_modes'));
     return ButtonRow(
       children: [
         for (var i = 0; i < modes.length; i++)
@@ -528,6 +531,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
     String? Function(String)? iconSvgOf,
     required ValueChanged<String>? onPick,
     required Color color,
+    bool levels = false,
   }) {
     return Column(
       children: [
@@ -544,6 +548,7 @@ class _ClimateControlPopupState extends State<ClimateControlPopup> {
             onPick: onPick,
             onTouch: _resetInactivityTimer,
             color: color,
+            levels: levels,
           ),
         ),
       ],

@@ -211,6 +211,7 @@
   "trigger.run": "Exécuter",
   "trigger.stop": "Arrêter",
   "vacuum.areas": "Zones",
+  "vacuum.clean_multiple": "Nettoyer plusieurs zones",
   "vacuum.clean_named": "Nettoyer {names}",
   "vacuum.cleaned_area": "Surface nettoyée",
   "vacuum.cleaning_time": "Durée de nettoyage",

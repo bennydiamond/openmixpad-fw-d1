@@ -365,11 +365,13 @@ class _VacuumControlPopupState extends State<VacuumControlPopup> {
           children: [
             ChoiceCell(
               key: const Key('vacuum_popup_clean_areas'),
-              scrollLabel: true,
-              // Names what is ticked, so what will be cleaned can be read: `Clean Bathroom, Bedroom`.
+              wrapLabel: true,
+              // One area is named (`Clean Kitchen`); several are `Clean multiple areas`. A long text goes onto a second line.
               label: ticked.isEmpty
                   ? t('vacuum.select_areas')
-                  : t('vacuum.clean_named', {'names': [for (final a in areas) if (_selectedAreas.contains(a.id)) a.name].join(', ')}),
+                  : (ticked.length == 1
+                      ? t('vacuum.clean_named', {'names': areas.firstWhere((a) => a.id == ticked.first).name})
+                      : t('vacuum.clean_multiple')),
               icon: Icons.play_arrow,
               lit: ticked.isNotEmpty,
               color: color,
@@ -389,7 +391,7 @@ class _VacuumControlPopupState extends State<VacuumControlPopup> {
   /// The fan speeds, one choice (the current one lit): a list that scrolls vertically, as many as the vacuum has.
   Widget _fanPage(HaEntityState ent, VacuumControls ctrl, Color color) {
     final attrs = ent.attributes;
-    final list = vacuumFanSpeeds(attrs);
+    final list = orderChoices(vacuumFanSpeeds(attrs), levels: true); // highest first, off last
     final active = (attrs['fan_speed'] ?? '').toString();
     return Column(
       children: [

@@ -65,6 +65,10 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
 
 No payload backups or `.tar.gz` archives are retained on `/orb_data`.
 
+Entering Recovery Mode after repeated failed boots, and the factory reset that the recovery page will
+offer, are designed (not yet built) in
+[`boot_loop_recovery_and_factory_reset.md`](boot_loop_recovery_and_factory_reset.md).
+
 ## Package Format & Integrity (v2)
 
 Packages are gzip-compressed POSIX ustar archives with strictly ordered entries:

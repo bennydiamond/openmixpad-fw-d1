@@ -182,7 +182,7 @@ Entity-specific capability mappings, bounded attribute lists, UI layouts, safety
 | `cover`, `valve` | [`remote_cover_and_valve_control.md`](implementation_plans/remote_cover_and_valve_control.md) | Implemented |
 | `climate` | [`remote_climate_control.md`](implementation_plans/remote_climate_control.md) | Implemented |
 | `fan` | [`remote_fan_control.md`](implementation_plans/remote_fan_control.md) | Implemented |
-| `humidifier`, `water_heater` | [`remote_humidifier_and_water_heater_control.md`](implementation_plans/remote_humidifier_and_water_heater_control.md) | Planned |
+| `humidifier`, `water_heater` | [`remote_humidifier_and_water_heater_control.md`](implementation_plans/remote_humidifier_and_water_heater_control.md) | Implemented |
 | `lock`, `alarm_control_panel` | [`remote_lock_and_alarm_control.md`](implementation_plans/remote_lock_and_alarm_control.md) | Planned |
 | `vacuum`, `lawn_mower` | [`remote_vacuum_and_lawn_mower_control.md`](implementation_plans/remote_vacuum_and_lawn_mower_control.md) | Planned |
 | `todo` | [`remote_todo_control.md`](implementation_plans/remote_todo_control.md) | Planned |

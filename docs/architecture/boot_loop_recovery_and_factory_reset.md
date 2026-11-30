@@ -591,6 +591,32 @@ recovery suite, `web_api_and_ha_integration.md` for the endpoints).
    Before it, a full settings backup, and a restore after
    ([`settings_backup_and_restore.md`](settings_backup_and_restore.md), section 9).
 
+### 11.1 Acceptance on the device: results (2026-11-30)
+
+On the owner's device, release `2026.11.30-bootguard` installed as a full package, the settings backed up
+first ([`settings_backup_and_restore.md`](settings_backup_and_restore.md), section 9). The loops were driven
+from a computer over SSH, so nothing was installed on the device for the test: at each boot whose guard mode
+was the one to fail, at about 20 seconds, a `sysrq` crash or the watchdog's feeder stopped (`kill -STOP`),
+with a limit on the number of failures. `/etc` is read-only on a provisioned device, which rules out a boot
+hook there.
+
+| Test | Result |
+| :--- | :--- |
+| Panic loop | Pass. Five boots crashed at 20 s, counted 1 to 5 (about 30 s a cycle); the sixth came up in Recovery Mode with the reason, the streak and five crash reports on the recovery page, *Restart in Recovery Mode* in place of *Reboot* |
+| *Try a normal start* | Pass. Count set to 4; one more failure brought the device straight back to Recovery Mode at 5 |
+| Safe Mode | Pass. Failing the recovery boots counted 6 and 7 in Recovery Mode, then 8: Safe Mode, with only `mixpad_btn_daemon`, the recovery suite and SSH running (no configd, dimmerd, UI, webd, Wi-Fi supervisor, button listener or thermal supervisor) |
+| Leaving Safe Mode | Pass. *Try a normal start* from its recovery page; that boot declared healthy at about 100 s; streak file deleted, every report marked resolved |
+| Watchdog loop | Pass. Five watchdog resets about 60 s apart, told from a clean reboot by the console log alone, then Recovery Mode |
+| Crash report limit | Pass. 14 reports made, the 10 newest kept |
+| Factory reset, web console (*Keep Wi-Fi*) | Pass. Erased and kept as in section 7.2; back on Wi-Fi at the same address; Home Assistant link gone; maintenance boot restarted at 14.7 s. A restore of the backup then brought everything back, Home Assistant reconnecting by itself |
+| Factory reset, recovery page (*Keep Wi-Fi*) | Pass, the same, ending in normal mode |
+| Button gate, power cut during `ERASING`, section 10 checks | Need someone at the device: pending |
+
+Found and fixed during the run: the crash summary named the last process of the dump instead of the one
+that failed (`mixpad_webd`, `swapper/3` for a crash in `sh`); the watchdog reason had nested brackets; and,
+from before this work, the RTC was written in local time (`hwclock -w` without `-u`), so every boot ran five
+hours off until NTP corrected it, and Recovery Mode, which has no NTP, all the time.
+
 The recovery suite updates itself through its two slots (`software_updates.md`), so steps 1, 3 and 4 reach
 devices through an ordinary full package. A device whose suite predates them boots normally: the guard is
 absent, and `system_init.sh` skips it.

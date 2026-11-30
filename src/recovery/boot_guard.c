@@ -19,6 +19,7 @@
  */
 #define _GNU_SOURCE
 #include "boot_guard.h"
+#include "backup.h"
 #include "sha256.h"
 
 #include <dirent.h>
@@ -711,13 +712,23 @@ static int state_load(char *mode, size_t mode_sz, char *reason, size_t reason_sz
     return 0;
 }
 
+/* What `begin` prints: the mode, why, and what maintenance is pending (reset, restore or both). */
+static void print_decision(const char *mode, const char *reason, const char *pending) {
+    printf("mode=%s\nreason=%s\npending=%s\n", mode, reason, pending);
+}
+
 /* ---- Commands ---- */
 
 /* recovery_requested: the button asked for Recovery Mode (mixpad_recovery_lcd --boot-gate). */
 static int cmd_begin(int recovery_requested) {
     char mode[16], reason[256];
     if (state_load(mode, sizeof(mode), reason, sizeof(reason)) == 0) {
-        printf("mode=%s\nreason=%s\n", mode, reason);
+        char path[512], pending[32] = "";
+        path_of(STATE_PATH, path, sizeof(path));
+        char *text = read_file(path, 2048, NULL);
+        if (text) kv_get(text, "pending", pending, sizeof(pending));
+        free(text);
+        print_decision(mode, reason, pending);
         return mode_code(mode);
     }
 
@@ -760,28 +771,35 @@ static int cmd_begin(int recovery_requested) {
         snprintf(mode, sizeof(mode), "recovery");
         snprintf(reason, sizeof(reason), "Recovery Mode was requested with the button");
     }
-    /* A requested factory reset comes first: it also ends any streak. */
-    char marker_path[512];
+    /* Requested maintenance comes first: a factory reset (which also ends any streak), a settings restore
+     * (docs/architecture/settings_backup_and_restore.md), or both, the reset first. */
+    char marker_path[512], restore_path[512], pending[32] = "", source[32] = "unknown";
     path_of(RESET_MARKER, marker_path, sizeof(marker_path));
+    path_of(BACKUP_RESTORE_MARKER, restore_path, sizeof(restore_path));
     char *marker = read_file(marker_path, 1024, NULL);
-    if (marker) {
-        char source[32] = "unknown";
-        kv_get(marker, "source", source, sizeof(source));
-        free(marker);
+    char *restore = read_file(restore_path, 2048, NULL);
+    if (marker || restore) {
+        kv_get(restore ? restore : marker, "source", source, sizeof(source));
+        snprintf(pending, sizeof(pending), "%s%s%s", marker ? "reset" : "", marker && restore ? "," : "",
+                 restore ? "restore" : "");
         snprintf(mode, sizeof(mode), "reset");
-        snprintf(reason, sizeof(reason), "factory reset requested (%s)", source);
+        snprintf(reason, sizeof(reason), "%s requested (%s)",
+                 marker && restore ? "factory reset and settings restore" : marker ? "factory reset" : "settings restore",
+                 source);
     }
+    free(marker);
+    free(restore);
     log_msg(s.failed > 0 ? LOG_WARNING : LOG_INFO, "previous boot ended: %s; failed boots in a row: %d; mode: %s",
             kind_name(ev.kind), s.failed, mode);
 
     char path[512], text[512];
     path_of(STATE_PATH, path, sizeof(path));
-    snprintf(text, sizeof(text), "mode=%s\nprevious=%s\nfailed=%d\nreason=%s\n", mode, kind_name(ev.kind),
-             s.failed, reason);
+    snprintf(text, sizeof(text), "mode=%s\nprevious=%s\nfailed=%d\nreason=%s\npending=%s\n", mode,
+             kind_name(ev.kind), s.failed, reason, pending);
     if (write_plain(path, text) != 0) log_msg(LOG_WARNING, "could not write %s", path);
 
     evidence_free(&ev);
-    printf("mode=%s\nreason=%s\n", mode, reason);
+    print_decision(mode, reason, pending);
     return mode_code(mode);
 }
 

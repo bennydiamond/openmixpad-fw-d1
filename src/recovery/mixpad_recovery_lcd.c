@@ -6,7 +6,7 @@
  * pitch-aware) linking only libdrm.so.2 and libc.so.6.
  *
  * Control protocol (line-based over stdin and /tmp/mixpad_recovery_lcd.sock):
- *   STATE <UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED|ERASING> [message]
+ *   STATE <UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED|ERASING|RESTORING> [message]
  *   PROGRESS <0-100> [message]
  *   ERROR <message>
  *   IP <addr>
@@ -82,7 +82,8 @@ typedef enum {
     UI_STATE_RESTARTING,
     UI_STATE_RECOVERY,
     UI_STATE_FAILED,
-    UI_STATE_ERASING
+    UI_STATE_ERASING,
+    UI_STATE_RESTORING
 } ui_state_t;
 
 typedef struct {
@@ -678,6 +679,11 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
             accent = COL_ACCENT_RED;
             title = "FACTORY RESET";
             break;
+        case UI_STATE_RESTORING:
+            header_bg = COL_HEADER_UPDATE;
+            accent = COL_ACCENT_LIGHT;
+            title = "SETTINGS RESTORE";
+            break;
     }
 
     /* Header banner */
@@ -708,7 +714,7 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     const int bar_w = LCD_WIDTH - 28;
     const int bar_h = 14;
     if (m->state == UI_STATE_UPDATING || m->state == UI_STATE_VERIFYING || m->state == UI_STATE_RESTARTING ||
-        m->state == UI_STATE_ERASING) {
+        m->state == UI_STATE_ERASING || m->state == UI_STATE_RESTORING) {
         fill_rect(fb, bar_x, bar_y, bar_w, bar_h, COL_TRACK_BG);
         draw_rect_outline(fb, bar_x, bar_y, bar_w, bar_h, COL_TRACK_BORDER);
         if (m->state == UI_STATE_UPDATING) {
@@ -725,7 +731,8 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
             int phase = (int)(m->anim_step % 24u);
             int pos = phase <= 12 ? (travel * phase) / 12 : (travel * (24 - phase)) / 12;
             fill_rect(fb, bar_x + 2 + pos, bar_y + 2, seg_w, bar_h - 4,
-                      m->state == UI_STATE_ERASING ? COL_ACCENT_RED : COL_ACCENT_GREEN);
+                      m->state == UI_STATE_ERASING ? COL_ACCENT_RED
+                      : m->state == UI_STATE_RESTORING ? COL_ACCENT_BLUE : COL_ACCENT_GREEN);
         }
     } else if (m->state == UI_STATE_FAILED) {
         fill_rect(fb, bar_x, bar_y + 4, bar_w, 4, COL_ACCENT_RED);
@@ -744,6 +751,7 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     else if (m->state == UI_STATE_RECOVERY) fallback_msg = "Open web recovery UI to upload firmware.";
     else if (m->state == UI_STATE_FAILED) fallback_msg = "Update aborted. Upload package to recover.";
     else if (m->state == UI_STATE_ERASING) fallback_msg = "Erasing the settings. The device restarts when done.";
+    else if (m->state == UI_STATE_RESTORING) fallback_msg = "Restoring the settings. The device restarts when done.";
 
     const char *msg_to_draw = m->msg[0] ? m->msg : fallback_msg;
     draw_text_wrapped(fb, 14, 178, LCD_WIDTH - 28, 7, msg_to_draw, 1, COL_TEXT_PRIMARY);
@@ -772,8 +780,8 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
         draw_text_centered(fb, 268, "DO NOT CUT POWER", 1, COL_TEXT_MUTED);
     }
 
-    /* The 30-second hold daemon is not running yet while the settings are erased. */
-    if (m->state != UI_STATE_ERASING) draw_text_centered(fb, 304, "HOLD BTN 30S: REBOOT", 1, COL_TEXT_MUTED);
+    /* The 30-second hold daemon is not running yet while the settings are erased or restored. */
+    if (m->state != UI_STATE_ERASING && m->state != UI_STATE_RESTORING) draw_text_centered(fb, 304, "HOLD BTN 30S: REBOOT", 1, COL_TEXT_MUTED);
 }
 
 /* ---- The button held during boot ---- */
@@ -963,6 +971,7 @@ static int parse_state_name(const char *name, ui_state_t *out) {
     if (strcasecmp(name, "RECOVERY") == 0) { *out = UI_STATE_RECOVERY; return 0; }
     if (strcasecmp(name, "FAILED") == 0) { *out = UI_STATE_FAILED; return 0; }
     if (strcasecmp(name, "ERASING") == 0) { *out = UI_STATE_ERASING; return 0; }
+    if (strcasecmp(name, "RESTORING") == 0) { *out = UI_STATE_RESTORING; return 0; }
     return -1;
 }
 
@@ -1136,7 +1145,7 @@ static void print_usage(const char *prog) {
     fprintf(stderr,
             "Usage: %s [options]\n"
             "  --version               Print version and exit\n"
-            "  --state STATE           Initial state (UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED|ERASING)\n"
+            "  --state STATE           Initial state (UPDATING|VERIFYING|RESTARTING|RECOVERY|FAILED|ERASING|RESTORING)\n"
             "  --progress N            Initial progress (0..100)\n"
             "  --msg TEXT              Initial status or error message\n"
             "  --ip ADDR               Initial recovery IP or URL\n"

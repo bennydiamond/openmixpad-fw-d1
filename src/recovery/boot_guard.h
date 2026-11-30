@@ -11,7 +11,8 @@
 #define BOOT_MODE_NORMAL   0
 #define BOOT_MODE_RECOVERY 3
 #define BOOT_MODE_SAFE     4
-/* A factory reset was requested: run `factory-reset --run`, then reboot. */
+/* Maintenance is pending (the `pending=` line says which): a factory reset (`factory-reset --run`), a
+ * settings restore (`restore --run`), or both, the reset first; then a reboot. */
 #define BOOT_MODE_RESET    5
 
 /* Failed boots in a row that send the device to Recovery Mode, then to Safe Mode. */

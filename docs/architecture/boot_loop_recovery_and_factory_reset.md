@@ -388,8 +388,10 @@ into a cycle of reboots, which the guard would not count (section 3.4). The reco
 again.
 
 In code: `mixpad_updater factory-reset --request --source web|recovery|button [--keep-wifi]` writes the
-marker; `boot begin` exits 5 when it is present; `system_init.sh` (`factory_reset_and_reboot`) then runs
-`mixpad_updater factory-reset --run`, which refuses to run without the marker, and reboots.
+marker; `boot begin` exits 5 when it is present (`pending=reset`); `system_init.sh` (`run_pending_and_reboot`)
+then runs `mixpad_updater factory-reset --run`, which refuses to run without the marker, and reboots. A
+settings restore requested for the same boot runs right after the reset, before that one reboot
+([`settings_backup_and_restore.md`](settings_backup_and_restore.md), section 6).
 
 ### 7.4 After the reset
 

@@ -20,10 +20,11 @@ check() {
     fi
 }
 
-# A stub mixpad_updater: records its arguments, answers `boot begin` with an exit code and a reason, and
-# `factory-reset --run` with run_rc (and an error line when it fails).
+# A stub mixpad_updater: records its arguments, answers `boot begin` with an exit code, a reason and what is
+# pending, `factory-reset --run` with run_rc and `restore --run` with restore_rc (each with an error line
+# when it fails).
 stub_guard() {
-    dir=$1 rc=$2 reason=$3 run_rc=${4:-0}
+    dir=$1 rc=$2 reason=$3 run_rc=${4:-0} pending=${5:-} restore_rc=${6:-0}
     mkdir -p "$dir"
     cat > "$dir/mixpad_updater" <<EOF
 #!/bin/sh
@@ -31,11 +32,16 @@ echo "\$*" >> "$tmp/calls"
 if [ "\$1 \$2" = "boot begin" ]; then
     echo "mode=whatever"
     echo "reason=$reason"
+    echo "pending=$pending"
     exit $rc
 fi
 if [ "\$1 \$2" = "factory-reset --run" ]; then
     [ "$run_rc" -eq 0 ] || echo "error=cannot erase /userdata/cfg/ui.json: I/O error"
     exit $run_rc
+fi
+if [ "\$1 \$2" = "restore --run" ]; then
+    [ "$restore_rc" -eq 0 ] || echo "error=the archive is damaged"
+    exit $restore_rc
 fi
 exit 0
 EOF
@@ -110,7 +116,7 @@ chmod +x "$tmp/user_services.sh"
     REBOOT_CMD="touch $tmp/rebooted"
     boot_guard_begin
     check "exit 5: reset" '[ "$boot_mode" = reset ]'
-    factory_reset_and_reboot
+    run_pending_and_reboot
     check "the reset runs, then the device restarts" \
         'grep -q "^factory-reset --run$" "$tmp/calls" && [ -f "$tmp/rebooted" ] && [ "$boot_mode" = rebooting ]'
 
@@ -118,7 +124,7 @@ chmod +x "$tmp/user_services.sh"
     rm -f "$tmp/rebooted"
     stub_guard "$tmp/recovery" 5 "factory reset requested (web)" 1
     boot_guard_begin
-    factory_reset_and_reboot
+    run_pending_and_reboot
     check "a failed reset does not restart" '[ ! -f "$tmp/rebooted" ] && [ "$boot_mode" = recovery ]'
     start_priority_3
     check "a failed reset starts Recovery Mode with the error" \
@@ -159,9 +165,49 @@ EOF
         'grep -q "^factory-reset --request --source button$" "$tmp/calls"'
     rm -f "$tmp/rebooted"
     boot_guard_begin
-    factory_reset_and_reboot
+    run_pending_and_reboot
     check "the ERASING screen is shown during the reset" 'grep -q "^lcd --no-stdin --sock  --state ERASING$" "$tmp/calls"'
     check "then the device restarts" '[ -f "$tmp/rebooted" ]'
+
+    # Settings restore (docs/architecture/settings_backup_and_restore.md).
+    reset
+    rm -f "$tmp/rebooted"
+    stub_guard "$tmp/recovery" 5 "settings restore requested (web)" 0 restore
+    stub_lcd 0
+    boot_guard_begin
+    check "a pending restore" '[ "$boot_mode" = reset ] && [ "$boot_pending" = restore ]'
+    run_pending_and_reboot
+    check "the restore runs alone, under the RESTORING screen" \
+        'grep -q "^restore --run$" "$tmp/calls" && ! grep -q "^factory-reset --run$" "$tmp/calls" &&
+         grep -q "^lcd --no-stdin --sock  --state RESTORING$" "$tmp/calls"'
+    check "then the device restarts" '[ -f "$tmp/rebooted" ] && [ "$boot_mode" = rebooting ]'
+
+    reset
+    rm -f "$tmp/rebooted"
+    stub_guard "$tmp/recovery" 5 "factory reset and settings restore requested (web)" 0 reset,restore
+    stub_lcd 0
+    boot_guard_begin
+    run_pending_and_reboot
+    check "reset first, then restore, one restart" \
+        '[ "$(grep -E "^(factory-reset|restore) --run$" "$tmp/calls" | tr "\n" ";")" = "factory-reset --run;restore --run;" ] &&
+         [ -f "$tmp/rebooted" ]'
+    check "ERASING, then RESTORING" \
+        '[ "$(grep "^lcd --no-stdin" "$tmp/calls" | sed "s/.*--state //" | tr "\n" ";")" = "ERASING;RESTORING;" ]'
+
+    reset
+    rm -f "$tmp/rebooted"
+    stub_guard "$tmp/recovery" 5 "settings restore requested (web)" 0 restore 1
+    boot_guard_begin
+    run_pending_and_reboot
+    check "a failed restore does not restart" '[ ! -f "$tmp/rebooted" ] && [ "$boot_mode" = recovery ]'
+    check "it starts Recovery Mode with the error" \
+        '[ "$recovery_msg" = "Settings restore failed: the archive is damaged. Try again from this page." ]'
+
+    reset
+    rm -f "$tmp/rebooted"
+    stub_guard "$tmp/recovery" 5 "factory reset requested (web)" 0
+    boot_guard_begin
+    check "a guard without the pending line: a factory reset" '[ "$boot_pending" = reset ]'
 
     reset
     stub_guard "$tmp/recovery" 0 ""

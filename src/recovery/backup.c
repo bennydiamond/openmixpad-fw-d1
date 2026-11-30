@@ -39,7 +39,7 @@
 #define MANIFEST_NAME    "backup.json"
 #define STAGE_DIR        "/userdata/.restore"
 #define STAGE_ARCHIVE    "/userdata/.restore/backup.tar.gz"
-#define RESTORE_MARKER   "/orb_data/.restore"
+#define RESTORE_MARKER   BACKUP_RESTORE_MARKER
 #define MAX_FILES        512
 #define MAX_TOTAL_BYTES  (16 * 1024 * 1024)
 #define MAX_MANIFEST     (256 * 1024)

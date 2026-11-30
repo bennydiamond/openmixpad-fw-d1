@@ -721,6 +721,26 @@ static void test_reset_that_fails_does_not_trap(void) {
     CHECK(!exists("/userdata/cfg/ui.json"), "the rest was erased");
 }
 
+static void test_pending_restore(void) {
+    setup();
+    new_boot(CLOCK_WARM);
+    console_clean();
+    put("/orb_data/.restore", "archive=/userdata/.restore/backup.tar.gz\nitems=ui\nreset_first=0\nsource=recovery\n");
+    CHECK(run("boot", "begin", NULL) == BOOT_MODE_RESET, "a staged restore is maintenance");
+    char *st = slurp("/tmp/mixpad_boot_guard");
+    CHECK(st && strstr(st, "pending=restore\n") && strstr(st, "reason=settings restore requested (recovery)"),
+          "state: %s", st ? st : "");
+    new_boot(CLOCK_WARM);
+    console_clean();
+    put("/orb_data/.factory_reset", "keep_wifi=0\nsource=recovery\n");
+    run("boot", "begin", NULL);
+    st = slurp("/tmp/mixpad_boot_guard");
+    CHECK(st && strstr(st, "pending=reset,restore\n") &&
+              strstr(st, "reason=factory reset and settings restore requested (recovery)"),
+          "both: %s", st ? st : "");
+    CHECK(run("boot", "begin", NULL) == BOOT_MODE_RESET, "the same boot keeps its decision");
+}
+
 static void test_recovery_requested_with_the_button(void) {
     setup();
     new_boot(CLOCK_WARM);
@@ -768,6 +788,7 @@ int main(void) {
     test_crash_list_json();
     test_end_streak_after_update();
     test_recovery_requested_with_the_button();
+    test_pending_restore();
     test_reset_runs_only_when_requested();
     test_reset_from_the_web_keeps_wifi();
     test_reset_without_wifi();

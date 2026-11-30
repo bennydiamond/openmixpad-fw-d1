@@ -270,8 +270,10 @@ Each step is one commit with its tests, and updates the owning documents.
    item, a wrong checksum, an unknown format, an unknown item; a power cut between files; every file of
    `mixpad_configd`'s namespace table is brought back by a full restore (the test reads the file names from
    the Go table, `configd/daemon.go`). `src/recovery/tests/backup_test.c`, `scripts/test.sh c`.
-2. **Boot**: `boot begin` reports a pending restore; `system_init.sh` runs reset, then restore, then
-   restarts; the `RESTORING` screen. Shell tests with stub binaries, as for the factory reset.
+2. **Boot** (done): `boot begin` reports a pending restore (exit 5 and a `pending=reset|restore|reset,restore`
+   line); `system_init.sh` (`run_pending_and_reboot`) runs the reset under `ERASING`, then the restore under
+   `RESTORING`, then restarts, or starts Recovery Mode with the error of the step that failed. Shell tests
+   with stub binaries, as for the factory reset.
 3. **Web console**: the endpoints (with the flush before `--create`), the *Backup and Restore* card, the
    dialogs, French strings. Go tests with a stub updater.
 4. **Recovery page**: the *Backup and restore* card and endpoints. The end-to-end test of the recovery page

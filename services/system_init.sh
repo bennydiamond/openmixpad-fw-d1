@@ -45,12 +45,14 @@ boot_gate() {
 }
 
 # Asks the boot guard how this boot starts. Sets boot_mode (normal, recovery, safe or reset), boot_reason,
-# and recovery_msg (what the recovery screen says).
+# boot_pending (with reset: the maintenance to run, "reset", "restore" or "reset,restore"), and recovery_msg
+# (what the recovery screen says).
 # Anything wrong with the guard itself (missing, an old suite without `boot`, a crash) gives a normal
 # boot: a fault in the guard must never stop every boot.
 boot_guard_begin() {
     boot_mode=normal
     boot_reason=
+    boot_pending=
     recovery_msg=
     boot_guard=$(boot_guard_bin) || {
         log_init warning "Boot guard not installed (no mixpad_updater in /orb_data/recovery): normal boot"
@@ -63,6 +65,7 @@ boot_guard_begin() {
     fi
     rc=$?
     boot_reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
+    boot_pending=$(printf '%s\n' "$out" | sed -n 's/^pending=//p')
     case "$rc" in
         0) ;;
         3)
@@ -77,7 +80,11 @@ boot_guard_begin() {
             boot_mode=safe
             recovery_msg="Safe Mode, boot loop: $boot_reason. Only the 30-second hold and recovery run."
             ;;
-        5) boot_mode=reset ;;
+        5)
+            boot_mode=reset
+            # A guard from before settings restores only knew the factory reset.
+            [ -n "$boot_pending" ] || boot_pending=reset
+            ;;
         *)
             log_init warning "Boot guard failed (exit $rc): normal boot"
             boot_reason=
@@ -88,28 +95,55 @@ boot_guard_begin() {
     fi
 }
 
-# A factory reset requested from the web console, the recovery page or the button: the guard erases
-# the settings before any daemon opens them, then the device restarts. If the erase fails, the device
-# starts in Recovery Mode with the error instead of rebooting (the guard has already dropped the
-# request, so a reset that cannot complete never cycles). Tests set REBOOT_CMD.
-factory_reset_and_reboot() {
-    log_init warning "Factory reset requested: erasing the settings"
+# Maintenance requested from the web console, the recovery page or the button: a factory reset, a settings
+# restore (docs/architecture/settings_backup_and_restore.md), or both, the reset first. Both run before any
+# daemon opens its settings, then the device restarts, so that wpa_supplicant and BlueZ, which started
+# before the guard, read the new files. If either fails, the device starts in Recovery Mode with the error
+# instead of restarting (the guard has already dropped the failed request, so it never cycles). Tests set
+# REBOOT_CMD.
+maintenance_screen() {
+    [ -n "${maintenance_lcd_pid:-}" ] && kill "$maintenance_lcd_pid" 2>/dev/null
+    maintenance_lcd_pid=
     lcd="${boot_guard%/*}/mixpad_recovery_lcd"
     if [ -x "$lcd" ]; then
-        "$lcd" --no-stdin --sock "" --state ERASING >/dev/null 2>&1 &
+        "$lcd" --no-stdin --sock "" --state "$1" >/dev/null 2>&1 &
+        maintenance_lcd_pid=$!
     fi
-    out=$("$boot_guard" factory-reset --run 2>/dev/null)
-    if [ $? -eq 0 ]; then
-        log_init warning "Factory reset done: restarting"
+}
+
+run_pending_and_reboot() {
+    failed=
+    case ",$boot_pending," in
+        *,reset,*)
+            log_init warning "Factory reset requested: erasing the settings"
+            maintenance_screen ERASING
+            if ! out=$("$boot_guard" factory-reset --run 2>/dev/null); then
+                err=$(printf '%s\n' "$out" | sed -n 's/^error=//p')
+                log_init err "Factory reset failed: ${err:-unknown error}"
+                failed="Factory reset failed: ${err:-unknown error}."
+            fi
+            ;;
+    esac
+    case ",$boot_pending," in
+        *,restore,*)
+            log_init warning "Settings restore requested: restoring the settings"
+            maintenance_screen RESTORING
+            if ! out=$("$boot_guard" restore --run 2>/dev/null); then
+                err=$(printf '%s\n' "$out" | sed -n 's/^error=//p')
+                log_init err "Settings restore failed: ${err:-unknown error}"
+                failed="${failed:+$failed }Settings restore failed: ${err:-unknown error}."
+            fi
+            ;;
+    esac
+    if [ -z "$failed" ]; then
+        log_init warning "Maintenance done ($boot_pending): restarting"
         sync
         ${REBOOT_CMD:-reboot}
         boot_mode=rebooting
         return 0
     fi
-    boot_reason=$(printf '%s\n' "$out" | sed -n 's/^error=//p')
-    log_init err "Factory reset failed: ${boot_reason:-unknown error}"
     boot_mode=recovery
-    recovery_msg="Factory reset failed: ${boot_reason:-unknown error}. Try again from this page."
+    recovery_msg="$failed Try again from this page."
 }
 
 # The backstop of the healthy check: a boot that stays up 5 minutes is not a boot loop, even if the
@@ -183,7 +217,7 @@ run_system_init() {
     boot_gate
     boot_guard_begin
     if [ "$boot_mode" = reset ]; then
-        factory_reset_and_reboot
+        run_pending_and_reboot
         [ "$boot_mode" = rebooting ] && return 0
     fi
     boot_guard_backstop

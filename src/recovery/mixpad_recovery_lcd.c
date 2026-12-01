@@ -73,6 +73,7 @@
 #define COL_ACCENT_LIGHT    0x0079C0FFu
 #define COL_ACCENT_GREEN    0x002EA043u
 #define COL_ACCENT_GREEN_LT 0x0056D364u
+#define COL_ACCENT_AMBER    0x00D29922u
 #define COL_ACCENT_RED      0x00F85149u
 #define COL_ACCENT_RED_DARK 0x007D2024u
 
@@ -804,7 +805,8 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     const char *msg_to_draw = m->msg[0] ? m->msg : fallback_msg;
     draw_text_wrapped(fb, 14, 178, LCD_WIDTH - 28, 7, msg_to_draw, 1, COL_TEXT_PRIMARY);
 
-    /* Footer: IP / URL and hardware failsafe hint */
+    /* Footer: IP / URL and hardware failsafe hint. While something is being written, power must not be cut. */
+    const int busy = m->state != UI_STATE_RECOVERY && m->state != UI_STATE_FAILED;
     if (m->ip[0]) {
         char url[96];
         if (strncmp(m->ip, "http://", 7) == 0 || strncmp(m->ip, "https://", 8) == 0) {
@@ -814,7 +816,11 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
         } else {
             snprintf(url, sizeof(url), "http://%s:8080", m->ip);
         }
-        draw_text_centered(fb, 260, "WEB RECOVERY UI", 1, COL_TEXT_MUTED);
+        if (busy) {
+            draw_text_centered(fb, 260, "DO NOT CUT POWER", 1, COL_ACCENT_AMBER);
+        } else {
+            draw_text_centered(fb, 260, "WEB RECOVERY UI", 1, COL_TEXT_MUTED);
+        }
         draw_text_centered(fb, 272, url, 1, COL_ACCENT_LIGHT);
         if (strcmp(m->ip, "10.201.126.1") == 0) {
             draw_text_centered(fb, 284, "SETUP HOTSPOT", 1, COL_TEXT_MUTED);
@@ -823,7 +829,7 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
         draw_text_centered(fb, 264, "HTTP PORT 8080", 1, COL_ACCENT_LIGHT);
         draw_text_centered(fb, 276, "UPLOAD PACKAGE VIA WEB", 1, COL_TEXT_MUTED);
     } else {
-        draw_text_centered(fb, 268, "DO NOT CUT POWER", 1, COL_TEXT_MUTED);
+        draw_text_centered(fb, 268, "DO NOT CUT POWER", 1, COL_ACCENT_AMBER);
     }
 
     /* The 30-second hold daemon is not running yet while the settings are erased or restored. */

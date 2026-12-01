@@ -58,6 +58,19 @@ done
 get() { curl -s "$@"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
+status=$(get "$base/api/update/status")
+check "the status says whether an updater runs" 'echo "$status" | grep -q "\"updater_alive\": false," && echo "$status" | grep -q "\"updater_activity\": 0,"'
+
+# A process named mixpad_updater is reported as the updater, and its work as activity.
+cp "$(command -v sleep)" "$root/mixpad_updater"
+"$root/mixpad_updater" 30 &
+fake=$!
+sleep 0.3
+status=$(get "$base/api/update/status")
+check "a running updater is reported alive" 'echo "$status" | grep -q "\"updater_alive\": true,"'
+kill "$fake" 2>/dev/null
+wait "$fake" 2>/dev/null
+
 list=$(get "$base/api/crash-reports")
 check "the list carries the streak" 'echo "$list" | grep -q "\"streak\":{\"failed\":1,"'
 id=$(echo "$list" | sed -n 's/.*"reports":\[{"id":"\([^"]*\)".*/\1/p')

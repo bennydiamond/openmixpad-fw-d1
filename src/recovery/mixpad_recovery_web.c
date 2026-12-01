@@ -311,6 +311,12 @@ static const char RECOVERY_HTML[] =
 "@keyframes slide{to{background-position:-200% 0}}\n"
 ".dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#8b949e;margin-right:8px;vertical-align:middle}\n"
 ".dot.live{background:#58a6ff;animation:pulse 1s ease-in-out infinite}\n"
+".dot.idle{background:#58a6ff}\n"
+".dot.dead{background:#f85149}\n"
+".steps{margin-top:10px;font-size:13px;line-height:1.7}\n"
+".steps .done{color:#56d364}\n"
+".steps .cur{color:#f0f6fc;font-weight:600}\n"
+".steps .pend{color:#8b949e}\n"
 "@keyframes pulse{50%{opacity:.25}}\n"
 ".powerwarn{background:#3d2e00;border:1px solid #d29922;color:#f2cc60;padding:8px 12px;border-radius:8px;font-size:13px;margin-top:10px;display:none}\n"
 ".err-box{background:#3b1219;border:1px solid #f85149;color:#ffdcd7;padding:10px 12px;border-radius:8px;font-size:13px;white-space:pre-wrap;margin-top:10px;display:none}\n"
@@ -375,6 +381,7 @@ static const char RECOVERY_HTML[] =
 "    <div><span class=\"dot\" id=\"liveDot\"></span><span id=\"stepLine\">Idle — ready for update package.</span></div>\n"
 "    <div class=\"bar-bg\"><div class=\"bar-fill\" id=\"barFill\"></div></div>\n"
 "    <div class=\"muted\" id=\"pctLine\">0%</div>\n"
+"    <div class=\"steps\" id=\"steps\" style=\"display:none\"></div>\n"
 "    <div class=\"powerwarn\" id=\"powerWarn\"><b>Do not power off the device.</b> It restarts by itself when the update is done.</div>\n"
 "    <div class=\"err-box\" id=\"errBox\"></div>\n"
 "  </div>\n"
@@ -465,14 +472,36 @@ static const char RECOVERY_HTML[] =
 "<script>\n"
 "const qs = id => document.getElementById(id);\n"
 "let sawUpdate = false;\n"
-"let lastOk = 0, activeNow = false;\n"
-"// The shimmer and the dot run only while the device keeps answering: they say it is alive, not that the page is.\n"
+"let lastOk = 0, activeNow = false, updAlive = false, lastAct = -1, lastMove = 0, sawDownload = false, lastPhase = '';\n"
+"const STEPS = [['downloading','Download the package'],['verifying','Check the package'],['preparing','Stop the services'],['installing','Install the files'],['restarting','Restart']];\n"
+"function stepIndex(phase) { return phase === 'rebooting' ? 4 : STEPS.findIndex(x => x[0] === phase); }\n"
+"function renderSteps(phase) {\n"
+"  const box = qs('steps');\n"
+"  if (!activeNow) { box.style.display = 'none'; return; }\n"
+"  if (phase === 'downloading') sawDownload = true;\n"
+"  const cur = stepIndex(phase);\n"
+"  box.innerHTML = '';\n"
+"  STEPS.forEach((st, i) => {\n"
+"    if (i === 0 && !sawDownload) return;\n"
+"    const row = document.createElement('div');\n"
+"    row.className = i < cur ? 'done' : (i === cur ? 'cur' : 'pend');\n"
+"    row.textContent = (i < cur ? '\\u2713 ' : (i === cur ? '\\u25CF ' : '\\u25CB ')) + st[1];\n"
+"    box.appendChild(row);\n"
+"  });\n"
+"  box.style.display = 'block';\n"
+"}\n"
+"// The dot and the shimmer follow the updater process itself: they pulse only while it is running and doing work (CPU or\n"
+"// I/O moving), sit steady while it is running but quiet, turn red when it is gone, and stop when the device stops answering.\n"
 "function tick() {\n"
-"  const fresh = Date.now() - lastOk < 3500;\n"
-"  const on = activeNow && fresh;\n"
-"  qs('barFill').classList.toggle('live', on);\n"
-"  qs('liveDot').classList.toggle('live', on);\n"
-"  if (activeNow && !fresh && lastOk) qs('stepLine').textContent = 'Waiting for the device... it may be restarting.';\n"
+"  const now = Date.now();\n"
+"  const fresh = now - lastOk < 3500;\n"
+"  const handoff = lastPhase === 'restarting' || lastPhase === 'rebooting';\n"
+"  const dead = activeNow && fresh && !updAlive && !handoff;\n"
+"  const live = activeNow && fresh && updAlive && now - lastMove < 4000;\n"
+"  qs('barFill').classList.toggle('live', live);\n"
+"  qs('liveDot').className = 'dot' + (dead ? ' dead' : (live ? ' live' : (activeNow && fresh && updAlive ? ' idle' : '')));\n"
+"  if (dead) qs('stepLine').textContent = 'The updater is not running.';\n"
+"  else if (activeNow && !fresh && lastOk) qs('stepLine').textContent = 'Waiting for the device... it may be restarting.';\n"
 "}\n"
 "setInterval(tick, 500);\n"
 "function setBusy(busy) {\n"
@@ -495,7 +524,11 @@ static const char RECOVERY_HTML[] =
 "    if (active) sawUpdate = true;\n"
 "    lastOk = Date.now();\n"
 "    activeNow = active;\n"
+"    lastPhase = s.phase || '';\n"
+"    updAlive = s.updater_alive === true;\n"
+"    if (s.updater_activity !== lastAct) { lastAct = s.updater_activity; lastMove = Date.now(); }\n"
 "    qs('powerWarn').style.display = active ? 'block' : 'none';\n"
+"    renderSteps(s.phase);\n"
 "    tick();\n"
 "    qs('verLine').textContent = 'Recovery ' + (s.recovery_version || '') + (s.version ? ' • Target ' + s.version : '');\n"
 "    const badge = qs('modeBadge');\n"
@@ -509,6 +542,7 @@ static const char RECOVERY_HTML[] =
 "    else { qs('errBox').style.display = 'none'; }\n"
 "    if (s.last_error_log) { qs('reasonCard').style.display = 'block'; qs('reasonText').textContent = s.last_error_log.trim(); }\n"
 "    qs('formsWrap').style.display = active ? 'none' : 'block';\n"
+"    tick();\n"
 "    if (s.phase === 'complete' && sawUpdate) {\n"
 "      setTimeout(() => location.replace('/'), 1500);\n"
 "    }\n"
@@ -1336,6 +1370,46 @@ static int run_curl_download(const char *url, const char *dest_path, char *err, 
 
 /* ---- HTTP handlers ---- */
 
+/* Is an updater process running, and how much work has it done? The page shows a pulse only while this number moves, so
+ * the pulse is the updater's own, not the page's. The activity is the updater's CPU time plus the bytes it has read and
+ * written (the latter only where the kernel keeps them). Several updaters (a boot check next to an install) are summed. */
+static void probe_updater(int *alive, unsigned long long *activity) {
+    *alive = 0;
+    *activity = 0;
+    DIR *d = opendir("/proc");
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
+        char path[320], comm[64] = "";
+        snprintf(path, sizeof(path), "/proc/%s/comm", de->d_name);
+        if (read_small_file(path, comm, sizeof(comm)) < 0) continue;
+        comm[strcspn(comm, "\n")] = '\0';
+        if (strcmp(comm, "mixpad_updater") != 0) continue;
+        *alive = 1;
+        char stat_line[512] = "";
+        snprintf(path, sizeof(path), "/proc/%s/stat", de->d_name);
+        if (read_small_file(path, stat_line, sizeof(stat_line)) >= 0) {
+            const char *rp = strrchr(stat_line, ')'); /* fields after the command name: state is field 3 */
+            unsigned long long ut = 0, st = 0;
+            if (rp && sscanf(rp + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu %llu", &ut, &st) == 2) {
+                *activity += ut + st;
+            }
+        }
+        char io[256] = "";
+        snprintf(path, sizeof(path), "/proc/%s/io", de->d_name);
+        if (read_small_file(path, io, sizeof(io)) >= 0) {
+            unsigned long long rch = 0, wch = 0;
+            const char *a = strstr(io, "rchar:");
+            const char *b = strstr(io, "wchar:");
+            if (a) rch = strtoull(a + 6, NULL, 10);
+            if (b) wch = strtoull(b + 6, NULL, 10);
+            *activity += rch + wch;
+        }
+    }
+    closedir(d);
+}
+
 static void handle_get_status(int cfd, const server_cfg_t *cfg) {
     char status_raw[1024];
     int has_status = (read_small_file(cfg->status_path, status_raw, sizeof(status_raw)) > 0);
@@ -1370,6 +1444,10 @@ static void handle_get_status(int cfd, const server_cfg_t *cfg) {
     json_escape(last_err_raw, e_last, sizeof(e_last));
     json_escape(version, e_ver, sizeof(e_ver));
 
+    int up_alive = 0;
+    unsigned long long up_activity = 0;
+    probe_updater(&up_alive, &up_activity);
+
     char body[2048];
     int blen = snprintf(body, sizeof(body),
                         "{\n"
@@ -1381,11 +1459,14 @@ static void handle_get_status(int cfd, const server_cfg_t *cfg) {
                         "  \"last_error_log\": \"%s\",\n"
                         "  \"version\": \"%s\",\n"
                         "  \"recovery_version\": \"%s\",\n"
+                        "  \"updater_alive\": %s,\n"
+                        "  \"updater_activity\": %llu,\n"
                         "  \"port_80_active\": %s\n"
                         "}\n",
                         cfg->recovery_mode ? "recovery" : "updating",
                         e_phase, (unsigned long long)progress, e_step, e_err, e_last,
-                        e_ver, MIXPAD_VERSION, (cfg->http_fd >= 0 ? "true" : "false"));
+                        e_ver, MIXPAD_VERSION, up_alive ? "true" : "false", up_activity,
+                        (cfg->http_fd >= 0 ? "true" : "false"));
     if (blen > 0) {
         send_http_response(cfd, 200, "OK", "application/json", body, (size_t)blen);
     }

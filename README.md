@@ -96,6 +96,9 @@ The planned items are sketched in
 - **Flashing is at your own risk.** The recovery suite is built to keep the device reachable, but this
   is unofficial firmware on mains-connected hardware. Read the recovery docs before touching the update
   path.
+- **Known issue: a Bluetooth tool can hang during the switch to Wi-Fi.** `bluetoothctl` sometimes never returns
+  there; a timeout keeps it from blocking the Wi-Fi supervisor, but the cause is not found. Fix later; see
+  [`wifi_recovery_and_provisioning.md`](docs/architecture/wifi_recovery_and_provisioning.md), section 6.8.
 - **Closed parts remain.** The kernel, the Wi-Fi/Bluetooth firmware and the Mali GPU driver are the
   vendor's and are not rebuilt here.
 

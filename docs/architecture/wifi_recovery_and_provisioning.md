@@ -338,4 +338,6 @@ router is only down loses its UI for as long as the router is.
   setup needs. The portal page is English only, like the rest of that page (it has no language support).
 
 
+- **Known issue, to fix later: `bluetoothctl` can hang (found 2026-11-30).** During the switch to station mode, `start_station_mode` runs `bluetoothctl discoverable off`, which sometimes never returns (bluetoothd busy). It left the supervisor waiting in `do_wait`, so the state stayed on `probe` and the LCD kept showing "Trying Wi-Fi…". Not fixed at the root: the cause of the hang is unknown. Mitigated: the Bluetooth tool calls in `start_station_mode` run under `timeout 3`, so a hung call can no longer block the supervisor. To do: find why `bluetoothctl` hangs (a race with `killall bluetoothd`, or the order of `hciconfig down`), and whether the call is needed at all before bluetoothd is killed.
+
 **Client detection.** A client is a station in `iw dev wlan0 station dump` or `hostapd_cli all_sta`. The ARP cache is consulted only when neither tool exists: its entries outlive a client that left, which kept the hotspot busy and the configured network from ever being tried again.

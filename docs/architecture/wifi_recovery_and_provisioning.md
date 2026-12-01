@@ -307,3 +307,12 @@ router is only down loses its UI for as long as the router is.
 1. A new or reset device starts the silent hotspot at once, and shows a small Wi-Fi setup icon on page 0.
 2. The probe lasts 30 s.
 3. BLE Improv runs whenever the hotspot is up; other Bluetooth uses, later, only when connected (`sta`).
+
+### 6.8 Later (owner, 2026-11-30)
+
+- **A priority system for the notification drawer.** The Wi-Fi setup row must always be the **first** thing in the
+  drawer, whatever else arrives. Today the drawer holds only the media button and the Wi-Fi row, so the row takes the
+  place of "No new alerts" and comes **after** the media button: with music playing, the Wi-Fi row is below it. When
+  other notifications arrive (Home Assistant alerts, system messages), they need a priority order in which a Wi-Fi
+  problem, the way back to a device that cannot reach its network, is pinned at the top and never pushed down,
+  scrolled out of view or hidden. To be designed with the notification list itself.

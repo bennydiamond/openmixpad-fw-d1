@@ -129,6 +129,11 @@ void main() {
     await tester.tap(find.byKey(const Key('wifi_try_now')));
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
     expect(sent('wifi_try_now'), isTrue);
+    await tester.pump();
+    expect(onPageText('Trying my-wifi-iot…'), findsOneWidget, reason: 'the page shows the try at once');
+    await send(wifi('silent_ap', nextProbe: 100));
+    expect(onPageText('Trying my-wifi-iot…'), findsOneWidget, reason: 'a report still saying hotspot does not undo it');
+    await send(wifi('probe'));
 
     // 6. The Wi-Fi is back while the Wi-Fi page is showing: the UI goes to page 0.
     await send(wifi('sta', page: false));
@@ -174,9 +179,11 @@ void main() {
     await settle();
     expect(find.byKey(const Key('notif_wifi_setup_row')), findsOneWidget);
     expect(find.textContaining('No new alerts'), findsNothing);
+    await send(wifi('lost', hotspotIn: 100));
     expect(find.byKey(const Key('notif_wifi_set_up')), findsOneWidget);
     await send(wifi('silent_ap', nextProbe: 60));
     expect(find.byKey(const Key('notif_wifi_try_now')), findsOneWidget);
+    expect(find.byKey(const Key('notif_wifi_set_up')), findsNothing);
     await send(wifi('sta', page: false));
     expect(find.byKey(const Key('notif_wifi_setup_row')), findsNothing);
     expect(find.textContaining('No new alerts'), findsOneWidget);

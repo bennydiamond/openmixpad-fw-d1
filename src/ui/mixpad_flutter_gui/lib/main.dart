@@ -315,6 +315,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   /// page on screen (the ring is re-centred on it, without a sound or a flicker); if the Wi-Fi page is the one showing when it
   /// goes, the UI goes to page 0 (the Wi-Fi is back).
   void _applyWifiSetup(WifiSetup next) {
+    // "Try my Wi-Fi now" was just pressed: show the try at once, until the supervisor says something other than the hotspot.
+    if (_tryingUntil != null) {
+      if (next.mode == 'silent_ap' && DateTime.now().isBefore(_tryingUntil!)) {
+        next = next.withMode('probe');
+      } else {
+        _tryingUntil = null;
+      }
+    }
     if (next == _wifiSetup) return;
     final before = _ring;
     final ringChanged = next.page != _wifiSetup.page;
@@ -1674,9 +1682,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         setup: _wifiSetup,
         receivedAt: _wifiSetupAt,
         onSetUpFull: UiIpcService.instance.sendWifiSetupFull,
-        onTryNow: UiIpcService.instance.sendWifiTryNow,
+        onTryNow: _tryWifiNow,
       ),
     );
+  }
+
+  DateTime? _tryingUntil;
+
+  /// "Try my Wi-Fi now": asks the supervisor, and shows "Trying <network>" without waiting for its next report.
+  void _tryWifiNow() {
+    UiIpcService.instance.sendWifiTryNow();
+    _tryingUntil = DateTime.now().add(const Duration(seconds: 8));
+    _applyWifiSetup(_wifiSetup.withMode('silent_ap'));
   }
 
   /// Opens the Wi-Fi page from the icon on page 0 or from the notification drawer.
@@ -2334,7 +2351,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                         setup: _wifiSetup,
                         receivedAt: _wifiSetupAt,
                         onSetUpFull: UiIpcService.instance.sendWifiSetupFull,
-                        onTryNow: UiIpcService.instance.sendWifiTryNow,
+                        onTryNow: _tryWifiNow,
                         onOpenPage: _openWifiPage,
                       ),
                     )
@@ -2415,8 +2432,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     final Color haColor = _haStatusColor();
     final String haText = _haAssociated ? (_haConnected ? t('main.connected') : t('main.disconnected')) : t('main.not_paired');
     final int level = _backlightLevel();
-    final String wifiText = _wifiConnected ? (_wifiSsid.isNotEmpty ? _wifiSsid : t('main.connected')) : t('main.disconnected');
-    final String ipText = _deviceIp.isNotEmpty ? _deviceIp : '--';
+    // On the setup hotspot the device is the access point: show its name and address.
+    final bool onHotspot = _wifiSetup.known && _wifiSetup.hotspotOpen;
+    final String wifiText = onHotspot
+        ? _wifiSetup.apSsid
+        : _wifiConnected
+            ? (_wifiSsid.isNotEmpty ? _wifiSsid : t('main.connected'))
+            : t('main.disconnected');
+    final String ipText = onHotspot ? _wifiSetup.apIp : (_deviceIp.isNotEmpty ? _deviceIp : '--');
     final String rssiText = _wifiConnected ? '$_wifiRssi dBm' : '--';
     final String socText = _socTempC != null ? '${_socTempC!.toStringAsFixed(1)}°C' : '--';
 
@@ -2456,7 +2479,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                         text: wifiText,
                         active: _showSettings,
                         style: TextStyle(
-                          color: _wifiConnected ? Colors.white : Colors.white38,
+                          color: (_wifiConnected || onHotspot) ? Colors.white : Colors.white38,
                           fontSize: 12,
                         ),
                       ),

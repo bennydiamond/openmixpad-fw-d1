@@ -139,7 +139,7 @@ void main() {
       expect(find.text('Next try of my-wifi-iot in 2:15'), findsOneWidget);
       await tester.tap(find.byKey(const Key('wifi_try_now')));
       expect(tried, 1);
-      expect(find.byKey(const Key('wifi_set_up_now')), findsOneWidget);
+      expect(find.byKey(const Key('wifi_set_up_now')), findsNothing, reason: 'already on the hotspot: no full mode button');
     });
 
     testWidgets('a device with no Wi-Fi: says so, never offers to try a network', (tester) async {
@@ -164,6 +164,7 @@ void main() {
         now: () => at,
       )));
       expect(find.text('Trying my-wifi-iot…'), findsOneWidget);
+      expect(find.byKey(const Key('wifi_trying_progress')), findsOneWidget);
       expect(find.byKey(const Key('wifi_set_up_now')), findsNothing);
       expect(find.byKey(const Key('wifi_try_now')), findsNothing);
     });
@@ -234,12 +235,46 @@ void main() {
       expect(tried, 1);
       await tester.tap(find.byKey(const Key('notif_wifi_setup_open')));
       expect(opened, 1);
+      expect(find.byKey(const Key('notif_wifi_set_up')), findsNothing);
+      expect(full, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the drawer row while lost: Set up Wi-Fi asks first', (tester) async {
+      var full = 0;
+      await tester.pumpWidget(host(SizedBox(
+        width: 146,
+        child: WifiSetupShadeRow(
+          setup: WifiSetup.fromMessage(msg('lost', hotspotIn: 60)),
+          receivedAt: at,
+          onSetUpFull: () => full++,
+          onTryNow: () {},
+          onOpenPage: () {},
+          now: () => at,
+        ),
+      )));
       await tester.tap(find.byKey(const Key('notif_wifi_set_up')));
       await tester.pump();
       expect(full, 0);
       await tester.tap(find.byKey(const Key('wifi_confirm_go')));
       await tester.pump();
       expect(full, 1);
+    });
+
+    testWidgets('the drawer row names the network being tried, with a progress bar', (tester) async {
+      await tester.pumpWidget(host(SizedBox(
+        width: 146,
+        child: WifiSetupShadeRow(
+          setup: WifiSetup.fromMessage(msg('probe')),
+          receivedAt: at,
+          onSetUpFull: () {},
+          onTryNow: () {},
+          onOpenPage: () {},
+          now: () => at,
+        ),
+      )));
+      expect(find.byKey(const Key('notif_wifi_trying_progress')), findsOneWidget);
+      expect(find.byKey(const Key('notif_wifi_try_now')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

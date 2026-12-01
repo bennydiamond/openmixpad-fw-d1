@@ -161,11 +161,12 @@ start_station_mode() {
     rm -f "$BLE_ACTIVE"
     killall mixpad_ble_improv 2>/dev/null
     killall -9 hostapd dnsmasq mixpad_ble_improv mixpad_portal 2>/dev/null
-    /usr/bin/hcitool -i hci0 cmd 0x08 0x000a 00 >/dev/null 2>&1
-    bluetoothctl discoverable off 2>/dev/null
-    hciconfig hci0 noscan 2>/dev/null
+    # Bluetooth tools can hang when bluetoothd is busy: never let one block the supervisor.
+    timeout 3 /usr/bin/hcitool -i hci0 cmd 0x08 0x000a 00 >/dev/null 2>&1
+    timeout 3 bluetoothctl discoverable off >/dev/null 2>&1
+    timeout 3 hciconfig hci0 noscan 2>/dev/null
     # Bring hci0 down and stop bluetoothd in Station mode so Bluetooth is completely off
-    hciconfig hci0 down 2>/dev/null
+    timeout 3 hciconfig hci0 down 2>/dev/null
     killall bluetoothd 2>/dev/null
     sleep 1
 
@@ -503,6 +504,9 @@ supervise_once() {
     if [ -f "$FORCE_STA" ]; then
         rm -f "$FORCE_STA"
         log_msg "Trying the configured Wi-Fi now..."
+        # Tell the screen first: starting the station blocks for several seconds.
+        enter_mode PROBE
+        publish_state
         start_station_mode
         enter_mode PROBE
         publish_state

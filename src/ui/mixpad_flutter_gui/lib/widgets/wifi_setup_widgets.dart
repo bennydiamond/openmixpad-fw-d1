@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../models/wifi_setup.dart';
+import 'marquee_text.dart';
 
 /// The Wi-Fi setup of the LCD (docs/architecture/wifi_recovery_and_provisioning.md, section 6): the page to the left of page 0,
 /// the small icon on page 0 of a device with no Wi-Fi, and the row of the notification drawer. They only show what
@@ -211,7 +212,8 @@ class _WifiSetupPageState extends State<WifiSetupPage> {
           _button(t('wifi.try_now'), widget.onTryNow, key: const Key('wifi_try_now'), primary: true),
           const SizedBox(height: 6),
         ],
-        _button(t('wifi.set_up_now'), () => setState(() => _confirming = true), key: const Key('wifi_set_up_now')),
+        if (s.mode != 'silent_ap')
+          _button(t('wifi.set_up_now'), () => setState(() => _confirming = true), key: const Key('wifi_set_up_now')),
       ],
     );
   }
@@ -237,6 +239,14 @@ class _WifiSetupPageState extends State<WifiSetupPage> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
           ),
+          if (s.mode == 'probe') ...[
+            const SizedBox(height: 10),
+            const SizedBox(
+              key: Key('wifi_trying_progress'),
+              width: 90,
+              child: LinearProgressIndicator(minHeight: 3, color: Colors.white70, backgroundColor: Colors.white12),
+            ),
+          ],
           const SizedBox(height: 10),
           Expanded(
             // The question before the full mode takes the whole body, and scrolls if a language needs the room.
@@ -318,7 +328,7 @@ class _WifiSetupShadeRowState extends State<WifiSetupShadeRow> {
   bool _confirming = false;
 
   String _title(WifiSetup s) {
-    if (s.mode == 'probe') return t('wifi.drawer_trying');
+    if (s.mode == 'probe') return s.network.isNotEmpty ? t('wifi.trying', {'network': s.network}) : t('wifi.drawer_trying');
     if (s.hotspotOpen) return t('wifi.hotspot_open');
     return t('wifi.drawer_lost');
   }
@@ -369,18 +379,24 @@ class _WifiSetupShadeRowState extends State<WifiSetupShadeRow> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            _title(s),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                          MarqueeText(
+                            text: _title(s),
                             style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                           ),
                           if (sub.isNotEmpty)
-                            Text(
-                              sub,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
+                            MarqueeText(
+                              text: sub,
                               style: const TextStyle(color: Colors.white60, fontSize: 10.5),
+                            ),
+                          if (s.mode == 'probe')
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4),
+                              child: LinearProgressIndicator(
+                                key: Key('notif_wifi_trying_progress'),
+                                minHeight: 2,
+                                color: Colors.white70,
+                                backgroundColor: Colors.white12,
+                              ),
                             ),
                         ],
                       );
@@ -405,7 +421,8 @@ class _WifiSetupShadeRowState extends State<WifiSetupShadeRow> {
               _button(t('wifi.try_now'), widget.onTryNow, key: const Key('notif_wifi_try_now'), primary: true),
               const SizedBox(height: 6),
             ],
-            _button(t('wifi.set_up'), () => setState(() => _confirming = true), key: const Key('notif_wifi_set_up')),
+            if (s.mode != 'silent_ap')
+              _button(t('wifi.set_up'), () => setState(() => _confirming = true), key: const Key('notif_wifi_set_up')),
           ],
         ],
       ),

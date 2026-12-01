@@ -31,6 +31,19 @@ class WifiSetup {
     );
   }
 
+  /// The same state in another mode (the screen shows a try of the network the moment it is asked for).
+  WifiSetup withMode(String newMode) => WifiSetup(
+        known: known,
+        mode: newMode,
+        page: page,
+        configured: configured,
+        network: network,
+        apSsid: apSsid,
+        apIp: apIp,
+        nextProbe: -1,
+        hotspotIn: -1,
+      );
+
   /// sta, lost, silent_ap, probe or full_ap.
   final String mode;
 

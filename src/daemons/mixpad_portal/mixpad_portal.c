@@ -482,7 +482,7 @@ static const char *PORTAL_HTML =
 "\n"
 "  <div class=\"console\">\n"
 "    While you are connected to this hotspot you can also open the full MixPad web console, without a password:<br>\n"
-"    <a href=\"https://10.201.126.1/\">https://10.201.126.1</a><br>\n"
+"    <a href=\"https://10.201.126.1/\" target=\"_blank\" rel=\"noopener\">https://10.201.126.1</a><br>\n"
 "    Your browser will warn about the device's own certificate: continue anyway.\n"
 "  </div>\n"
 "\n"

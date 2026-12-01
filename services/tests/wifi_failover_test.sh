@@ -42,7 +42,7 @@ uptime_s() { echo "$UPTIME"; }
 refresh_scan_cache() { :; }
 ensure_ap_services_healthy() { :; }
 wpa_cli() { echo "wpa_cli $*" >> "$tmp/calls"; }
-start_station_mode() { echo station >> "$tmp/calls"; }
+start_station_mode() { echo station >> "$tmp/calls"; echo "$(state mode)" > "$tmp/mode_at_station"; }
 start_silent_ap() { echo silent_ap >> "$tmp/calls"; }
 start_full_ap() { echo full_ap >> "$tmp/calls"; }
 release_display() { echo release_display >> "$tmp/calls"; }
@@ -132,6 +132,7 @@ fresh SILENT_AP
 touch "$FORCE_STA"
 passes 1
 check "try now: the network at once" 'called station && [ "$CURRENT_MODE" = PROBE ] && [ ! -e "$FORCE_STA" ]'
+check "the screen is told before the blocking start" '[ "$(cat "$tmp/mode_at_station")" = probe ]'
 
 # A new or reset device: the silent hotspot at once, and never a try.
 fresh STA

@@ -267,9 +267,9 @@ router is only down loses its UI for as long as the router is.
 | Mode | The page shows |
 | :--- | :--- |
 | `lost` | *Not connected to <network>* and for how long; *The setup hotspot opens by itself in m:ss*; **Set up Wi-Fi now** (full mode, after a confirmation: *The screen shows the setup instructions until the device is set up, or 3 minutes without anyone connecting*) |
-| `silent_ap`, Wi-Fi configured | *Setup hotspot open: MixPad-D1-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*; **Try my Wi-Fi now**; **Set up Wi-Fi now** (full mode) |
-| `silent_ap`, no Wi-Fi configured | The same hotspot and Bluetooth instructions, *This device has no Wi-Fi yet*; **Set up Wi-Fi now** |
-| `probe` | *Trying <network>…* |
+| `silent_ap`, Wi-Fi configured | *Setup hotspot open: MixPad-D1-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*; **Try my Wi-Fi now** (no full-mode button: the hotspot is already up) |
+| `silent_ap`, no Wi-Fi configured | The same hotspot and Bluetooth instructions, *This device has no Wi-Fi yet* |
+| `probe` | *Trying <network>…* with a progress bar, no buttons. The screen shows it the moment *Try my Wi-Fi now* is pressed (the supervisor also publishes `probe` before its blocking start of the station), and keeps it up to 8 s over a report that still says `silent_ap` |
 
 - **Placing it.** The pages wrap around today (after the last page comes page 0). The Wi-Fi page joins the ring
   at its start: swiping right from page 0 reaches it, swiping left from it returns to page 0. Adding or removing it
@@ -281,7 +281,7 @@ router is only down loses its UI for as long as the router is.
   configured device whose router is down gets no icon, only the page and the drawer.
 - **The notification drawer** gets one Wi-Fi row while the page exists: in `lost`, *Wi-Fi not connected* and
   **Set up Wi-Fi**; in `silent_ap`, *Setup hotspot open* and **Try my Wi-Fi now** (and, configured or not,
-  **Set up Wi-Fi** for the full mode).
+  **Set up Wi-Fi** for the full mode, `lost` only). Texts of the drawer row that are wider than the row scroll (`MarqueeText`). Quick Settings shows the hotspot's name and address while it is open.
 - Texts go in the LCD's tables, English and French (`localisation_design.md`).
 - **The performance test page** (`test_slider` layout) leaves the **default** layout: `defaultUIPagesJSON` in
   `configd/daemon.go` becomes empty, so a new or reset device has page 0 only. The layout and its code stay, and a

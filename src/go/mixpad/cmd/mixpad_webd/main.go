@@ -46,7 +46,9 @@ func redirectHTTPSHandler(httpsAddr string) http.Handler {
 			}
 		}
 		target += r.URL.RequestURI()
-		http.Redirect(w, r, target, http.StatusPermanentRedirect)
+		// Temporary, so that a browser does not remember it: in Recovery Mode the recovery page answers on this port, and a
+		// remembered redirect would send the browser to HTTPS before it ever asked the device.
+		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 	})
 }
 

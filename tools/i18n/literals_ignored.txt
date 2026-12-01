@@ -1,22 +1,11 @@
 # Quoted strings in the UI that are not text a person reads, so they are not in src/i18n/en.json and are not guarded.
 # Format: file<TAB>the string as the scanner prints it. A reason precedes each group.
 #
-# Widget keys (for tests and finders), built from an index or a name:
-air_quality_widget.dart	air_quality_popup_reading_$i
-air_quality_widget.dart	air_quality_reading_$i
-calendar_widget.dart	calendar_event_page_${past ? 
-lawn_mower_widget.dart	lawn_mower_popup_${d.key.toLowerCase().replaceAll(
-tile_slot_view.dart	sensor_value_line_$i
-todo_widget.dart	todo_${done ? 
-todo_widget.dart	todo_card_item_$index
-vacuum_widget.dart	vacuum_popup_${d.key.toLowerCase().replaceAll(
+# (Widget keys built from an index or a name are skipped by the scanner itself, so they need no line here.)
 # A technical abbreviation, written the same in every language (the air quality index):
 air_quality_widget.dart	AQI
 # Units and format fragments, not words:
 main.dart	$_wifiRssi dBm
-main.dart	$widgetPreviewPath.tmp
-moment_format.dart	${_fmt(t, 
-weather_widget.dart	$tempStr${tempUnit.isNotEmpty ? tempUnit : 
 # Developer-only: the frame-rate HUD, the slider test page's toggle, and log lines (nobody reads them on the wall):
 main.dart	${(val * 100).round()}% (No IPC)
 main.dart	${_fps.toStringAsFixed(1)} FPS | UI:${_uiBuildMs.toStringAsFixed(1)}ms | GPU:${_gpuRasterMs.toStringAsFixed(1)}ms

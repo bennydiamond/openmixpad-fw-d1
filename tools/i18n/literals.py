@@ -40,6 +40,8 @@ def phrases() -> set[str]:
                 words = re.sub(r"\$\{[^}]*\}|\$\w+", "", text)  # what is left when the interpolations are taken out
                 if not re.search(r"[A-Za-z]{3,}", words):
                     continue
+                if re.fullmatch(r"[a-z0-9_.\-/:]*", re.sub(r"\$\{.*$", "", words)):
+                    continue  # a key built from variables (widget test keys, icon ids): the fixed part is key-like, no words to read
                 if re.fullmatch(r"[a-z0-9_.\-/:]+", text) or re.fullmatch(r"[a-z]+[A-Z]\w*", text):
                     continue  # an id, a key, a path, a method name
                 if re.match(r"^(0x|#|dart:|package:|assets)", text):

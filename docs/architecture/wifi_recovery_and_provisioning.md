@@ -316,3 +316,19 @@ router is only down loses its UI for as long as the router is.
   other notifications arrive (Home Assistant alerts, system messages), they need a priority order in which a Wi-Fi
   problem, the way back to a device that cannot reach its network, is pinned at the top and never pushed down,
   scrolled out of view or hidden. To be designed with the notification list itself.
+- **Browse the standard web console from the setup hotspot.** A phone joined to `MixPad-D1-Recovery` should be able
+  to open the normal web console as well as the Wi-Fi selection page. The captive portal still opens by itself with its
+  network list, and gains a line saying the console is also there, with its address: `https://10.201.126.1` (the
+  console's HTTPS port, 443; the certificate is the device's own, so the browser warns). What it takes:
+  - **Keep `mixpad_webd` running in the hotspot modes.** Today `wifi_failover.sh` stops it to free port 80 for the
+    portal, but the console needs only 443, and its :80 redirect already gives way softly when the portal holds
+    :80 (it logs a warning and serves 443 alone). The console's port 8080 is loopback-only and not reachable from the
+    hotspot. The UI watchdog of `user_services.sh` (which keeps webd off while the portal runs) changes with it.
+  - **Security comes first.** The hotspot is open (no password), and `isAPModeActive()` in `webd/auth.go` makes the
+    console skip its password while the full mode's marker (`/tmp/wifi_recovery_ap.pid`) is alive; a new or reset
+    device has no password at all. The console can restart the device, install a package and change every setting, so
+    exposing it as it is would give anyone in radio range of a device being set up the whole device. Before it is
+    exposed: remove or narrow the AP-mode bypass so the console keeps asking for its password on the hotspot, and
+    decide what proves the person is at the device when there is no password yet (for example a short code shown on
+    the LCD, or only the pages setup needs). The owner decides.
+  - **Texts.** The portal's note in English and French (see how `mixpad_portal` gets its language).

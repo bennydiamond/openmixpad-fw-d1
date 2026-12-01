@@ -816,13 +816,14 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
         }
         draw_text_centered(fb, 260, "WEB RECOVERY UI", 1, COL_TEXT_MUTED);
         draw_text_centered(fb, 272, url, 1, COL_ACCENT_LIGHT);
-        if (strcmp(m->ip, "192.168.4.1") == 0) {
-            draw_text_centered(fb, 284, "AP MODE (:8080)", 1, COL_TEXT_MUTED);
+        /* The recovery page is plain HTTP, and a browser that remembers the console may try HTTPS: say so. */
+        if (strcmp(m->ip, "10.201.126.1") == 0) {
+            draw_text_centered(fb, 284, "SETUP HOTSPOT - HTTP ONLY", 1, COL_TEXT_MUTED);
         } else {
-            draw_text_centered(fb, 284, "OR PORT :80 WHEN FREE", 1, COL_TEXT_MUTED);
+            draw_text_centered(fb, 284, "TYPE HTTP:// - NOT HTTPS", 1, COL_TEXT_MUTED);
         }
     } else if (m->state == UI_STATE_RECOVERY || m->state == UI_STATE_FAILED) {
-        draw_text_centered(fb, 264, "RECOVERY PORT :8080", 1, COL_ACCENT_LIGHT);
+        draw_text_centered(fb, 264, "HTTP PORT 8080", 1, COL_ACCENT_LIGHT);
         draw_text_centered(fb, 276, "UPLOAD PACKAGE VIA WEB", 1, COL_TEXT_MUTED);
     } else {
         draw_text_centered(fb, 268, "DO NOT CUT POWER", 1, COL_TEXT_MUTED);

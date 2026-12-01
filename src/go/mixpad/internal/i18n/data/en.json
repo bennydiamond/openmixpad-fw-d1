@@ -249,5 +249,21 @@
   "weather.low": "Low",
   "weather.next": "Next",
   "weather.now": "Now",
-  "weather.tonight": "Tonight"
+  "weather.tonight": "Tonight",
+  "wifi.confirm_go": "Set up",
+  "wifi.confirm_note": "The screen shows the setup instructions until the device is set up, or 3 minutes without anyone connecting.",
+  "wifi.drawer_lost": "Wi-Fi not connected",
+  "wifi.drawer_trying": "Trying Wi-Fi…",
+  "wifi.hotspot_in": "The setup hotspot opens by itself in {time}",
+  "wifi.hotspot_open": "Setup hotspot open",
+  "wifi.join_network": "Join the network {ssid}",
+  "wifi.new_device": "This device has no Wi-Fi yet",
+  "wifi.next_try": "Next try of {network} in {time}",
+  "wifi.not_connected": "Not connected to {network}",
+  "wifi.open_address": "then open {ip}",
+  "wifi.or_bluetooth": "or use Bluetooth: {name}",
+  "wifi.set_up": "Set up Wi-Fi",
+  "wifi.set_up_now": "Set up Wi-Fi now",
+  "wifi.try_now": "Try my Wi-Fi now",
+  "wifi.trying": "Trying {network}…"
 }

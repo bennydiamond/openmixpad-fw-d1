@@ -641,6 +641,26 @@ func TestResettingTheIntervalsKeepsTheAssociation(t *testing.T) {
 	}
 }
 
+// A new or reset device has page 0 only: the performance test page is no longer in the default layout, but a layout that
+// asks for it (a device that already had it) is still accepted.
+func TestUIDefaultHasNoPerformanceTestPage(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
+	ui, err := d.GetNamespace("ui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(ui["pages"]); got != "[]" {
+		t.Fatalf("default ui.pages = %q, want []", got)
+	}
+	if err := validateUI(ui); err != nil {
+		t.Fatalf("the default ui namespace does not validate: %v", err)
+	}
+	perf := `[{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
+	if err := d.Set("ui", map[string]string{"pages": perf}); err != nil {
+		t.Fatalf("a layout with the performance test page is no longer accepted: %v", err)
+	}
+}
+
 func TestUIPagesValidation(t *testing.T) {
 	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
 

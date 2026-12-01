@@ -286,9 +286,17 @@ router is only down loses its UI for as long as the router is.
 2. **`mixpad_uid`** (done, `uid/wifi_setup.go`): the state from `/tmp/wifi_setup_state`, read in the 5-second
    poll, sent as a `wifi_setup` message when it changes and to every UI that connects; the commands
    `wifi_setup_full` and `wifi_try_now`. The message is in the UI's README. Go tests.
-3. **The UI**: the Wi-Fi page and its place in the ring, the drawer row, the confirmation, the texts. Dart tests,
-   including that adding and removing the page keeps the page on screen. `configd`: the default layout without the
-   test page.
+3. **The UI** (done): `models/wifi_setup.dart` (the message, and `WifiPageRing`, the ring's arithmetic),
+   `widgets/wifi_setup_widgets.dart` (the page, the icon, the drawer row, the confirmation), and the wiring in
+   `main.dart`. The Wi-Fi page is the last page of the ring, so it is the one just left of page 0; when it joins or
+   leaves the ring the page on screen stays (the ring is re-centred on it), except that a Wi-Fi page showing when it
+   leaves goes to page 0. In the drawer the Wi-Fi row takes the place of "No new alerts", and scrolls. The Wi-Fi
+   page reports the ring index just after the layout pages as its page number. The confirmation before the full
+   mode keeps its buttons pinned and scrolls only its note. Texts in `src/i18n/en.json` and `fr.json` (`wifi.*`).
+   `configd` and the UI's own default layout no longer hold the performance test page (a layout that asks for
+   `test_slider` still gets it). Tests: `test/wifi_setup_test.dart` (the model, the ring, every widget, the fit of the
+   170 x 320 page in every mode) and `test/wifi_setup_app_test.dart` (the real app against a fake `mixpad_uid`: the
+   ring, the page on screen kept, the icon, the buttons, the drawer).
 4. **On the device**: a reset without Wi-Fi (the hotspot at once, the UI kept); the router "gone" (the network
    disabled with `wpa_cli`): the page at 30 s, the silent hotspot at 3 minutes, a probe every 3 minutes, *Try now*;
    the full mode from the page, the drawer and 7 presses; a setup through the portal and through BLE Improv from

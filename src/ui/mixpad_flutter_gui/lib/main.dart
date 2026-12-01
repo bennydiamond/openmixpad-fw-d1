@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'models/layout_config.dart';
+import 'models/wifi_setup.dart';
 import 'services/hardware_service.dart';
 import 'services/offscreen_render.dart';
 import 'services/popup_navigation.dart';
@@ -17,6 +18,7 @@ import 'widgets/marquee_text.dart';
 import 'widgets/media_player_widget.dart';
 import 'widgets/moment_format.dart' show setUiLocale;
 import 'widgets/svg_icon.dart';
+import 'widgets/wifi_setup_widgets.dart';
 import 'l10n/ha_words.dart' show setWordLanguage;
 import 'l10n/strings.dart';
 
@@ -153,6 +155,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   Timer? _videoUnzoomDoubleTapTimer;
   int? _videoTextureId;
   static const MethodChannel _videoChannel = MethodChannel('org.mixpad/video');
+  // What wifi_failover.sh is doing (the wifi_setup message): the Wi-Fi page, the icon on page 0 and the drawer row.
+  WifiSetup _wifiSetup = WifiSetup.unknown;
+  DateTime _wifiSetupAt = DateTime.now();
   bool _wifiConnected = false;
   String _wifiSsid = '';
   int _wifiRssi = -100;
@@ -293,7 +298,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     }
   }
 
-  int get _totalPages => 1 + _layout.pages.length;
+  /// The page ring: page 0, the layout's pages, and the Wi-Fi page when it is due (last, so just left of page 0).
+  WifiPageRing get _ring => WifiPageRing(layoutPages: _layout.pages.length, wifiPage: _wifiSetup.page);
+
+  int get _totalPages => _ring.total;
 
   int _loopCenter(int total) => total <= 1 ? 0 : _kLoopMultiplier * total;
 
@@ -301,6 +309,29 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     final total = _totalPages;
     if (total <= 1) return 0;
     return ((virtualIndex % total) + total) % total;
+  }
+
+  /// The Wi-Fi supervisor's state changed. When the Wi-Fi page joins or leaves the ring, the page on screen stays the
+  /// page on screen (the ring is re-centred on it, without a sound or a flicker); if the Wi-Fi page is the one showing when it
+  /// goes, the UI goes to page 0 (the Wi-Fi is back).
+  void _applyWifiSetup(WifiSetup next) {
+    if (next == _wifiSetup) return;
+    final before = _ring;
+    final ringChanged = next.page != _wifiSetup.page;
+    setState(() {
+      _wifiSetup = next;
+      _wifiSetupAt = DateTime.now();
+      if (ringChanged) {
+        _currentPage = _ring.keep(_currentPage, before);
+        _virtualPage = _loopCenter(_totalPages) + _currentPage;
+      }
+    });
+    if (!ringChanged) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_pageController.hasClients) _pageController.jumpToPage(_virtualPage);
+      _reportUiState();
+    });
   }
 
   void _applyLayout(UiLayout next) {
@@ -532,6 +563,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             _haConnected = conn;
           });
         }
+        return;
+      }
+
+      if (target == 'wifi_setup' || cmd == 'wifi_setup') {
+        _applyWifiSetup(WifiSetup.fromMessage(params));
         return;
       }
 
@@ -1098,6 +1134,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               if (logical == 0) {
                 return _buildMainDimmerPage();
               }
+              if (_ring.isWifi(logical)) {
+                return _buildWifiSetupPage();
+              }
               final pageCfg = _layout.pages[logical - 1];
               final Widget content = pageCfg.layout == SlotLayout.testSlider
                   ? _buildTestSliderPage()
@@ -1157,6 +1196,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ),
             ),
           ),
+
+          // A new or reset device has no Wi-Fi: a small icon in a corner of page 0 says where to start. It overlays the
+          // corner and moves nothing.
+          if (_currentPage == 0 && _wifiSetup.showSetupIcon && _wifiSetup.page)
+            Positioned(
+              top: 22,
+              left: 6,
+              child: WifiSetupBadge(onTap: _openWifiPage),
+            ),
 
           // Bottom Edge Swipe Detector for Quick Settings (Edge zone: 18px) - only on dimmer page (Page 0)
           if (_currentPage == 0)
@@ -1613,6 +1661,29 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildWifiSetupPage() {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // Like every page after page 0: swipe up returns home.
+      onVerticalDragEnd: (details) {
+        if ((details.primaryVelocity ?? 0) < -250) _animateToLogicalPage(0);
+      },
+      child: WifiSetupPage(
+        setup: _wifiSetup,
+        receivedAt: _wifiSetupAt,
+        onSetUpFull: UiIpcService.instance.sendWifiSetupFull,
+        onTryNow: UiIpcService.instance.sendWifiTryNow,
+      ),
+    );
+  }
+
+  /// Opens the Wi-Fi page from the icon on page 0 or from the notification drawer.
+  void _openWifiPage() {
+    if (!_ring.wifiPage) return;
+    if (_showNotifications) _closeNotifications();
+    _animateToLogicalPage(_ring.wifiIndex);
   }
 
   Widget _buildMainDimmerPage() {
@@ -2255,13 +2326,25 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               const SizedBox(height: 8),
             ],
             Expanded(
-              child: Center(
-                child: Text(
-                  t('main.no_alerts'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white38, fontSize: 12),
-                ),
-              ),
+              // A Wi-Fi problem is an alert: its row takes the place of "No new alerts" (and scrolls, with its confirmation,
+              // rather than overflow the drawer).
+              child: _wifiSetup.page
+                  ? SingleChildScrollView(
+                      child: WifiSetupShadeRow(
+                        setup: _wifiSetup,
+                        receivedAt: _wifiSetupAt,
+                        onSetUpFull: UiIpcService.instance.sendWifiSetupFull,
+                        onTryNow: UiIpcService.instance.sendWifiTryNow,
+                        onOpenPage: _openWifiPage,
+                      ),
+                    )
+                  : Center(
+                      child: Text(
+                        t('main.no_alerts'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white38, fontSize: 12),
+                      ),
+                    ),
             ),
           ],
         ),

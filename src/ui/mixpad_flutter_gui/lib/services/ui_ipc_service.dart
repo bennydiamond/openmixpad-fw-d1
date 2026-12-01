@@ -102,6 +102,18 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  /// The Wi-Fi setup buttons (docs/architecture/wifi_recovery_and_provisioning.md, section 6): the full setup mode,
+  /// which takes the screen as 7 button presses do, and a try of the configured network now.
+  void sendWifiSetupFull() => _sendWifiCommand('wifi_setup_full');
+
+  void sendWifiTryNow() => _sendWifiCommand('wifi_try_now');
+
+  void _sendWifiCommand(String cmd) {
+    try {
+      _socket?.write(jsonEncode({'cmd': cmd}) + '\n');
+    } catch (_) {}
+  }
+
   void sendWakeDisplay() {
     try {
       if (_socket != null) {

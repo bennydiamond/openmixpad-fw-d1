@@ -311,17 +311,10 @@ class UiLayout {
     );
   }
 
+  /// A new or reset device has page 0 only. The performance test page (`SlotLayout.testSlider`) is still there for a
+  /// layout that asks for it, but is no longer part of the default.
   static UiLayout defaultLayout() {
-    return UiLayout(
-      pages: [
-        PageConfig(
-          id: 'page_perf',
-          title: 'Perf Test',
-          layout: SlotLayout.testSlider,
-          slots: const [],
-        ),
-      ],
-    );
+    return UiLayout(pages: const []);
   }
 }
 

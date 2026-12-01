@@ -222,7 +222,9 @@ var namespaces = map[string]NamespaceSpec{
 // NamespaceOrder returns the ordered list of supported namespaces.
 var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "locale", "mqtt", "syslog", "ui"}
 
-const defaultUIPagesJSON = `[{"id":"page_perf","title":"Perf Test","layout":"test_slider","justify":"top","slots":[]}]`
+// A new or reset device has page 0 (defaultMainPageJSON) only. The performance test page (layout "test_slider") is still
+// accepted, and drawn by the UI, for a layout that asks for it; it is no longer part of the default.
+const defaultUIPagesJSON = `[]`
 
 const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"openmixpad.light","widget_type":"local_control","size":"large","title":"","icon":""}]}`
 

@@ -28,3 +28,5 @@ main.dart	Switch to: Custom Fader
 main.dart	Switch to: Native Slider
 # The product's name:
 main.dart	MixPad D1
+# The Bluetooth name the setup hotspot advertises (mixpad_ble_improv): a person matches it exactly in their phone's scan, so it is never translated:
+wifi_setup_widgets.dart	MixPad-D1-Improv

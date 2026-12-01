@@ -249,5 +249,21 @@
   "weather.low": "Min",
   "weather.next": "Suivant",
   "weather.now": "Maintenant",
-  "weather.tonight": "Ce soir"
+  "weather.tonight": "Ce soir",
+  "wifi.confirm_go": "Configurer",
+  "wifi.confirm_note": "L’écran affiche les instructions de configuration jusqu’à ce que l’appareil soit configuré, ou 3 minutes sans que personne ne se connecte.",
+  "wifi.drawer_lost": "Wi-Fi non connecté",
+  "wifi.drawer_trying": "Essai du Wi-Fi…",
+  "wifi.hotspot_in": "Le point d’accès de configuration s’ouvre seul dans {time}",
+  "wifi.hotspot_open": "Point d’accès de configuration ouvert",
+  "wifi.join_network": "Rejoignez le réseau {ssid}",
+  "wifi.new_device": "Cet appareil n’a pas encore de Wi-Fi",
+  "wifi.next_try": "Prochain essai de {network} dans {time}",
+  "wifi.not_connected": "Non connecté à {network}",
+  "wifi.open_address": "puis ouvrez {ip}",
+  "wifi.or_bluetooth": "ou utilisez le Bluetooth : {name}",
+  "wifi.set_up": "Configurer le Wi-Fi",
+  "wifi.set_up_now": "Configurer le Wi-Fi maintenant",
+  "wifi.try_now": "Essayer mon Wi-Fi maintenant",
+  "wifi.trying": "Essai de {network}…"
 }

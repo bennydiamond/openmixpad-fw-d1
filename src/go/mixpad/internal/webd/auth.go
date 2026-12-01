@@ -276,20 +276,31 @@ func isLoopbackRequest(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// The markers wifi_failover.sh keeps while the Wi-Fi setup hotspot is up: the full mode's (also read by the UI watchdog)
+// and the setup hotspot's, which covers the silent mode too. Each holds the supervisor's pid; a marker whose process is gone
+// is stale and counts for nothing.
+var apMarkers = []string{"/tmp/wifi_recovery_ap.pid", "/tmp/wifi_setup_ap.pid"}
+
+// isAPModeActive: the device is a setup hotspot. The console then asks for no password (docs/architecture/
+// wifi_recovery_and_provisioning.md, section 6.8: the owner's decision, so a person joined to the hotspot can reach it).
 func (s *Server) isAPModeActive() bool {
 	if s.o.IsAPMode != nil {
 		return s.o.IsAPMode()
 	}
-	raw, err := os.ReadFile("/tmp/wifi_recovery_ap.pid")
-	if err != nil {
-		return false
+	for _, marker := range apMarkers {
+		raw, err := os.ReadFile(marker)
+		if err != nil {
+			continue
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil || pid <= 0 {
+			continue
+		}
+		if _, statErr := os.Stat(fmt.Sprintf("/proc/%d", pid)); statErr == nil {
+			return true
+		}
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 {
-		return false
-	}
-	_, statErr := os.Stat(fmt.Sprintf("/proc/%d", pid))
-	return statErr == nil
+	return false
 }
 
 func (s *Server) isPWRecoveryActive() bool {

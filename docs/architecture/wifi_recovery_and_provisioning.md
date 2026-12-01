@@ -93,7 +93,10 @@ The daemon [`mixpad_portal.c`](../../src/daemons/mixpad_portal/mixpad_portal.c) 
    - On initial portal page load (`window.onload`), the browser fetches `/api/scan`, which reads `/tmp/wifi_scan_cache.txt` and `iw dev wlan0 scan dump` immediately.
    - Clicking **↻ Rescan** in the UI calls `/api/scan?refresh=1`, which triggers a fresh hardware scan in AP mode (`iw dev wlan0 scan trigger ap-force` + `sleep 2` + `iw dev wlan0 scan dump`).
    - SSIDs are UTF-8 unescaped (`\xHH`), deduplicated across multiple mesh BSSIDs (retaining the strongest RSSI per SSID), and sorted by signal strength descending.
-3. **Credential Provisioning & Addressing Mode (`POST /api/connect`)**:
+3. **Web console link.** The page tells a person on the hotspot that the full web console is also open, without a
+   password, at `https://10.201.126.1` (the browser warns about the device's own certificate). `mixpad_webd` keeps
+   running on the hotspot for it (section 6.3).
+4. **Credential Provisioning & Addressing Mode (`POST /api/connect`)**:
    - Accepts `ssid`, `password`, `dhcp` (`true`|`false`), `ip`, `netmask`, `gw`, and `dns`.
    - **Static IP Support**: The captive portal includes an **IPv4 Addressing** selector (`Automatic (DHCP)` or `Static IP`). When `Static IP` is chosen, fields for IP, Subnet Mask (default `255.255.255.0`), Default Gateway, and DNS are revealed and validated.
    - Updates `/userdata/cfg/wpa_supplicant.conf` with Wi-Fi credentials.
@@ -228,8 +231,10 @@ router is only down loses its UI for as long as the router is.
   and `full_ap`, and stops with it. Bluetooth will serve other purposes later, but **only in `sta`**, connected
   to a configured network: the two never share the radio's Bluetooth side. Leaving `sta` (to `lost`) stops those
   other uses; entering a hotspot mode starts Improv (owner's decision, 2026-11-30).
-- The web console stays off while the hotspot is up (the portal needs port 80; there is no network to serve it
-  on anyway), as today. The UI needs only `mixpad_uid`, which keeps running.
+- **The web console stays up on the hotspot**, on HTTPS (`https://10.201.126.1`) and without a password (owner's
+  decision, 2026-11-30; 6.8): `wifi_failover.sh` restarts it with `-port80=false`, because the portal holds port 80,
+  and starts it again if it dies. Recovery Mode keeps it off (it runs its own pages). Leaving the hotspot restarts it
+  as normal, with its :80 redirect. The UI needs only `mixpad_uid`, which keeps running.
 
 ### 6.4 Between `wifi_failover.sh`, `mixpad_uid` and the UI
 
@@ -241,8 +246,13 @@ router is only down loses its UI for as long as the router is.
   and `wifi_try_now` (`/tmp/wifi_force_sta`, which already means "go back to the station" for the portal and BLE
   Improv after a setup; from `silent_ap` it now starts a `probe`).
 - **The UI watchdog** (`user_services.sh`) leaves the screen alone only in `full_ap`: the marker it reads,
-  `/tmp/wifi_recovery_ap.pid`, is written in `full_ap` only. In `silent_ap` it goes on restarting a crashed UI,
-  and already keeps `mixpad_webd` stopped while `mixpad_portal` runs (port 80): no second marker is needed.
+  `/tmp/wifi_recovery_ap.pid`, is written in `full_ap` only. In `silent_ap` it goes on restarting a crashed UI. It
+  skips its checks of `mixpad_webd` while `mixpad_portal` runs, so on the hotspot `wifi_failover.sh` itself keeps the
+  console alive (`ensure_console_in_hotspot`).
+- **A second marker, `/tmp/wifi_setup_ap.pid`,** is written whenever the hotspot is up, silent or full, and removed on
+  leaving it. The web console reads both markers (`apMarkers` in `webd/auth.go`) to know it is on a setup hotspot,
+  where it asks for no password; the full mode's marker alone would have left the silent hotspot's console
+  password-protected. A marker whose process is gone counts for nothing.
 - **The screen is freed only after the still image.** `start_station_mode` used to free `/dev/dri/card0` every
   time, which would have killed the touch UI at each try from `silent_ap`; `release_display` now does it only
   when `mixpad_drm_view` runs. Leaving `full_ap` with no network configured goes back to `silent_ap`: the marker
@@ -316,19 +326,13 @@ router is only down loses its UI for as long as the router is.
   other notifications arrive (Home Assistant alerts, system messages), they need a priority order in which a Wi-Fi
   problem, the way back to a device that cannot reach its network, is pinned at the top and never pushed down,
   scrolled out of view or hidden. To be designed with the notification list itself.
-- **Browse the standard web console from the setup hotspot.** A phone joined to `MixPad-D1-Recovery` should be able
-  to open the normal web console as well as the Wi-Fi selection page. The captive portal still opens by itself with its
-  network list, and gains a line saying the console is also there, with its address: `https://10.201.126.1` (the
-  console's HTTPS port, 443; the certificate is the device's own, so the browser warns). What it takes:
-  - **Keep `mixpad_webd` running in the hotspot modes.** Today `wifi_failover.sh` stops it to free port 80 for the
-    portal, but the console needs only 443, and its :80 redirect already gives way softly when the portal holds
-    :80 (it logs a warning and serves 443 alone). The console's port 8080 is loopback-only and not reachable from the
-    hotspot. The UI watchdog of `user_services.sh` (which keeps webd off while the portal runs) changes with it.
-  - **Security comes first.** The hotspot is open (no password), and `isAPModeActive()` in `webd/auth.go` makes the
-    console skip its password while the full mode's marker (`/tmp/wifi_recovery_ap.pid`) is alive; a new or reset
-    device has no password at all. The console can restart the device, install a package and change every setting, so
-    exposing it as it is would give anyone in radio range of a device being set up the whole device. Before it is
-    exposed: remove or narrow the AP-mode bypass so the console keeps asking for its password on the hotspot, and
-    decide what proves the person is at the device when there is no password yet (for example a short code shown on
-    the LCD, or only the pages setup needs). The owner decides.
-  - **Texts.** The portal's note in English and French (see how `mixpad_portal` gets its language).
+- **Browse the standard web console from the setup hotspot: done (2026-11-30).** A phone joined to
+  `MixPad-D1-Recovery` can open the normal web console, `https://10.201.126.1` (HTTPS port 443; the certificate is
+  the device's own, so the browser warns), as well as the Wi-Fi selection page; the captive portal still opens by
+  itself and says so, with the link. The owner decided that the console asks for **no password** on the hotspot: the
+  rule it already had in full mode (`isAPModeActive()`, shown in its settings as "AP mode (auth bypassed)"), now also
+  for the silent hotspot. Worth knowing: the hotspot is open (no Wi-Fi password) and the console can restart the
+  device, install a package and change every setting, so anyone in radio range of a device being set up can use it
+  while the hotspot is up (3 minutes after a button press, until set up on a new device). A later hardening could
+  show a short code on the LCD that the console asks for when there is no password, or limit the pages to what
+  setup needs. The portal page is English only, like the rest of that page (it has no language support).

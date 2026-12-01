@@ -26,6 +26,9 @@ DHCP_START="10.201.126.50"
 DHCP_END="10.201.126.150"
 PID_FILE="/var/run/wifi_failover.pid"
 # Tests set these.
+WEBD_BIN=${WEBD_BIN:-/oem/mixpad_webd}
+HOTSPOT_MARKER=${HOTSPOT_MARKER:-/tmp/wifi_setup_ap.pid}      # the setup hotspot is up (any mode): the console's "AP mode"
+CONSOLE_HOTSPOT_FLAG=${CONSOLE_HOTSPOT_FLAG:-/tmp/wifi_webd_hotspot} # the console runs without its port-80 redirect
 FORCE_AP=${FORCE_AP:-/tmp/wifi_force_ap}
 FORCE_STA=${FORCE_STA:-/tmp/wifi_force_sta}
 STATE_FILE=${STATE_FILE:-/tmp/wifi_setup_state}
@@ -107,6 +110,52 @@ release_display() {
     fi
 }
 
+# Stops the web console and waits until it has let go of its ports: a new one started too soon cannot bind 443.
+stop_console() {
+    killall mixpad_webd 2>/dev/null
+    n=0
+    while pidof mixpad_webd >/dev/null 2>&1 && [ "$n" -lt 30 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    if pidof mixpad_webd >/dev/null 2>&1; then
+        killall -9 mixpad_webd 2>/dev/null
+        sleep 0.3
+    fi
+}
+
+# The web console on the hotspot (owner's decision, 2026-11-30: no password there). It serves HTTPS on 443; its :80
+# redirect is off, because the captive portal holds port 80. Recovery Mode runs its own pages: the console stays off.
+keep_console_for_hotspot() {
+    [ -x "$WEBD_BIN" ] || return 0
+    update_recovery_active && return 0
+    stop_console
+    : > "$CONSOLE_HOTSPOT_FLAG"
+    (
+        ulimit -c 0
+        export GOMEMLIMIT=16MiB GOGC=50
+        exec nice -n 0 "$WEBD_BIN" -port80=false
+    ) >/dev/null 2>&1 &
+}
+
+# On the hotspot, a console that died is started again (the UI watchdog leaves it alone while the portal runs).
+ensure_console_in_hotspot() {
+    [ -x "$WEBD_BIN" ] || return 0
+    update_recovery_active && return 0
+    if ! pidof mixpad_webd >/dev/null 2>&1; then
+        log_msg "Restarting the web console on the hotspot..."
+        keep_console_for_hotspot
+    fi
+}
+
+# Leaving the hotspot: a console that ran without its :80 redirect is restarted as normal.
+restore_console_for_station() {
+    rm -f "$HOTSPOT_MARKER"
+    [ -f "$CONSOLE_HOTSPOT_FLAG" ] || return 0
+    rm -f "$CONSOLE_HOTSPOT_FLAG"
+    stop_console
+}
+
 start_station_mode() {
     log_msg "Switching to Station Mode (connecting to configured AP)..."
     rm -f "$BLE_ACTIVE"
@@ -152,12 +201,13 @@ start_station_mode() {
         /sbin/dhcpcd wlan0 -AL -t 30 2>/dev/null &
     fi
 
-    # Ensure mixpad_webd is running on :80/:8080 in Station mode (unless updating or in Recovery Mode)
-    if ! update_recovery_active && [ -x /oem/mixpad_webd ] && ! pidof mixpad_webd >/dev/null 2>&1; then
+    # Ensure mixpad_webd is running on :80/:443 in Station mode (unless updating or in Recovery Mode)
+    restore_console_for_station
+    if ! update_recovery_active && [ -x "$WEBD_BIN" ] && ! pidof mixpad_webd >/dev/null 2>&1; then
         (
             ulimit -c 0
             export GOMEMLIMIT=16MiB GOGC=50
-            exec nice -n 0 /oem/mixpad_webd
+            exec nice -n 0 "$WEBD_BIN"
         ) >/dev/null 2>&1 &
     fi
 }
@@ -232,9 +282,11 @@ bring_up_hotspot() {
         rm -f /tmp/wifi_scan_cache.new
     fi
 
-    # Tear down station daemons with SIGKILL so dhcpcd cannot wipe AP IP,
-    # release port 80 from mixpad_webd, and tell mixpad_recovery_web to yield :80 (keeping :8080 active).
-    killall mixpad_webd 2>/dev/null
+    # Tear down station daemons with SIGKILL so dhcpcd cannot wipe AP IP, and tell mixpad_recovery_web to yield :80
+    # (keeping :8080 active). The web console restarts without its :80 redirect, so the portal holds port 80 and the
+    # console stays reachable on https://$RECOVERY_IP. The marker makes it treat the hotspot as AP mode.
+    echo "$$" > "$HOTSPOT_MARKER"
+    keep_console_for_hotspot
     killall -USR1 mixpad_recovery_web 2>/dev/null
     killall -9 wpa_supplicant dhcpcd hostapd dnsmasq 2>/dev/null
     sleep 1
@@ -342,6 +394,7 @@ ensure_ap_services_healthy() {
         log_msg "Respawning dnsmasq..."
         $DNSMASQ_BIN -C /tmp/dnsmasq.conf
     fi
+    ensure_console_in_hotspot
     # Ensure captive portal is alive
     if [ -x /oem/mixpad_portal ] && ! pidof mixpad_portal >/dev/null 2>&1; then
         log_msg "Respawning mixpad_portal..."

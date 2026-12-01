@@ -22,7 +22,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 | Service | Address | Exposure | Purpose & Controls |
 | :--- | :--- | :--- | :--- |
 | `mixpad_webd` | `:443` | LAN (HTTPS/WSS) | Primary Web UI, REST API, SSE, and WebSocket RPC using a persistent self-signed ECDSA P-256 cert (`/userdata/cfg/tls.{crt,key}`). |
-| `mixpad_webd` | `:80` | LAN (Station mode) | Permanent redirect (`308`) to `https://<host>/`. Yielded to `mixpad_portal` in AP mode. |
+| `mixpad_webd` | `:80` | LAN (Station mode) | Permanent redirect (`308`) to `https://<host>/`. Yielded to `mixpad_portal` in AP mode, where `mixpad_webd` runs on `:443` alone, with no password (the setup hotspot is open: [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md), 6.3 and 6.8). |
 | `mixpad_webd` | `127.0.0.1:8080` | **Loopback only** | Local HTTP for `mixpad_updater` `/healthz`, `user_services.sh`, `mixpad_uid`, and `pw_recovery.sh`. Not reachable from the LAN. |
 | `mixpad_uid` | `127.0.0.1:9090` | **Loopback only** | Local JSON-lines TCP fallback for `mixpad_flutter_gui` and `device.control` (alongside `/tmp/mixpad_ui.sock`). Not reachable from the LAN. |
 | `mixpad_portal` | `:80` | AP mode only (`10.201.126.1`) | Captive portal for initial Wi-Fi provisioning / recovery hotspot. |

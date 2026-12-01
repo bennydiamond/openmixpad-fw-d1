@@ -22,6 +22,11 @@ check() {
 }
 
 FORCE_AP=$tmp/force_ap FORCE_STA=$tmp/force_sta STATE_FILE=$tmp/state WPA_CONF=$tmp/wpa.conf BLE_ACTIVE=$tmp/ble
+HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot
+# A stand-in for the web console that records how it was started.
+WEBD_BIN=$tmp/mixpad_webd
+printf '#!/bin/sh\necho "webd $*" >> "%s"\nsleep 60\n' "$tmp/calls" > "$WEBD_BIN"
+chmod +x "$WEBD_BIN"
 MIXPAD_SOURCE_ONLY=1
 # shellcheck source=../wifi_failover.sh
 . "$here/../wifi_failover.sh"
@@ -41,12 +46,16 @@ start_station_mode() { echo station >> "$tmp/calls"; }
 start_silent_ap() { echo silent_ap >> "$tmp/calls"; }
 start_full_ap() { echo full_ap >> "$tmp/calls"; }
 release_display() { echo release_display >> "$tmp/calls"; }
+WEBD_UP=0
+pidof() { [ "$1" = mixpad_webd ] && [ "$WEBD_UP" = 1 ]; }
+killall() { [ "$1" = mixpad_webd ] && { echo "killall webd" >> "$tmp/calls"; WEBD_UP=0; }; return 0; }
+sleep() { :; }
 
 configured() { printf 'ctrl_interface=/var/run/wpa_supplicant\nnetwork={\n\tssid="my-wifi-iot"\n\tpsk="x"\n}\n' > "$WPA_CONF"; }
 unconfigured() { printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > "$WPA_CONF"; }
 fresh() {
     : > "$tmp/calls"
-    rm -f "$FORCE_AP" "$FORCE_STA" "$BLE_ACTIVE"
+    rm -f "$FORCE_AP" "$FORCE_STA" "$BLE_ACTIVE" "$HOTSPOT_MARKER" "$CONSOLE_HOTSPOT_FLAG"
     HEALTHY=1 CLIENT=0 GUI=1 RECOVERY=0
     configured
     enter_mode "$1"
@@ -175,6 +184,50 @@ enter_mode SILENT_AP
 passes 1
 check "state fields" '[ "$(state since)" = 4242 ] && [ "$(state ap_ssid)" = MixPad-D1-Recovery ] && [ "$(state ap_ip)" = 10.201.126.1 ]'
 check "no temporary file left" '[ ! -e "$STATE_FILE.tmp" ]'
+
+# The web console on the hotspot: HTTPS only (the portal holds port 80), and it stays reachable.
+fresh SILENT_AP
+WEBD_UP=1
+keep_console_for_hotspot
+command sleep 0.3
+check "the console is restarted on the hotspot" 'called "killall webd"'
+check "without its port-80 redirect" 'grep -qx "webd -port80=false" "$tmp/calls"'
+check "and remembered as such" '[ -f "$CONSOLE_HOTSPOT_FLAG" ]'
+
+# Recovery Mode runs its own pages: the console stays off.
+fresh SILENT_AP
+RECOVERY=1
+keep_console_for_hotspot
+command sleep 0.2
+check "Recovery Mode: the console is not started" '! grep -q "^webd" "$tmp/calls" && [ ! -f "$CONSOLE_HOTSPOT_FLAG" ]'
+fresh SILENT_AP
+WEBD_UP=0
+ensure_console_in_hotspot
+check "Recovery Mode: nor restarted" '! grep -q "^webd" "$tmp/calls"'
+
+# A console that died on the hotspot is started again, one that runs is left alone.
+fresh SILENT_AP
+WEBD_UP=0
+ensure_console_in_hotspot
+command sleep 0.3
+check "a dead console is restarted on the hotspot" 'grep -qx "webd -port80=false" "$tmp/calls"'
+fresh SILENT_AP
+WEBD_UP=1
+ensure_console_in_hotspot
+check "a running console is left alone" '! called "killall webd" && ! grep -q "^webd" "$tmp/calls"'
+
+# Leaving the hotspot: the marker goes, and a console without its redirect is restarted as normal.
+fresh SILENT_AP
+echo $$ > "$HOTSPOT_MARKER"
+: > "$CONSOLE_HOTSPOT_FLAG"
+WEBD_UP=1
+restore_console_for_station
+check "the hotspot marker is removed" '[ ! -e "$HOTSPOT_MARKER" ]'
+check "the console is stopped, to start again with its redirect" 'called "killall webd" && [ ! -f "$CONSOLE_HOTSPOT_FLAG" ]'
+fresh SILENT_AP
+WEBD_UP=1
+restore_console_for_station
+check "a console that never ran for the hotspot is left alone" '! called "killall webd"'
 
 echo "wifi supervisor: $checks checks, $fails failed"
 [ "$fails" -eq 0 ]

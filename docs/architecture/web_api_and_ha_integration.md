@@ -40,7 +40,7 @@ The daemon is internally decoupled into two distinct architectural layers:
   - `127.0.0.1:8080` (loopback-only HTTP for local health/IPC probes from `mixpad_updater`, `user_services.sh`, `mixpad_uid`, and `pw_recovery.sh`; not exposed on LAN)
 - **Web UI Authentication & 10-Press Recovery**:
   - Optional password-only Web UI login stored as salted PBKDF2-HMAC-SHA256 in `system.web_password_hash` (`/userdata/cfg/system.json`, redacted from `/api/config`). Managed via `GET /api/auth/status` and `POST /api/auth/login|logout|password`.
-  - Auth is bypassed in AP mode (`mixpad_portal` / Wi-Fi failover) so the user can set or reset the password in **System & Time**.
+  - Auth is bypassed in AP mode (`mixpad_portal` / Wi-Fi failover) so the user can set or reset the password in **System & Time**, and so a person joined to the setup hotspot can open the console at `https://10.201.126.1`. AP mode is a live pid in `/tmp/wifi_recovery_ap.pid` (full mode) or `/tmp/wifi_setup_ap.pid` (any setup hotspot).
   - Pressing the physical button **10 times** (`services/power-key.sh`, settled separately from the 7-press AP trigger) invokes `services/pw_recovery.sh`, displaying `/oem/pw_recovery_screen.raw` on the LCD and unlocking the Web UI for **3 minutes** via loopback `POST /api/auth/recovery`. Saving a new password or waiting 3 minutes re-locks the Web UI and resumes the normal Flutter LCD UI.
 - **Webroot & Asset Serving**:
   - Hybrid static filesystem: serves files from `/oem/www` (`-webroot /oem/www`) first if present on disk, and falls back transparently to the compiled-in `embed.FS` ([`internal/webd/static/index.html`](../../src/go/mixpad/internal/webd/static/index.html)).

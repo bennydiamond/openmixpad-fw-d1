@@ -91,12 +91,19 @@ typedef struct {
     uint32_t conn_id;
     uint32_t crtc_id;
     drmModeModeInfo mode;
-    uint32_t fb_id;
-    uint32_t handle;
     uint32_t pitch;
     uint32_t size;
+    /* Drawn into: the buffer that is NOT on screen (the only one in headless mode). */
     uint8_t *map;
     int headless;
+    /* Two scan-out buffers: a frame is drawn into the hidden one, then swapped in at the vertical blank. */
+    struct {
+        uint32_t fb_id;
+        uint32_t handle;
+        uint8_t *map;
+    } buf[2];
+    int front;   /* index of the buffer on screen */
+    int flip_ok; /* page flips with vblank events work (else the swap is a SetCrtc) */
 } lcd_fb_t;
 
 typedef struct {
@@ -446,6 +453,59 @@ static void wake_backlight(void) {
     }
 }
 
+/* One dumb buffer, added as a framebuffer and mapped. The pitch and size are those the driver gives (the same for both). */
+static int lcd_buf_create(lcd_fb_t *fb, int i) {
+    struct drm_mode_create_dumb creq;
+    memset(&creq, 0, sizeof(creq));
+    creq.width = LCD_WIDTH;
+    creq.height = LCD_HEIGHT;
+    creq.bpp = 32;
+    if (drmIoctl(fb->fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0) return -1;
+    fb->buf[i].handle = creq.handle;
+    fb->pitch = creq.pitch;
+    fb->size = (uint32_t)creq.size;
+
+    struct drm_mode_destroy_dumb dreq = { .handle = creq.handle };
+    if (drmModeAddFB(fb->fd, LCD_WIDTH, LCD_HEIGHT, 24, 32, fb->pitch, fb->buf[i].handle, &fb->buf[i].fb_id) < 0) {
+        drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
+        fb->buf[i].handle = 0;
+        return -1;
+    }
+    struct drm_mode_map_dumb mreq;
+    memset(&mreq, 0, sizeof(mreq));
+    mreq.handle = fb->buf[i].handle;
+    if (drmIoctl(fb->fd, DRM_IOCTL_MODE_MAP_DUMB, &mreq) < 0) goto fail;
+    void *m = mmap(NULL, fb->size, PROT_READ | PROT_WRITE, MAP_SHARED, fb->fd, mreq.offset);
+    if (m == MAP_FAILED) goto fail;
+    fb->buf[i].map = m;
+    memset(m, 0, fb->size);
+    return 0;
+fail:
+    drmModeRmFB(fb->fd, fb->buf[i].fb_id);
+    drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
+    fb->buf[i].fb_id = 0;
+    fb->buf[i].handle = 0;
+    return -1;
+}
+
+static void lcd_buf_destroy_all(lcd_fb_t *fb) {
+    for (int i = 0; i < 2; i++) {
+        if (fb->buf[i].map) {
+            munmap(fb->buf[i].map, fb->size);
+            fb->buf[i].map = NULL;
+        }
+        if (fb->buf[i].fb_id) {
+            drmModeRmFB(fb->fd, fb->buf[i].fb_id);
+            fb->buf[i].fb_id = 0;
+        }
+        if (fb->buf[i].handle) {
+            struct drm_mode_destroy_dumb dreq = { .handle = fb->buf[i].handle };
+            drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
+            fb->buf[i].handle = 0;
+        }
+    }
+}
+
 static int lcd_fb_init(lcd_fb_t *fb, int headless) {
     memset(fb, 0, sizeof(*fb));
     fb->fd = -1;
@@ -498,54 +558,23 @@ static int lcd_fb_init(lcd_fb_t *fb, int headless) {
             drmModeFreeConnector(conn);
             drmModeFreeResources(res);
 
-            struct drm_mode_create_dumb creq;
-            memset(&creq, 0, sizeof(creq));
-            creq.width = LCD_WIDTH;
-            creq.height = LCD_HEIGHT;
-            creq.bpp = 32;
-            if (drmIoctl(fb->fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0) {
+            int made = 0;
+            for (int i = 0; i < 2; i++) {
+                if (lcd_buf_create(fb, i) != 0) break;
+                made++;
+            }
+            if (made < 2) {
+                lcd_buf_destroy_all(fb);
                 close(fb->fd);
                 fb->fd = -1;
                 return -1;
             }
-
-            fb->handle = creq.handle;
-            fb->pitch = creq.pitch;
-            fb->size = (uint32_t)creq.size;
-
-            if (drmModeAddFB(fb->fd, LCD_WIDTH, LCD_HEIGHT, 24, 32, fb->pitch, fb->handle, &fb->fb_id) < 0) {
-                struct drm_mode_destroy_dumb dreq = { .handle = fb->handle };
-                drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
-                close(fb->fd);
-                fb->fd = -1;
-                return -1;
-            }
-
-            struct drm_mode_map_dumb mreq;
-            memset(&mreq, 0, sizeof(mreq));
-            mreq.handle = fb->handle;
-            if (drmIoctl(fb->fd, DRM_IOCTL_MODE_MAP_DUMB, &mreq) < 0) {
-                drmModeRmFB(fb->fd, fb->fb_id);
-                struct drm_mode_destroy_dumb dreq = { .handle = fb->handle };
-                drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
-                close(fb->fd);
-                fb->fd = -1;
-                return -1;
-            }
-
-            fb->map = mmap(NULL, fb->size, PROT_READ | PROT_WRITE, MAP_SHARED, fb->fd, mreq.offset);
-            if (fb->map == MAP_FAILED) {
-                fb->map = NULL;
-                drmModeRmFB(fb->fd, fb->fb_id);
-                struct drm_mode_destroy_dumb dreq = { .handle = fb->handle };
-                drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
-                close(fb->fd);
-                fb->fd = -1;
-                return -1;
-            }
+            fb->front = 0;
+            fb->map = fb->buf[1].map;
+            fb->flip_ok = 1;
 
             /* Acquire CRTC master (retry briefly if previous display daemon is exiting). */
-            if (drmModeSetCrtc(fb->fd, fb->crtc_id, fb->fb_id, 0, 0, &fb->conn_id, 1, &fb->mode) == 0) {
+            if (drmModeSetCrtc(fb->fd, fb->crtc_id, fb->buf[0].fb_id, 0, 0, &fb->conn_id, 1, &fb->mode) == 0) {
                 return 0;
             }
             if (errno != EACCES && errno != EBUSY) {
@@ -553,11 +582,8 @@ static int lcd_fb_init(lcd_fb_t *fb, int headless) {
                 return 0;
             }
 
-            munmap(fb->map, fb->size);
+            lcd_buf_destroy_all(fb);
             fb->map = NULL;
-            drmModeRmFB(fb->fd, fb->fb_id);
-            struct drm_mode_destroy_dumb dreq = { .handle = fb->handle };
-            drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
             close(fb->fd);
             fb->fd = -1;
         }
@@ -568,12 +594,45 @@ static int lcd_fb_init(lcd_fb_t *fb, int headless) {
     return -1;
 }
 
+static void flip_done(int fd, unsigned int seq, unsigned int sec, unsigned int usec, void *data) {
+    (void)fd; (void)seq; (void)sec; (void)usec;
+    *(int *)data = 0;
+}
+
+/* Shows the frame just drawn: the hidden buffer replaces the one on screen at the vertical blank (so the panel never scans
+ * out a half-drawn frame), and the old one becomes the next to draw into. Where a page flip does not work, SetCrtc switches
+ * the buffer instead (no half-drawn frame either, but no wait for the blank). */
 static void lcd_fb_commit(lcd_fb_t *fb) {
     if (fb->headless || fb->fd < 0) return;
-    if (drmModeSetCrtc(fb->fd, fb->crtc_id, fb->fb_id, 0, 0, &fb->conn_id, 1, &fb->mode) < 0) {
-        /* Fallback to dirtyfb hint only if CRTC mode is already active */
-        drmModeDirtyFB(fb->fd, fb->fb_id, NULL, 0);
+    int back = 1 - fb->front;
+    int shown = 0;
+    if (fb->flip_ok) {
+        int pending = 1;
+        if (drmModePageFlip(fb->fd, fb->crtc_id, fb->buf[back].fb_id, DRM_MODE_PAGE_FLIP_EVENT, &pending) == 0) {
+            drmEventContext ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.version = 2;
+            ev.page_flip_handler = flip_done;
+            uint64_t deadline = monotonic_ms() + 200;
+            while (pending && monotonic_ms() < deadline) {
+                struct pollfd pfd = { .fd = fb->fd, .events = POLLIN };
+                if (poll(&pfd, 1, 50) > 0) drmHandleEvent(fb->fd, &ev);
+            }
+            if (pending) {
+                fprintf(stderr, "recovery_lcd: no page-flip event, using SetCrtc\n");
+                fb->flip_ok = 0;
+            }
+            shown = 1;
+        } else {
+            fprintf(stderr, "recovery_lcd: page flip failed (%s), using SetCrtc\n", strerror(errno));
+            fb->flip_ok = 0;
+        }
     }
+    if (!shown && drmModeSetCrtc(fb->fd, fb->crtc_id, fb->buf[back].fb_id, 0, 0, &fb->conn_id, 1, &fb->mode) < 0) {
+        return; /* still showing the old frame: draw the next one into the same buffer */
+    }
+    fb->front = back;
+    fb->map = fb->buf[1 - back].map;
 }
 
 static void lcd_fb_cleanup(lcd_fb_t *fb) {
@@ -582,20 +641,9 @@ static void lcd_fb_cleanup(lcd_fb_t *fb) {
         fb->map = NULL;
         return;
     }
-    if (fb->map) {
-        munmap(fb->map, fb->size);
-        fb->map = NULL;
-    }
+    fb->map = NULL;
     if (fb->fd >= 0) {
-        if (fb->fb_id) {
-            drmModeRmFB(fb->fd, fb->fb_id);
-            fb->fb_id = 0;
-        }
-        if (fb->handle) {
-            struct drm_mode_destroy_dumb dreq = { .handle = fb->handle };
-            drmIoctl(fb->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
-            fb->handle = 0;
-        }
+        lcd_buf_destroy_all(fb);
         close(fb->fd);
         fb->fd = -1;
     }

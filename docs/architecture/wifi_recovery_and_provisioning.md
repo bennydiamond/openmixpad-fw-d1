@@ -267,7 +267,7 @@ router is only down loses its UI for as long as the router is.
 | Mode | The page shows |
 | :--- | :--- |
 | `lost` | *Not connected to <network>* and for how long; *The setup hotspot opens by itself in m:ss*; **Set up Wi-Fi now** (full mode, after a confirmation: *The screen shows the setup instructions until the device is set up, or 3 minutes without anyone connecting*) |
-| `silent_ap`, Wi-Fi configured | *Setup hotspot open: MixPad-D1-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*; **Try my Wi-Fi now** (no full-mode button: the hotspot is already up) |
+| `silent_ap`, Wi-Fi configured | *Setup hotspot open: MixPad-D1-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*, or *Next try paused: a device is connected to the hotspot* while a client is associated (the supervisor publishes `client=1`); **Try my Wi-Fi now** (no full-mode button: the hotspot is already up) |
 | `silent_ap`, no Wi-Fi configured | The same hotspot and Bluetooth instructions, *This device has no Wi-Fi yet* |
 | `probe` | *Trying <network>…* with a progress bar, no buttons. The screen shows it the moment *Try my Wi-Fi now* is pressed (the supervisor also publishes `probe` before its blocking start of the station), and keeps it up to 8 s over a report that still says `silent_ap` |
 
@@ -336,3 +336,6 @@ router is only down loses its UI for as long as the router is.
   while the hotspot is up (3 minutes after a button press, until set up on a new device). A later hardening could
   show a short code on the LCD that the console asks for when there is no password, or limit the pages to what
   setup needs. The portal page is English only, like the rest of that page (it has no language support).
+
+
+**Client detection.** A client is a station in `iw dev wlan0 station dump` or `hostapd_cli all_sta`. The ARP cache is consulted only when neither tool exists: its entries outlive a client that left, which kept the hotspot busy and the configured network from ever being tried again.

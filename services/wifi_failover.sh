@@ -409,20 +409,28 @@ ensure_ap_services_healthy() {
 }
 
 has_active_ap_client() {
-    # 1. Check associated stations via iw (cfg80211 kernel station list)
-    if iw dev wlan0 station dump 2>/dev/null | grep -q '^Station'; then
-        return 0
+    have_tool=0
+    # 1. Associated stations via iw (cfg80211 kernel station list)
+    if command -v iw >/dev/null 2>&1; then
+        have_tool=1
+        if iw dev wlan0 station dump 2>/dev/null | grep -q '^Station'; then
+            return 0
+        fi
     fi
 
-    # 2. Check via hostapd_cli
+    # 2. Associated stations via hostapd_cli
     if [ -x "$HOSTAPD_CLI_BIN" ]; then
+        have_tool=1
         sta_cnt=$($HOSTAPD_CLI_BIN -i wlan0 all_sta 2>/dev/null | grep -E '^[0-9a-f]{2}:[0-9a-f]{2}:' | wc -l)
         [ "$sta_cnt" -gt 0 ] && return 0
     fi
 
-    # 3. Check ARP cache for associated clients reachable on wlan0
-    arp_cnt=$(arp -an 2>/dev/null | grep -v '<incomplete>' | grep 'wlan0' | wc -l)
-    [ "$arp_cnt" -gt 0 ] && return 0
+    # 3. The ARP cache, only when neither tool exists: its entries outlive the client for minutes, and a device that had
+    # left kept the hotspot "busy" forever (no retry of the configured Wi-Fi).
+    if [ "$have_tool" = 0 ]; then
+        arp_cnt=$(arp -an 2>/dev/null | grep -v '<incomplete>' | grep 'wlan0' | wc -l)
+        [ "$arp_cnt" -gt 0 ] && return 0
+    fi
 
     return 1
 }
@@ -462,6 +470,7 @@ enter_mode() {
     AP_IDLE_TIMER=0
     PROBE_TIMER=0
     GUI_MISSING=0
+    AP_CLIENT=0
 }
 
 # What mixpad_uid shows: the mode, whether the LCD's Wi-Fi page is due, and the countdowns.
@@ -477,16 +486,17 @@ publish_state() {
             ;;
         SILENT_AP)
             mode=silent_ap page=1
-            wifi_configured && next_probe=$((AP_IDLE_TIMEOUT - AP_IDLE_TIMER))
+            # No countdown while someone is connected: the try waits for them to leave.
+            wifi_configured && [ "$AP_CLIENT" != 1 ] && next_probe=$((AP_IDLE_TIMEOUT - AP_IDLE_TIMER))
             ;;
         PROBE) mode=probe page=1 ;;
         FULL_AP) mode=full_ap page=1 ;;
     esac
     configured=0
     wifi_configured && configured=1
-    printf 'mode=%s\nsince=%s\npage=%s\nconfigured=%s\nnetwork=%s\nap_ssid=%s\nap_ip=%s\nnext_probe=%s\nhotspot_in=%s\n' \
+    printf 'mode=%s\nsince=%s\npage=%s\nconfigured=%s\nnetwork=%s\nap_ssid=%s\nap_ip=%s\nnext_probe=%s\nhotspot_in=%s\nclient=%s\n' \
         "$mode" "$MODE_SINCE" "$page" "$configured" "$(configured_ssid)" "$RECOVERY_SSID" "$RECOVERY_IP" \
-        "$next_probe" "$hotspot_in" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+        "$next_probe" "$hotspot_in" "$AP_CLIENT" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
 }
 
 # One pass of the supervisor, every PROBE_INTERVAL seconds (or at once on a trigger).
@@ -577,7 +587,9 @@ supervise_once() {
             fi
             if has_active_ap_client; then
                 AP_IDLE_TIMER=0
+                AP_CLIENT=1
             else
+                AP_CLIENT=0
                 AP_IDLE_TIMER=$((AP_IDLE_TIMER + PROBE_INTERVAL))
                 if [ "$AP_IDLE_TIMER" -ge "$AP_IDLE_TIMEOUT" ]; then
                     if wifi_configured; then

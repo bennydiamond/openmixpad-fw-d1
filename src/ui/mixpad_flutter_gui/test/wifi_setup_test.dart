@@ -142,6 +142,19 @@ void main() {
       expect(find.byKey(const Key('wifi_set_up_now')), findsNothing, reason: 'already on the hotspot: no full mode button');
     });
 
+    testWidgets('a device connected to the hotspot: the try is paused, no countdown', (tester) async {
+      final m = msg('silent_ap', nextProbe: 135)..['client'] = true;
+      await tester.pumpWidget(host(WifiSetupPage(
+        setup: WifiSetup.fromMessage(m),
+        receivedAt: at,
+        onSetUpFull: () {},
+        onTryNow: () {},
+        now: () => at,
+      )));
+      expect(find.text('Next try paused: a device is connected to the hotspot'), findsOneWidget);
+      expect(find.textContaining('Next try of'), findsNothing);
+    });
+
     testWidgets('a device with no Wi-Fi: says so, never offers to try a network', (tester) async {
       await tester.pumpWidget(host(WifiSetupPage(
         setup: WifiSetup.fromMessage(msg('silent_ap', configured: false)),

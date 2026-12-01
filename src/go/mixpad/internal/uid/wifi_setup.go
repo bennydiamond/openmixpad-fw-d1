@@ -26,6 +26,7 @@ type WiFiSetup struct {
 	APIP       string
 	NextProbe  int // seconds until the next try of the network (silent_ap), -1 when none
 	HotspotIn  int // seconds until the setup hotspot opens (lost), -1 when none
+	Client     bool // a device is connected to the hotspot: the next try waits for it to leave
 }
 
 // ParseWiFiSetup reads the key=value state file. It returns false when the text holds no mode.
@@ -60,6 +61,8 @@ func ParseWiFiSetup(text string) (WiFiSetup, bool) {
 			w.NextProbe = num(v)
 		case "hotspot_in":
 			w.HotspotIn = num(v)
+		case "client":
+			w.Client = v == "1"
 		}
 	}
 	return w, w.Mode != ""
@@ -85,6 +88,7 @@ func (w WiFiSetup) message() map[string]any {
 		"ap_ip":      w.APIP,
 		"next_probe": w.NextProbe,
 		"hotspot_in": w.HotspotIn,
+		"client":     w.Client,
 	}
 }
 

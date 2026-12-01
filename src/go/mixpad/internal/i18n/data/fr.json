@@ -265,5 +265,6 @@
   "wifi.set_up": "Configurer le Wi-Fi",
   "wifi.set_up_now": "Configurer le Wi-Fi maintenant",
   "wifi.try_now": "Essayer mon Wi-Fi maintenant",
+  "wifi.try_paused": "Prochain essai en pause : un appareil est connecté au point d'accès",
   "wifi.trying": "Essai de {network}…"
 }

@@ -195,7 +195,10 @@ class _WifiSetupPageState extends State<WifiSetupPage> {
       lines.add(_line(t('wifi.open_address', {'ip': s.apIp}), color: Colors.white));
       lines.add(_line(t('wifi.or_bluetooth', {'name': kImprovName})));
       final next = left(s.nextProbe);
-      if (s.configured && next >= 0) {
+      if (s.configured && s.client) {
+        lines.add(const SizedBox(height: 6));
+        lines.add(_line(t('wifi.try_paused'), size: 11));
+      } else if (s.configured && next >= 0) {
         lines.add(const SizedBox(height: 6));
         lines.add(_line(t('wifi.next_try', {'network': s.network, 'time': wifiCountdown(next)}), size: 11));
       }
@@ -341,6 +344,7 @@ class _WifiSetupShadeRowState extends State<WifiSetupShadeRow> {
     }
     if (s.hotspotOpen) {
       if (!s.configured) return t('wifi.new_device');
+      if (s.client) return t('wifi.try_paused');
       final next = left(s.nextProbe);
       return next >= 0 ? t('wifi.next_try', {'network': s.network, 'time': wifiCountdown(next)}) : '';
     }

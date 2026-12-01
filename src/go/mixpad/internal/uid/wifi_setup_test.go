@@ -129,3 +129,13 @@ func TestWiFiButtonsReachTheSupervisor(t *testing.T) {
 		t.Fatal("Set up Wi-Fi did not reach the supervisor")
 	}
 }
+
+func TestParseWiFiSetupClient(t *testing.T) {
+	w, _ := ParseWiFiSetup(silentAPState + "client=1\n")
+	if !w.Client || w.message()["client"] != true {
+		t.Fatalf("a device on the hotspot was not reported: %+v", w)
+	}
+	if w, _ := ParseWiFiSetup(silentAPState); w.Client {
+		t.Fatal("no client key must mean no client")
+	}
+}

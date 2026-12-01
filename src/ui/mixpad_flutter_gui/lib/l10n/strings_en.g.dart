@@ -267,5 +267,6 @@ const Map<String, String> kStringsEn = {
   'wifi.set_up': 'Set up Wi-Fi',
   'wifi.set_up_now': 'Set up Wi-Fi now',
   'wifi.try_now': 'Try my Wi-Fi now',
+  'wifi.try_paused': 'Next try paused: a device is connected to the hotspot',
   'wifi.trying': 'Trying {network}…',
 };

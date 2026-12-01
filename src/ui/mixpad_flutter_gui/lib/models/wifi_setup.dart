@@ -11,6 +11,7 @@ class WifiSetup {
     this.apIp = '10.201.126.1',
     this.nextProbe = -1,
     this.hotspotIn = -1,
+    this.client = false,
   });
 
   /// Nothing heard yet (or a supervisor that sends no state): the UI shows nothing about the Wi-Fi.
@@ -28,6 +29,7 @@ class WifiSetup {
       apIp: m['ap_ip']?.toString() ?? '10.201.126.1',
       nextProbe: secs(m['next_probe']),
       hotspotIn: secs(m['hotspot_in']),
+      client: m['client'] == true,
     );
   }
 
@@ -42,6 +44,7 @@ class WifiSetup {
         apIp: apIp,
         nextProbe: -1,
         hotspotIn: -1,
+        client: client,
       );
 
   /// sta, lost, silent_ap, probe or full_ap.
@@ -59,6 +62,9 @@ class WifiSetup {
   /// Seconds until the next try of the network (silent_ap), or until the hotspot opens (lost); -1 when none.
   final int nextProbe;
   final int hotspotIn;
+
+  /// A device is connected to the hotspot, so the next try of the network waits for it to leave.
+  final bool client;
   final bool known;
 
   /// A new or reset device: a small icon on page 0 says where to start.
@@ -78,10 +84,11 @@ class WifiSetup {
       other.apSsid == apSsid &&
       other.apIp == apIp &&
       other.nextProbe == nextProbe &&
-      other.hotspotIn == hotspotIn;
+      other.hotspotIn == hotspotIn &&
+      other.client == client;
 
   @override
-  int get hashCode => Object.hash(known, mode, page, configured, network, apSsid, apIp, nextProbe, hotspotIn);
+  int get hashCode => Object.hash(known, mode, page, configured, network, apSsid, apIp, nextProbe, hotspotIn, client);
 }
 
 /// m:ss, for the countdowns.

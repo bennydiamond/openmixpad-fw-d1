@@ -120,6 +120,11 @@ HEALTHY=0 CLIENT=1
 passes 60
 check "a client keeps the hotspot up" '! called station && [ "$CURRENT_MODE" = SILENT_AP ]'
 
+check "a client: no countdown, the state says so" '[ "$(state client)" = 1 ] && [ -z "$(state next_probe)" ]'
+CLIENT=0
+passes 1
+check "the client leaves: the countdown is back, from the start" '[ "$(state client)" = 0 ] && [ "$(state next_probe)" = 175 ]'
+
 # BLE Improv testing credentials: the hotspot is left alone.
 fresh SILENT_AP
 HEALTHY=0

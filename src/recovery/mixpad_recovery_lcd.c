@@ -738,8 +738,11 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     /* Header banner */
     fill_rect(fb, 0, 0, LCD_WIDTH, 42, header_bg);
     fill_rect(fb, 0, 40, LCD_WIDTH, 2, accent);
-    draw_text_centered(fb, 6, "MIXPAD D1", 1, COL_TEXT_MUTED);
-    draw_text_centered(fb, 20, title, 1, COL_TEXT_PRIMARY);
+    /* While something is being written, power must not be cut: said in the header, where it cannot be missed. */
+    const int busy = m->state != UI_STATE_RECOVERY && m->state != UI_STATE_FAILED;
+    draw_text_centered(fb, busy ? 3 : 6, "MIXPAD D1", 1, COL_TEXT_MUTED);
+    draw_text_centered(fb, busy ? 15 : 20, title, 1, COL_TEXT_PRIMARY);
+    if (busy) draw_text_centered(fb, 27, "DO NOT CUT POWER", 1, COL_ACCENT_AMBER);
 
     /* Center visual (y = 56..136) */
     const int cx = LCD_WIDTH / 2;
@@ -805,8 +808,7 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     const char *msg_to_draw = m->msg[0] ? m->msg : fallback_msg;
     draw_text_wrapped(fb, 14, 178, LCD_WIDTH - 28, 7, msg_to_draw, 1, COL_TEXT_PRIMARY);
 
-    /* Footer: IP / URL and hardware failsafe hint. While something is being written, power must not be cut. */
-    const int busy = m->state != UI_STATE_RECOVERY && m->state != UI_STATE_FAILED;
+    /* Footer: IP / URL and hardware failsafe hint */
     if (m->ip[0]) {
         char url[96];
         if (strncmp(m->ip, "http://", 7) == 0 || strncmp(m->ip, "https://", 8) == 0) {
@@ -816,11 +818,7 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
         } else {
             snprintf(url, sizeof(url), "http://%s:8080", m->ip);
         }
-        if (busy) {
-            draw_text_centered(fb, 260, "DO NOT CUT POWER", 1, COL_ACCENT_AMBER);
-        } else {
-            draw_text_centered(fb, 260, "WEB RECOVERY UI", 1, COL_TEXT_MUTED);
-        }
+        draw_text_centered(fb, 260, "WEB RECOVERY UI", 1, COL_TEXT_MUTED);
         draw_text_centered(fb, 272, url, 1, COL_ACCENT_LIGHT);
         if (strcmp(m->ip, "10.201.126.1") == 0) {
             draw_text_centered(fb, 284, "SETUP HOTSPOT", 1, COL_TEXT_MUTED);
@@ -828,8 +826,6 @@ static void render_ui(lcd_fb_t *fb, const ui_model_t *m) {
     } else if (m->state == UI_STATE_RECOVERY || m->state == UI_STATE_FAILED) {
         draw_text_centered(fb, 264, "HTTP PORT 8080", 1, COL_ACCENT_LIGHT);
         draw_text_centered(fb, 276, "UPLOAD PACKAGE VIA WEB", 1, COL_TEXT_MUTED);
-    } else {
-        draw_text_centered(fb, 268, "DO NOT CUT POWER", 1, COL_ACCENT_AMBER);
     }
 
     /* The 30-second hold daemon is not running yet while the settings are erased or restored. */

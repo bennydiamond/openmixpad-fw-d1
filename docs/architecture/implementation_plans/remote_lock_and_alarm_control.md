@@ -18,18 +18,19 @@
 
 ### 1.2 `alarm_control_panel` (`AlarmControlPanelEntityFeature`)
 
+`alarm_control_panel` is **keypad-free** on the 170×320 screen (a 3×4 digit keypad would squeeze 46×38 px keys onto 154 px of width, below the 44–48 px touch target rule in [`../ui_design_guidelines.md`](../ui_design_guidelines.md)):
+
 | HA `AlarmControlPanelEntityFeature` / attribute | Normalized Capability | UI Surface |
 | :--- | :--- | :--- |
-| Base domain (`alarm_disarm`) | `disarm` | Popup Disarm button (via PIN pad when `code_format == "number"`) |
-| `ARM_HOME` | `arm_home` | Popup Arm Home button |
-| `ARM_AWAY` | `arm_away` | Popup Arm Away button |
-| `ARM_NIGHT` | `arm_night` | Popup Arm Night button |
-| `ARM_VACATION` | `arm_vacation` | Popup Arm Vacation button |
-| `ARM_CUSTOM_BYPASS` | `arm_custom_bypass` | Popup Arm Custom Bypass button |
-| `TRIGGER` | `trigger` | Intentionally **excluded** from UI buttons to prevent accidental panic sirens |
-| `code_format == "number"` | `code_number` | 3×4 numeric PIN keypad |
-| `code_arm_required == true` | `code_arm_required` | Require PIN before arming as well as disarming |
-| `code_format == "text"` | `code_text_unsupported` | Read-only for code-gated actions (no QWERTY keyboard on 170×320) |
+| Base domain (`alarm_disarm`) when `code_format` is unset | `disarm` | Popup Hold-to-Disarm button (800 ms hold progress fill) |
+| `ARM_HOME` (when `code_format` is unset or `code_arm_required == false`) | `arm_home` | Popup Arm Home button |
+| `ARM_AWAY` (when `code_format` is unset or `code_arm_required == false`) | `arm_away` | Popup Arm Away button |
+| `ARM_NIGHT` (when `code_format` is unset or `code_arm_required == false`) | `arm_night` | Popup Arm Night button |
+| `ARM_VACATION` (when `code_format` is unset or `code_arm_required == false`) | `arm_vacation` | Popup Arm Vacation button |
+| `ARM_CUSTOM_BYPASS` (when `code_format` is unset or `code_arm_required == false`) | `arm_custom_bypass` | Popup Arm Custom Bypass button |
+| `TRIGGER` | `trigger` | Popup **Hold to Trigger** button on page 2 (800 ms hold progress fill) |
+
+*(If `code_format` is set and `code_arm_required == true`, no control capabilities are emitted and the entity stays read-only. If `code_format` is set and `code_arm_required == false`, arming works without a code while the armed popup shows a "Disarm requires code" notice.)*
 
 ---
 
@@ -54,12 +55,11 @@
 
 1. **Translate `supported_features` → `capabilities` (`widget_sync.py`):**
    - For `lock.*`: emit `["lock", "unlock"]`, plus `"open"` when `LockEntityFeature.OPEN`, plus `"code_required"` / `"code_text_unsupported"` derived from inspecting `attrs.get("code_format")`.
-   - For `alarm_control_panel.*`: emit `capabilities` from `AlarmControlPanelEntityFeature` (omitting `trigger`), plus `"disarm"`, `"code_number"` / `"code_text_unsupported"`, and `"code_arm_required"` from `code_format` and `code_arm_required`.
+   - For `alarm_control_panel.*` (keypad-free): emit `"disarm"` only when `code_format` is unset/empty; emit supported `AlarmControlPanelEntityFeature` arm modes (`arm_home`, `arm_away`, `arm_night`, `arm_vacation`, `arm_custom_bypass`, omitting `trigger`) when `code_format` is unset or `code_arm_required` is false.
    - Keep `changed_by` scalar attribute on `alarm_control_panel.*` / `lock.*` for popup status info.
-2. **Service allowlist (`__init__.py`):**
+2. **Service allowlist (`widget_sync.py`):**
    - `lock`: allow `{"lock", "unlock", "open"}`; permit only optional `code: str` (max 16 chars) in `data`.
-   - `alarm_control_panel`: allow `{"alarm_disarm", "alarm_arm_home", "alarm_arm_away", "alarm_arm_night", "alarm_arm_vacation", "alarm_arm_custom_bypass"}`; permit only optional `code: str` (max 16 chars) in `data`.
-   - On invalid PIN or HA rejection (`HomeAssistantError`), return `ha.action_result` with `ok: false` and a safe error message so the keypad can display "Incorrect code" and clear input.
+   - `alarm_control_panel`: allow `{"alarm_disarm", "alarm_arm_home", "alarm_arm_away", "alarm_arm_night", "alarm_arm_vacation", "alarm_arm_custom_bypass"}` with empty parameter sets (no `code` accepted).
 
 ### 3.2 Go Daemons (`src/go/mixpad/`)
 
@@ -78,15 +78,13 @@
      - When `locked`: **Hold to Unlock** button (800 ms hold progress bar, or opens `PinKeypadWidget` if `code_required`).
      - When `unlocked`: **Lock** button (single tap → `lock.lock`, or PIN if `code_required`) + **Hold to Open** unlatch button if `open` capability is present.
      - When `jammed` / `locking` / `unlocking`: shows live status clearly and still allows retry (`Lock` / `Unlock`).
-3. **`AlarmCard` & `AlarmDetailsPopup` (`lib/widgets/alarm_widget.dart`, `lib/widgets/tile_slot_view.dart`):**
-   - Pass `entityListenable` to `AlarmCard`.
-   - Popup shows live alarm status (`Disarmed`, `Armed Away`, `Arming...`, `Triggered`) and `changed_by` when present:
-     - When `disarmed`: vertical list of supported Arm buttons (`Arm Home`, `Arm Away`, `Arm Night`, `Arm Vacation`, `Custom Bypass`). If `code_arm_required` + `code_number`, tapping an Arm button transitions to `PinKeypadWidget` and dispatches on `✓`.
-     - When armed / `arming` / `pending` / `triggered`: prominent **Disarm** button (opens `PinKeypadWidget` when `code_number` is set, else hold-to-confirm Disarm).
-     - When `code_text_unsupported` blocks an action: show a clear disabled notice (`Requires text code`).
-   - Listen to `ha.action_result` matching `req_id` to surface wrong-PIN feedback without closing the keypad prematurely.
+3. **`AlarmCard` & `AlarmControlPopup` (`lib/widgets/alarm_widget.dart`, `lib/widgets/alarm_control.dart`, `lib/widgets/tile_slot_view.dart`):**
+   - Pass `entityListenable` and `AlarmControls` to `AlarmCard`.
+   - `AlarmControlPopup` uses `ControlPopupShell` (1 page): shows live alarm status (`Disarmed`, `Armed Away`, `Arming`, `Triggered`) and `changed_by` when present:
+     - When `disarmed`: `OptionList` of supported Arm buttons (`Arm Home`, `Arm Away`, `Arm Night`, `Arm Vacation`, `Custom Bypass`).
+     - When armed / `arming` / `pending` / `triggered` / `disarming`: prominent **Hold to Disarm** button (800 ms hold progress fill) when `disarm` is in `capabilities`, or a `"Disarm requires code"` notice when `disarm` is omitted.
 4. **Localisation (`src/i18n/en.json`, `fr.json`):**
-   - Add keys for `lock.lock`, `lock.hold_to_unlock`, `lock.hold_to_open`, `alarm.disarm`, `alarm.arm_home`, `alarm.arm_away`, `alarm.arm_night`, `alarm.arm_vacation`, `alarm.arm_custom_bypass`, `pin.enter_code`, `pin.invalid`, `pin.text_unsupported`.
+   - Add keys for `alarm.arm_home`, `alarm.arm_away`, `alarm.arm_night`, `alarm.arm_vacation`, `alarm.arm_custom_bypass`, `alarm.disarm`, `alarm.hold_to_disarm`, `alarm.disarm_requires_code`, `alarm.changed_by`.
 
 ---
 

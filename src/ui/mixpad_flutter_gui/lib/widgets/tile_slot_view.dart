@@ -8,8 +8,10 @@ import 'weather_widget.dart';
 import 'climate_widget.dart';
 import 'climate_control.dart';
 import 'lock_widget.dart';
+import 'lock_control.dart';
 import 'cover_widget.dart';
 import 'alarm_widget.dart';
+import 'alarm_control.dart';
 import 'vacuum_widget.dart';
 import 'vacuum_control.dart';
 import 'lawn_mower_widget.dart';
@@ -203,22 +205,32 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isLock) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : LockControls.forHaEntity(entity);
       return LockCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 
     if (slot.isAlarm) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : AlarmControls.forHaEntity(entity);
       return AlarmCard(
         slot: slot,
         entity: entity,
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 

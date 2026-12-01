@@ -737,3 +737,176 @@ class _ControlPopupShellState extends State<ControlPopupShell> {
     );
   }
 }
+
+/// Hold-to-confirm button for high-impact actions (e.g. disarming an alarm, unlocking or opening a lock).
+/// Uses [GestureDetector.onLongPressStart] so vertical/horizontal page swipes always win; holding for 800 ms
+/// fills the button and triggers [onConfirm].
+class HoldConfirmButton extends StatefulWidget {
+  final Color color;
+  final IconData icon;
+  final String label;
+  final String hint;
+  final VoidCallback? onConfirm;
+  final VoidCallback onTouch;
+  final bool compact;
+
+  const HoldConfirmButton({
+    super.key,
+    required this.color,
+    required this.icon,
+    required this.label,
+    required this.hint,
+    required this.onConfirm,
+    required this.onTouch,
+    this.compact = false,
+  });
+
+  @override
+  State<HoldConfirmButton> createState() => _HoldConfirmButtonState();
+}
+
+class _HoldConfirmButtonState extends State<HoldConfirmButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _hold = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+  );
+  bool _holding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hold.addStatusListener((status) {
+      if (status == AnimationStatus.completed && _holding) {
+        _holding = false;
+        _hold.reset();
+        widget.onTouch();
+        widget.onConfirm?.call();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _hold.dispose();
+    super.dispose();
+  }
+
+  void _start() {
+    if (widget.onConfirm == null) return;
+    widget.onTouch();
+    setState(() => _holding = true);
+    _hold.forward(from: 0);
+  }
+
+  void _cancel() {
+    if (!_holding && _hold.value == 0) return;
+    setState(() => _holding = false);
+    _hold.reset();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onConfirm != null;
+    final borderColor = enabled ? widget.color : Colors.white24;
+    final fillColor = widget.color.withValues(alpha: enabled ? 0.22 : 0.08);
+    final progressColor = widget.color.withValues(alpha: 0.48);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: enabled ? (_) => _start() : null,
+      onLongPressEnd: (_) => _cancel(),
+      onLongPressCancel: _cancel,
+      child: AnimatedBuilder(
+        animation: _hold,
+        builder: (context, child) {
+          return Container(
+            decoration: BoxDecoration(
+              color: fillColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: borderColor, width: _holding ? 2 : 1),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_hold.value > 0)
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: _hold.value,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: progressColor,
+                        borderRadius: BorderRadius.horizontal(
+                          left: const Radius.circular(11),
+                          right: Radius.circular(_hold.value >= 0.98 ? 11 : 0),
+                        ),
+                      ),
+                    ),
+                  ),
+                child!,
+              ],
+            ),
+          );
+        },
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: widget.compact
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(widget.icon, color: enabled ? Colors.white : Colors.white38, size: 22),
+                      const SizedBox(width: 8),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.label,
+                            style: TextStyle(
+                              color: enabled ? Colors.white : Colors.white38,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            widget.hint,
+                            style: TextStyle(
+                              color: enabled ? Colors.white70 : Colors.white30,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(widget.icon, color: enabled ? Colors.white : Colors.white38, size: 34),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.label,
+                        style: TextStyle(
+                          color: enabled ? Colors.white : Colors.white38,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.hint,
+                        style: TextStyle(
+                          color: enabled ? Colors.white70 : Colors.white30,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}

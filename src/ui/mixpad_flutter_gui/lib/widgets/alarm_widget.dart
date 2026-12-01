@@ -1,7 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import 'alarm_control.dart';
 import 'card_backdrop.dart';
+import 'lock_widget.dart';
 import 'marquee_text.dart';
+import 'minute_ticker.dart';
 import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -62,13 +66,16 @@ IconData alarmStatusIcon(String state) {
   }
 }
 
-/// Read-only 1u/2u/3u card for Home Assistant `alarm_control_panel.*` entities.
+/// 1u/2u/3u card for Home Assistant `alarm_control_panel.*` entities. With [controls]
+/// (remote control allowed), tapping opens [AlarmControlPopup]; tapping never acts directly.
 class AlarmCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
   final Color accentColor;
   final bool hasCustomAccent;
   final bool isUnlisted;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final AlarmControls? controls;
 
   const AlarmCard({
     Key? key,
@@ -77,7 +84,11 @@ class AlarmCard extends StatelessWidget {
     required this.accentColor,
     required this.hasCustomAccent,
     required this.isUnlisted,
+    this.entityListenable,
+    this.controls,
   }) : super(key: key);
+
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +141,17 @@ class AlarmCard extends StatelessWidget {
     final icon = alarmStatusIcon(rawState);
     final changedBy = entity!.attributes['changed_by']?.toString().trim() ?? '';
 
-    return Container(
+    Widget buildContent(BuildContext _) => _buildBody(
+          title: title,
+          icon: icon,
+          iconSvg: entity!.iconSvg,
+          statusColor: statusColor,
+          statusLabel: statusLabel,
+          changedBy: changedBy,
+          ago: LockCard.relativeTime(entity!.lastChanged),
+        );
+
+    final card = Container(
       key: const Key('alarm_card'),
       width: double.infinity,
       decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
@@ -138,13 +159,42 @@ class AlarmCard extends StatelessWidget {
         horizontal: 10.0,
         vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
       ),
-      child: _buildBody(
-        title: title,
-        icon: icon,
-        iconSvg: entity!.iconSvg,
-        statusColor: statusColor,
-        statusLabel: statusLabel,
-        changedBy: changedBy,
+      child: withPopupCornerBadge(
+        show: _interactive,
+        isSmall: slot.size == WidgetSize.small,
+        icon: Icons.tune,
+        badgeKey: _interactive ? const Key('alarm_card_more_icon') : null,
+        child: slot.size != WidgetSize.small && entity!.lastChanged.isNotEmpty
+            ? MinuteTicker(builder: buildContent)
+            : buildContent(context),
+      ),
+    );
+    if (!_interactive) return card;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openControlPopup(context),
+      child: card,
+    );
+  }
+
+  void _openControlPopup(BuildContext context) {
+    final ent = entity;
+    if (ent == null || controls == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (_, __, ___) => AlarmControlPopup(
+          title: title,
+          entity: ent,
+          accentColor: accentColor,
+          hasCustomAccent: hasCustomAccent,
+          entityListenable: entityListenable,
+          controls: controls!,
+        ),
+        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
   }
@@ -156,6 +206,7 @@ class AlarmCard extends StatelessWidget {
     required Color statusColor,
     required String statusLabel,
     required String changedBy,
+    required String ago,
   }) {
     if (slot.size == WidgetSize.small) {
       return Row(
@@ -213,6 +264,29 @@ class AlarmCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
+          ),
+        ],
+        if (ago.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.schedule, size: 13, color: statusColor),
+                const SizedBox(width: 4),
+                Text(
+                  ago,
+                  key: const Key('alarm_card_ago'),
+                  maxLines: 1,
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
           ),
         ],
       ],

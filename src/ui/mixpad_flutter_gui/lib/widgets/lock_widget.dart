@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import 'card_backdrop.dart';
+import 'lock_control.dart';
 import 'marquee_text.dart';
+import 'minute_ticker.dart';
 import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -53,13 +56,16 @@ IconData lockStatusIcon(String state) {
   }
 }
 
-/// Read-only 1u/2u/3u card for Home Assistant `lock.*` entities.
+/// 1u/2u/3u card for Home Assistant `lock.*` entities. With [controls] (remote control
+/// allowed), tapping opens [LockControlPopup]; tapping never acts directly.
 class LockCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
   final Color accentColor;
   final bool hasCustomAccent;
   final bool isUnlisted;
+  final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final LockControls? controls;
 
   const LockCard({
     Key? key,
@@ -68,7 +74,11 @@ class LockCard extends StatelessWidget {
     required this.accentColor,
     required this.hasCustomAccent,
     required this.isUnlisted,
+    this.entityListenable,
+    this.controls,
   }) : super(key: key);
+
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
 
   static String relativeTime(String iso) {
     if (iso.isEmpty) return '';
@@ -127,12 +137,23 @@ class LockCard extends StatelessWidget {
     final statusLabel = lockStatusLabel(rawState, wordsOf(entity));
     final icon = lockStatusIcon(rawState);
     final changedBy = (attrs['changed_by'] ?? '').toString().trim();
-    final ago = relativeTime(entity!.lastChanged);
     final rawBatt = attrs['battery_level'] ?? attrs['battery'];
     final battStr = rawBatt is num ? '${rawBatt.round()}%' : '';
     final doorState = (attrs['door_state'] ?? '').toString().trim();
 
-    return Container(
+    Widget buildContent(BuildContext _) => _buildBody(
+          title: title,
+          statusLabel: statusLabel,
+          statusColor: statusColor,
+          icon: icon,
+          iconSvg: entity!.iconSvg,
+          changedBy: changedBy,
+          ago: relativeTime(entity!.lastChanged),
+          battStr: battStr,
+          doorState: doorState,
+        );
+
+    final card = Container(
       key: const Key('lock_card'),
       width: double.infinity,
       decoration: cardBackdrop(statusColor, strong: hasCustomAccent),
@@ -140,16 +161,42 @@ class LockCard extends StatelessWidget {
         horizontal: 10.0,
         vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
       ),
-      child: _buildBody(
-        title: title,
-        statusLabel: statusLabel,
-        statusColor: statusColor,
-        icon: icon,
-        iconSvg: entity!.iconSvg,
-        changedBy: changedBy,
-        ago: ago,
-        battStr: battStr,
-        doorState: doorState,
+      child: withPopupCornerBadge(
+        show: _interactive,
+        isSmall: slot.size == WidgetSize.small,
+        icon: Icons.tune,
+        badgeKey: _interactive ? const Key('lock_card_more_icon') : null,
+        child: entity!.lastChanged.isNotEmpty
+            ? MinuteTicker(builder: buildContent)
+            : buildContent(context),
+      ),
+    );
+    if (!_interactive) return card;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openControlPopup(context),
+      child: card,
+    );
+  }
+
+  void _openControlPopup(BuildContext context) {
+    final ent = entity;
+    if (ent == null || controls == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (_, __, ___) => LockControlPopup(
+          title: title,
+          entity: ent,
+          accentColor: accentColor,
+          hasCustomAccent: hasCustomAccent,
+          entityListenable: entityListenable,
+          controls: controls!,
+        ),
+        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
   }

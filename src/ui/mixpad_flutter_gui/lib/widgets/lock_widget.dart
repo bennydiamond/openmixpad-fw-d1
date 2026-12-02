@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'card_backdrop.dart';
 import 'lock_control.dart';
 import 'marquee_text.dart';
@@ -183,12 +184,10 @@ class LockCard extends StatelessWidget {
     final ent = entity;
     if (ent == null || controls == null) return;
     final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => LockControlPopup(
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => LockControlPopup(
           title: title,
           entity: ent,
           accentColor: accentColor,
@@ -196,8 +195,6 @@ class LockCard extends StatelessWidget {
           entityListenable: entityListenable,
           controls: controls!,
         ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

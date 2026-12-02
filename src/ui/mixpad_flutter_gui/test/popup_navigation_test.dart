@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mixpad_flutter_gui/l10n/strings.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/services/popup_navigation.dart';
+import 'package:mixpad_flutter_gui/widgets/air_quality_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/calendar_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/light_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/media_player_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'package:mixpad_flutter_gui/widgets/todo_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/weather_widget.dart';
 
@@ -209,5 +212,100 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Now'), findsOneWidget);
+  });
+
+  testWidgets('TileSlotPage hides stale HA entities and shows Waiting for HA when disconnected', (tester) async {
+    final page = PageConfig(
+      id: 'p_disc',
+      title: '',
+      layout: SlotLayout.widgets,
+      slots: [
+        SlotConfig(entityId: 'lock.front_door', widgetType: 'ha_control', size: WidgetSize.small),
+        SlotConfig(entityId: 'air_quality.office', widgetType: 'ha_sensor', size: WidgetSize.small),
+      ],
+    );
+    final stale = {
+      'lock.front_door': HaEntityState(
+        entityId: 'lock.front_door',
+        name: 'Front Door',
+        state: 'locked',
+        controllable: true,
+        capabilities: const {'lock', 'unlock'},
+      ),
+      'air_quality.office': HaEntityState(
+        entityId: 'air_quality.office',
+        name: 'Office Air',
+        state: '22',
+        attributes: const {'air_quality_index': 22},
+      ),
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 170,
+            height: 320,
+            child: TileSlotPage(pageConfig: page, haEntities: stale, haConnected: false),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text(t('card.waiting_for_ha')), findsNWidgets(2));
+    expect(find.byKey(const Key('lock_card_more_icon')), findsNothing);
+  });
+
+  testWidgets('HA disconnect closes both HA control and sensor popups while keeping local popups', (tester) async {
+    final aq = HaEntityState(
+      entityId: 'air_quality.office',
+      name: 'Office Air',
+      state: '22',
+      attributes: const {'air_quality_index': 22, 'particulate_matter_2_5': 12},
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 170,
+            height: 320,
+            child: AirQualityCard(
+              slot: SlotConfig(entityId: 'air_quality.office', widgetType: 'ha_sensor', size: WidgetSize.medium),
+              entity: aq,
+              accentColor: const Color(0xFF34D399),
+              hasCustomAccent: false,
+              isUnlisted: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('air_quality_card')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('air_quality_details_popup')), findsOneWidget);
+
+    // Popping HA popup routes closes the sensor popup.
+    final ctx = tester.element(find.byKey(const Key('air_quality_details_popup')));
+    Navigator.of(ctx).popUntil((route) => route.settings.name != PopupNavigation.haPopupRouteName);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('air_quality_details_popup')), findsNothing);
+
+    // Local openmixpad.* popups are NOT tagged with haPopupRouteName.
+    final localCtx = tester.element(find.byType(AirQualityCard));
+    PopupNavigation.pushHaPopup(
+      localCtx,
+      entityId: 'openmixpad.media_player',
+      builder: (_) => const SizedBox(key: Key('local_popup')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('local_popup')), findsOneWidget);
+
+    Navigator.of(localCtx).popUntil((route) => route.settings.name != PopupNavigation.haPopupRouteName);
+    await tester.pump();
+    expect(find.byKey(const Key('local_popup')), findsOneWidget);
   });
 }

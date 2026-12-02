@@ -73,7 +73,9 @@ A popup is a route over the main screen and is the whole screen. **Every popup f
   by the main screen), as a swipe down does on the main screen.
 - **A control that drags (a slider) takes its own drag first.**
 - **The close button, and 12 s without a touch, close it.** A popup also closes when remote control of its entity is
-  withdrawn, and applying a layout closes every popup.
+  withdrawn, and applying a layout closes every popup. When Home Assistant disconnects (`haConnected == false`), every HA
+  card (control and read-only sensor) clears its stale state and shows *Waiting for HA...*, and every open HA popup
+  (both control popups and read-only sensor/info popups) closes while local (`openmixpad.*`) popups stay open.
 - **A popup with more than one page registers with `PopupNavigation`** (in `initState`, and unregisters in `dispose`) and
   steps with `PopupNavigation.stepLooping`, so the web console's prev / next buttons cycle its pages. A popup with one
   page needs nothing: the main screen already keeps `prev` / `next` from moving the page behind an open popup.

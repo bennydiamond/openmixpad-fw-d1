@@ -131,38 +131,15 @@ class _LockControlPopupState extends State<LockControlPopup> {
     final s = state.trim().toLowerCase();
     final changedBy = (ent.attributes['changed_by'] ?? '').toString().trim();
     final isUnlockedOrOpen = s == 'unlocked' || s == 'open' || s == 'unlocking' || s == 'opening';
-    final isAlreadyOpen = s == 'open' || s == 'opening';
-    final showOpen = ctrl.onOpen != null && !isAlreadyOpen;
-
-    Widget openButton() => SizedBox(
-          height: 58,
-          child: HoldConfirmButton(
-            key: const Key('lock_popup_open'),
-            color: color,
-            icon: Icons.door_front_door_outlined,
-            label: t('lock.open'),
-            hint: t('lock.hold_to_open'),
-            onConfirm: _tap(ent, ctrl.onOpen),
-            onTouch: _touch,
-            compact: true,
-          ),
-        );
 
     final Widget body;
     if (isUnlockedOrOpen) {
-      body = Column(
-        children: [
-          Expanded(
-            child: BigButton(
-              key: const Key('lock_popup_lock'),
-              label: t('lock.lock'),
-              icon: Icons.lock,
-              color: color,
-              onTap: _tap(ent, ctrl.onLock),
-            ),
-          ),
-          if (showOpen) ...[const SizedBox(height: 8), openButton()],
-        ],
+      body = BigButton(
+        key: const Key('lock_popup_lock'),
+        label: t('lock.lock'),
+        icon: Icons.lock,
+        color: color,
+        onTap: _tap(ent, ctrl.onLock),
       );
     } else {
       body = Column(
@@ -178,7 +155,22 @@ class _LockControlPopupState extends State<LockControlPopup> {
               onTouch: _touch,
             ),
           ),
-          if (showOpen) ...[const SizedBox(height: 8), openButton()],
+          if (ctrl.onOpen != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 58,
+              child: HoldConfirmButton(
+                key: const Key('lock_popup_open'),
+                color: color,
+                icon: Icons.door_front_door_outlined,
+                label: t('lock.open'),
+                hint: t('lock.hold_to_open'),
+                onConfirm: _tap(ent, ctrl.onOpen),
+                onTouch: _touch,
+                compact: true,
+              ),
+            ),
+          ],
         ],
       );
     }

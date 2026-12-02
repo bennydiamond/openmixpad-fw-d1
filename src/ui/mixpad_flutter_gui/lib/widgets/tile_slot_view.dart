@@ -157,7 +157,7 @@ class TileSlotPage extends StatelessWidget {
 
   Widget _buildCard(SlotConfig slot) {
     final bool isControl = slot.isControl;
-    final HaEntityState? entity = slot.entityId.isNotEmpty ? haEntities[slot.entityId] : null;
+    final HaEntityState? entity = (haConnected && slot.entityId.isNotEmpty) ? haEntities[slot.entityId] : null;
     final bool isUnlisted = slot.entityId.isNotEmpty && entity == null && haConnected;
     bool hasCustomAccent = slot.accent.trim().isNotEmpty && slot.accent.trim().toLowerCase() != 'default';
     final Color defaultAccent = isUnlisted

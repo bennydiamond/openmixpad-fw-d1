@@ -84,6 +84,7 @@ void main() {
               child: TileSlotPage(
                 pageConfig: PageConfig(id: 'p', title: '', layout: SlotLayout.widgets, slots: [slot]),
                 haEntities: {entity.entityId: entity},
+                haConnected: true,
               ),
             ),
           ),

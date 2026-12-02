@@ -356,12 +356,10 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
   }
 
   void _openDetailsPopup(BuildContext context, HaEntityState ent, RemoteLightControls ctrl) {
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => RemoteLightDetailsPopup(
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: widget.slot.entityId,
+      builder: (_) => RemoteLightDetailsPopup(
           title: widget.slot.title.trim().isNotEmpty ? widget.slot.title.trim() : ent.name,
           entity: ent,
           accentColor: widget.accentColor,
@@ -369,8 +367,6 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
           entityListenable: widget.entityListenable,
           controls: ctrl,
         ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

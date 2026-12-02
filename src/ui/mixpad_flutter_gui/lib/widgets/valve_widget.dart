@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
@@ -165,12 +166,10 @@ class ValveCard extends StatelessWidget {
     final title = slot.title.trim().isNotEmpty
         ? slot.title.trim()
         : (ent.name.isNotEmpty ? ent.name : t('name.valve'));
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => ValveDetailsPopup(
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => ValveDetailsPopup(
           title: title,
           entity: ent,
           accentColor: accentColor,
@@ -178,8 +177,6 @@ class ValveCard extends StatelessWidget {
           entityListenable: entityListenable,
           controls: ctrl,
         ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

@@ -174,42 +174,30 @@ void main() {
     expect(sent, ['unlock', 'open']);
   });
 
-  testWidgets('Unlocked popup locks on single tap and requires hold-to-open', (tester) async {
-    final sent = <String>[];
-    final ent = makeLock(state: 'unlocked', caps: const {'lock', 'unlock', 'open'});
-    await tester.pumpWidget(
-      wrap(
-        LockControlPopup(
-          title: 'Front Door',
-          entity: ent,
-          accentColor: Colors.white,
-          hasCustomAccent: false,
-          controls: LockControls.forHaEntity(ent, dispatch: (s, _) => sent.add(s)),
+  testWidgets('Unlocked and unlocking popups lock on single tap and hide open', (tester) async {
+    for (final state in ['unlocked', 'unlocking']) {
+      final sent = <String>[];
+      final ent = makeLock(state: state, caps: const {'lock', 'unlock', 'open'});
+      await tester.pumpWidget(
+        wrap(
+          LockControlPopup(
+            title: 'Front Door',
+            entity: ent,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: LockControls.forHaEntity(ent, dispatch: (s, _) => sent.add(s)),
+          ),
         ),
-      ),
-    );
-    await settle(tester);
+      );
+      await settle(tester);
 
-    expect(find.byKey(const Key('lock_popup_lock')), findsOneWidget);
-    expect(find.byKey(const Key('lock_popup_open')), findsOneWidget);
+      expect(find.byKey(const Key('lock_popup_lock')), findsOneWidget);
+      expect(find.byKey(const Key('lock_popup_open')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('lock_popup_lock')));
-    await settle(tester);
-    expect(sent, ['lock']);
-
-    // Quick tap on Open does not unlatch.
-    await tester.tap(find.byKey(const Key('lock_popup_open')));
-    await settle(tester);
-    expect(sent, ['lock']);
-
-    // Full hold on Open dispatches open.
-    final center = tester.getCenter(find.byKey(const Key('lock_popup_open')));
-    final g = await tester.startGesture(center);
-    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 850));
-    await g.up();
-    await settle(tester);
-    expect(sent, ['lock', 'open']);
+      await tester.tap(find.byKey(const Key('lock_popup_lock')));
+      await settle(tester);
+      expect(sent, ['lock']);
+    }
   });
 
   testWidgets('Lock popup updates live and closes when control is withdrawn', (tester) async {

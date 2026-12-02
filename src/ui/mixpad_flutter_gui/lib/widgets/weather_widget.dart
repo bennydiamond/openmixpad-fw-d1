@@ -548,12 +548,10 @@ class WeatherCard extends StatelessWidget {
         : const <Map<String, dynamic>>[];
     final int initialPage = (slot.size == WidgetSize.large && forecast.isNotEmpty) ? 1 : 0;
 
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (ctx, _, __) => WeatherForecastPopup(
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => WeatherForecastPopup(
           entity: ent,
           forecast: forecast,
           initialPage: initialPage,
@@ -561,8 +559,6 @@ class WeatherCard extends StatelessWidget {
           hasCustomAccent: hasCustomAccent,
           entityListenable: entityListenable,
         ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

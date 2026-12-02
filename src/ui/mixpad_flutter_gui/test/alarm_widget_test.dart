@@ -286,6 +286,27 @@ void main() {
     expect(sent, ['alarm_trigger']);
   });
 
+  testWidgets('Trigger-only alarm shows trigger page directly as single page', (tester) async {
+    final sent = <String>[];
+    final ent = makeAlarm(state: 'armed_away', caps: const {'trigger'});
+    await tester.pumpWidget(
+      wrap(
+        AlarmControlPopup(
+          title: 'Home Alarm',
+          entity: ent,
+          accentColor: Colors.white,
+          hasCustomAccent: false,
+          controls: AlarmControls.forHaEntity(ent, dispatch: (s, _) => sent.add(s)),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    expect(find.byKey(const Key('alarm_popup_trigger')), findsOneWidget);
+    expect(find.byKey(const Key('alarm_popup_code_notice')), findsNothing);
+    expect(find.byKey(const Key('alarm_popup_no_actions')), findsNothing);
+  });
+
   test('alarmStatusLabel and alarmStatusColor map key states', () {
     expect(alarmStatusLabel('disarmed'), haWord('alarm_control_panel', 'disarmed'));
     expect(alarmStatusLabel('armed_home'), haWord('alarm_control_panel', 'armed_home'));

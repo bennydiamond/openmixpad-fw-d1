@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'alarm_control.dart';
 import 'card_backdrop.dart';
 import 'lock_widget.dart';
@@ -181,12 +182,10 @@ class AlarmCard extends StatelessWidget {
     final ent = entity;
     if (ent == null || controls == null) return;
     final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => AlarmControlPopup(
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => AlarmControlPopup(
           title: title,
           entity: ent,
           accentColor: accentColor,
@@ -194,8 +193,6 @@ class AlarmCard extends StatelessWidget {
           entityListenable: entityListenable,
           controls: controls!,
         ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

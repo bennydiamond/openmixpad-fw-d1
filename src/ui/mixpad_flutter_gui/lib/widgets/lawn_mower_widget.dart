@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
@@ -201,12 +202,10 @@ class LawnMowerCard extends StatelessWidget {
     final ent = entity;
     if (ent == null) return;
     final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => _interactive
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => _interactive
             ? LawnMowerControlPopup(
                 title: title,
                 entity: ent,
@@ -222,8 +221,6 @@ class LawnMowerCard extends StatelessWidget {
                 hasCustomAccent: hasCustomAccent,
                 entityListenable: entityListenable,
               ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

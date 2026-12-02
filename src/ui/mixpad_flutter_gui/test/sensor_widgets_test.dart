@@ -63,7 +63,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TileSlotPage(pageConfig: page, haEntities: entities),
+          body: TileSlotPage(pageConfig: page, haEntities: entities, haConnected: true),
         ),
       ),
     );
@@ -104,7 +104,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TileSlotPage(pageConfig: page, haEntities: entities),
+          body: TileSlotPage(pageConfig: page, haEntities: entities, haConnected: true),
         ),
       ),
     );

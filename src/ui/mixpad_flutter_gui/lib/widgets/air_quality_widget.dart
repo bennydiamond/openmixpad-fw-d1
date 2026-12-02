@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart' show TileSlotPage;
@@ -192,12 +193,10 @@ class AirQualityCard extends StatelessWidget {
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
     if (ent == null) return;
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => AirQualityDetailsPopup(
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => AirQualityDetailsPopup(
           title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
           entity: ent,
           accentColor: accentColor,
@@ -205,8 +204,6 @@ class AirQualityCard extends StatelessWidget {
           colors: slot.colors,
           entityListenable: entityListenable,
         ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

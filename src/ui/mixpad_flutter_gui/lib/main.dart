@@ -569,7 +569,17 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           setState(() {
             _haAssociated = assoc;
             _haConnected = conn;
+            if (!conn) {
+              _haEntities = const {};
+              _haEntitiesNotifier.value = const {};
+            }
           });
+          if (!conn && mounted) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              Navigator.of(context).popUntil((route) => route.settings.name != PopupNavigation.haPopupRouteName);
+            });
+          }
         }
         return;
       }

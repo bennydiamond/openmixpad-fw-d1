@@ -112,12 +112,15 @@ class AlarmControlPopup extends StatefulWidget {
 
 class _AlarmControlPopupState extends State<AlarmControlPopup> {
   late final bool _hasTrigger;
+  late final bool _triggerOnly;
   VoidCallback _touch = () {};
 
   @override
   void initState() {
     super.initState();
+    final caps = widget.controls.capabilities;
     _hasTrigger = widget.controls.onTrigger != null;
+    _triggerOnly = _hasTrigger && !caps.canDisarm && !caps.hasAnyArm;
   }
 
   @override
@@ -130,10 +133,11 @@ class _AlarmControlPopupState extends State<AlarmControlPopup> {
       entityListenable: widget.entityListenable,
       watchControl: widget.controls.forEntity != null,
       colorOf: (ent) => widget.hasCustomAccent ? widget.accentColor : alarmStatusColor(ent.state),
-      pageCount: _hasTrigger ? 2 : 1,
+      pageCount: _triggerOnly ? 1 : (_hasTrigger ? 2 : 1),
       pageBuilder: (i, ent, color, touch) {
         _touch = touch;
         final ctrl = widget.controls.forEntity?.call(ent) ?? widget.controls;
+        if (_triggerOnly) return _triggerPage(ent, ctrl);
         return i == 0 ? _controlsPage(ent, ctrl, color) : _triggerPage(ent, ctrl);
       },
     );

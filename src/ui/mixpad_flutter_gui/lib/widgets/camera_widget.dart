@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import '../services/video_state.dart';
 import 'card_backdrop.dart';
@@ -291,12 +292,10 @@ class CameraCard extends StatelessWidget {
     // has none. If no video comes, the popup is what is left: the snapshot, to pan and zoom.
     final wantsVideo = ent.entityId.startsWith('camera.');
     if (wantsVideo) cameraStreamRequester(ent.entityId);
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => CameraDetailsPopup(
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => CameraDetailsPopup(
           title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
           startingVideo: wantsVideo,
           entity: ent,
@@ -305,8 +304,6 @@ class CameraCard extends StatelessWidget {
           entityListenable: entityListenable,
           clock: clock,
         ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 }

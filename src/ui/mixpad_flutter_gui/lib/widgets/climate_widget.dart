@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import 'climate_control.dart';
@@ -330,12 +331,10 @@ class ClimateCard extends StatelessWidget {
     if (ent == null) return;
     final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
     final ctrl = controls;
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 150),
-        pageBuilder: (_, __, ___) => _interactive
+    PopupNavigation.pushHaPopup(
+      context,
+      entityId: slot.entityId,
+      builder: (_) => _interactive
             ? ClimateControlPopup(
                 title: title,
                 entity: ent,
@@ -351,8 +350,6 @@ class ClimateCard extends StatelessWidget {
                 hasCustomAccent: hasCustomAccent,
                 entityListenable: entityListenable,
               ),
-        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
-      ),
     );
   }
 

@@ -17,6 +17,29 @@ class PopupNavigation {
   /// closing itself when it is swiped down.
   static VoidCallback? openNotifications;
 
+  /// Route name given to every Home Assistant entity popup (both control and read-only sensor/info popups) so
+  /// disconnecting from Home Assistant closes them all while leaving local (`openmixpad.*`) popups open.
+  static const String haPopupRouteName = 'ha_entity_popup';
+
+  /// Pushes a popup route for [entityId], tagging Home Assistant entities with [haPopupRouteName].
+  static Future<void> pushHaPopup(
+    BuildContext context, {
+    required String entityId,
+    required WidgetBuilder builder,
+  }) {
+    final isHa = !entityId.startsWith('openmixpad.');
+    return Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        settings: isHa ? const RouteSettings(name: haPopupRouteName) : null,
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (ctx, _, __) => builder(ctx),
+        transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  }
+
   /// Registers the active popup's step handler and returns an unregister callback for `dispose()`.
   static VoidCallback register(PopupPageStep onStep) {
     _handlers.add(onStep);

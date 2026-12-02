@@ -102,7 +102,9 @@ var domains = map[string]Domain{
 	"water_heater": withReadings(cards(State{Key: "eco"}, State{Key: "electric"}, State{Key: "performance"},
 		State{Key: "high_demand"}, State{Key: "heat_pump"}, State{Key: "gas"}, State{Key: "off"}),
 		Reading{"current_temperature", "Current temperature"}, Reading{"temperature", "Target temperature"}),
-	"todo": cards(State{Key: "open", Label: "Items left"}, State{Key: "overdue", Phrase: "todo.overdue"}, State{Key: "done", Phrase: "todo.all_done"}),
+	"todo":    cards(State{Key: "open", Label: "Items left"}, State{Key: "overdue", Phrase: "todo.overdue"}, State{Key: "done", Phrase: "todo.all_done"}),
+	"timer":   cards(State{Key: "active", Label: "Active"}, State{Key: "paused", Label: "Paused"}, State{Key: "idle", Label: "Idle"}),
+	"counter": {Bands: true},
 	// A geo location's state is the distance (bands); the feed's alert level is a word that feeds differ in, so its keys are free.
 	"geo_location": {Bands: true, Free: true},
 	"camera":       cards(State{Key: "idle"}, State{Key: "recording"}, State{Key: "streaming"}),

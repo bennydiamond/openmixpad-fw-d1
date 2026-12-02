@@ -165,6 +165,10 @@ class SlotConfig {
 
   bool get isTodo => widgetType == 'todo' || entityId.startsWith('todo.');
 
+  bool get isTimer => widgetType == 'timer' || entityId.startsWith('timer.');
+
+  bool get isCounter => widgetType == 'counter' || entityId.startsWith('counter.');
+
   bool get isFan => widgetType == 'fan' || entityId.startsWith('fan.');
 
   bool get isHumidifier => widgetType == 'humidifier' || entityId.startsWith('humidifier.');

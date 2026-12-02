@@ -188,4 +188,4 @@ Entity-specific capability mappings, bounded attribute lists, UI layouts, safety
 | `todo` | [`remote_todo_control.md`](implementation_plans/remote_todo_control.md) | Implemented |
 | `number`, `input_number`, `select`, `input_select`, `date`, `time`, `datetime`, `input_datetime` *(+ `text`/`input_text` rationale)* | [`remote_value_and_helper_control.md`](implementation_plans/remote_value_and_helper_control.md) | Planned |
 | `siren`, `remote`, `update` | [`remote_siren_remote_and_update_control.md`](implementation_plans/remote_siren_remote_and_update_control.md) | Planned |
-| `timer`, `counter` | [`remote_timer_and_counter_control.md`](implementation_plans/remote_timer_and_counter_control.md) | Planned |
+| `timer`, `counter` | [`remote_timer_and_counter_control.md`](implementation_plans/remote_timer_and_counter_control.md) | Implemented |

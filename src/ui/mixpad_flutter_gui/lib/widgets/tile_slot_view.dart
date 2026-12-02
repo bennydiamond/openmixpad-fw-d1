@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
+import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'weather_widget.dart';
@@ -33,6 +34,9 @@ import 'water_heater_widget.dart';
 import 'water_heater_control.dart';
 import 'switch_widget.dart';
 import 'trigger_widget.dart';
+import 'timer_control.dart';
+import 'timer_widget.dart';
+import 'counter_control.dart';
 import 'minute_ticker.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
@@ -456,6 +460,68 @@ class TileSlotPage extends StatelessWidget {
         entityListenable: haEntitiesListenable,
         controls: controls,
         child: _buildSensorCard(slot, entity, accentColor, hasCustomAccent, isUnlisted: isUnlisted),
+      );
+    }
+
+    if (slot.isTimer) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : TimerControls.forHaEntity(entity);
+      return TimerCard(
+        slot: slot,
+        entity: entity,
+        accentColor: accentColor,
+        hasCustomAccent: hasCustomAccent,
+        isUnlisted: isUnlisted,
+        entityListenable: haEntitiesListenable,
+        controls: controls,
+      );
+    }
+
+    if (slot.isCounter && slot.isHaControl) {
+      final HaEntityState? target = entity;
+      final String? ruleKey = target == null ? null : slot.colors?.colorFor(target.state);
+      final Widget sensorCard = ruleKey != null
+          ? _buildSensorCard(
+              slot,
+              target,
+              resolveAccentColor(ruleKey, accentColor),
+              slot.colors!.tint,
+              valueColored: true,
+            )
+          : _buildSensorCard(slot, target, accentColor, hasCustomAccent, isUnlisted: isUnlisted);
+      final controls = (isUnlisted || target == null || !target.controllable || target.capabilities.isEmpty)
+          ? null
+          : CounterControls.forHaEntity(target);
+      if (target == null || controls == null || !controls.capabilities.hasAnyInteractive) {
+        return sensorCard;
+      }
+      final String popupTitle = slot.title.trim().isNotEmpty
+          ? slot.title.trim()
+          : (target.name.trim().isNotEmpty ? target.name.trim() : t('name.counter'));
+      return Builder(
+        builder: (context) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => PopupNavigation.pushHaPopup(
+            context,
+            entityId: slot.entityId,
+            builder: (_) => CounterControlPopup(
+              title: popupTitle,
+              entity: target,
+              accentColor: accentColor,
+              entityListenable: haEntitiesListenable,
+              controls: controls,
+            ),
+          ),
+          child: withPopupCornerBadge(
+            show: true,
+            isSmall: slot.size == WidgetSize.small,
+            icon: Icons.tune,
+            hasOuterPadding: false,
+            badgeKey: const Key('counter_card_badge'),
+            child: sensorCard,
+          ),
+        ),
       );
     }
 
@@ -925,7 +991,8 @@ class TileSlotPage extends StatelessWidget {
       slot.isHumidifier ||
       slot.isWaterHeater ||
       slot.isSwitchToggle ||
-      slot.isTodo;
+      slot.isTodo ||
+      slot.isTimer;
 
   /// Whether the generic card writes this entity's state or last activity as a time that counts ("5 minutes ago").
   static bool _showsRelativeTime(HaEntityState? entity) {

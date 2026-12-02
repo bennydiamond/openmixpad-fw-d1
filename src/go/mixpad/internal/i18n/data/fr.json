@@ -220,6 +220,7 @@
   "todo.nothing_to_do": "Rien à faire",
   "todo.overdue": "En retard",
   "todo.overdue_when": "En retard · {when}",
+  "todo.to_do": "À faire",
   "todo.today": "Aujourd’hui",
   "trigger.activate": "Activer",
   "trigger.failed": "Échec",

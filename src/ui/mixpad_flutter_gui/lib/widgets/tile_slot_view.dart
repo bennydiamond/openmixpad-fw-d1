@@ -20,6 +20,7 @@ import 'person_widget.dart';
 import 'media_player_widget.dart';
 import 'light_widget.dart';
 import 'calendar_widget.dart';
+import 'todo_control.dart';
 import 'todo_widget.dart';
 import 'timestamp_format.dart';
 import 'fan_widget.dart';
@@ -317,6 +318,9 @@ class TileSlotPage extends StatelessWidget {
     }
 
     if (slot.isTodo) {
+      final controls = (!slot.isHaControl || isUnlisted || entity == null || !entity.controllable || entity.capabilities.isEmpty)
+          ? null
+          : TodoControls.forHaEntity(entity);
       return TodoCard(
         slot: slot,
         entity: entity,
@@ -324,6 +328,7 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        controls: controls,
       );
     }
 

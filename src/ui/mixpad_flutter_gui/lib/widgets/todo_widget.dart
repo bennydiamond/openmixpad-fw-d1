@@ -8,6 +8,7 @@ import 'moment_format.dart' show dayLabel;
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'todo_control.dart';
 import '../l10n/strings.dart';
 
 const Color _kAllDone = Color(0xFF34D399);
@@ -17,12 +18,21 @@ const Color _kOverdue = Color(0xFFFB7185);
 
 /// One to-do item. `due` is the local time of the Home Assistant that sent it (no timezone), read as the device's.
 class TodoItem {
+  final String uid;
   final String summary;
   final bool done;
   final DateTime? due;
   final bool dueAllDay; // a date without a time of day
 
-  const TodoItem({required this.summary, required this.done, this.due, this.dueAllDay = false});
+  const TodoItem({
+    this.uid = '',
+    required this.summary,
+    required this.done,
+    this.due,
+    this.dueAllDay = false,
+  });
+
+  String get actionId => uid.isNotEmpty ? uid : summary;
 }
 
 /// The items the integration fetched, in the list's own order (the open ones, then a few done ones); null when none
@@ -35,8 +45,15 @@ List<TodoItem>? todoItems(Map<String, dynamic> attrs) {
     if (item is! Map<String, dynamic>) continue;
     final summary = (item['summary'] ?? '').toString().trim();
     if (summary.isEmpty) continue;
+    final uid = (item['uid'] ?? '').toString().trim();
     final due = parseCalendarTime(item['due']);
-    out.add(TodoItem(summary: summary, done: item['done'] == true, due: due?.time, dueAllDay: due?.allDay ?? false));
+    out.add(TodoItem(
+      uid: uid,
+      summary: summary,
+      done: item['done'] == true,
+      due: due?.time,
+      dueAllDay: due?.allDay ?? false,
+    ));
   }
   return out;
 }
@@ -119,7 +136,8 @@ const double _kCardRow = 22;
 const double _kCardHeader = 50; // the name, the count under it, and the gap below
 const double _kCardMore = 18;
 
-/// Read-only 1u/2u/3u card for Home Assistant `todo.*` entities: the count at 1u, a few open items at 2u and 3u.
+/// 1u/2u/3u card for Home Assistant `todo.*` entities: the count at 1u, a few open items at 2u and 3u.
+/// With [controls], tapping opens the interactive [TodoControlPopup]; otherwise opens the read-only [TodoDetailsPopup].
 class TodoCard extends StatelessWidget {
   final SlotConfig slot;
   final HaEntityState? entity;
@@ -127,6 +145,7 @@ class TodoCard extends StatelessWidget {
   final bool hasCustomAccent;
   final bool isUnlisted;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final TodoControls? controls;
   final DateTime Function() clock;
 
   const TodoCard({
@@ -137,8 +156,11 @@ class TodoCard extends StatelessWidget {
     required this.hasCustomAccent,
     required this.isUnlisted,
     this.entityListenable,
+    this.controls,
     this.clock = DateTime.now,
   }) : super(key: key);
+
+  bool get _interactive => controls != null && controls!.capabilities.hasAnyInteractive;
 
   @override
   Widget build(BuildContext context) {
@@ -195,6 +217,8 @@ class TodoCard extends StatelessWidget {
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
+          icon: _interactive ? Icons.tune : Icons.info_outline,
+          badgeKey: _interactive ? const Key('todo_card_more_icon') : null,
           child: slot.size == WidgetSize.small
               ? _buildSmall(name, open, color)
               : _buildList(name, open, color, items == null ? null : openItems, now),
@@ -206,15 +230,24 @@ class TodoCard extends StatelessWidget {
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
     if (ent == null) return;
+    final title = slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name;
     PopupNavigation.pushHaPopup(
       context,
       entityId: slot.entityId,
-      builder: (_) => TodoDetailsPopup(
-          title: slot.title.trim().isNotEmpty ? slot.title.trim() : ent.name,
-          entity: ent,
-          entityListenable: entityListenable,
-          clock: clock,
-        ),
+      builder: (_) => _interactive
+          ? TodoControlPopup(
+              title: title,
+              entity: ent,
+              entityListenable: entityListenable,
+              controls: controls!,
+              clock: clock,
+            )
+          : TodoDetailsPopup(
+              title: title,
+              entity: ent,
+              entityListenable: entityListenable,
+              clock: clock,
+            ),
     );
   }
 
@@ -556,9 +589,8 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
 const double _kPopupHeading = 26;
 const double _kPopupItem = 24; // one line of scrolling text and a little air
 const double _kPopupDueLine = 16;
-const double _kPopupMore = 20;
 
-class _TodoPage extends StatelessWidget {
+class _TodoPage extends StatefulWidget {
   final String heading;
   final int total;
   final List<TodoItem> items;
@@ -575,7 +607,23 @@ class _TodoPage extends StatelessWidget {
   });
 
   @override
+  State<_TodoPage> createState() => _TodoPageState();
+}
+
+class _TodoPageState extends State<_TodoPage> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final done = widget.done;
+    final items = widget.items;
+    final now = widget.now;
     final accent = done ? Colors.white38 : _kOpen;
     return Container(
       width: double.infinity,
@@ -592,20 +640,27 @@ class _TodoPage extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       child: LayoutBuilder(
         builder: (context, box) {
-          // Each row is one line (a due line under it when it has one); as many as fit, then "+N more".
           final heights = [
             for (final i in items) _kPopupItem + (todoDueText(i, now).isNotEmpty && !done ? _kPopupDueLine : 0),
           ];
           final room = box.maxHeight - _kPopupHeading;
-          final shown = todoRowsThatFit(room, heights, footer: _kPopupMore);
-          final more = total - shown;
+          final totalHeight = heights.fold<double>(0, (a, b) => a + b);
+          final scrolls = totalHeight > room + 0.5;
+          final list = ListView.builder(
+            key: Key('todo_${done ? 'done' : 'open'}_list'),
+            controller: _scroll,
+            padding: EdgeInsets.only(right: scrolls ? 12 : 0),
+            physics: scrolls ? null : const NeverScrollableScrollPhysics(),
+            itemCount: items.length,
+            itemBuilder: (_, i) => _row(items[i], i),
+          );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 height: _kPopupHeading,
                 child: Text(
-                  '$heading · $total',
+                  '${widget.heading} · ${widget.total}',
                   key: const Key('todo_page_heading'),
                   style: TextStyle(
                     color: done ? Colors.white54 : Colors.white,
@@ -626,23 +681,12 @@ class _TodoPage extends StatelessWidget {
                 )
               else
                 Expanded(
-                  child: ClipRect(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < shown; i++) _row(items[i], i),
-                        if (more > 0)
-                          SizedBox(
-                            height: _kPopupMore,
-                            child: Text(
-                              t('todo.more', {'n': more}),
-                              key: const Key('todo_popup_more'),
-                              style: const TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                  child: scrolls
+                      ? ScrollbarTheme(
+                          data: const ScrollbarThemeData(thickness: WidgetStatePropertyAll(4), radius: Radius.circular(2)),
+                          child: Scrollbar(controller: _scroll, thumbVisibility: true, child: list),
+                        )
+                      : list,
                 ),
             ],
           );
@@ -652,6 +696,8 @@ class _TodoPage extends StatelessWidget {
   }
 
   Widget _row(TodoItem item, int index) {
+    final done = widget.done;
+    final now = widget.now;
     final dueText = done ? '' : todoDueText(item, now);
     final status = todoDueStatus(item, now);
     return SizedBox(

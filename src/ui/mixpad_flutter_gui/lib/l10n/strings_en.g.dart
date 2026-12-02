@@ -222,6 +222,7 @@ const Map<String, String> kStringsEn = {
   'todo.nothing_to_do': 'Nothing to do',
   'todo.overdue': 'Overdue',
   'todo.overdue_when': 'Overdue · {when}',
+  'todo.to_do': 'To do',
   'todo.today': 'Today',
   'trigger.activate': 'Activate',
   'trigger.failed': 'Failed',

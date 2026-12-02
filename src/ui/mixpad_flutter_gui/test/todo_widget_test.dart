@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
+import 'package:mixpad_flutter_gui/widgets/todo_control.dart';
 import 'package:mixpad_flutter_gui/widgets/todo_widget.dart';
 import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
@@ -225,14 +226,17 @@ void main() {
     await tester.pump(const Duration(seconds: 13));
   });
 
-  testWidgets('with no done items there is one page and no indicator; a long list ends with "+N more"', (tester) async {
+  testWidgets('with no done items there is one page and no indicator; a long list scrolls with a scrollbar', (tester) async {
     final many = [for (var i = 0; i < 20; i++) item('Thing $i')];
     await tester.pumpWidget(popupHost(makeTodo(items: many)));
     await settle(tester);
     expect(find.byKey(const Key('todo_popup_indicator')), findsNothing);
-    expect(find.byKey(const Key('todo_popup_more')), findsOneWidget);
+    expect(find.byType(Scrollbar), findsOneWidget);
     expect(find.text('Thing 0'), findsOneWidget);
     expect(find.text('Thing 19'), findsNothing);
+    await tester.drag(find.byKey(const Key('todo_open_list')), const Offset(0, -400));
+    await settle(tester);
+    expect(find.text('Thing 19'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 13));
 
@@ -261,5 +265,87 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('todo_details_popup')), findsNothing, reason: byButton ? 'button' : 'swipe up');
     }
+  });
+
+  testWidgets('Controllable TodoCard shows tune badge and TodoControlPopup toggles open/done items', (tester) async {
+    final sent = <(String, Map<String, dynamic>)>[];
+    final items = [
+      {'uid': 'u1', 'summary': 'Milk', 'done': false},
+      {'uid': 'u2', 'summary': 'Eggs', 'done': false, 'due': '2026-11-21'},
+      {'uid': 'u3', 'summary': 'Bread', 'done': true},
+    ];
+    final ent = HaEntityState(
+      entityId: 'todo.shopping',
+      name: 'Shopping',
+      state: '2',
+      controllable: true,
+      capabilities: const {'toggle_item'},
+      attributes: {'items': items},
+    );
+    final notifier = ValueNotifier<Map<String, HaEntityState>>({ent.entityId: ent});
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 170,
+              height: 320,
+              child: TodoCard(
+                slot: SlotConfig(entityId: ent.entityId, widgetType: 'ha_control', size: WidgetSize.medium),
+                entity: ent,
+                accentColor: Colors.white,
+                hasCustomAccent: false,
+                isUnlisted: false,
+                entityListenable: notifier,
+                controls: TodoControls.forHaEntity(ent, dispatch: (s, d) => sent.add((s, d))),
+                clock: () => now,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('todo_card_more_icon')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('todo_card')));
+    await settle(tester);
+    expect(find.byKey(const Key('todo_details_popup')), findsOneWidget);
+    expect(find.byKey(const Key('todo_open_item_0')), findsOneWidget);
+
+    // Tapping open item dispatches update_item completed with uid, and suppresses duplicate taps while pending.
+    await tester.tap(find.byKey(const Key('todo_open_item_0')));
+    await tester.tap(find.byKey(const Key('todo_open_item_0')));
+    await settle(tester);
+    expect(sent.length, 1);
+    expect(sent[0].$1, 'update_item');
+    expect(sent[0].$2, {'item': 'u1', 'status': 'completed'});
+
+    // Drag to Done page and tap done item to re-open (undo).
+    await tester.drag(find.byKey(const Key('todo_popup_pages')), const Offset(-500, 0));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('todo_done_item_0')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('todo_done_item_0')));
+    await settle(tester);
+    expect(sent.length, 2);
+    expect(sent[1].$1, 'update_item');
+    expect(sent[1].$2, {'item': 'u3', 'status': 'needs_action'});
+
+    // Withdrawing controllable closes the popup.
+    notifier.value = {
+      ent.entityId: HaEntityState(
+        entityId: ent.entityId,
+        name: 'Shopping',
+        state: '2',
+        controllable: false,
+        capabilities: const {'toggle_item'},
+        attributes: {'items': items},
+      ),
+    };
+    await tester.pump();
+    await settle(tester);
+    expect(find.byKey(const Key('todo_details_popup')), findsNothing);
   });
 }

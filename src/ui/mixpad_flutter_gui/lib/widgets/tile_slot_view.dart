@@ -38,6 +38,7 @@ import 'timer_control.dart';
 import 'timer_widget.dart';
 import 'counter_control.dart';
 import 'siren_remote_update_popups.dart';
+import 'value_control_popups.dart';
 import 'minute_ticker.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
@@ -597,6 +598,76 @@ class TileSlotPage extends StatelessWidget {
             icon: Icons.tune,
             hasOuterPadding: false,
             badgeKey: Key('${slot.isSiren ? 'siren' : (slot.isRemote ? 'remote' : 'update')}_card_badge'),
+            child: sensorCard,
+          ),
+        ),
+      );
+    }
+
+    if ((slot.isNumber || slot.isSelect || slot.isDateTimeHelper) && slot.isHaControl) {
+      final HaEntityState? target = entity;
+      final String? ruleKey = target == null ? null : slot.colors?.colorFor(target.state);
+      final Widget sensorCard = ruleKey != null
+          ? _buildSensorCard(
+              slot,
+              target,
+              resolveAccentColor(ruleKey, accentColor),
+              slot.colors!.tint,
+              valueColored: true,
+            )
+          : _buildSensorCard(slot, target, accentColor, hasCustomAccent, isUnlisted: isUnlisted);
+
+      if (isUnlisted || target == null || !target.controllable || target.capabilities.isEmpty) {
+        return sensorCard;
+      }
+
+      final String fallbackTitle = slot.isNumber
+          ? t('name.number')
+          : (slot.isSelect ? t('name.select') : t('name.datetime'));
+      final String popupTitle = slot.title.trim().isNotEmpty
+          ? slot.title.trim()
+          : (target.name.trim().isNotEmpty ? target.name.trim() : fallbackTitle);
+
+      return Builder(
+        builder: (context) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => PopupNavigation.pushHaPopup(
+            context,
+            entityId: slot.entityId,
+            builder: (_) {
+              if (slot.isNumber) {
+                return NumberControlPopup(
+                  title: popupTitle,
+                  entity: target,
+                  accentColor: accentColor,
+                  entityListenable: haEntitiesListenable,
+                  controls: NumberControls.forHaEntity(target),
+                );
+              }
+              if (slot.isSelect) {
+                return SelectControlPopup(
+                  title: popupTitle,
+                  entity: target,
+                  accentColor: accentColor,
+                  entityListenable: haEntitiesListenable,
+                  controls: SelectControls.forHaEntity(target),
+                );
+              }
+              return DateTimeControlPopup(
+                title: popupTitle,
+                entity: target,
+                accentColor: accentColor,
+                entityListenable: haEntitiesListenable,
+                controls: DateTimeControls.forHaEntity(target),
+              );
+            },
+          ),
+          child: withPopupCornerBadge(
+            show: true,
+            isSmall: slot.size == WidgetSize.small,
+            icon: Icons.tune,
+            hasOuterPadding: false,
+            badgeKey: Key('${slot.isNumber ? 'number' : (slot.isSelect ? 'select' : 'datetime')}_card_badge'),
             child: sensorCard,
           ),
         ),

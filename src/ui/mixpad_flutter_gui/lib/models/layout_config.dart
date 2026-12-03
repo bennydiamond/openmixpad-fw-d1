@@ -175,6 +175,28 @@ class SlotConfig {
 
   bool get isUpdate => widgetType == 'update' || entityId.startsWith('update.');
 
+  bool get isNumber =>
+      widgetType == 'number' ||
+      widgetType == 'input_number' ||
+      entityId.startsWith('number.') ||
+      entityId.startsWith('input_number.');
+
+  bool get isSelect =>
+      widgetType == 'select' ||
+      widgetType == 'input_select' ||
+      entityId.startsWith('select.') ||
+      entityId.startsWith('input_select.');
+
+  bool get isDateTimeHelper =>
+      widgetType == 'date' ||
+      widgetType == 'time' ||
+      widgetType == 'datetime' ||
+      widgetType == 'input_datetime' ||
+      entityId.startsWith('date.') ||
+      entityId.startsWith('time.') ||
+      entityId.startsWith('datetime.') ||
+      entityId.startsWith('input_datetime.');
+
   bool get isFan => widgetType == 'fan' || entityId.startsWith('fan.');
 
   bool get isHumidifier => widgetType == 'humidifier' || entityId.startsWith('humidifier.');

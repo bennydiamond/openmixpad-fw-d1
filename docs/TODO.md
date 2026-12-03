@@ -4,7 +4,12 @@ Central index of remaining planned features, UI migrations, and hardware verific
 
 ## UI & UX
 
-- [ ] **Notification drawer priority system** — Keep Wi-Fi setup first and define priority ordering for Home Assistant alerts and system messages ([`wifi_recovery_and_provisioning.md`](architecture/wifi_recovery_and_provisioning.md#L323-L326)).
+- [ ] **HA overlaid popup notifications & notification drawer priority system** *(supersedes standalone drawer priority)* — Volatile (RAM-only, cleared on reboot/daemon restart) HA action to display overlaid popup notifications on the LCD, queued in the notification drawer with Wi-Fi setup always first and priority/severity ordering ([`wifi_recovery_and_provisioning.md`](architecture/wifi_recovery_and_provisioning.md#L323-L326)):
+  - **Severity & dismissal:** Normal notifications dismissible by swipe (`PopupSwipe`) or optional auto-expire; high/critical severity can disable swipe-dismiss and require an explicit **OK / Dismiss** (or actionable) button.
+  - **HA tracking & lifecycle:** Each notification carries an HA-trackable `tag` / `id`, reports active/queued state back to HA, fires an HA `event` on action/dismissal (so automations can react), and supports HA `clear` / `replace` by `tag`.
+  - **Chime & audio:** Optional chime played once, at a configured repeat interval, or with a configured pause between playbacks (stopping immediately on dismiss/acknowledge).
+  - **Rich media & deep links:** Optional image or camera snapshot URL (proxied through HA like `camera`/`media_player`), plus optional action buttons (e.g. open a `camera.*` live feed, open `media_player`, or trigger/open a target HA entity).
+  - **Screen & queue polish:** Configurable screen-wake / backlight override on arrival, optional `ttl` auto-expiry, and max queue cap so stale alerts don't pile up in RAM.
 - [ ] **Popup `PopupSwipe` & `LoopingPageView` migration** — Move remaining multi-page popups (`light`, `cover`, `valve`, `todo`, `calendar`, `weather`) to `LoopingPageView` + `PopupSwipe`, and single-page popups (`camera`, `person`, `air_quality`, `lock`, `alarm`, `switch`, `trigger`, and read-only `vacuum`, `lawn_mower`, `humidifier`, `water_heater`, `media_player`, `fan`) to `PopupSwipe` ([`ui_design_guidelines.md`](architecture/ui_design_guidelines.md#L85)).
 - [ ] **Vacuum & lawn mower fan speed localization** — Source fan speed labels from Home Assistant's language pack rather than key-based title-casing ([`remote_vacuum_and_lawn_mower_control.md`](architecture/implementation_plans/remote_vacuum_and_lawn_mower_control.md#L67)).
 

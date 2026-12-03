@@ -37,6 +37,7 @@ import 'trigger_widget.dart';
 import 'timer_control.dart';
 import 'timer_widget.dart';
 import 'counter_control.dart';
+import 'siren_remote_update_popups.dart';
 import 'minute_ticker.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
@@ -519,6 +520,83 @@ class TileSlotPage extends StatelessWidget {
             icon: Icons.tune,
             hasOuterPadding: false,
             badgeKey: const Key('counter_card_badge'),
+            child: sensorCard,
+          ),
+        ),
+      );
+    }
+
+    if ((slot.isSiren || slot.isRemote || slot.isUpdate) && slot.isHaControl) {
+      final HaEntityState? target = entity;
+      final Color effectiveAccent =
+          (!hasCustomAccent && !isUnlisted && target != null) ? _semanticSensorColor(target) : accentColor;
+      final String? stateKey = target == null ? null : slot.colors?.stateColorFor(_colourStateKey(target));
+      final Widget sensorCard = stateKey != null
+          ? _buildSensorCard(
+              slot,
+              target,
+              resolveAccentColor(stateKey, effectiveAccent),
+              slot.colors!.tint,
+              valueColored: true,
+            )
+          : _buildSensorCard(slot, target, effectiveAccent, hasCustomAccent, isUnlisted: isUnlisted);
+
+      if (isUnlisted || target == null || !target.controllable || target.capabilities.isEmpty) {
+        return sensorCard;
+      }
+
+      final String fallbackTitle = slot.isSiren
+          ? t('name.siren')
+          : (slot.isRemote ? t('name.remote') : t('name.update'));
+      final String popupTitle = slot.title.trim().isNotEmpty
+          ? slot.title.trim()
+          : (target.name.trim().isNotEmpty ? target.name.trim() : fallbackTitle);
+
+      final RemoteControls? remoteCtrls = slot.isRemote ? RemoteControls.forHaEntity(target) : null;
+      return Builder(
+        builder: (context) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: remoteCtrls?.onToggle,
+          onTap: () => PopupNavigation.pushHaPopup(
+            context,
+            entityId: slot.entityId,
+            builder: (_) {
+              if (slot.isSiren) {
+                return SirenControlPopup(
+                  title: popupTitle,
+                  entity: target,
+                  accentColor: effectiveAccent,
+                  hasCustomAccent: hasCustomAccent,
+                  entityListenable: haEntitiesListenable,
+                  controls: SirenControls.forHaEntity(target),
+                );
+              }
+              if (slot.isRemote) {
+                return RemoteControlPopup(
+                  title: popupTitle,
+                  entity: target,
+                  accentColor: effectiveAccent,
+                  hasCustomAccent: hasCustomAccent,
+                  entityListenable: haEntitiesListenable,
+                  controls: remoteCtrls!,
+                );
+              }
+              return UpdateControlPopup(
+                title: popupTitle,
+                entity: target,
+                accentColor: effectiveAccent,
+                hasCustomAccent: hasCustomAccent,
+                entityListenable: haEntitiesListenable,
+                controls: UpdateControls.forHaEntity(target),
+              );
+            },
+          ),
+          child: withPopupCornerBadge(
+            show: true,
+            isSmall: slot.size == WidgetSize.small,
+            icon: Icons.tune,
+            hasOuterPadding: false,
+            badgeKey: Key('${slot.isSiren ? 'siren' : (slot.isRemote ? 'remote' : 'update')}_card_badge'),
             child: sensorCard,
           ),
         ),

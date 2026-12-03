@@ -65,7 +65,7 @@ REA authors for the tooling.
 | Update packages: SHA-256-checked archives, pushed over SSH, uploaded in the web console, or fetched from a release URL after you confirm; each component has its own version | Working |
 | Update failsafe: a permanent recovery suite (updater, emergency web interface, on-screen status) that lives on its own dedicated partition and is replaced in two slots, and an interrupted update puts the device into Recovery Mode on the next boot | Working |
 | Home Assistant integration (`integrations/home_assistant`, a submodule; see [`web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md) §4 for how to install it): the dimmer and screen lights, sensors with per-sensor update intervals, the button as an event, a subset of the settings, and an association between a device and its Home Assistant shown by a pill in the web console. Tried on a real device with a real Home Assistant (`scripts/ha.sh check`); no discovery or encryption yet | In progress |
-| Home Assistant entities on the touch screen, to control: other lights and dimmers (RGB lights and effects if they fit the small screen), interactive covers, locks, thermostats, alarms, to-do lists | Planned |
+| Home Assistant entities on the touch screen, to control: lights and dimmers (RGB, colour temp, effects), switches/toggles, buttons/scenes/scripts, covers, valves, climates, fans, humidifiers, water heaters, locks, alarms (keypad-free), vacuums, lawn mowers, to-do lists, timers, counters, sirens, remotes, updates, numbers, selects, and dates/times | Working |
 | Home Assistant values on the touch screen, to read only: sensors, binary sensors, weather, climate (with target temp), locks, covers, alarms, vacuums, lawn mowers, people (zone name only, never coordinates), media players (what is playing, with album art), calendars (the current or next event, browsable), to-do lists (the open items), fans, humidifiers, water heaters, valves, air quality sensors, and single values (numbers, selects, text, dates and times, buttons and events, update availability, sirens, remotes, camera and image snapshots, geo locations (the distance, never coordinates), and the helpers) | Working |
 | Speaker and video player as a `media_player` (TTS, chimes, Music Assistant, and hardware-decoded HLS/RTSP/HTTP video streams with up to 2x RGA source-crop zoom and horizontal pan) | Working |
 | Two-way intercom on the camera/video overlay (large bottom Push-to-Talk / Intercom button overlaid on the video feed, streaming dual PDM MEMS microphone audio back to Home Assistant / `go2rtc`) | Planned |
@@ -74,8 +74,7 @@ REA authors for the tooling.
 How updates and recovery work is in [`software_updates.md`](docs/architecture/software_updates.md) and
 [`deploy/README.md`](deploy/README.md).
 
-The planned items are sketched in
-[`docs/architecture/web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md).
+Remaining planned items and open TODOs are tracked in [`docs/TODO.md`](docs/TODO.md).
 
 ## Limitations
 

@@ -17,6 +17,10 @@ Central index of remaining planned features, UI migrations, and hardware verific
 ## Planned Feature Modules
 
 - [ ] **Two-way intercom on camera/video overlay** — Push-to-Talk button streaming dual PDM MEMS microphone audio back to Home Assistant / `go2rtc`, plus hardware mic capture quality/gain testing ([`README.md`](../README.md#L71), [`camera_video_and_two_way_audio.md`](architecture/camera_video_and_two_way_audio.md#L243)).
+- [ ] **HA Voice Satellite (3 phases)** — Single source of truth in [`ha_voice_satellite_design.md`](architecture/ha_voice_satellite_design.md):
+  - **Phase 1 — Audio pipeline & arbitration:** Open-source wake word (no Orvibo stock binaries), Wyoming mic streaming & TTS playback, mic/speaker priority arbiter (with placeholder for future whole-house/camera intercom), and HA + Web UI on/off toggle.
+  - **Phase 2 — Web UI parameters & QoL:** Wake-word sensitivity, post-silence listening timeout, voice satellite master speaker volume, and follow-night-mode option.
+  - **Phase 3 — Voice-reactive foreground screens:** Live amplitude feed + selectable animated visualizers (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`) via Web UI toggle & dropdown.
 - [ ] **Multi-room audio** — Optional `squeezelite` (`SlimProto`) or `wyoming-satellite` integration for Music Assistant ([`web_api_and_ha_integration.md`](architecture/web_api_and_ha_integration.md#L462)).
 - [ ] **Bluetooth audio sink & BLE proxy** ([`README.md`](../README.md#L72)).
 - [ ] **Recovery web factory reset** — Build the factory reset action designed for the recovery web page ([`software_updates.md`](architecture/software_updates.md#L84)).

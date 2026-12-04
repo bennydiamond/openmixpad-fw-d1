@@ -320,9 +320,7 @@ router is only down loses its UI for as long as the router is.
 
 ### 6.8 Later (owner, 2026-11-30)
 
-- **A priority system for the notification drawer.** The Wi-Fi setup row must always be the **first** thing in the
-  Command Center group (above local media *Now Playing*), and only unacknowledged/non-acknowledgeable critical HA
-  notifications may appear above it. Full design in [`ha_notifications_design.md`](ha_notifications_design.md).
+- **A priority system for the notification drawer:** see [`ha_notifications_design.md`](ha_notifications_design.md) (which owns the drawer priority order and places Wi-Fi setup/recovery actions before media controls in the Command Center).
 - **Browse the standard web console from the setup hotspot: done (2026-11-30).** A phone joined to
   `MixPad-D1-Recovery` can open the normal web console, `https://10.201.126.1` (HTTPS port 443; the certificate is
   the device's own, so the browser warns), as well as the Wi-Fi selection page; the captive portal still opens by

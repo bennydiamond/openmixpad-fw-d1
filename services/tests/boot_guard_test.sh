@@ -247,6 +247,55 @@ EOF
     done
     check "the backstop reports a healthy boot" 'grep -q "^boot healthy$" "$tmp/calls"'
 
+    # The D-Bus policy shipped in /oem reaches /etc/dbus-1/system.d, and the bus reloads it, only when it changed.
+    mount() { echo "mount $*" >> "$tmp/calls"; }
+    mkdir -p "$tmp/bin"
+    printf '#!/bin/sh\necho "dbus-send $*" >> "%s/calls"\n' "$tmp" > "$tmp/bin/dbus-send"
+    chmod +x "$tmp/bin/dbus-send"
+    saved_path=$PATH
+    PATH="$tmp/bin:$PATH"
+    DBUS_POLICY_SRC="$tmp/oem/dbus/org.mixpad.conf"
+    DBUS_POLICY_DST="$tmp/etc/dbus-1/system.d/org.mixpad.conf"
+    PROC_MOUNTS="$tmp/mounts"
+    mkdir -p "$tmp/oem/dbus"
+    echo '<busconfig>new</busconfig>' > "$DBUS_POLICY_SRC"
+    echo '/dev/block/by-name/rootfs_data /overlay ext2 ro,relatime 0 0' > "$PROC_MOUNTS"
+
+    reset
+    sync_dbus_policy
+    check "a new policy is installed" 'cmp -s "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST" && [ ! -e "$DBUS_POLICY_DST.tmp" ]'
+    check "readable by the bus" '[ "$(stat -c %a "$DBUS_POLICY_DST")" = 644 ]'
+    check "the bus reloads it" 'grep -q "ReloadConfig" "$tmp/calls"'
+    check "/overlay writable for the copy, then read-only again" \
+        '[ "$(grep "^mount" "$tmp/calls" | tr "\n" "|")" = "mount -o remount,rw /overlay|mount -o remount,ro /overlay|" ]'
+
+    reset
+    sync_dbus_policy
+    check "the same policy: nothing written, no reload, no remount" '[ ! -s "$tmp/calls" ]'
+
+    reset
+    echo '/dev/block/by-name/rootfs_data /overlay ext2 rw,relatime 0 0' > "$PROC_MOUNTS"
+    echo '<busconfig>newer</busconfig>' > "$DBUS_POLICY_SRC"
+    sync_dbus_policy
+    check "a writable /overlay is left as it is" '! grep -q "^mount" "$tmp/calls" && cmp -s "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST"'
+
+    reset
+    rm -f "$DBUS_POLICY_SRC"
+    sync_dbus_policy
+    check "no policy in /oem (an older package): nothing done" '[ ! -s "$tmp/calls" ] && grep -q newer "$DBUS_POLICY_DST"'
+
+    reset
+    echo '<busconfig>newest</busconfig>' > "$DBUS_POLICY_SRC"
+    chmod 555 "$tmp/etc/dbus-1/system.d"
+    sync_dbus_policy 2>/dev/null
+    chmod 755 "$tmp/etc/dbus-1/system.d"
+    if [ "$(id -u)" != 0 ]; then
+        check "a failed copy: the old policy stays, no reload" \
+            'grep -q newer "$DBUS_POLICY_DST" && ! grep -q ReloadConfig "$tmp/calls" && [ ! -e "$DBUS_POLICY_DST.tmp" ]'
+    fi
+    unset -f mount
+    PATH=$saved_path
+
     echo "$checks $fails" > "$tmp/result_system_init"
 )
 read -r c f < "$tmp/result_system_init" || { c=0; f=1; }

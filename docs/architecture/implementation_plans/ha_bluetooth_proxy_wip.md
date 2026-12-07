@@ -53,7 +53,8 @@ Phase 1 of the design (§9):
    `user_services.sh`; the D-Bus policy; both programs in `deploy/package.json`, the build and the updater's stop
    list. The settings backup items (**done**: `ble_proxy`, `ble_proxy_pairings`, the key in `homeassistant`; the factory
    reset empties `/userdata/lib/btproxy`). First run on the test device done (design §12.1); `dev-push.sh` deploys
-   `mixpad_btd`, `btproxy` and `dbus_policy`. **To do:** the owner's device tests (design §12.2).
+   `mixpad_btd`, `btproxy` and `dbus_policy`; the `full` package ships the D-Bus policy in `/oem/dbus`, and
+   `system_init.sh` copies it to `/etc` at boot (`sync_dbus_policy`). **To do:** the owner's device tests (design §12.2).
 3. `wifi_failover.sh`. **Done:** the hotspot mode is published before the hotspot starts (`enter_hotspot`), and
    `bring_up_hotspot` waits up to 3 s for `/tmp/bt_owner` before `bluetoothd` and Improv (`wait_bluetooth_released`);
    covered by `services/tests/wifi_failover_test.sh`. `mixpad_btd` publishes `RadioOwner` on D-Bus.

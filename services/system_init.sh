@@ -2,11 +2,13 @@
 # /oem/system_init.sh - Core System Hardening, Resource Limits & Failsafe Orchestrator
 # Invoked by /etc/init.d/S98_lunch_init; delegates user-facing services to /oem/user_services.sh.
 
-# Tests set USER_SERVICES, HWCLOCK, STOCK_TIME_SCRIPT and PROC_MOUNTS.
+# Tests set USER_SERVICES, HWCLOCK, STOCK_TIME_SCRIPT, PROC_MOUNTS and the DBUS_POLICY_* paths.
 USER_SERVICES=${USER_SERVICES:-/oem/user_services.sh}
 HWCLOCK=${HWCLOCK:-/sbin/hwclock}
 STOCK_TIME_SCRIPT=${STOCK_TIME_SCRIPT:-/etc/init.d/S100time_syn.sh}
 PROC_MOUNTS=${PROC_MOUNTS:-/proc/mounts}
+DBUS_POLICY_SRC=${DBUS_POLICY_SRC:-/oem/dbus/org.mixpad.conf}
+DBUS_POLICY_DST=${DBUS_POLICY_DST:-/etc/dbus-1/system.d/org.mixpad.conf}
 
 # The RTC holds UTC, as the kernel reads it at boot. The stock S100time_syn.sh writes it in local time
 # (BusyBox `hwclock -w`, no /etc/adjtime), early in the boot and again at shutdown, where rcK runs it after
@@ -23,6 +25,31 @@ keep_rtc_in_utc() {
     chmod 755 "$stub"
     mount --bind "$stub" "$STOCK_TIME_SCRIPT" 2>/dev/null ||
         log_init warning "Could not mask $STOCK_TIME_SCRIPT: the RTC goes back to local time at shutdown"
+}
+
+# The D-Bus policy of our bus names (who may own and call org.mixpad.*). Update packages can write only /oem and
+# /userdata, so it ships as /oem/dbus/org.mixpad.conf; the bus reads /etc/dbus-1/system.d. When the two differ (a
+# package brought a new policy, or a device provisioned before a bus name existed) the copy is written through the
+# merged /etc path, with /overlay writable for the moment, and the running bus reloads its policy. Nothing is written
+# when they match, which is every boot but the first after such a change.
+sync_dbus_policy() {
+    [ -f "$DBUS_POLICY_SRC" ] || return 0
+    cmp -s "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST" && return 0
+    overlay_was_ro=0
+    grep -q ' /overlay [^ ]* ro[, ]' "$PROC_MOUNTS" 2>/dev/null && overlay_was_ro=1
+    [ "$overlay_was_ro" = 1 ] && mount -o remount,rw /overlay 2>/dev/null
+    if mkdir -p "$(dirname "$DBUS_POLICY_DST")" && cp "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST.tmp" &&
+        chmod 644 "$DBUS_POLICY_DST.tmp" && mv -f "$DBUS_POLICY_DST.tmp" "$DBUS_POLICY_DST"; then
+        sync
+        dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig \
+            >/dev/null 2>&1
+        logger -t mixpad_system_init -p daemon.notice "installed the D-Bus policy from $DBUS_POLICY_SRC" 2>/dev/null
+    else
+        rm -f "$DBUS_POLICY_DST.tmp"
+        logger -t mixpad_system_init -p daemon.warning "could not install the D-Bus policy in $DBUS_POLICY_DST" 2>/dev/null
+    fi
+    [ "$overlay_was_ro" = 1 ] && { sync; mount -o remount,ro /overlay 2>/dev/null; }
+    return 0
 }
 
 log_init() {
@@ -253,6 +280,9 @@ run_system_init() {
         start_priority_3
         return 0
     fi
+
+    # 4a. The D-Bus policy, before the daemons that own or call our bus names start.
+    sync_dbus_policy
 
     # 4b. Central Configuration Daemon (org.mixpad.Config - launched before hardware/user daemons)
     if [ -x /oem/mixpad_configd ]; then

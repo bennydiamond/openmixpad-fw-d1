@@ -21,7 +21,7 @@ Components:
   Native bins:  mixpad_portal mixpad_ble_improv mixpad_btn_daemon
   Scripts:      system_init user_services wifi_failover
   Recovery:     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd
-  D-Bus policy: dbus_policy (services/dbus/org.mixpad.conf; the bus reloads it)
+  D-Bus policy: dbus_policy (services/dbus/org.mixpad.conf to /oem/dbus and /etc; the bus reloads it)
   UI bundle:    mixpad_flutter_gui (or libapp.so; uses FLUTTER_APP_SO)
   Shortcuts:    ui (mixpad_webd + FLUTTER_APP_SO if set)
                 go (all Go daemons, mixpad_btd and btproxy)
@@ -196,9 +196,9 @@ for c in $EXPANDED; do
             dst_path="/oem/$c"
             ;;
         dbus_policy)
-            # Written through the merged path (the overlay's upper layer is never written directly).
+            # Shipped in /oem like an update package does; copied to /etc below, as system_init.sh does at boot.
             src_path="$REPO_ROOT/services/dbus/org.mixpad.conf"
-            dst_path="/etc/dbus-1/system.d/org.mixpad.conf"
+            dst_path="/oem/dbus/org.mixpad.conf"
             mode="644"
             ;;
         mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
@@ -319,7 +319,7 @@ done
 # /etc lives on the overlay, whose backing /overlay is read-only in normal operation.
 OVERLAY_WAS_RO=0
 case "$ITEMS" in
-    *'|/etc/'*)
+    *'dbus_policy|'*)
         case "$(grep ' /overlay ' /proc/mounts)" in *' ro,'*) OVERLAY_WAS_RO=1 ;; esac
         mount -o remount,rw /overlay 2>/dev/null || true
         ;;
@@ -372,6 +372,11 @@ sync
 # The bus reads its policy at start and on ReloadConfig: new bus names are allowed from now on.
 case "$ITEMS" in
     *'dbus_policy|'*)
+        # Written through the merged path (the overlay's upper layer is never written directly).
+        mkdir -p /etc/dbus-1/system.d
+        cp /oem/dbus/org.mixpad.conf /etc/dbus-1/system.d/org.mixpad.conf
+        chmod 644 /etc/dbus-1/system.d/org.mixpad.conf
+        sync
         dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig \
             && echo "Reloaded the D-Bus policy"
         ;;

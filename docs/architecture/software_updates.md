@@ -101,7 +101,13 @@ Packages are gzip-compressed POSIX ustar archives with strictly ordered entries:
      `mixpad_recovery_lcd`, marked `"role": "recovery"` in `deploy/package.json`)
    - `files`: ordered list of target payload entries (`path`, `mode`, `size`,
      `sha256`, `component`, `version`) with destinations under `/oem/...` or
-     `/userdata/...`
+     `/userdata/...`. A file that belongs in `/etc` rides under `/oem` and
+     `system_init.sh` copies it at boot: the D-Bus policy goes to
+     `/oem/dbus/org.mixpad.conf`, and `sync_dbus_policy` copies it to
+     `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path (with
+     `/overlay` remounted read-write) and reloads the bus, only when it
+     differs. Installed updaters and `mixpad_webd` already in the field
+     reject any other destination, so this keeps every package installable.
 2. `recovery/0000`, `recovery/0001`, ... (when `recovery` is non-empty)
 3. `payload/0000`, `payload/0001`, ...
 

@@ -288,6 +288,7 @@ Detail lives in [`docs/`](docs/), not here.
 | How the LCD UI gets its widgets, and the widget preview (offscreen render) | [`lcd_ui_process_and_widget_preview.md`](docs/architecture/lcd_ui_process_and_widget_preview.md) |
 | Camera video on the LCD: FFmpeg 4.1 limits, the HLS proxy, delay, a newer FFmpeg, two-way audio plan | [`camera_video_and_two_way_audio.md`](docs/architecture/camera_video_and_two_way_audio.md) |
 | Wi-Fi failover, captive portal, BLE provisioning | [`wifi_recovery_and_provisioning.md`](docs/architecture/wifi_recovery_and_provisioning.md) |
+| The Home Assistant Bluetooth proxy (design) | [`ha_bluetooth_proxy_design.md`](docs/architecture/ha_bluetooth_proxy_design.md) |
 | Updates and recovery | [`software_updates.md`](docs/architecture/software_updates.md), [`deploy/README.md`](deploy/README.md) |
 | Boot loops and factory reset (design) | [`boot_loop_recovery_and_factory_reset.md`](docs/architecture/boot_loop_recovery_and_factory_reset.md) |
 | Settings backup and restore (design) | [`settings_backup_and_restore.md`](docs/architecture/settings_backup_and_restore.md) |

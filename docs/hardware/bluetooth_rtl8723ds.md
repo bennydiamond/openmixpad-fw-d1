@@ -4,7 +4,7 @@
 
 The Orvibo MixPad D1 (Model `2400000005`, PCB `V70X`) includes Bluetooth 4.2 (BR/EDR + BLE) integrated into the **Realtek RTL8723DS** wireless combo module.
 
-While Wi-Fi operates over the SDIO interface (`mmc0`), Bluetooth is routed over dedicated hardware **UART1** (`/dev/ttyS1`) using the Realtek H5 3-wire packet protocol at 115,200 baud.
+While Wi-Fi operates over the SDIO interface (`mmc0`), Bluetooth is routed over dedicated hardware **UART1** (`/dev/ttyS1`) using the Realtek H5 3-wire packet protocol. `rtk_hciattach` opens it at 115,200 baud and switches to **1,500,000 baud** once the firmware is loaded (measured with `stty -F /dev/ttyS1` while running, 2026-12-06).
 
 ---
 

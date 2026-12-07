@@ -230,7 +230,8 @@ router is only down loses its UI for as long as the router is.
 - **Bluetooth.** BLE Improv is part of the Wi-Fi setup: it runs **whenever the hotspot is up**, in `silent_ap`
   and `full_ap`, and stops with it. Bluetooth will serve other purposes later, but **only in `sta`**, connected
   to a configured network: the two never share the radio's Bluetooth side. Leaving `sta` (to `lost`) stops those
-  other uses; entering a hotspot mode starts Improv (owner's decision, 2026-11-30).
+  other uses; entering a hotspot mode starts Improv (owner's decision, 2026-11-30). The handoff between Improv and
+  the planned BLE proxy is designed in [`ha_bluetooth_proxy_design.md`](ha_bluetooth_proxy_design.md) §5.
 - **The web console stays up on the hotspot**, on HTTPS (`https://10.201.126.1`) and without a password (owner's
   decision, 2026-11-30; 6.8): `wifi_failover.sh` restarts it with `-port80=false`, because the portal holds port 80,
   and starts it again if it dies. Recovery Mode keeps it off (it runs its own pages). Leaving the hotspot restarts it

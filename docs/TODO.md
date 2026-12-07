@@ -22,7 +22,13 @@ Central index of remaining planned features, UI migrations, and hardware verific
   - **Phase 2 — Web UI parameters & QoL:** Wake-word sensitivity, post-silence listening timeout, voice satellite master speaker volume, and follow-night-mode option.
   - **Phase 3 — Voice-reactive foreground screens:** Live amplitude feed + selectable animated visualizers (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`) via Web UI toggle & dropdown.
 - [ ] **Multi-room audio** — Optional `squeezelite` (`SlimProto`) or `wyoming-satellite` integration for Music Assistant ([`web_api_and_ha_integration.md`](architecture/web_api_and_ha_integration.md#L462)).
-- [ ] **Bluetooth audio sink & BLE proxy** ([`README.md`](../README.md#L72)).
+- [ ] **Bluetooth audio sink** ([`README.md`](../README.md#L72), [`web_api_and_ha_integration.md`](architecture/web_api_and_ha_integration.md) §5). The UART runs at 1.5 Mbaud (measured 2026-12-06), enough for A2DP.
+- [ ] **HA Bluetooth proxy (on btproxy)** — Single source of truth in [`ha_bluetooth_proxy_design.md`](architecture/ha_bluetooth_proxy_design.md):
+  - [x] **Phase 0 — Measurements and btproxy trial** (2026-12-06): UART at 1.5 Mbaud, btproxy works on kernel 4.4 with a one-line fix, Wi-Fi cost of a 100 % scan, raw HCI passive scan accepted.
+  - **Phase 1 — btproxy running:** the kernel 4.4 fix (upstream or patch), btproxy pinned and vendored in the build, `mixpad_btd` (start/stop with the Wi-Fi modes and Improv, flags, encryption key, status), bounded wait in `wifi_failover.sh`, `bluetooth` config namespace, web console Bluetooth page (status + settings), openmixpad on/off switch, `BLE proxy:` line in Quick Settings.
+  - **Phase 2 — Scan window & coexistence:** raw HCI scan (window %, passive on kernel 4.4) and run-time scan control in btproxy (upstream first), radio pressure from `mixpad_uid`, reduce during video.
+  - **Phase 3 — Console scan & pairing:** local ESPHome API client in `mixpad_btd`, nearby devices list, pair (Just Works) and forget.
+  - **Later — Bluetooth explorer** page/popup (GATT browsing), not now.
 - [ ] **Recovery web factory reset** — Build the factory reset action designed for the recovery web page ([`software_updates.md`](architecture/software_updates.md#L84)).
 
 ## Platform & Hardware Verification

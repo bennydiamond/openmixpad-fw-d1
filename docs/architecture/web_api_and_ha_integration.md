@@ -477,6 +477,4 @@ flowchart LR
      - **Music Assistant** adds `http://<ip>/api/audio/a2dp.wav` as a custom **Radio Station stream URL**, allowing Bluetooth audio sent to the wall switch to be broadcast across any speaker group in the home.
 
 5. **Bluetooth BLE Proxy for Home Assistant**:
-   - Hardware: RTL8723DS (`hci0` on `/dev/ttyS1`). Note: during Wi-Fi Recovery SoftAP mode, `mixpad_ble_improv` owns `hci0` exclusively via `/tmp/ble_recovery_lock`; in normal Station mode, `hci0` is free for BLE proxying.
-   - Implementation:
-     - The custom Home Assistant integration subclasses `habluetooth.BaseHaRemoteScanner` and `HaBluetoothConnector`, forwarding raw BLE advertisements and GATT connections over `/api/ws` binary/JSON WebSocket frames (or ESPHome port `:6053`).
+   - Designed in [`ha_bluetooth_proxy_design.md`](ha_bluetooth_proxy_design.md), which owns the topic (settings, handoff with BLE Improv, Wi-Fi coexistence, the web console page, the Home Assistant entities, the phases).

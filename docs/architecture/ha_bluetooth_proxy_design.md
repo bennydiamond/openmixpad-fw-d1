@@ -219,8 +219,8 @@ Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
   (why, in words), `Enabled`, `Pid`, `HAClients`, `Connections`, `ConnectionSlots`, `AdvertRate`, `ScanFailed`,
   `Restarts`, `LastError`. btproxy's metrics are not read: the status file has what the console and the LCD show.
 - **The D-Bus policy** (`services/dbus/org.mixpad.conf`) lists `org.mixpad.Bluetooth`. Update packages do not install
-  that file (`provisioning_and_hardening.md`), so a device needs it copied before another daemon can call
-  `mixpad_btd`; `mixpad_btd` itself owns its name through the policy's `own_prefix`.
+  that file (`provisioning_and_hardening.md`; shipping it is in `docs/TODO.md`), so a device needs it copied before
+  another daemon can call `mixpad_btd`; `mixpad_btd` itself owns its name through the policy's `own_prefix`.
 - For the console's scan and pairing (Phase 3) it uses the **control socket** too: subscribe to advertisements, pair,
   unpair, list the bonds. No ESPHome API client is needed in `mixpad_btd`.
 - Its name must not contain `ble_proxy` or `bt_proxy`, which Improv kills by name.

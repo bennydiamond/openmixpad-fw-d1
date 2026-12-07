@@ -29,6 +29,7 @@ Central index of remaining planned features, UI migrations, and hardware verific
   - **Phase 2 — Scan window & coexistence:** in the fork: HCI scan backend (window %, passive and active on kernel 4.4), connection scan window, control socket; radio pressure from `mixpad_uid`, reduce during video.
   - **Phase 3 — Console scan & pairing:** nearby devices list over the fork's control socket, pair (Just Works) and forget.
   - **Later — Bluetooth explorer** page/popup (GATT browsing), not now.
+- [ ] **Deploy the D-Bus policy with update packages** — `services/dbus/org.mixpad.conf` is installed only by hand at provisioning ([`provisioning_and_hardening.md`](architecture/provisioning_and_hardening.md)), so a new bus name (such as `org.mixpad.Bluetooth` for `mixpad_btd`) reaches no device until someone copies it. Ship it in `deploy/package.json` to `/etc/dbus-1/system.d/` (through the merged `/overlay` path) and reload the bus policy (`org.freedesktop.DBus.ReloadConfig`) after installing; [`software_updates.md`](architecture/software_updates.md) owns the install path.
 - [ ] **Recovery web factory reset** — Build the factory reset action designed for the recovery web page ([`software_updates.md`](architecture/software_updates.md#L84)).
 
 ## Platform & Hardware Verification

@@ -24,8 +24,8 @@ type WiFiSetup struct {
 	Network    string // its name
 	APSSID     string // the setup hotspot
 	APIP       string
-	NextProbe  int // seconds until the next try of the network (silent_ap), -1 when none
-	HotspotIn  int // seconds until the setup hotspot opens (lost), -1 when none
+	NextProbe  int  // seconds until the next try of the network (silent_ap), -1 when none
+	HotspotIn  int  // seconds until the setup hotspot opens (lost), -1 when none
 	Client     bool // a device is connected to the hotspot: the next try waits for it to leave
 }
 

@@ -161,7 +161,7 @@ Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
 | **An HCI scan backend.** `LE Set Scan Parameters` / `LE Set Scan Enable` on a raw HCI socket, instead of the kernel's discovery: interval and window (`-scan-interval`, `-scan-window`), **scan type passive or active**, the duplicate filter **off**. Advertisements are still read from the HCI monitor, as now | Passive scanning and a window on a kernel without advertisement monitors; 25 times more reports than discovery (§3) | Phase 0 checked that the controller and kernel accept the commands. Home Assistant's run-time mode requests (`bluetooth_scanner_set_mode`) set the scan type; `scan_mode` (§5) can pin it |
 | **A connection scan window**, as ESPHome's `connection_scan_window`: a smaller window while a connection is open | Scanning does not take a connection's radio time | The existing pause around a connect attempt stays: many controllers refuse `LE Create Connection` while scanning |
 | **A control socket** (`-control-socket /tmp/btproxy.sock`, root only, one JSON object per line): set the scan profile (interval, window, type), pause and resume, subscribe to advertisements, pair, unpair, list the bonds | Run-time changes without a restart (a restart drops the connections and makes the proxy unavailable in Home Assistant for seconds): the video back-off of §7 happens every time a camera opens. It also gives `mixpad_btd` the console's scan and pairing without an ESPHome API client | Applied in place: the current profile is replaced between two scan windows |
-| **No Scanning switch and no restart buttons** in the ESPHome entities | Our switch is the on/off (§8.2) | Behind a flag, so the change stays small |
+| **No Scanning switch and no restart buttons** in the ESPHome entities | Our switch is the on/off (§8.2), and `mixpad_btd` owns the scan: a second switch could leave the proxy in a state it did not choose | **Done**: `-ha-controls=false` (fork commit `9fbc83b`). The entities are not listed, and a command for them from an entity Home Assistant still remembers is ignored. The default keeps upstream's behaviour |
 
 **Risks to check in Phase 2:**
 
@@ -183,7 +183,7 @@ Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
   | :--- | :--- | :--- |
   | `master` | Upstream's `master`, unchanged: the base for merges and for upstream branches | Upstream |
   | `fix/kernel-4.4-unknown-mgmt-command` | **Only** the kernel 4.4 fix, with a test, written to upstream's conventions: ready to offer as a pull request later (§11). Rebased on upstream's `master` before it is offered. **Done** | Upstream `master` at `ca04371` (v0.10.0 and a README change; the version tried in Phase 0) |
-  | `mixpad` | **Our implementation**: the fix branch merged in, the vendored Go modules and `MIXPAD.md` (**done**); then the HCI scan backend, the connection scan window, the control socket and the flag hiding the switches. The only branch this repository uses (§4.4) | Same |
+  | `mixpad` | **Our implementation**: the fix branch merged in, the vendored Go modules, `MIXPAD.md`, `Makefile.mixpad` and `-ha-controls` (**done**); then the HCI scan backend, the connection scan window and the control socket. The only branch this repository uses (§4.4) | Same |
 
   Any later change that is useful upstream gets the same treatment: its own branch from upstream, merged into
   `mixpad`. Our own changes live only in `mixpad`.
@@ -262,8 +262,8 @@ changes).
 
 Fixed, not settings: `-listen :6053`, `-mdns-iface wlan0`, `-mac <wlan0 MAC>`, `-name <hostname>-ble`,
 `-bond-dir /userdata/lib/btproxy` (written only when a device pairs), `-encryption-key-file`, `-update-check=false`,
-`-status-file`, `-metrics 127.0.0.1:9101`, `-stall-timeout 3m`, `-control-socket /tmp/btproxy.sock`, and the
-flag that hides the Scanning switch and the restart buttons.
+`-status-file`, `-metrics 127.0.0.1:9101`, `-stall-timeout 3m`, `-control-socket /tmp/btproxy.sock`,
+`-ha-controls=false`.
 
 - **`-avoid-wifi`** keeps BLE connections off the Bluetooth data channels that overlap the Wi-Fi channel (the
   device's Wi-Fi was on channel 2 during Phase 0). It does not change scanning, which uses the advertising channels.
@@ -391,7 +391,7 @@ A new **Bluetooth** pill, with texts in the web tables (English and French, `loc
 | :--- | :--- | :--- |
 | `switch.<device>_bluetooth_proxy` | **openmixpad** (owner: the on/off switch only, 2026-12-06) | `proxy_enabled`. Off: btproxy stops, and its ESPHome entry shows unavailable until it is turned on again. Available while the proxy cannot run (Wi-Fi setup): the switch is the setting, not the state |
 | Diagnostic sensors, update entity off | btproxy (ESPHome) | As listed in §4.1 |
-| `switch.<proxy>_scanning`, restart buttons | btproxy (ESPHome) | Not created: hidden by the fork's flag (§4.2) |
+| `switch.<proxy>_scanning`, restart buttons | btproxy (ESPHome) | Not created: `-ha-controls=false` (§4.2) |
 
 Home Assistant's own Bluetooth pages (Settings → Bluetooth: the advertisement monitor and the connection list) also show
 what the proxy hears.
@@ -416,7 +416,7 @@ Tracked in [`docs/TODO.md`](../TODO.md).
 
 - **Phase 0 — Measurements and btproxy trial: done** (§3).
 - **Phase 1 — btproxy running, advertisements and connections**: the fork with the kernel 4.4 fix and the submodule
-  (**done**, §4.2); the flag hiding the Scanning switch; the fork in the build and tests (§4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus);
+  (**done**, §4.2); `-ha-controls` (**done**); the fork in the build and tests (**done**, §4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus);
   the bounded wait in `wifi_failover.sh`; the `bluetooth` namespace; the console's status and settings; the
   openmixpad switch; the `BLE proxy:` line in Quick Settings. Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2

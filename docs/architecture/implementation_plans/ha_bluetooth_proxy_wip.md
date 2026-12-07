@@ -44,7 +44,8 @@ Phase 1 of the design (§9):
    `mixpad` from the same commit with that branch merged, the Go modules vendored and `MIXPAD.md`; the submodule
    `src/go/btproxy` following `mixpad`; the fork's `Makefile.mixpad` called by `src/Makefile` (`btproxy`, part of
    `go`), `scripts/build.sh btproxy` and `scripts/test.sh go`; `build/arm64/btproxy` tracked (design §4.4).
-   **To do:** the flag hiding the Scanning switch (in `mixpad`); the `deploy/package.json` entry, with `mixpad_btd`;
+   `-ha-controls=false` hides the Scanning switch and the restart buttons (fork commit `9fbc83b`).
+   **To do:** the `deploy/package.json` entry, with `mixpad_btd`;
    `NOTICE` updated (MIT, modified, dependencies MIT/BSD).
 2. `mixpad_btd` in `src/go/mixpad` (design §4.3, §5, §6): state machine (enabled, `mode=sta` for 10 s, no
    `/tmp/ble_recovery_lock`, no `bluetoothd`), flags from the `bluetooth` namespace, the encryption key file, status

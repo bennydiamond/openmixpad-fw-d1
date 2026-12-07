@@ -27,6 +27,7 @@ var updateComponents = []string{
 	"/oem/mixpad_dimmer",
 	"/oem/mixpad_thermald",
 	"/oem/mixpad_uid",
+	"/oem/mixpad_btd",
 	"/oem/mixpad_ble_improv",
 	"/oem/mixpad_btn_daemon",
 	"/oem/mixpad_portal",

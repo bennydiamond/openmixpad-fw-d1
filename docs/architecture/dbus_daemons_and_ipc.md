@@ -380,7 +380,8 @@ The dimmer hardware adapter starts in `system_init.sh` (core), not `user_service
 | `mixpad_uid` | `/oem/user_services.sh` (Unix socket `/tmp/mixpad_ui.sock` + TCP `:9090` bridge to the Flutter UI) | **3** | `0` / `0` | root | Go heap limit | Started once (see note) |
 | `mixpad_webd` | `/oem/user_services.sh` (Station mode `:80` & `:8080`) | **3** | `0` / `0` | root | Go heap limit | Re-launched by `wifi_failover.sh` on return to Station mode if missing |
 | `mixpad_gui` (Flutter touch UI) | `/oem/user_services.sh` | **4** | `0` / `+200` | root (**no CPU quota**, see [`flutter_ui_performance_guidelines.md`](flutter_ui_performance_guidelines.md)) | none | Re-launched by `wifi_failover.sh` on return to Station mode if missing |
-| Future consumers (WebRTC/go2rtc, Wyoming, BLE proxy) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | per daemon | Supervisor loop |
+| `mixpad_btd` (Bluetooth proxy supervisor; its child `btproxy` inherits the tier, [`ha_bluetooth_proxy_design.md`](ha_bluetooth_proxy_design.md) §4.3) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | `GOMEMLIMIT` 12 MiB (btproxy 16 MiB) | `proc_limits.sh supervise`; it restarts btproxy itself |
+| Future consumers (WebRTC/go2rtc, Wyoming) | `/oem/user_services.sh` | **4** | `+10` / `+400` | `/dev/cgroup/cpu/userland` | per daemon | Supervisor loop |
 
 > [!NOTE]
 > The "Supervisor loop, 2 s back-off" mechanism is implemented via `/oem/proc_limits.sh supervise <name> <command...>`. It enforces automatic restart with a 2 s back-off, tracks rapid crashes within a 60 s window, triggers an extended 60 s cooldown if a process crashes 5 times consecutively (preventing CPU/syslog thrashing), and traps `SIGTERM`/`SIGINT` for clean termination via `/oem/proc_limits.sh stop <name>`.

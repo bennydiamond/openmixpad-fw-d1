@@ -329,7 +329,23 @@ start_user_services() {
     # 6. Web Control & Configuration Daemon (HTTP/SSE on :80 and :8080, Tier 3: nice 0, OOM 0)
     launch_webd
 
-    # 7. Launch bounded crash-loop supervisor (yields automatically during active updates)
+    # 7. Home Assistant Bluetooth proxy (Tier 4: nice +10, OOM +400, userland CPU cgroup), under the bounded
+    # supervisor. mixpad_btd runs btproxy, as its child with the same limits, only while the proxy is on and Wi-Fi
+    # is in station mode (docs/architecture/ha_bluetooth_proxy_design.md §6). The limits are set from inside the
+    # shell that becomes the supervisor, before it starts anything, so that every child inherits them.
+    if [ -x /oem/mixpad_btd ]; then
+        /oem/proc_limits.sh stop mixpad_btd
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=12MiB GOGC=50
+            # shellcheck disable=SC2016 # $$ is the inner shell's, which exec keeps
+            exec sh -c '[ -f /dev/cgroup/cpu/userland/cgroup.procs ] && echo $$ > /dev/cgroup/cpu/userland/cgroup.procs
+                echo 400 > /proc/$$/oom_score_adj
+                exec nice -n 10 /oem/proc_limits.sh supervise mixpad_btd /oem/mixpad_btd'
+        ) >/dev/null 2>&1 &
+    fi
+
+    # 8. Launch bounded crash-loop supervisor (yields automatically during active updates)
     # The pid file is written from here: inside the background subshell `$$` is still this script's pid,
     # which exits at once, so a pid file written by run_watchdog never named the watchdog and `stop`
     # left old watchdogs running (each of them respawning the UI).
@@ -339,6 +355,7 @@ start_user_services() {
 
 stop_user_services() {
     stop_watchdog
+    [ -x /oem/proc_limits.sh ] && /oem/proc_limits.sh stop mixpad_btd
     killall mixpad_gui mixpad_uid mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
 }
 

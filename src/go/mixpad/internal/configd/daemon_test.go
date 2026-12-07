@@ -70,6 +70,12 @@ func TestDefaultsAndValidation(t *testing.T) {
 		{"network", map[string]string{"dhcp": "false", "ip_address": "192.168.1.50", "netmask": "invalid"}},
 		{"coordinator", map[string]string{"listen_button": "invalid"}},
 		{"coordinator", map[string]string{"hold_ramp_enabled": "notabool"}},
+		{"bluetooth", map[string]string{"connection_slots": "4"}},
+		{"bluetooth", map[string]string{"scan_window_pct": "0"}},
+		{"bluetooth", map[string]string{"scan_mode": "fast"}},
+		{"bluetooth", map[string]string{"coex_policy": "never"}},
+		{"bluetooth", map[string]string{"adv_deny": "AA:BB, not-an-entry"}},
+		{"bluetooth", map[string]string{"proxy_enabled": "yes"}},
 	}
 	for _, tc := range bad {
 		if err := d.Set(tc.ns, tc.m); err == nil {

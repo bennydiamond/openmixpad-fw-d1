@@ -198,15 +198,29 @@ Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
 
 ### 4.3 `mixpad_btd` (new daemon, small)
 
-- Go, in `src/go/mixpad`. **Tier 4** (`nice +10`, `oom_score_adj +400`, `userland` cgroup), started by
-  `user_services.sh` under `proc_limits.sh supervise`: the slot already reserved for "BLE proxy" in
-  `dbus_daemons_and_ipc.md` §6. btproxy runs as its child, so it inherits the tier; the memory cap goes on btproxy
-  (target 24 MB of address-space headroom over the measured 7.4 MB resident, to check under load).
-- It **starts and stops btproxy** by the rules of §6, builds btproxy's flags from the settings (§5), and turns radio
-  pressure (§7) into scan profiles sent over the control socket (§4.2).
-- It reads btproxy's state from `-status-file /tmp/btproxy-status.json` (every 5 s, JSON) and its numbers from
-  `-metrics 127.0.0.1:9101` (Prometheus text, loopback only), and publishes them on D-Bus
-  (`org.mixpad.Bluetooth`: `GetStatus`, signal `StatusChanged`) for `mixpad_webd` and `mixpad_uid`.
+**Built** (2026-12-06): `cmd/mixpad_btd` and `internal/btd` in `src/go/mixpad`; not yet run on a device.
+
+- **Tier 4** (`nice +10`, `oom_score_adj +400`, `userland` CPU cgroup), started by `user_services.sh` under
+  `proc_limits.sh supervise`: the slot reserved for "BLE proxy" in `dbus_daemons_and_ipc.md` §6. The limits are set
+  in the shell that becomes the supervisor, before anything starts, so that `mixpad_btd` and btproxy inherit them.
+- **Memory:** `GOMEMLIMIT` (12 MiB for `mixpad_btd`, 16 MiB for btproxy, `GOGC=50`), like our other Go daemons. An
+  address-space cap (`ulimit -v`) does not suit Go programs, which reserve far more address space than they use.
+- It **starts and stops btproxy** by the rules of §6, builds btproxy's flags from the settings (§5), and, in Phase 2,
+  turns radio pressure (§7) into scan profiles sent over the control socket (§4.2). All the decisions are in one
+  step function that takes the time, run every second and on every settings change, so that the tests drive it with
+  a fake device and a fake btproxy.
+- **btproxy dies with it**: btproxy is started with a parent-death signal (SIGTERM), so a `mixpad_btd` that is killed
+  (the supervisor gives SIGKILL a second after SIGTERM) never leaves btproxy holding the radio. At start it also
+  stops any btproxy left running.
+- It reads btproxy's state from `-status-file /tmp/btproxy-status.json` (every 5 s, JSON; older than 15 s counts as
+  unknown) and publishes it as **`org.mixpad.Bluetooth`**, with the standard properties of `busutil` (as
+  `org.mixpad.Energy`: `PropertiesChanged`, `StateChanged`, `GetState`) for `mixpad_webd` and `mixpad_uid`:
+  `State` (`off`, `waiting_wifi`, `improv`, `bluetoothd`, `starting`, `running`, `stopping`, `restarting`), `Detail`
+  (why, in words), `Enabled`, `Pid`, `HAClients`, `Connections`, `ConnectionSlots`, `AdvertRate`, `ScanFailed`,
+  `Restarts`, `LastError`. btproxy's metrics are not read: the status file has what the console and the LCD show.
+- **The D-Bus policy** (`services/dbus/org.mixpad.conf`) lists `org.mixpad.Bluetooth`. Update packages do not install
+  that file (`provisioning_and_hardening.md`), so a device needs it copied before another daemon can call
+  `mixpad_btd`; `mixpad_btd` itself owns its name through the policy's `own_prefix`.
 - For the console's scan and pairing (Phase 3) it uses the **control socket** too: subscribe to advertisements, pair,
   unpair, list the bonds. No ESPHome API client is needed in `mixpad_btd`.
 - Its name must not contain `ble_proxy` or `bt_proxy`, which Improv kills by name.
@@ -260,10 +274,13 @@ changes).
 | `avoid_wifi` | bool | `true` | `-avoid-wifi <wlan0 channel>`, read from `iw dev wlan0 info` when btproxy starts and when the channel changes |
 | `friendly_name` | text | the device name | `-friendly-name` |
 
-Fixed, not settings: `-listen :6053`, `-mdns-iface wlan0`, `-mac <wlan0 MAC>`, `-name <hostname>-ble`,
-`-bond-dir /userdata/lib/btproxy` (written only when a device pairs), `-encryption-key-file`, `-update-check=false`,
-`-status-file`, `-metrics 127.0.0.1:9101`, `-stall-timeout 3m`, `-control-socket /tmp/btproxy.sock`,
-`-ha-controls=false`.
+Fixed, not settings: `-backend kernel`, `-adapter hci0`, `-listen :6053`, `-mdns-iface wlan0`, `-mac <wlan0 MAC>`,
+`-name <hostname>-ble`, `-bond-dir /userdata/lib/btproxy` (written only when a device pairs),
+`-encryption-key-file /userdata/cfg/btproxy.key`, `-update-check=false`, `-ha-controls=false`, `-status-file
+/tmp/btproxy-status.json`; in Phase 2, `-control-socket /tmp/btproxy.sock`. (`-stall-timeout` is for the BlueZ
+backend only, and the metrics are not read, §4.3.) `scan_window_pct` and `coex_policy` are stored but not applied
+until the fork's HCI scan exists (Phase 2). The Wi-Fi channel for `-avoid-wifi` comes from `wpa_cli -i wlan0
+status` (`freq=`) when btproxy starts; a change of channel takes effect at its next start.
 
 - **`-avoid-wifi`** keeps BLE connections off the Bluetooth data channels that overlap the Wi-Fi channel (the
   device's Wi-Fi was on channel 2 during Phase 0). It does not change scanning, which uses the advertising channels.
@@ -292,7 +309,7 @@ Fixed, not settings: `-listen :6053`, `-mdns-iface wlan0`, `-mac <wlan0 MAC>`, `
 
 | Event | Who does what |
 | :--- | :--- |
-| `sta` → `lost` (outage) | `mixpad_btd` sees the mode change (inotify on the state file, with a 2 s poll as fallback) and stops btproxy with SIGTERM: it drops its connections, sends mDNS goodbyes and exits. `mixpad_btd` then brings `hci0` down and empties `/tmp/bt_owner`. Improv is at least 180 s away |
+| `sta` → `lost` (outage) | `mixpad_btd` sees the mode change (it reads the state file every second) and stops btproxy with SIGTERM: it drops its connections, sends mDNS goodbyes and exits. `mixpad_btd` then brings `hci0` down and empties `/tmp/bt_owner`. Improv is at least 180 s away |
 | `sta` → `full_ap` (7 presses, at any moment) | `wifi_failover.sh` writes the mode first, then **waits up to 3 s** for `/tmp/bt_owner` to be empty before starting `bluetoothd` and Improv. It continues after 3 s regardless: the hotspot has priority. Improv's own eviction (it kills any process holding a Bluetooth socket) is the backstop: it would kill a stuck btproxy. `mixpad_btd` does not restart btproxy while the lock exists |
 | Hotspot → `sta` | Unchanged: `start_station_mode` kills Improv and `bluetoothd`, disables advertising and brings `hci0` down (each tool under `timeout 3`). After 10 s of `sta`, `mixpad_btd` brings `hci0` up, sends an HCI Reset (clearing Improv's advertising data), and starts btproxy |
 | btproxy crashes | `mixpad_btd` restarts it with a back-off (2 s, doubling, up to 60 s), only while §6.1 holds |
@@ -416,7 +433,8 @@ Tracked in [`docs/TODO.md`](../TODO.md).
 
 - **Phase 0 — Measurements and btproxy trial: done** (§3).
 - **Phase 1 — btproxy running, advertisements and connections**: the fork with the kernel 4.4 fix and the submodule
-  (**done**, §4.2); `-ha-controls` (**done**); the fork in the build and tests (**done**, §4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus);
+  (**done**, §4.2); `-ha-controls` (**done**); the fork in the build and tests (**done**, §4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus; **built**, with the
+  `bluetooth` namespace, its start in `user_services.sh` and both programs in the update package, §4.3);
   the bounded wait in `wifi_failover.sh`; the `bluetooth` namespace; the console's status and settings; the
   openmixpad switch; the `BLE proxy:` line in Quick Settings. Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2

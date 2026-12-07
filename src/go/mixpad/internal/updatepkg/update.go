@@ -1010,7 +1010,7 @@ func stopManagedProcesses() error {
 	for _, name := range []string{
 		"mixpad_configd", "mixpad_dimmerd", "mixpad_buttond",
 		"mixpad_dimmer_coordinator", "mixpad_energyd", "mixpad_webd",
-		"mixpad_dimmer", "mixpad_thermald", "mixpad_uid",
+		"mixpad_dimmer", "mixpad_thermald", "mixpad_uid", "mixpad_btd", "btproxy",
 		"mixpad_ble_improv", "mixpad_btn_daemon", "mixpad_portal",
 		"mixpad_gui", "thermal_supervisor.sh",
 	} {

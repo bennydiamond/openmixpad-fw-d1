@@ -1,7 +1,7 @@
 # Work in progress: Home Assistant Bluetooth proxy (handoff)
 
 > **For:** the next agent (or person) picking this up. **State on 2026-12-06:** design written, Phase 0 done on the
-> device, the btproxy fork and its submodule set up (§4); nothing else built. The design itself is owned by
+> device, the btproxy fork and its submodule set up (§4), `mixpad_btd` built (not yet run on a device). The design itself is owned by
 > [`ha_bluetooth_proxy_design.md`](../ha_bluetooth_proxy_design.md); this file holds only what is needed to resume:
 > the open questions, the next steps, and how Phase 0 was done (the patch and the scripts lived in a temporary folder
 > that is gone). Delete this file when Phase 1 starts and its content is no longer needed.
@@ -47,9 +47,12 @@ Phase 1 of the design (§9):
    `-ha-controls=false` hides the Scanning switch and the restart buttons (fork commit `9fbc83b`).
    **To do:** the `deploy/package.json` entry, with `mixpad_btd`;
    `NOTICE` updated (MIT, modified, dependencies MIT/BSD).
-2. `mixpad_btd` in `src/go/mixpad` (design §4.3, §5, §6): state machine (enabled, `mode=sta` for 10 s, no
-   `/tmp/ble_recovery_lock`, no `bluetoothd`), flags from the `bluetooth` namespace, the encryption key file, status
-   from btproxy's `-status-file` and `-metrics`, D-Bus `org.mixpad.Bluetooth`, `/tmp/bt_owner`.
+2. `mixpad_btd` (design §4.3, §5, §6). **Built:** `cmd/mixpad_btd` and `internal/btd` (state machine, flags,
+   key, status file, D-Bus `org.mixpad.Bluetooth`, `/tmp/bt_owner`, tests with a fake device and btproxy); the
+   `bluetooth` namespace in `mixpad_configd`; its start (Tier 4, `proc_limits.sh supervise`) and stop in
+   `user_services.sh`; the D-Bus policy; both programs in `deploy/package.json`, the build and the updater's stop
+   list. **Not yet:** run on a device; the settings backup items (`settings_backup_and_restore.md` owns them:
+   `bluetooth.json`, `/userdata/lib/btproxy`, the key with the Home Assistant link items).
 3. `wifi_failover.sh`: wait up to 3 s for `/tmp/bt_owner` to be empty before starting Improv
    (`services/tests/wifi_failover_test.sh` covers the supervisor with stubs).
 4. `mixpad_configd` namespace `bluetooth`; web console Bluetooth page; openmixpad `switch`; Quick Settings line.

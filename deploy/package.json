@@ -10,6 +10,8 @@
     { "source": "build/arm64/mixpad_dimmer", "path": "/oem/mixpad_dimmer", "mode": 493, "component": "mixpad_dimmer", "version": "0.1.1", "profiles": ["full"] },
     { "source": "build/arm64/mixpad_thermald", "path": "/oem/mixpad_thermald", "mode": 493, "component": "mixpad_thermald", "version": "0.1.1", "profiles": ["full"] },
     { "source": "build/arm64/mixpad_uid", "path": "/oem/mixpad_uid", "mode": 493, "component": "mixpad_uid", "version": "0.1.1", "profiles": ["full"] },
+    { "source": "build/arm64/mixpad_btd", "path": "/oem/mixpad_btd", "mode": 493, "component": "mixpad_btd", "version": "0.1.0", "profiles": ["full"] },
+    { "source": "build/arm64/btproxy", "path": "/oem/btproxy", "mode": 493, "component": "btproxy", "version": "0.10.0", "profiles": ["full"] },
     { "source": "src/daemons/mixpad_ble_improv/mixpad_ble_improv", "path": "/oem/mixpad_ble_improv", "mode": 493, "component": "mixpad_ble_improv", "version": "0.1.1", "profiles": ["full"] },
     { "source": "src/daemons/mixpad_btn_daemon/mixpad_btn_daemon", "path": "/oem/mixpad_btn_daemon", "mode": 493, "component": "mixpad_btn_daemon", "version": "0.2.0", "profiles": ["full"] },
     { "source": "src/daemons/mixpad_portal/mixpad_portal", "path": "/oem/mixpad_portal", "mode": 493, "component": "mixpad_portal", "version": "0.1.1", "profiles": ["full"] },

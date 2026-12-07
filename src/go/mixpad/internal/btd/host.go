@@ -1,0 +1,242 @@
+package btd
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const toolTimeout = 3 * time.Second // every Bluetooth tool runs under it: bluetoothctl-like hangs must not block us
+
+// SystemHost is the real device.
+type SystemHost struct {
+	WiFiStatePath  string
+	ImprovLockPath string
+	OwnerPath      string
+	KeyPath        string
+	BondDir        string
+	StatusPath     string
+	Log            *log.Logger
+}
+
+// WiFiMode reads the mode line of wifi_failover.sh's state file.
+func (h *SystemHost) WiFiMode() string {
+	raw, err := os.ReadFile(h.WiFiStatePath)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "mode="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// ImprovActive reports whether BLE Improv holds its lock. A lock naming a process that is gone does not count; one
+// that names no process does, to be safe.
+func (h *SystemHost) ImprovActive() bool {
+	raw, err := os.ReadFile(h.ImprovLockPath)
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 {
+		return true
+	}
+	_, err = os.Stat(fmt.Sprintf("/proc/%d", pid))
+	return err == nil
+}
+
+// BluetoothdRunning reports whether bluetoothd runs: btproxy's kernel backend refuses to share the controller.
+func (h *SystemHost) BluetoothdRunning() bool {
+	return len(pidsNamed("bluetoothd")) > 0
+}
+
+// Facts reads the hostname, wlan0's MAC and the Wi-Fi channel.
+func (h *SystemHost) Facts() Facts {
+	host, _ := os.Hostname()
+	mac, _ := os.ReadFile("/sys/class/net/wlan0/address")
+	return Facts{Hostname: host, MAC: strings.TrimSpace(string(mac)), WiFiChannel: wifiChannel()}
+}
+
+// wifiChannel is the 2.4 GHz channel wlan0 is on, from wpa_supplicant's freq=; 0 when unknown.
+func wifiChannel() int {
+	out, err := tool("wpa_cli", "-i", "wlan0", "status")
+	if err != nil {
+		return 0
+	}
+	return channelFromStatus(out)
+}
+
+func channelFromStatus(out []byte) int {
+	for _, line := range strings.Split(string(out), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "freq="); ok {
+			if f, err := strconv.Atoi(v); err == nil {
+				switch {
+				case f == 2484:
+					return 14
+				case f >= 2412 && f <= 2472:
+					return (f - 2407) / 5
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// RadioUp brings hci0 up and switches off any advertising left by Improv (the command wifi_failover.sh uses).
+func (h *SystemHost) RadioUp() error {
+	if _, err := tool("hciconfig", "hci0", "up"); err != nil {
+		return err
+	}
+	if _, err := tool("hcitool", "-i", "hci0", "cmd", "0x08", "0x000a", "00"); err != nil {
+		h.Log.Printf("disable advertising: %v", err)
+	}
+	return nil
+}
+
+// RadioDown brings hci0 down: Bluetooth stays off when nothing uses it.
+func (h *SystemHost) RadioDown() error {
+	_, err := tool("hciconfig", "hci0", "down")
+	return err
+}
+
+// SetOwner writes /tmp/bt_owner, which wifi_failover.sh waits on before it starts Improv.
+func (h *SystemHost) SetOwner(owner string) {
+	if owner != "" {
+		owner += "\n"
+	}
+	if err := writeFileAtomic(h.OwnerPath, []byte(owner), 0o644); err != nil {
+		h.Log.Printf("write %s: %v", h.OwnerPath, err)
+	}
+}
+
+// EnsureKey makes the API encryption key once: 32 random bytes in base64, readable by root only (§4.1). It also
+// makes the directory for the bonds.
+func (h *SystemHost) EnsureKey() error {
+	if err := os.MkdirAll(h.BondDir, 0o700); err != nil {
+		return err
+	}
+	if _, err := os.Stat(h.KeyPath); err == nil {
+		return nil
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	if err := writeFileAtomic(h.KeyPath, []byte(base64.StdEncoding.EncodeToString(key)+"\n"), 0o600); err != nil {
+		return err
+	}
+	h.Log.Printf("made the Bluetooth proxy's API encryption key %s", h.KeyPath)
+	return nil
+}
+
+// ProxyStatus reads btproxy's status file.
+func (h *SystemHost) ProxyStatus(now time.Time) (ProxyStatus, bool) {
+	return ReadProxyStatus(h.StatusPath, now)
+}
+
+// StopStrays terminates btproxy processes left by an earlier mixpad_btd that was killed.
+func (h *SystemHost) StopStrays() {
+	for _, pid := range pidsNamed("btproxy") {
+		h.Log.Printf("stopping a btproxy left running (pid %d)", pid)
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+	}
+}
+
+func tool(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	if err != nil {
+		return out, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, bytes.TrimSpace(out))
+	}
+	return out, nil
+}
+
+// pidsNamed lists the processes whose command name is name.
+func pidsNamed(name string) []int {
+	entries, _ := os.ReadDir("/proc")
+	var pids []int
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		comm, err := os.ReadFile(filepath.Join("/proc", e.Name(), "comm"))
+		if err == nil && strings.TrimSpace(string(comm)) == name {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// ExecRunner starts btproxy as a child that dies with us, its output in our log.
+type ExecRunner struct {
+	Path string
+	Env  []string // added to ours, such as GOMEMLIMIT
+	Log  *log.Logger
+}
+
+// Start starts btproxy.
+func (r *ExecRunner) Start(args []string) (Proc, error) {
+	cmd := exec.Command(r.Path, args...)
+	cmd.Env = append(os.Environ(), r.Env...)
+	// If mixpad_btd is killed (its supervisor gives SIGKILL after a second), btproxy must not keep the radio.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	p := &execProc{cmd: cmd, done: make(chan struct{})}
+	go func() {
+		forwardLog(out, r.Log)
+		p.err = cmd.Wait()
+		close(p.done)
+	}()
+	return p, nil
+}
+
+func forwardLog(rd io.Reader, l *log.Logger) {
+	sc := bufio.NewScanner(rd)
+	for sc.Scan() {
+		l.Printf("btproxy: %s", sc.Text())
+	}
+}
+
+type execProc struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+	err  error
+}
+
+func (p *execProc) Pid() int              { return p.cmd.Process.Pid }
+func (p *execProc) Done() <-chan struct{} { return p.done }
+func (p *execProc) Err() error            { return p.err }
+func (p *execProc) Terminate()            { _ = p.cmd.Process.Signal(syscall.SIGTERM) }
+func (p *execProc) Kill()                 { _ = p.cmd.Process.Kill() }

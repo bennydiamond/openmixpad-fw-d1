@@ -205,6 +205,12 @@ var namespaces = map[string]NamespaceSpec{
 		},
 		Validate: validateSyslog,
 	},
+	"bluetooth": {
+		File:     "bluetooth.json",
+		Keys:     bluetoothKeys,
+		Defaults: bluetoothDefaults,
+		Validate: validateBluetooth,
+	},
 	"ui": {
 		File: "ui.json",
 		Keys: []string{"pages", "main_page", "color_presets"},
@@ -220,7 +226,7 @@ var namespaces = map[string]NamespaceSpec{
 }
 
 // NamespaceOrder returns the ordered list of supported namespaces.
-var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "locale", "mqtt", "syslog", "ui"}
+var NamespaceOrder = []string{"dimmer", "coordinator", "button", "display", "system", "network", "homeassistant", "ha_link", "locale", "mqtt", "syslog", "bluetooth", "ui"}
 
 // A new or reset device has page 0 (defaultMainPageJSON) only. The performance test page (layout "test_slider") is still
 // accepted, and drawn by the UI, for a layout that asks for it; it is no longer part of the default.

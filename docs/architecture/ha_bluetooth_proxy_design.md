@@ -131,13 +131,13 @@ flowchart LR
   Assistant's proxy features come with it: the scanner state and mode, the short active windows, the slot
   accounting, pairing, cache clearing, connection parameters. This replaces the custom scanner and bleak backend
   the first version of this design planned in our integration (owner's decision 1 is now this; §11).
-- **Two device pages, not one** (checked 2026-12-07, Home Assistant 2026.10.4). Our integration registers the
+- **Two device pages, soft-linked** (checked 2026-12-07, Home Assistant 2026.10.4). Our integration registers the
   MixPad with its Wi-Fi MAC as a network connection (`entity.py`), and btproxy's ESPHome device carries the MAC of
-  the first network interface (`-mac`, set explicitly to `wlan0`'s), so the design expected Home Assistant to merge
-  them. It did not: the proxy is its own device, `<hostname>-ble`, under the ESPHome integration, next to the
-  MixPad's own page, although both carry the same `mac` connection. The proxy's entities (diagnostic sensors only,
-  below) are on that second page. Merging them would need the integration to attach the MixPad's device to the
-  ESPHome entry's, or a different shared identifier; left as it is.
+  the first network interface (`-mac`, set explicitly to `wlan0`'s). Recent Home Assistant no longer merges devices
+  of different integrations that share a connection: each keeps its own page, and the MixPad's page lists the proxy
+  under **Linked devices** (*These devices share hardware with this device and are managed by other integrations*),
+  `<hostname>-ble` under ESPHome. That is the intended result and needs nothing from us beyond the shared MAC. The
+  proxy's entities (diagnostic sensors only, below) are on the linked page.
 - **What btproxy adds to that page**: diagnostic sensors (advertisement rate, connection slots, success rate,
   memory, the scan setting, the last problem). Upstream also adds a **Scanning** switch and restart buttons, which
   the fork leaves out (next to our on/off switch they confuse, §8.2), and a firmware update entity (turned off with
@@ -485,7 +485,7 @@ Tracked in [`docs/TODO.md`](../TODO.md).
 ## 11. Open (owner)
 
 1. **Confirm the ESPHome API** over our own WebSocket transport, knowing it adds an ESPHome entry in Home Assistant
-   (as a second device page, §4.1). The fork does not change this choice. Home Assistant does
+   (as a linked device page, §4.1). The fork does not change this choice. Home Assistant does
    accept proxies that are not ESPHome devices: any integration can register a remote scanner with its Bluetooth
    stack (`habluetooth`), as the Shelly and Ruuvi Gateway integrations do for advertisements. But connections
    through such a scanner need a Bleak client backend written for it (GATT, notifications, pairing, slot
@@ -528,7 +528,7 @@ Dev deploy as above, on a Home Assistant 2026.10.4 test instance (`scripts/ha.sh
   tab and the LCD by eye, in English and French (owner). Home Assistant's scanner for the proxy lists 26 devices after
   a few minutes at 3.6 advertisements a second; its mode is *Active*, *passive unavailable* (the kernel scan, §4.2:
   Phase 2 replaces it).
-- **Test 5 (one page or two): two** (§4.1).
+- **Test 5 (one page or two): two, soft-linked** under *Linked devices* on the MixPad's page (§4.1); the intended result.
 - **Test 6 (hidden controls):** the proxy's device has only diagnostic sensors and one binary sensor (Bluetooth
   stack): no *Scanning* switch and no restart buttons.
 - **Test 9:** the switch turns the proxy on; turning it off again was not tried.
@@ -566,7 +566,7 @@ name). The console's own list of nearby devices is Phase 3 (§8.1), not built.
 | 2 | Turn on | Tab: switch on, **Save** | Within ~15 s: tab *Waiting for Home Assistant*, radio *Bluetooth proxy*; pill amber; Quick Settings `Waiting for Home Assistant` (amber); log `btproxy started` |
 | 3 | Key | Tab: **Show Key**, **Copy** | A 44-character base64 key; copy works (or the page says to copy by hand on plain HTTP) |
 | 4 | Adoption | Home Assistant: *Settings → Devices & services*; the ESPHome discovery `<hostname>-ble` (else **Add integration → ESPHome**, the device's address, port 6053); paste the key | The entry is added; tab and Quick Settings: *Home Assistant connected* / `Scanning` (blue); advertisements per second above 0 |
-| 5 | One device page or two | Home Assistant: the MixPad's device page | The proxy's entities on the MixPad's page (shared Wi-Fi MAC), or note that it is a second device. **Result: a second device** (§4.1) |
+| 5 | One device page or two | Home Assistant: the MixPad's device page | The proxy's entities on the MixPad's page (shared Wi-Fi MAC), or note that it is a second device. **Result: a second page, listed under *Linked devices* on the MixPad's page** (§4.1); passes |
 | 6 | Hidden controls | The proxy's ESPHome device | No *Scanning* switch and no restart buttons (`-ha-controls=false`); diagnostic sensors present |
 | 7 | Devices heard | *Advertisement monitor* (above) for a few minutes | Nearby BLE devices with the proxy as source; a known sensor's readings update in Home Assistant |
 | 8 | A connection | A device Home Assistant connects to (a lock, a plant sensor, a SwitchBot, ...) | It connects through the proxy; tab *Connections 1 / 2*; Quick Settings `Scanning · 1 connected` |

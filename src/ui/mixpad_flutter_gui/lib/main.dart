@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'models/ble_proxy_status.dart';
 import 'models/layout_config.dart';
 import 'models/wifi_setup.dart';
 import 'services/hardware_service.dart';
@@ -113,6 +114,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Home Assistant, Wi-Fi, Thermal, Backlight & Media Volume State
   bool _haAssociated = false;
   bool _haConnected = false;
+  BleProxyStatus _bleProxy = BleProxyStatus.unknown;
   int _displayBrightnessPct = 80;
   int _mediaVolumePct = 80;
   bool _mediaMuted = false;
@@ -581,6 +583,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             });
           }
         }
+        return;
+      }
+
+      if (target == 'ble_proxy_status' || cmd == 'ble_proxy_status') {
+        final proxy = BleProxyStatus.fromMessage(params);
+        if (proxy != _bleProxy) setState(() => _bleProxy = proxy);
         return;
       }
 
@@ -2527,6 +2535,23 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                     ),
                   ],
                 ),
+                // The Bluetooth proxy, read-only (it is turned on and off from the web console or Home Assistant).
+                if (_bleProxy.known) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Text(t('main.ble_proxy'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      Expanded(
+                        child: MarqueeText(
+                          key: const Key('ble_proxy_text'),
+                          text: _bleProxy.text,
+                          active: _showSettings,
+                          style: TextStyle(color: _bleProxy.color, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Row(
                   children: [

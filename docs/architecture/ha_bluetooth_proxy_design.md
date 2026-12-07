@@ -428,6 +428,12 @@ what the proxy hears.
   the console or Home Assistant. Long texts scroll (`MarqueeText`, as the Wi-Fi line does). `mixpad_uid` gets the
   state from `mixpad_btd` on D-Bus and sends it to the UI with the system status. Texts in the LCD tables, English and
   French.
+  **Built (Phase 1):** `mixpad_uid` reads `org.mixpad.Bluetooth` in its 5-second poll and sends `ble_proxy_status`
+  when it changes and to every UI that connects (`uid/ble_proxy.go`; the message is in the Flutter UI README); the UI
+  words it (`models/ble_proxy_status.dart`): Off, Waiting for Wi-Fi, Paused: Wi-Fi setup, Paused: Bluetooth in use,
+  Starting, Stopping, Waiting for Home Assistant, Scanning (`· N connected`), Failed, coloured as the HA line. No
+  line while `mixpad_btd` does not answer. Not yet: the number of devices heard (btproxy does not report it) and
+  `reduced: camera video` (Phase 2).
 - **Passkey pairing** is not possible with btproxy. If it is ever needed, the LCD is where a passkey shown by the
   MixPad would appear; not planned.
 
@@ -442,7 +448,7 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   (**done**, §4.2); `-ha-controls` (**done**); the fork in the build and tests (**done**, §4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus; **built**, with the
   `bluetooth` namespace, its start in `user_services.sh` and both programs in the update package, §4.3);
   the bounded wait in `wifi_failover.sh`; the `bluetooth` namespace; the console's status and settings (**built**, §8.1); the
-  openmixpad switch (**built**); the `BLE proxy:` line in Quick Settings. Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
+  openmixpad switch (**built**); the `BLE proxy:` line in Quick Settings (**built**, §8.3). Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2
   of `provisioning_and_hardening.md` §8 with the proxy on, and a first adoption by Home Assistant (one device page or
   two, §4.1).

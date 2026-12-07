@@ -116,6 +116,8 @@ type Daemon struct {
 	sysKnown              bool
 	wifiSetup             WiFiSetup
 	wifiSetupKnown        bool
+	bleProxy              BLEProxy
+	bleProxyKnown         bool
 	wifiConnected         bool
 	wifiSSID              string
 	wifiRSSI              int
@@ -1100,6 +1102,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		sysKnown := d.sysKnown
 		wifiSetup, wifiSetupKnown := d.wifiSetup, d.wifiSetupKnown
+		bleProxy, bleProxyKnown := d.bleProxy, d.bleProxyKnown
 		wConn := d.wifiConnected
 		wSSID := d.wifiSSID
 		wRSSI := d.wifiRSSI
@@ -1130,6 +1133,9 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		if wifiSetupKnown {
 			_ = client.enc.Encode(wifiSetup.message())
+		}
+		if bleProxyKnown {
+			_ = client.enc.Encode(bleProxy.message())
 		}
 		if sysKnown {
 			_ = client.enc.Encode(map[string]any{

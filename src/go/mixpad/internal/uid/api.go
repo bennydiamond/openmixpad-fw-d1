@@ -315,12 +315,13 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 				}
 			}()
 
-			// Periodically poll Wi-Fi, SoC temperature, and HA status for Quick Settings / Notification drawer.
+			// Periodically poll Wi-Fi, SoC temperature, HA status and the Bluetooth proxy for Quick Settings / Notification drawer.
 			go func() {
 				poll := func() {
 					wConn, wSSID, wRSSI, ip, socT := readSystemStatus()
 					d.SetSystemStatus(wConn, wSSID, wRSSI, ip, socT)
 					d.PollWiFiSetup()
+					d.PollBLEProxy()
 					if assoc, conn, ok := readHAStatus(); ok {
 						d.SetHAStatus(assoc, conn)
 					}

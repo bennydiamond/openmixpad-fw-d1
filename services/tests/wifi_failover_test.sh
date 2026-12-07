@@ -207,8 +207,9 @@ keep_console_for_hotspot
 command sleep 0.2
 check "Recovery Mode: the console is not started" '! grep -q "^webd" "$tmp/calls" && [ ! -f "$CONSOLE_HOTSPOT_FLAG" ]'
 fresh SILENT_AP
-WEBD_UP=0
+RECOVERY=1 WEBD_UP=0
 ensure_console_in_hotspot
+command sleep 0.2
 check "Recovery Mode: nor restarted" '! grep -q "^webd" "$tmp/calls"'
 
 # A console that died on the hotspot is started again, one that runs is left alone.

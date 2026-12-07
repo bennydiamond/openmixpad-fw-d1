@@ -311,7 +311,16 @@ GO_COMPONENTS = mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coord
     mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid
 GO_TARGETS = $(addprefix go-,$(GO_COMPONENTS))
 
-go: $(GO_TARGETS)
+# btproxy, the Bluetooth proxy: our fork in the go/btproxy submodule, which knows how to build itself
+# (Makefile.mixpad there, from its vendored modules). docs/architecture/ha_bluetooth_proxy_design.md §4.4.
+BTPROXY_DIR = $(abspath go/btproxy)
+BTPROXY_TARGET = $(GO_BUILD_DIR)/btproxy
+
+go: $(GO_TARGETS) btproxy
+
+btproxy:
+	@test -f $(BTPROXY_DIR)/Makefile.mixpad || { echo "go/btproxy is empty: run git submodule update --init src/go/btproxy" >&2; exit 1; }
+	$(MAKE) -C $(BTPROXY_DIR) -f Makefile.mixpad build OUT=$(BTPROXY_TARGET)
 
 go-%: update-tool
 	mkdir -p $(GO_BUILD_DIR)
@@ -326,6 +335,7 @@ build-mixpad_updater: $(RECOVERY_UPDATER_TARGET)
 build-mixpad_recovery_web: $(RECOVERY_WEB_TARGET)
 build-mixpad_recovery_lcd: $(RECOVERY_LCD_TARGET)
 build-mixpad_flutter_gui: flutter
+build-btproxy: btproxy
 
 update-tool:
 	mkdir -p $(dir $(UPDATE_TOOL))
@@ -375,7 +385,7 @@ clean:
 	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
 	rm -f drivers/*/*.o daemons/*/*.o recovery/*.o
 	rm -f $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)
-	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_update
+	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_update $(BTPROXY_TARGET)
 	rm -f $(UPDATE_TOOL)
 	rm -rf $(FLUTTER_BUILD_DIR) $(UPDATE_BUILD_DIR)
 	rm -rf $(FLUTTER_DIR)/build $(FLUTTER_DIR)/.dart_tool $(FLUTTER_DIR)/elinux/flutter/ephemeral
@@ -383,8 +393,8 @@ clean:
 # One path per line: what this Makefile generates (scripts/clean.sh deletes the untracked ones).
 print-generated:
 	@printf '%s\n' $(abspath $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)) \
-	    $(UPDATE_TOOL) $(addprefix $(GO_BUILD_DIR)/,$(GO_COMPONENTS)) $(GO_BUILD_DIR)/mixpad_update
+	    $(UPDATE_TOOL) $(addprefix $(GO_BUILD_DIR)/,$(GO_COMPONENTS)) $(GO_BUILD_DIR)/mixpad_update $(BTPROXY_TARGET)
 
 FORCE_COMPONENT_VERSION:
 
-.PHONY: all daemons clean print-generated flutter go update-tool update-package deploy recovery FORCE_COMPONENT_VERSION
+.PHONY: all daemons clean print-generated flutter go btproxy build-btproxy update-tool update-package deploy recovery FORCE_COMPONENT_VERSION

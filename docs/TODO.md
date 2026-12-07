@@ -23,11 +23,11 @@ Central index of remaining planned features, UI migrations, and hardware verific
   - **Phase 3 — Voice-reactive foreground screens:** Live amplitude feed + selectable animated visualizers (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`) via Web UI toggle & dropdown.
 - [ ] **Multi-room audio** — Optional `squeezelite` (`SlimProto`) or `wyoming-satellite` integration for Music Assistant ([`web_api_and_ha_integration.md`](architecture/web_api_and_ha_integration.md#L462)).
 - [ ] **Bluetooth audio sink** ([`README.md`](../README.md#L72), [`web_api_and_ha_integration.md`](architecture/web_api_and_ha_integration.md) §5). The UART runs at 1.5 Mbaud (measured 2026-12-06), enough for A2DP.
-- [ ] **HA Bluetooth proxy (on btproxy)** — Single source of truth in [`ha_bluetooth_proxy_design.md`](architecture/ha_bluetooth_proxy_design.md):
+- [ ] **HA Bluetooth proxy (on our fork of btproxy)** — Single source of truth in [`ha_bluetooth_proxy_design.md`](architecture/ha_bluetooth_proxy_design.md):
   - [x] **Phase 0 — Measurements and btproxy trial** (2026-12-06): UART at 1.5 Mbaud, btproxy works on kernel 4.4 with a one-line fix, Wi-Fi cost of a 100 % scan, raw HCI passive scan accepted.
-  - **Phase 1 — btproxy running:** the kernel 4.4 fix (upstream or patch), btproxy pinned and vendored in the build, `mixpad_btd` (start/stop with the Wi-Fi modes and Improv, flags, encryption key, status), bounded wait in `wifi_failover.sh`, `bluetooth` config namespace, web console Bluetooth page (status + settings), openmixpad on/off switch, `BLE proxy:` line in Quick Settings.
-  - **Phase 2 — Scan window & coexistence:** raw HCI scan (window %, passive on kernel 4.4) and run-time scan control in btproxy (upstream first), radio pressure from `mixpad_uid`, reduce during video.
-  - **Phase 3 — Console scan & pairing:** local ESPHome API client in `mixpad_btd`, nearby devices list, pair (Just Works) and forget.
+  - **Phase 1 — btproxy running:** the fork [`btproxy-mixpad`](https://github.com/bennydiamond/btproxy-mixpad) (done: kernel 4.4 fix alone on its own branch for upstream, `mixpad` branch with it merged and modules vendored, submodule `src/go/btproxy` built and tested by its own `Makefile.mixpad` from our build, `build/arm64/btproxy` tracked; to do: in the update package with `mixpad_btd`), `mixpad_btd` (start/stop with the Wi-Fi modes and Improv, flags, encryption key, status), bounded wait in `wifi_failover.sh`, `bluetooth` config namespace, web console Bluetooth page (status + settings), openmixpad on/off switch, `BLE proxy:` line in Quick Settings.
+  - **Phase 2 — Scan window & coexistence:** in the fork: HCI scan backend (window %, passive and active on kernel 4.4), connection scan window, control socket; radio pressure from `mixpad_uid`, reduce during video.
+  - **Phase 3 — Console scan & pairing:** nearby devices list over the fork's control socket, pair (Just Works) and forget.
   - **Later — Bluetooth explorer** page/popup (GATT browsing), not now.
 - [ ] **Recovery web factory reset** — Build the factory reset action designed for the recovery web page ([`software_updates.md`](architecture/software_updates.md#L84)).
 

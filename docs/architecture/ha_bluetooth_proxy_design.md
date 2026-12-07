@@ -1,7 +1,8 @@
 # Home Assistant Bluetooth Proxy Design
 
 > **Status:** Design / Planned, 2026-12-06 (tracked in [`docs/TODO.md`](../TODO.md)). Nothing is built. Phase 0
-> (measurements on the device, and a trial of [btproxy](https://github.com/yuzi-co/btproxy)) is done: §3.
+> (measurements on the device, and a trial of [btproxy](https://github.com/yuzi-co/btproxy)) is done: §3. The proxy
+> is **our fork of btproxy** (owner, 2026-12-06), changed for this kernel and radio: §4.2.
 > **Owns:** the BLE proxy, its settings, its sharing of the radio with Wi-Fi, its handoff with BLE Improv, the
 > web console's Bluetooth page and the Bluetooth entities in Home Assistant.
 > **Does not own:** the Bluetooth hardware ([`bluetooth_rtl8723ds.md`](../hardware/bluetooth_rtl8723ds.md)), BLE
@@ -17,9 +18,11 @@
 1. **A Home Assistant Bluetooth proxy**: the MixPad's radio extends Home Assistant's Bluetooth range. It forwards
    advertisements (sensors, beacons, trackers) and lends **connection slots**, so that Home Assistant integrations
    that must connect to a device (locks, some lights, plant sensors) can connect through the MixPad.
-2. **As little of our own code as possible.** The proxy itself is [btproxy](https://github.com/yuzi-co/btproxy)
-   (§4), an actively maintained Go program that Home Assistant adopts like an ESP32 proxy. Our code supervises it,
-   configures it and shows its state.
+2. **Reuse the protocol, own the radio.** The proxy is **our fork** of [btproxy](https://github.com/yuzi-co/btproxy)
+   (§4), an MIT-licensed Go program that Home Assistant adopts like an ESP32 proxy. Its ESPHome API side, which is
+   what Home Assistant talks to, stays as upstream wrote it. Its Bluetooth side is ours to change: the scan on
+   kernel 4.4 (window, passive and active), run-time control and a local control socket (§4.2). `mixpad_btd`
+   supervises it, configures it and shows its state.
 3. **On/off from two places**: the web console's new **Bluetooth** page, and a `switch` on the MixPad's device page in
    Home Assistant. Both change the same setting.
 4. **Wi-Fi recovery comes first.** BLE Improv owns the Bluetooth side of the radio whenever the setup hotspot is
@@ -95,8 +98,8 @@ What this means:
 - **btproxy is the right base.** It does everything a proxy must, on our kernel, with one small fix.
 - **Its scan is the weak part on this kernel.** Our requirements (passive scanning, a window in percent, backing off
   under video) and the quality of the data (25 times more reports with the duplicate filter off) all point the same
-  way: drive the scan with raw HCI commands, as the table shows works, instead of the kernel's discovery. That is a
-  feature to add to btproxy (§4.2).
+  way: drive the scan with raw HCI commands, as the table shows works, instead of the kernel's discovery. That is the
+  main change in our fork (§4.2).
 - **The cost of scanning to Wi-Fi is real but moderate** at 100 %: camera video (1 to 4 Mbit/s) still fits. A smaller
   window while video plays is still worth having, and at 9 % the cost should be small (to measure once the window
   exists).
@@ -112,8 +115,9 @@ flowchart LR
         IMP["mixpad_ble_improv<br/>(hotspot modes only)"] -.->|/tmp/ble_recovery_lock| SUP
         CFG["mixpad_configd<br/>bluetooth.json"] --> SUP
         UID["mixpad_uid<br/>(video, media, voice state)"] -->|radio pressure| SUP
-        SUP["mixpad_btd (new, Go, small)<br/>supervises btproxy"] -->|"start / stop, flags,<br/>scan profile"| BTP["btproxy (third party)<br/>kernel backend"]
-        BTP -->|mgmt, HCI, L2CAP sockets| HCI[("hci0<br/>RTL8723DS")]
+        SUP["mixpad_btd (new, Go, small)<br/>supervises btproxy"] -->|"start / stop, flags"| BTP["btproxy (our fork)<br/>kernel backend + HCI scan"]
+        SUP <-->|"control socket<br/>scan profile, pause, devices, pair"| BTP
+        BTP -->|mgmt, raw HCI, L2CAP sockets| HCI[("hci0<br/>RTL8723DS")]
         SUP <-->|D-Bus org.mixpad.Bluetooth| WEBD["mixpad_webd<br/>REST + /api/ws"]
     end
     BTP <-->|"ESPHome API :6053, encrypted<br/>mDNS _esphomelib._tcp"| HAE["Home Assistant<br/>ESPHome integration"]
@@ -131,27 +135,66 @@ flowchart LR
   explicitly to `wlan0`'s). Home Assistant merges devices that share a connection, so the proxy's entities should
   appear on the MixPad's own page, under two integrations. To confirm with the first Home Assistant trial.
 - **What btproxy adds to that page**: diagnostic sensors (advertisement rate, connection slots, success rate,
-  memory, the scan setting, the last problem), a **Scanning** switch, restart buttons (disabled by default), and a
-  firmware update entity (turned off with `-update-check=false`, since our update packages carry it). Its Scanning
-  switch next to ours is confusing (§8.2).
+  memory, the scan setting, the last problem). Upstream also adds a **Scanning** switch and restart buttons, which
+  the fork leaves out (next to our on/off switch they confuse, §8.2), and a firmware update entity (turned off with
+  `-update-check=false`, since our update packages carry it).
 - **Encryption.** Without a key the ESPHome API takes anyone on the network. `mixpad_btd` generates a key once
   (32 random bytes, `/userdata/cfg/btproxy.key`, root only) and starts btproxy with `-encryption-key-file`. The web
   console shows it, with a copy button, for Home Assistant's "encryption key" prompt when the discovered proxy is
   added. (btproxy's `-encryption-provision`, where Home Assistant sets the key itself, leaves the API open to the
   first comer until Home Assistant adopts it; not used.)
 
-### 4.2 What btproxy needs before we use it
+### 4.2 Our fork of btproxy
 
-| Change | Why | Size |
+**Why a fork** (owner, 2026-12-06): the changes below reshape btproxy's scan around this kernel and this radio. Waiting
+for upstream to accept them, or carrying a pile of patches on its releases, would cost more than owning the code.
+
+**What stays upstream's:** the ESPHome API server (`internal/api`, protobuf and Noise), mDNS, the GATT client and the
+connection slots, pairing, the bonds, the status file and the metrics. That is everything Home Assistant sees, so
+Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
+
+**What we change:**
+
+| Change | Why | Notes |
 | :--- | :--- | :--- |
-| **Kernel 4.4: a management command the kernel does not know** returns 0 from `write`, then the kernel sends its "unknown command" reply as usual. Go reports the 0-byte write as `unexpected EOF`, so btproxy never sees the reply and never falls back to active scanning | Without it btproxy cannot scan at all on this kernel | 6 lines in `internal/ble/kernel/linux.go` (`mgmtSocket.Command`): treat `io.ErrUnexpectedEOF` as written and wait for the reply. Built and tested on the device |
-| **A raw HCI scan**: `-scan-interval` and `-scan-window` (or a percentage), driving `LE Set Scan Parameters` / `LE Set Scan Enable` on a raw socket with the duplicate filter off, instead of the kernel's discovery. Advertisements are already read from the HCI monitor; the pause around a connect stays | Passive scanning and a window on kernels without advertisement monitors; 25 times more reports than discovery here (§3). Useful upstream for every older kernel (routers, old boards) | A new scan path in the kernel backend. Phase 0 checked that the controller and kernel accept it |
-| **Changing the scan at run time from the host**: pause, resume, and switch between two scan settings, without a restart (a restart drops the connections and makes the proxy unavailable in Home Assistant for seconds) | The video back-off of §7 happens every time a camera opens | Small: a signal (`SIGUSR1` / `SIGUSR2`) or a Unix socket; or `mixpad_btd` uses the ESPHome API locally (§4.3) for pause, and only the window needs new code |
-| Optional: a flag to leave out the Scanning switch and the restart buttons | Our switch is the on/off (§8.2) | Small |
+| **Kernel 4.4: a management command the kernel does not know** returns 0 from `write`, then the kernel sends its "unknown command" reply as usual. Go reports the 0-byte write as `unexpected EOF`, so btproxy never sees the reply and never falls back to active scanning | Without it btproxy cannot scan at all on this kernel | 6 lines in `mgmtSocket.Command` (`internal/ble/kernel/linux.go`): treat `io.ErrUnexpectedEOF` as written and wait for the reply. Built and tested on the device (Phase 0) |
+| **An HCI scan backend.** `LE Set Scan Parameters` / `LE Set Scan Enable` on a raw HCI socket, instead of the kernel's discovery: interval and window (`-scan-interval`, `-scan-window`), **scan type passive or active**, the duplicate filter **off**. Advertisements are still read from the HCI monitor, as now | Passive scanning and a window on a kernel without advertisement monitors; 25 times more reports than discovery (§3) | Phase 0 checked that the controller and kernel accept the commands. Home Assistant's run-time mode requests (`bluetooth_scanner_set_mode`) set the scan type; `scan_mode` (§5) can pin it |
+| **A connection scan window**, as ESPHome's `connection_scan_window`: a smaller window while a connection is open | Scanning does not take a connection's radio time | The existing pause around a connect attempt stays: many controllers refuse `LE Create Connection` while scanning |
+| **A control socket** (`-control-socket /tmp/btproxy.sock`, root only, one JSON object per line): set the scan profile (interval, window, type), pause and resume, subscribe to advertisements, pair, unpair, list the bonds | Run-time changes without a restart (a restart drops the connections and makes the proxy unavailable in Home Assistant for seconds): the video back-off of §7 happens every time a camera opens. It also gives `mixpad_btd` the console's scan and pairing without an ESPHome API client | Applied in place: the current profile is replaced between two scan windows |
+| **No Scanning switch and no restart buttons** in the ESPHome entities | Our switch is the on/off (§8.2) | Behind a flag, so the change stays small |
 
-**Upstream first.** These are offered to btproxy as issues and pull requests, so that we use its releases rather
-than carry a fork. Until they are merged, we build from a pinned upstream commit with our patches (§4.4). Opening
-the issues and pull requests is an outward action, done when the owner says so.
+**Risks to check in Phase 2:**
+
+- **The kernel does not know about our scan.** On 4.4 it may start its own passive background scan (for a pending
+  LE connection or an auto-connect device), which overwrites our scan parameters, and it may disable scanning around a
+  connection it creates. The backend has to read `LE Set Scan Parameters` / `Enable` commands back from the HCI
+  monitor and restore its profile when something else changed it.
+- **The RTL8723DS's limits:** the smallest window it honours, and whether a 100 % window at a 320 ms interval leaves
+  any time for Wi-Fi (Phase 0 measured that the kernel's 11.25 ms / 11.25 ms did).
+
+**How the fork is kept:**
+
+- **A repository of its own, a fork of upstream on GitHub**:
+  [`bennydiamond/btproxy-mixpad`](https://github.com/bennydiamond/btproxy-mixpad) (owner, 2026-12-06), next to this
+  repository under the same account, with upstream as a remote. Its `MIXPAD.md` describes the branches for
+  readers of the fork. Its branches:
+
+  | Branch | Holds | Starts from |
+  | :--- | :--- | :--- |
+  | `master` | Upstream's `master`, unchanged: the base for merges and for upstream branches | Upstream |
+  | `fix/kernel-4.4-unknown-mgmt-command` | **Only** the kernel 4.4 fix, with a test, written to upstream's conventions: ready to offer as a pull request later (§11). Rebased on upstream's `master` before it is offered. **Done** | Upstream `master` at `ca04371` (v0.10.0 and a README change; the version tried in Phase 0) |
+  | `mixpad` | **Our implementation**: the fix branch merged in, the vendored Go modules and `MIXPAD.md` (**done**); then the HCI scan backend, the connection scan window, the control socket and the flag hiding the switches. The only branch this repository uses (§4.4) | Same |
+
+  Any later change that is useful upstream gets the same treatment: its own branch from upstream, merged into
+  `mixpad`. Our own changes live only in `mixpad`.
+- **Changes in their own files** where possible (a `hciscan` package next to the kernel backend, a `control` package),
+  and **nothing of upstream deleted**, even unused (the BlueZ D-Bus backend, the update check, which is off by
+  flag): merging an upstream release then touches few lines.
+- **Upstream releases are merged on purpose**, not automatically: read the changelog, merge, run our tests, test on
+  the device.
+- **Upstream releases reach `mixpad` through `master`**: update `master` from upstream, merge `master` into `mixpad`. Once
+  upstream has merged one of our fix branches, the merge brings it back and the branch is deleted.
+- Offering the kernel 4.4 fix upstream is an outward action, done only when the owner says so (§11).
 
 ### 4.3 `mixpad_btd` (new daemon, small)
 
@@ -160,25 +203,42 @@ the issues and pull requests is an outward action, done when the owner says so.
   `dbus_daemons_and_ipc.md` §6. btproxy runs as its child, so it inherits the tier; the memory cap goes on btproxy
   (target 24 MB of address-space headroom over the measured 7.4 MB resident, to check under load).
 - It **starts and stops btproxy** by the rules of §6, builds btproxy's flags from the settings (§5), and turns radio
-  pressure (§7) into scan changes.
+  pressure (§7) into scan profiles sent over the control socket (§4.2).
 - It reads btproxy's state from `-status-file /tmp/btproxy-status.json` (every 5 s, JSON) and its numbers from
   `-metrics 127.0.0.1:9101` (Prometheus text, loopback only), and publishes them on D-Bus
   (`org.mixpad.Bluetooth`: `GetStatus`, signal `StatusChanged`) for `mixpad_webd` and `mixpad_uid`.
-- For the console's scan and pairing (Phase 3) and for pausing the scan, it is a **local ESPHome API client** of
-  btproxy (btproxy takes 16 clients): subscribe to raw advertisements, `bluetooth_device_pair` / `unpair`, the Scanning
-  switch, `bluetooth_scanner_set_mode`. A Go ESPHome API client is protobuf over TCP with the Noise handshake;
-  btproxy's own `internal/api` has both sides and is MIT.
+- For the console's scan and pairing (Phase 3) it uses the **control socket** too: subscribe to advertisements, pair,
+  unpair, list the bonds. No ESPHome API client is needed in `mixpad_btd`.
 - Its name must not contain `ble_proxy` or `bt_proxy`, which Improv kills by name.
 
-### 4.4 Building and shipping btproxy
+### 4.4 Building and shipping the fork
 
-- **Source in the repository, pinned**: a git submodule of the upstream repository at a release tag, like
-  `integrations/home_assistant`, with our patches as files applied by the build until upstream has them.
-- **Built by our container, without network** (a project rule): its Go modules vendored (`go mod vendor`), all
-  MIT or BSD. Same Go version as ours (1.27.4). `CGO_ENABLED=0`, static, about 4.3 MB.
-- Installed by the update package like our daemons; listed in `NOTICE` with its MIT licence (and its dependencies'
-  licences).
-- Updating btproxy is then: move the submodule to the new tag, rebuild, test on the device.
+- **Source in the repository, pinned**: the submodule `src/go/btproxy` follows the fork's **`mixpad` branch**
+  (`branch = mixpad` in `.gitmodules`, URL `../btproxy-mixpad.git`, relative like `integrations/home_assistant`'s),
+  pinned at a commit of that branch. Moving to a newer `mixpad` commit is a deliberate submodule update in this
+  repository (`git submodule update --remote src/go/btproxy`, then commit the new pointer).
+- **The fork builds itself; this repository decides when** (owner, 2026-12-06). How btproxy is built and tested lives
+  in the fork, in `Makefile.mixpad` on the `mixpad` branch (`build OUT=<path>`, `test`, `version`). This repository
+  provides the toolchain and calls it: `src/Makefile`'s `btproxy` target (part of `go`, so of every full build), and
+  `scripts/build.sh btproxy` for it alone. A change to how the fork builds then stays in the fork.
+- **Pure Go, built by our container, without network** (a project rule): no cgo anywhere, `CGO_ENABLED=0`, static,
+  4.3 MB for arm64; its Go modules vendored on the `mixpad` branch (`go mod vendor`, all MIT or BSD) and built with
+  `-mod=vendor GOPROXY=off`. Same Go version as ours (1.27.4). Two builds of a commit are identical byte for byte.
+- **Its version** is `<upstream release>-mixpad+<fork commit>` (`0.10.0-mixpad+e3cf205`), set through upstream's own
+  `main.version`; `UPSTREAM_VERSION` in `Makefile.mixpad` is raised when a newer upstream release is merged. It shows
+  in btproxy's log, its status and its metrics.
+- **The binary is tracked**, `build/arm64/btproxy`, like the other binaries in `build/arm64/` (owner, 2026-12-06):
+  a rebuild that changes it is committed with the submodule move that caused it, never with an unrelated feature.
+- **Tested by `scripts/test.sh go`**, through the fork's `test` target: `gofmt`, `go vet`, and upstream's tests that
+  need no cgo or radio (with the `nobluez` and `nonoise` tags too). `go test -race`, which upstream also runs, needs
+  cgo and a native C compiler, which our container does not have. The tests we add for the HCI scan backend (command
+  encoding, profile changes, restoring the profile when the kernel overwrote it, against a fake HCI socket) and the
+  control socket live in the fork and run the same way.
+- Installed by the update package like our daemons (an entry in `deploy/package.json`, added with `mixpad_btd` in
+  Phase 1, so that it never ships without its supervisor); listed in `NOTICE` with btproxy's MIT licence and copyright, a
+  note that it is modified, and its dependencies' licences.
+- Updating it is then: merge upstream into `mixpad` through `master` (§4.2), move the submodule, rebuild, test on the
+  device.
 
 ---
 
@@ -193,7 +253,7 @@ changes).
 | `proxy_enabled` | bool | **`false`** (owner, 2026-12-06) | btproxy runs or not |
 | `connection_slots` | **1 to 3** (owner) | `2` | `-connections` |
 | `scan_window_pct` | **1 to 100 %** (owner: the window as a percentage) | `9` | `-scan-interval 320ms -scan-window <pct × 320 ms>` (§4.2); the interval fixed at 320 ms, ESPHome's default |
-| `scan_mode` | `auto`, `passive`, `active` | `auto` | `-scan-mode`; `auto` leaves it to Home Assistant |
+| `scan_mode` | `auto`, `passive`, `active` | `auto` | `-scan-mode`, the HCI scan type (§4.2); `auto` leaves it to Home Assistant |
 | `coex_policy` | `ignore`, `reduce`, `pause` | **`reduce`** (owner) | run-time changes, §7 |
 | `adv_deny` | list (addresses, prefixes, `uuid:`, `mfr:`) | empty | `-adv-deny` |
 | `adv_deny_random` | bool | `false` | `-adv-deny-random` (drops phones' private addresses, and with them phone presence) |
@@ -202,7 +262,8 @@ changes).
 
 Fixed, not settings: `-listen :6053`, `-mdns-iface wlan0`, `-mac <wlan0 MAC>`, `-name <hostname>-ble`,
 `-bond-dir /userdata/lib/btproxy` (written only when a device pairs), `-encryption-key-file`, `-update-check=false`,
-`-status-file`, `-metrics 127.0.0.1:9101`, `-stall-timeout 3m`.
+`-status-file`, `-metrics 127.0.0.1:9101`, `-stall-timeout 3m`, `-control-socket /tmp/btproxy.sock`, and the
+flag that hides the Scanning switch and the restart buttons.
 
 - **`-avoid-wifi`** keeps BLE connections off the Bluetooth data channels that overlap the Wi-Fi channel (the
   device's Wi-Fi was on channel 2 during Phase 0). It does not change scanning, which uses the advertising channels.
@@ -256,6 +317,14 @@ The RTL8723DS is a 2.4 GHz-only combo chip: Wi-Fi (`wlan0`, 802.11n 1x1) and Blu
 module of this kind, very likely one antenna. Its firmware shares the air by time division. Phase 0 measured the cost
 of a 100 % scan: about −15 % download and −19 % upload (§3). The proxy's own traffic also rides on Wi-Fi.
 
+**The switching between Wi-Fi and Bluetooth is not ours to do.** It happens in the chip's firmware and Realtek's
+Wi-Fi driver, at a scale of milliseconds that user space could not follow. The Bluetooth controller only takes the
+radio for what it was asked to do: during a scan, for the window of each interval (29 ms of every 320 ms at 9 %);
+for a connection, its connection events. The rest of the time the radio is Wi-Fi's. So what we control is how much
+Bluetooth asks for: the scan window and type, and how many connections are open. The Phase 0 result fits this: at
+100 % Wi-Fi slowed down but kept working. Whether the Wi-Fi driver also gets reports of Bluetooth activity (which
+lets it plan around a busy link such as A2DP) is not known on this build; it does not matter for scanning.
+
 ### 7.1 What competes for the radio
 
 | Consumer | Radio | Load | Sensitive to | Status |
@@ -283,13 +352,13 @@ download; the voice satellite and the intercom will report their sessions. They 
 | :--- | :--- | :--- | :--- | :--- |
 | `normal` | None of the below | `scan_window_pct` | Same | Same |
 | `elevated` | Audio streaming, multi-room, A2DP sink | Window capped at 9 % | Same as `reduce` | The setting |
-| `critical` | Camera video on screen, intercom, voice session, update download | Window 2 % (1280 ms / 30 ms) | Scanning paused (the Scanning switch off through the local API); connections kept | The setting |
+| `critical` | Camera video on screen, intercom, voice session, update download | Window 2 % (1280 ms / 30 ms) | Scanning paused (control socket); connections kept | The setting |
 
 - A pause longer than **10 minutes** falls back to 2 %, so that Home Assistant does not mark every device as gone
   during a long camera session.
 - Leaving a level is delayed by 5 s, so that a short gap between two tracks does not restart the scan.
-- `mixpad_btd` applies the levels through btproxy's run-time control (§4.2). Until that exists, `pause` works through
-  the local ESPHome API and `reduce` cannot be applied: only the window of the settings is used.
+- `mixpad_btd` applies the levels through the fork's control socket (§4.2), without restarting btproxy. Until Phase 2
+  builds it, only the window of the settings is used.
 - The web console shows the level and why (`critical: camera video`).
 - To measure once the window exists: the camera video at 9 % and 2 %, and with one open connection.
 
@@ -310,11 +379,11 @@ A new **Bluetooth** pill, with texts in the web tables (English and French, `loc
   request, with copy), and how to add the proxy in Home Assistant. A short note under the toggle: *Home Assistant
   decides which devices to connect to. Pair here only devices that require it.*
 - **Nearby devices** (Phase 3): **Scan** lists the devices heard (address and type, name, signal, last heard,
-  connectable, manufacturer, service UUIDs), sorted by signal and updated live, from `mixpad_btd`'s local subscription
-  to btproxy. Held in RAM only and never logged: neighbours' phones show up here. A subscription makes btproxy scan,
+  connectable, manufacturer, service UUIDs), sorted by signal and updated live, from `mixpad_btd`'s subscription on
+  the control socket. Held in RAM only and never logged: neighbours' phones show up here. A subscription makes btproxy scan,
   so the console's scan is limited to 60 s and needs §6.1.
-- **Paired devices** (Phase 3): the bonds in `/userdata/lib/btproxy`, each with **Forget** (`unpair` through the local
-  API); **Pair** on a scanned device (`pair` through the local API, Just Works only).
+- **Paired devices** (Phase 3): the bonds in `/userdata/lib/btproxy`, each with **Forget** (`unpair` on the control
+  socket); **Pair** on a scanned device (`pair` on the control socket, Just Works only).
 
 ### 8.2 Home Assistant
 
@@ -322,7 +391,7 @@ A new **Bluetooth** pill, with texts in the web tables (English and French, `loc
 | :--- | :--- | :--- |
 | `switch.<device>_bluetooth_proxy` | **openmixpad** (owner: the on/off switch only, 2026-12-06) | `proxy_enabled`. Off: btproxy stops, and its ESPHome entry shows unavailable until it is turned on again. Available while the proxy cannot run (Wi-Fi setup): the switch is the setting, not the state |
 | Diagnostic sensors, update entity off | btproxy (ESPHome) | As listed in §4.1 |
-| `switch.<proxy>_scanning`, restart buttons | btproxy (ESPHome) | Hidden by the flag of §4.2 if upstream takes it; otherwise disabled by default in Home Assistant (the buttons already are) and documented: our switch is the on/off, theirs pauses scanning only |
+| `switch.<proxy>_scanning`, restart buttons | btproxy (ESPHome) | Not created: hidden by the fork's flag (§4.2) |
 
 Home Assistant's own Bluetooth pages (Settings → Bluetooth: the advertisement monitor and the connection list) also show
 what the proxy hears.
@@ -346,16 +415,17 @@ what the proxy hears.
 Tracked in [`docs/TODO.md`](../TODO.md).
 
 - **Phase 0 — Measurements and btproxy trial: done** (§3).
-- **Phase 1 — btproxy running, advertisements and connections**: the kernel 4.4 fix (upstream, or as a patch); btproxy
-  in the repository and the build (§4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus);
+- **Phase 1 — btproxy running, advertisements and connections**: the fork with the kernel 4.4 fix and the submodule
+  (**done**, §4.2); the flag hiding the Scanning switch; the fork in the build and tests (§4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus);
   the bounded wait in `wifi_failover.sh`; the `bluetooth` namespace; the console's status and settings; the
   openmixpad switch; the `BLE proxy:` line in Quick Settings. Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2
   of `provisioning_and_hardening.md` §8 with the proxy on, and a first adoption by Home Assistant (one device page or
   two, §4.1).
-- **Phase 2 — Scan window and coexistence**: the raw HCI scan and the run-time control in btproxy (§4.2, upstream
-  first); radio pressure from `mixpad_uid`; the window and the policy applied; the measurements of §7.2.
-- **Phase 3 — Nearby devices and pairing in the console** (§8.1): the local ESPHome API client in `mixpad_btd`.
+- **Phase 2 — Scan window and coexistence**: in the fork, the HCI scan backend (window, passive and active), the
+  connection scan window and the control socket (§4.2), with the kernel risks of §4.2 checked on the device; radio
+  pressure from `mixpad_uid`; the window and the policy applied; the measurements of §7.2.
+- **Phase 3 — Nearby devices and pairing in the console** (§8.1): devices, pair and forget on the control socket.
 - **Later, not now — Bluetooth explorer**: an advanced page (web console, and perhaps an LCD popup following
   `ui_design_guidelines.md`) to inspect one device the way phone apps such as nRF Connect do: its advertisement decoded,
   then connect and browse its services and characteristics and read their values. A connection from it takes a slot.
@@ -367,6 +437,8 @@ Tracked in [`docs/TODO.md`](../TODO.md).
 1. **Transport:** first answer "our own `/api/ws`" (the earlier recommendation); then, to maintain less software, the owner
    asked to evaluate btproxy and use it directly if it can be controlled as needed. Phase 0 shows that it can, with the
    changes of §4.2. The design now uses **btproxy and the ESPHome API**. To confirm (§11).
+5. **Fork btproxy** and change it as far as this system needs (window, passive and active scans on kernel 4.4),
+   rather than offer every change upstream first and wait (§4.2).
 2. **Proxy off by default. Scan window configurable as a percentage. Connection slots configurable, 1 to 3. Reduce the
    scan while video plays**, as in §7.2.
 3. **Home Assistant: the on/off switch only** (no preset or window entity).
@@ -374,9 +446,15 @@ Tracked in [`docs/TODO.md`](../TODO.md).
 
 ## 11. Open (owner)
 
-1. **Confirm btproxy** over our own WebSocket transport, knowing it adds an ESPHome entry in Home Assistant (merged into
-   the MixPad's device page if §4.1 holds).
-2. **Upstream:** may we open the issue and pull request for the kernel 4.4 fix, and propose the raw HCI scan and the
-   run-time control to btproxy's maintainer? Or carry them as patches first?
+1. **Confirm the ESPHome API** over our own WebSocket transport, knowing it adds an ESPHome entry in Home Assistant
+   (merged into the MixPad's device page if §4.1 holds). The fork does not change this choice. Home Assistant does
+   accept proxies that are not ESPHome devices: any integration can register a remote scanner with its Bluetooth
+   stack (`habluetooth`), as the Shelly and Ruuvi Gateway integrations do for advertisements. But connections
+   through such a scanner need a Bleak client backend written for it (GATT, notifications, pairing, slot
+   accounting), the part `bleak-esphome` already does for ESPHome, built on internals of Home Assistant that change
+   between releases. Over our `/api/ws`, that is the fork's API side rewritten plus that backend in openmixpad, both
+   ours to maintain.
+2. **When to offer the fix branch** to btproxy's maintainer as an issue and a pull request (decided: later; the fork
+   and its branches are decided, §4.2).
 3. **Default window**: 9 % (12 reports a second here) or more for presence and room tracking (31 %: 47 a second), now
    that the Wi-Fi cost of 100 % is known to be moderate.

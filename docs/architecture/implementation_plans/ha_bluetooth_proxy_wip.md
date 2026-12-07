@@ -1,7 +1,7 @@
 # Work in progress: Home Assistant Bluetooth proxy (handoff)
 
 > **For:** the next agent (or person) picking this up. **State on 2026-12-06:** design written, Phase 0 done on the
-> device, nothing built. The design itself is owned by
+> device, the btproxy fork and its submodule set up (§4); nothing else built. The design itself is owned by
 > [`ha_bluetooth_proxy_design.md`](../ha_bluetooth_proxy_design.md); this file holds only what is needed to resume:
 > the open questions, the next steps, and how Phase 0 was done (the patch and the scripts lived in a temporary folder
 > that is gone). Delete this file when Phase 1 starts and its content is no longer needed.
@@ -24,13 +24,14 @@ From the design's §11:
 1. **Confirm btproxy** (ESPHome native API, adopted by Home Assistant's ESPHome integration) instead of our own
    `/api/ws` transport. The owner had first chosen our own transport, then asked to evaluate btproxy to maintain less
    software; the design now assumes btproxy.
-2. **Upstream contributions:** permission to open an issue and a pull request on
-   [yuzi-co/btproxy](https://github.com/yuzi-co/btproxy) for the kernel 4.4 fix (§4 below), and to propose the raw HCI
-   scan (interval and window, passive on old kernels) and a run-time scan control. Opening them is outward-facing:
-   **ask first**. The alternative is carrying them as patches in our build.
+2. **When to offer the kernel 4.4 fix branch** (§4 below) to [yuzi-co/btproxy](https://github.com/yuzi-co/btproxy)
+   (decided: later). Opening the pull request is outward-facing: **ask first**.
 3. **Default scan window:** 9 % (12 reports/s measured) or 31 % (47/s) for presence and room tracking.
 
-Decided already (do not ask again): proxy off by default; window configurable in percent; slots configurable 1 to 3;
+Decided already (do not ask again): **fork btproxy** and change it as this system needs; the fork is its own
+repository, [`bennydiamond/btproxy-mixpad`](https://github.com/bennydiamond/btproxy-mixpad), a fork of upstream (submodule `src/go/btproxy`, URL `../btproxy-mixpad.git`), with the kernel 4.4 fix alone on its own branch for upstream later, and our
+implementation on a `mixpad` branch that this repository's submodule follows (design §4.2, §4.4); proxy off by
+default; window configurable in percent; slots configurable 1 to 3;
 reduce the scan while video plays; Home Assistant gets the on/off switch only (on the openmixpad device); the LCD shows
 the proxy's state as a `BLE proxy:` line in the Quick Settings sheet (`_buildQuickSettingsSheet` in `main.dart`).
 
@@ -38,10 +39,13 @@ the proxy's state as a `BLE proxy:` line in the Quick Settings sheet (`_buildQui
 
 Phase 1 of the design (§9):
 
-1. btproxy in the repository: a git submodule pinned at a release tag (tested: v0.10.0, upstream commit
-   `ca04371497aea7bc20222bbf06546cd31c67de2b`), Go modules vendored (`go mod vendor`; the build has no network),
-   built by our container (`CGO_ENABLED=0 GOOS=linux GOARCH=arm64`, Go 1.27.4 like ours), the patch of §4 applied
-   until upstream has it, `NOTICE` updated (MIT, dependencies MIT/BSD).
+1. The fork (design §4.2). **Done:** `fix/kernel-4.4-unknown-mgmt-command` from upstream `master` at
+   `ca04371497aea7bc20222bbf06546cd31c67de2b` (v0.10.0 and a README change) with only the fix of §4 and a test;
+   `mixpad` from the same commit with that branch merged, the Go modules vendored and `MIXPAD.md`; the submodule
+   `src/go/btproxy` following `mixpad`; the fork's `Makefile.mixpad` called by `src/Makefile` (`btproxy`, part of
+   `go`), `scripts/build.sh btproxy` and `scripts/test.sh go`; `build/arm64/btproxy` tracked (design §4.4).
+   **To do:** the flag hiding the Scanning switch (in `mixpad`); the `deploy/package.json` entry, with `mixpad_btd`;
+   `NOTICE` updated (MIT, modified, dependencies MIT/BSD).
 2. `mixpad_btd` in `src/go/mixpad` (design §4.3, §5, §6): state machine (enabled, `mode=sta` for 10 s, no
    `/tmp/ble_recovery_lock`, no `bluetoothd`), flags from the `bluetooth` namespace, the encryption key file, status
    from btproxy's `-status-file` and `-metrics`, D-Bus `org.mixpad.Bluetooth`, `/tmp/bt_owner`.
@@ -54,33 +58,16 @@ Phase 1 of the design (§9):
 
 ## 4. The kernel 4.4 fix for btproxy
 
-On Linux before 4.6, a management command the kernel does not know (btproxy first sends Add Advertisement Patterns
-Monitor, `0x0052`, a 5.10 command) makes `sendmsg` return 0, and the kernel still queues its Command Status (Unknown
-Command). Go turns the 0-byte write into `io.ErrUnexpectedEOF`, btproxy gives up, and never reaches its existing
-fallback ("this kernel has no advertisement monitors, scanning actively only"). Symptom in its log:
-`level=WARN msg=scan err="write mgmt: unexpected EOF"` every 5 s, scanner `FAILED`.
+Done: commit `7931003` on the fork's `fix/kernel-4.4-unknown-mgmt-command` branch, with the test
+`TestMgmtUnknownCommandOnOldKernel` (it fails without the fix), merged into `mixpad`. The commit message explains the
+bug. Upstream's checks (`CONTRIBUTING.md`) passed in `mixpad-build` except `go test -race`, which needs cgo and a
+native C compiler that the container does not have; the same tests passed without `-race`.
 
-Against `internal/ble/kernel/linux.go` at `ca04371` (put `"io"` in sorted order in the import block when applying):
-
-```diff
-@@ func (m *mgmtSocket) Command(op uint16, param []byte, timeout time.Duration) ([]
- 	m.mu.Lock()
- 	m.waiters[op] = append(m.waiters[op], mgmtWaiter{ch: ch, addr: deviceOf(op, param)})
- 	_, err := m.f.Write(b)
-+	if errors.Is(err, io.ErrUnexpectedEOF) {
-+		// Linux before 4.6 returns 0 from sendmsg for a command it does not know, then sends its Command Status
-+		// (Unknown Command) as usual: wait for that reply.
-+		err = nil
-+	}
- 	if err != nil {
-```
-
-Build used for the trial (from a copy of the upstream source; it downloads modules, so it is not the final build):
+To run the fork's checks in our container from a checkout of the fork (it downloads modules unless `-mod=vendor`):
 
 ```sh
-docker run --rm -v "$PWD":/src -w /src -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=arm64 \
-  -e GOFLAGS="-mod=mod -buildvcs=false" mixpad-build:local \
-  go build -trimpath -ldflags "-s -w" -o /src/btproxy-mixpad ./cmd/btproxy
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOFLAGS="-mod=vendor -buildvcs=false" \
+  -v "$PWD":/src -w /src mixpad-build:local sh -c 'gofmt -l . ; go vet ./... && go test ./...'
 ```
 
 ## 5. How Phase 0 was run (to repeat a measurement)

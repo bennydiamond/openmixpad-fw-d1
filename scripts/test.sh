@@ -2,7 +2,7 @@
 # Runs the unit tests in the build container (and, for `ha`, in the Home Assistant container).
 #
 #   scripts/test.sh            all suites
-#   scripts/test.sh go         Go unit tests (src/go/mixpad)
+#   scripts/test.sh go         Go unit tests (src/go/mixpad, and the src/go/btproxy fork)
 #   scripts/test.sh dart       Flutter widget tests (src/ui/mixpad_flutter_gui/test); `dart test/x_test.dart` runs one file
 #   scripts/test.sh shell      syntax check of the shell scripts
 #   scripts/test.sh c          tests of the C recovery suite (src/recovery/tests), built for the container

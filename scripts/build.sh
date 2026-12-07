@@ -6,7 +6,7 @@
 #   scripts/build.sh TARGET...       only what is named:
 #
 #   sets       all        same as no argument
-#              go         every Go daemon and tool
+#              go         every Go daemon and tool, and btproxy
 #              native     every C program (daemons, drivers, recovery suite)
 #              daemons    mixpad_ble_improv, mixpad_btn_daemon, mixpad_portal
 #              recovery   mixpad_updater, mixpad_recovery_web, mixpad_recovery_lcd
@@ -15,6 +15,7 @@
 #              full | ui  one update package
 #   components any component of deploy/package.json, e.g. mixpad_webd, mixpad_portal,
 #              mixpad_flutter_gui (system_init, user_services and wifi_failover are scripts)
+#   btproxy    the Bluetooth proxy, built by its own submodule (src/go/btproxy)
 #
 #   --version V            version label of the packages (default: build date and time)
 #
@@ -27,7 +28,7 @@ version="" targets=()
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--version) version="${2:?--version needs a value}"; shift ;;
-		-h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		-*) die "unknown option: $1 (see --help)" ;;
 		*) targets+=("$1") ;;
 	esac
@@ -58,6 +59,7 @@ for t in "${targets[@]}"; do
 		ui) add_make flutter; add_profile ui ;;
 		system_init|user_services|wifi_failover) info "$t is a shell script: nothing to build" ;;
 		mixpad_*) add_make "build-$t" ;;
+		btproxy) add_make btproxy ;;
 		*) die "unknown target: $t (see --help)" ;;
 	esac
 done

@@ -186,6 +186,8 @@ in_test() {
 	if [ "$what" = all ] || [ "$what" = go ]; then
 		echo "== Go tests =="
 		( cd "$ROOT/src/go/mixpad" && GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off go test ./... ) || rc=1
+		echo "== btproxy (the src/go/btproxy fork): gofmt, go vet, tests =="
+		make -s -C "$ROOT/src/go/btproxy" -f Makefile.mixpad test || rc=1
 	fi
 	if [ "$what" = all ] || [ "$what" = dart ]; then
 		echo "== Dart tests =="

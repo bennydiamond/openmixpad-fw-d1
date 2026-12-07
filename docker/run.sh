@@ -97,6 +97,9 @@ enter_app_copy() {
 	tar -C "$APP_DIR" --exclude=./build --exclude=./.dart_tool \
 		--exclude=./elinux/flutter/ephemeral -cf - . | tar -C /preview -xf -
 	cd /preview
+	# The package list lives in .dart_tool, left out above; `flutter test` and `flutter analyze` do not make it
+	# again (`flutter build` does). Offline: from the host's pub cache, as the build has no network.
+	"$FLUTTER" pub get --offline >/dev/null || die "flutter pub get --offline failed in the app copy"
 }
 
 in_full() {

@@ -42,6 +42,9 @@ How it plugs into the repo:
 
 - The repo, the Go module cache and the pub cache are mounted at their host paths (git, Go and
   Flutter record absolute paths, and the Go build runs with `GOPROXY=off`).
+- Flutter works on a copy of the app in `/preview`, without `build/` or `.dart_tool/`, so the host's checkout is never
+  written. `run.sh` runs `flutter pub get --offline` in the copy (from the pub cache) before testing, analysing or
+  building: `flutter test` and `flutter analyze` find no packages otherwise.
 - `run.sh make` sets `CC`/`CXX` to the cross compilers, the device libraries (`sysroot/`), and
   `LIBC_NONSHARED` (static startup helpers the device rootfs lacks). The Makefile searches the
   dev packages' headers *after* the cross libc headers (`HOST_INC_FLAG=-idirafter`).

@@ -455,9 +455,8 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2
   of `provisioning_and_hardening.md` §8 with the proxy on, and a first adoption by Home Assistant (one device page or
   two, §4.1). **State:** all built; the settings backup items too (`settings_backup_and_restore.md`). Dev-deployed and
-  run once on the test device (§12.1); the device tests of §12.2 are the owner's. Left before a release: `NOTICE`
-  (btproxy's MIT licence, modified, and its dependencies), the D-Bus policy in update packages (`docs/TODO.md`), and
-  the integration's branch merged into its `main`.
+  run once on the test device (§12.1); the device tests of §12.2 are the owner's. Left before a release: the D-Bus
+  policy in update packages (`docs/TODO.md`) and the integration's branch merged into its `main` (`NOTICE` is done).
 - **Phase 2 — Scan window and coexistence**: in the fork, the HCI scan backend (window, passive and active), the
   connection scan window and the control socket (§4.2), with the kernel risks of §4.2 checked on the device; radio
   pressure from `mixpad_uid`; the window and the policy applied; the measurements of §7.2.

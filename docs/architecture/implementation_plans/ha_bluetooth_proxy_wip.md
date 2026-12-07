@@ -45,15 +45,15 @@ Phase 1 of the design (§9):
    `src/go/btproxy` following `mixpad`; the fork's `Makefile.mixpad` called by `src/Makefile` (`btproxy`, part of
    `go`), `scripts/build.sh btproxy` and `scripts/test.sh go`; `build/arm64/btproxy` tracked (design §4.4).
    `-ha-controls=false` hides the Scanning switch and the restart buttons (fork commit `9fbc83b`).
-   **To do:** the `deploy/package.json` entry, with `mixpad_btd`;
-   `NOTICE` updated (MIT, modified, dependencies MIT/BSD).
+   **Done too:** the `deploy/package.json` entry, with `mixpad_btd`; `NOTICE` (MIT, modified, dependencies BSD and
+   MIT, `build/arm64/btproxy` outside the project's licence).
 2. `mixpad_btd` (design §4.3, §5, §6). **Built:** `cmd/mixpad_btd` and `internal/btd` (state machine, flags,
    key, status file, D-Bus `org.mixpad.Bluetooth`, `/tmp/bt_owner`, tests with a fake device and btproxy); the
    `bluetooth` namespace in `mixpad_configd`; its start (Tier 4, `proc_limits.sh supervise`) and stop in
    `user_services.sh`; the D-Bus policy; both programs in `deploy/package.json`, the build and the updater's stop
    list. The settings backup items (**done**: `ble_proxy`, `ble_proxy_pairings`, the key in `homeassistant`; the factory
    reset empties `/userdata/lib/btproxy`). First run on the test device done (design §12.1); `dev-push.sh` deploys
-   `mixpad_btd`, `btproxy` and `dbus_policy`. **To do:** the owner's device tests (design §12.2); `NOTICE`.
+   `mixpad_btd`, `btproxy` and `dbus_policy`. **To do:** the owner's device tests (design §12.2).
 3. `wifi_failover.sh`. **Done:** the hotspot mode is published before the hotspot starts (`enter_hotspot`), and
    `bring_up_hotspot` waits up to 3 s for `/tmp/bt_owner` before `bluetoothd` and Improv (`wait_bluetooth_released`);
    covered by `services/tests/wifi_failover_test.sh`. `mixpad_btd` publishes `RadioOwner` on D-Bus.

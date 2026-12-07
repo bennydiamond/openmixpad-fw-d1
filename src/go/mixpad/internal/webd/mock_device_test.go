@@ -393,6 +393,12 @@ func (m *mockDevice) GetThermal() map[string]any {
 	}
 }
 
+func (m *mockDevice) GetBluetooth() map[string]any {
+	return map[string]any{"available": true, "State": "running", "Detail": "Home Assistant connected",
+		"Enabled": true, "RadioOwner": "btproxy", "HAClients": int32(1), "Connections": int32(1),
+		"ConnectionSlots": int32(2), "AdvertRate": 12.5}
+}
+
 func (m *mockDevice) SetThermal(targetTemp *float64, manualOverride *int32, governor string) (map[string]any, error) {
 	st := m.GetThermal()
 	if targetTemp != nil {

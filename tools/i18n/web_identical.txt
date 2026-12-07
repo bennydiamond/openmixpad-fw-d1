@@ -13,6 +13,8 @@
 250..1500 ms
 40..1000 ms
 500..5000 ms
+AA:BB:CC, mfr:0x004c
+Bluetooth
 Content-Type
 D Term (dT/dt)
 DSP --
@@ -35,6 +37,7 @@ Live WS
 MAC: --
 OpenMixPad
 OpenMixPad-XXXXXX
+Proxy
 Quality: --%
 RAM -- MB
 RSSI: -- dBm

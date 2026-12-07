@@ -77,6 +77,7 @@ type Options struct {
 	IsAPMode         func() bool      // Optional AP-mode check override (tests)
 	PWRecoveryStop   func()           // Optional hook when 3-minute password recovery ends early (tests)
 	Now              func() time.Time // Optional clock override (tests)
+	BTProxyKeyPath   string           // Optional override for btproxy's key file (default /userdata/cfg/btproxy.key)
 	LoopbackAddr     string           // Loopback HTTP address the video player reaches the HLS proxy on (default 127.0.0.1:8080)
 	Log              *log.Logger      // Logger instance
 }
@@ -350,6 +351,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/screen/preview", s.handleScreenPreview)
 	s.mux.HandleFunc("/api/screen/capture", s.handleScreenShot)
 	s.mux.HandleFunc("/api/thermal", s.handleThermal)
+	s.mux.HandleFunc("/api/bluetooth", s.handleBluetooth)
+	s.mux.HandleFunc("/api/bluetooth/key", s.handleBluetoothKey)
 
 	// Configuration & Syslog REST endpoints
 	s.mux.HandleFunc("/api/locale", s.handleLocale)

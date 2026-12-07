@@ -390,6 +390,9 @@ download; the voice satellite and the intercom will report their sessions. They 
 ### 8.1 Web console: the Bluetooth page
 
 A new **Bluetooth** pill, with texts in the web tables (English and French, `localisation_design.md`).
+**Built** (Phase 1 status and settings): the **Bluetooth** tab and header pill, `GET /api/bluetooth` and `GET
+/api/bluetooth/key` (`web_api_and_ha_integration.md` §3); not yet: btproxy's version and radio pressure (Phase 2).
+The key is not served on the setup hotspot, whose console asks for no password.
 
 - **Status** (Phase 1): btproxy running or not and **why** (`off`, `waiting for Wi-Fi`, `Wi-Fi setup in progress
   (Improv)`, `starting`, `failed: <last problem>`); Home Assistant connected; scanning or idle, passive or active;
@@ -439,7 +442,7 @@ Tracked in [`docs/TODO.md`](../TODO.md).
 - **Phase 1 — btproxy running, advertisements and connections**: the fork with the kernel 4.4 fix and the submodule
   (**done**, §4.2); `-ha-controls` (**done**); the fork in the build and tests (**done**, §4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus; **built**, with the
   `bluetooth` namespace, its start in `user_services.sh` and both programs in the update package, §4.3);
-  the bounded wait in `wifi_failover.sh`; the `bluetooth` namespace; the console's status and settings; the
+  the bounded wait in `wifi_failover.sh`; the `bluetooth` namespace; the console's status and settings (**built**, §8.1); the
   openmixpad switch; the `BLE proxy:` line in Quick Settings. Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2
   of `provisioning_and_hardening.md` §8 with the proxy on, and a first adoption by Home Assistant (one device page or

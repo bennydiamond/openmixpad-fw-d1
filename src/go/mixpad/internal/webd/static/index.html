@@ -1329,6 +1329,7 @@
       <div class="pill live" id="pillScreen" onclick="switchTab('screen')" style="cursor:pointer;" title="Click to view Live LCD Mirror &amp; UI Editor"><span class="dot"></span><span id="pillScreenText">LCD Mirror</span></div>
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillHA" onclick="switchTab('homeassistant')" style="cursor:pointer;" title="Not associated with a Home Assistant: click to configure"><span class="dot"></span><span id="pillHAText">Home Assistant</span></div>
+      <div class="pill" id="pillBT" onclick="switchTab('bluetooth')" style="cursor:pointer;" title="Click to view the Bluetooth proxy"><span class="dot"></span><span>Bluetooth</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill err" id="pillMute" style="display:none; cursor:pointer;" onclick="toggleMediaMute()" title="Speaker is muted — click to unmute"><span class="dot"></span><span>Muted</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
@@ -1444,6 +1445,7 @@
       <button class="tab-btn" onclick="switchTab('logs')">Live Syslog</button>
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
       <button class="tab-btn" onclick="switchTab('homeassistant')">Home Assistant</button>
+      <button class="tab-btn" onclick="switchTab('bluetooth')">Bluetooth</button>
       <button class="tab-btn" onclick="switchTab('screen')">LCD UI Editor</button>
       <button class="tab-btn" onclick="switchTab('thermal')">Thermal &amp; Watchdog</button>
       <button class="tab-btn" onclick="switchTab('system')">System &amp; Time</button>
@@ -2203,6 +2205,161 @@
     </div>
 
     <!-- TAB 9: Thermal Watchdog & Adaptive Governor -->
+    <div class="tab-panel" id="tab-bluetooth">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Home Assistant Bluetooth Proxy</div>
+          <div class="card-subtitle">The MixPad relays the Bluetooth devices it hears to Home Assistant, and connects to them when Home Assistant asks.</div>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
+        <div class="metric-box">
+          <div class="metric-label">Proxy</div>
+          <div class="metric-value" id="bt_state" style="font-size:15px; font-weight:700;">--</div>
+          <div class="metric-sub" id="bt_detail">--</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Bluetooth Radio</div>
+          <div class="metric-value" id="bt_owner" style="font-size:15px;">--</div>
+          <div class="metric-sub">Who holds it now</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Connections</div>
+          <div class="metric-value" id="bt_connections">-- / --</div>
+          <div class="metric-sub">In use, out of the slots</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Advertisements</div>
+          <div class="metric-value" id="bt_adverts">-- /s</div>
+          <div class="metric-sub" id="bt_scan">--</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Restarts</div>
+          <div class="metric-value" id="bt_restarts">--</div>
+          <div class="metric-sub" id="bt_last_error" style="word-break:break-word;">--</div>
+        </div>
+      </div>
+
+      <div class="toggle-row">
+        <div class="toggle-title">
+          <span>Bluetooth Proxy Enabled</span>
+          <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The proxy runs only while the MixPad is connected to Wi-Fi. During Wi-Fi setup the radio goes to BLE Improv, and the proxy resumes afterwards.</span></span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="cfg_bt_proxy_enabled" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="hint" style="margin:-4px 0 16px; font-size:12px; color:var(--text-muted);">Home Assistant decides which devices to connect to. Pair here only devices that require it.</div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>
+            <span class="label-text">Connection Slots <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">How many devices Home Assistant may connect to at the same time through this proxy. Each connection takes radio time from Wi-Fi.</span></span></span>
+            <span class="hint">1..3 (Default: 2)</span>
+          </label>
+          <select id="cfg_bt_connection_slots">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">Scan Mode <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Active scanning asks devices for their names and extra data; passive scanning only listens. Automatic leaves the choice to Home Assistant.</span></span></span>
+            <span class="hint">Default: Automatic</span>
+          </label>
+          <select id="cfg_bt_scan_mode">
+            <option value="auto">Automatic (Home Assistant decides)</option>
+            <option value="passive">Passive (listen only)</option>
+            <option value="active">Active (ask for names)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">Scan Window (%) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The share of time the radio listens for Bluetooth; the rest is left to Wi-Fi. Stored now, applied in a later version.</span></span></span>
+            <span class="hint">1..100 % (Default: 9)</span>
+          </label>
+          <input type="number" id="cfg_bt_scan_window_pct" min="1" max="100" step="1" value="9" />
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">When Wi-Fi Is Busy <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">What the proxy does while Wi-Fi needs the radio, for example during camera video. Stored now, applied in a later version.</span></span></span>
+            <span class="hint">Default: Reduce scanning</span>
+          </label>
+          <select id="cfg_bt_coex_policy">
+            <option value="reduce">Reduce scanning</option>
+            <option value="pause">Pause scanning</option>
+            <option value="ignore">Keep scanning</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">Proxy Name in Home Assistant <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The name Home Assistant shows for the proxy. Empty: the device name.</span></span></span>
+            <span class="hint">Up to 64 characters</span>
+          </label>
+          <input type="text" id="cfg_bt_friendly_name" maxlength="64" placeholder="Device name" />
+        </div>
+
+        <div class="field">
+          <label>
+            <span class="label-text">Ignored Advertisements <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Comma-separated: addresses or address prefixes (AA:BB:CC), service UUIDs (uuid:180f) or manufacturer ids (mfr:0x004c). What matches is not sent to Home Assistant.</span></span></span>
+            <span class="hint">Empty: send everything</span>
+          </label>
+          <input type="text" id="cfg_bt_adv_deny" placeholder="AA:BB:CC, mfr:0x004c" />
+        </div>
+      </div>
+
+      <div class="toggle-row">
+        <div class="toggle-title">
+          <span>Ignore Random Addresses</span>
+          <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Drops devices that change their address, mostly phones and watches. Home Assistant then no longer sees phones for presence detection.</span></span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="cfg_bt_adv_deny_random" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <div class="toggle-title">
+          <span>Keep Connections Off the Wi-Fi Channel</span>
+          <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Bluetooth connections avoid the frequencies of the current Wi-Fi channel. A change of channel applies at the next start of the proxy.</span></span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="cfg_bt_avoid_wifi" checked />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+
+      <div class="actions-bar" style="margin-top:20px;">
+        <div></div>
+        <div style="display:flex; gap:10px;">
+          <button class="btn btn-secondary" onclick="resetBluetoothDefaults()">Reset Defaults</button>
+          <button class="btn btn-primary" onclick="saveBluetoothConfig()">Save Bluetooth Settings</button>
+        </div>
+      </div>
+
+      <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:20px;">
+        <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:10px;">Adding the Proxy to Home Assistant</div>
+        <ol style="margin:0 0 12px 18px; padding:0; font-size:13px; line-height:1.6;">
+          <li>Turn the proxy on and save. It appears in Home Assistant under <b>Settings &rarr; Devices &amp; services</b> as a discovered ESPHome device.</li>
+          <li>Click <b>Add</b> and paste the encryption key below when Home Assistant asks for it.</li>
+          <li>If it is not discovered, add the ESPHome integration by hand with this device's address and port 6053.</li>
+        </ol>
+        <div id="btKeyHotspotNote" class="hint" style="display:none; font-size:12px; color:var(--text-muted);">The encryption key is not shown on the setup hotspot. Open the console from your home network.</div>
+        <div id="btKeyRow" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <input type="text" id="btKeyValue" readonly placeholder="Encryption key hidden" style="flex:1; min-width:260px; font-family:monospace;" />
+          <button class="btn btn-secondary" id="btnBtShowKey" onclick="showBluetoothKey()">Show Key</button>
+          <button class="btn btn-secondary" id="btnBtCopyKey" onclick="copyBluetoothKey()" disabled>Copy</button>
+        </div>
+      </div>
+    </div>
+
     <div class="tab-panel" id="tab-thermal">
       <div class="card-header">
         <div>
@@ -2777,7 +2934,7 @@
 
   function switchTab(name) {
     // The Nth entry is the Nth .tab-btn (the highlight goes by position), so keep them in the same order.
-    const tabs = ['dimmer', 'ux', 'wifi', 'syslog', 'logs', 'api', 'homeassistant', 'screen', 'thermal', 'system', 'update'];
+    const tabs = ['dimmer', 'ux', 'wifi', 'syslog', 'logs', 'api', 'homeassistant', 'bluetooth', 'screen', 'thermal', 'system', 'update'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });
@@ -2792,6 +2949,7 @@
     if (name === 'thermal') loadThermalStatus();
     if (name === 'system') { loadSystemTime(); loadLocale(); loadCrashReports(); loadBackupItems(); }
     if (name === 'homeassistant') loadHAStatus();
+    if (name === 'bluetooth') loadBluetoothStatus();
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
 
@@ -3436,6 +3594,7 @@
       updateOperatingModeDisplay(mode);
       updateHAIconUI(dm.icon || '', dm.icon_svg || '');
     }
+    if (cfg.bluetooth) populateBluetoothForm(cfg.bluetooth);
     if (cfg.ui) {
       if (typeof cfg.ui.pages === 'string') {
         try {
@@ -6941,6 +7100,140 @@
     }
   }
 
+  // The Bluetooth tab: mixpad_btd's state from /api/bluetooth, its settings in the "bluetooth" namespace.
+  const BT_DEFAULTS = { proxy_enabled: 'false', connection_slots: '2', scan_window_pct: '9', scan_mode: 'auto',
+    coex_policy: 'reduce', adv_deny: '', adv_deny_random: 'false', avoid_wifi: 'true', friendly_name: '' };
+
+  function bluetoothStateText(st) {
+    if (!st || !st.available) return 'Bluetooth service not running';
+    switch (st.State) {
+      case 'off': return 'Off';
+      case 'waiting_wifi': return 'Waiting for Wi-Fi';
+      case 'improv': return 'Paused: Wi-Fi setup in progress';
+      case 'bluetoothd': return 'Paused: radio used by bluetoothd';
+      case 'starting': return 'Starting';
+      case 'stopping': return 'Stopping';
+      case 'restarting': return 'Restarting after a failure';
+      case 'running':
+        if (st.ScanFailed) return 'Running: scanning failed';
+        return st.HAClients > 0 ? 'Home Assistant connected' : 'Waiting for Home Assistant';
+    }
+    return st.State || '--';
+  }
+
+  function bluetoothOwnerText(owner) {
+    if (owner === 'btproxy') return 'Bluetooth proxy';
+    if (owner === 'improv') return 'BLE Improv (Wi-Fi setup)';
+    return 'Free';
+  }
+
+  function updateBluetoothUI(st) {
+    const text = bluetoothStateText(st);
+    const running = st && st.available && st.State === 'running';
+    const pill = document.getElementById('pillBT');
+    if (pill) {
+      const failing = st && st.available && (st.State === 'restarting' || st.ScanFailed);
+      pill.className = !st || !st.available || st.State === 'off' ? 'pill'
+        : failing ? 'pill err' : running && st.HAClients > 0 ? 'pill live' : 'pill warn';
+      pill.title = text;
+    }
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('bt_state', text);
+    set('bt_detail', st && st.available ? (st.Detail || '--') : '--');
+    set('bt_owner', bluetoothOwnerText(st && st.RadioOwner));
+    const slots = st && st.ConnectionSlots ? st.ConnectionSlots : (appState.config?.bluetooth?.connection_slots || '--');
+    set('bt_connections', `${running ? st.Connections : 0} / ${slots}`);
+    set('bt_adverts', running ? `${Number(st.AdvertRate || 0).toFixed(1)} /s` : '-- /s');
+    set('bt_scan', running ? (st.ScanFailed ? 'Scanning failed' : 'Scanning') : 'Not scanning');
+    set('bt_restarts', st && st.available ? String(st.Restarts || 0) : '--');
+    set('bt_last_error', st && st.LastError ? st.LastError : 'No failure');
+  }
+
+  async function loadBluetoothStatus() {
+    try {
+      const res = await fetch('/api/bluetooth');
+      if (!res.ok) return;
+      updateBluetoothUI(await res.json());
+    } catch (_) { /* the next poll retries */ }
+    const hotspot = !!authStatusState.ap_mode;
+    const note = document.getElementById('btKeyHotspotNote');
+    const row = document.getElementById('btKeyRow');
+    if (note) note.style.display = hotspot ? '' : 'none';
+    if (row) row.style.display = hotspot ? 'none' : 'flex';
+  }
+
+  function populateBluetoothForm(bt) {
+    const v = Object.assign({}, BT_DEFAULTS, bt);
+    const check = (id, val) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.checked = val === 'true'; };
+    check('cfg_bt_proxy_enabled', v.proxy_enabled);
+    setVal('cfg_bt_connection_slots', v.connection_slots);
+    setVal('cfg_bt_scan_window_pct', v.scan_window_pct);
+    setVal('cfg_bt_scan_mode', v.scan_mode);
+    setVal('cfg_bt_coex_policy', v.coex_policy);
+    setVal('cfg_bt_friendly_name', v.friendly_name);
+    setVal('cfg_bt_adv_deny', v.adv_deny);
+    check('cfg_bt_adv_deny_random', v.adv_deny_random);
+    check('cfg_bt_avoid_wifi', v.avoid_wifi);
+  }
+
+  async function saveBluetoothConfig() {
+    const val = id => document.getElementById(id).value;
+    const on = id => document.getElementById(id).checked ? 'true' : 'false';
+    try {
+      await apiPost('/api/config/bluetooth', {
+        proxy_enabled: on('cfg_bt_proxy_enabled'),
+        connection_slots: val('cfg_bt_connection_slots'),
+        scan_window_pct: String(val('cfg_bt_scan_window_pct')),
+        scan_mode: val('cfg_bt_scan_mode'),
+        coex_policy: val('cfg_bt_coex_policy'),
+        friendly_name: val('cfg_bt_friendly_name').trim(),
+        adv_deny: val('cfg_bt_adv_deny').trim(),
+        adv_deny_random: on('cfg_bt_adv_deny_random'),
+        avoid_wifi: on('cfg_bt_avoid_wifi')
+      });
+      showToast('Bluetooth settings saved');
+      setTimeout(loadBluetoothStatus, 1500);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function resetBluetoothDefaults() {
+    await resetNamespace('bluetooth');
+    populateBluetoothForm(BT_DEFAULTS);
+    setTimeout(loadBluetoothStatus, 1500);
+  }
+
+  async function showBluetoothKey() {
+    try {
+      const res = await fetch('/api/bluetooth/key', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      document.getElementById('btKeyValue').value = data.key;
+      document.getElementById('btnBtCopyKey').disabled = false;
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function copyBluetoothKey() {
+    const input = document.getElementById('btKeyValue');
+    if (!input.value) return;
+    try {
+      // The clipboard API needs a secure context, which a console on plain HTTP is not: fall back to a selection.
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(input.value);
+      } else {
+        input.select();
+        if (!document.execCommand('copy')) throw new Error('copy refused');
+      }
+      showToast('Encryption key copied');
+    } catch (_) {
+      input.select();
+      showToast('Select the key and copy it by hand', true);
+    }
+  }
+
   function resetThermalDefaults() {
     document.getElementById('cfg_th_target_temp').value = 65;
     document.getElementById('cfg_th_max_temp').value = 75;
@@ -6995,6 +7288,8 @@
     fetchFullState();
     loadThermalStatus();
     setInterval(loadThermalStatus, 4000);
+    loadBluetoothStatus();
+    setInterval(loadBluetoothStatus, 5000);
     loadWiFiStatus();
     connectWebSocket();
     setupScreenTouch();

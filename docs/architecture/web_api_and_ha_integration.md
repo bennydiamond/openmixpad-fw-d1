@@ -204,6 +204,8 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `GET /api/config/<ns>` | Return key-value settings for a single namespace (`dimmer`, `coordinator` [`listen_button`, `hold_ramp_enabled`], `button`, `display` [including `media_pause_timeout_sec`, `0..86400` s, default `300`, `0` = off], `system`, `network`, `mqtt`, `syslog`). |
 | `POST \| PUT /api/config/<ns>` | Validate and persist updates to versioned JSON in `/userdata/cfg/` (e.g. `network.json` triggers `/oem/apply_network.sh` live). |
 | `POST /api/config/<ns>/reset` | Restore factory defaults for the namespace's JSON file. |
+| `GET /api/bluetooth` | The Bluetooth proxy's state: `mixpad_btd`'s `org.mixpad.Bluetooth` properties (`State`, `Detail`, `RadioOwner`, `HAClients`, `Connections`, `ConnectionSlots`, `AdvertRate`, `Restarts`, `LastError`, ...) and `available` (false when `mixpad_btd` does not answer). Its settings are the `bluetooth` namespace ([`ha_bluetooth_proxy_design.md`](ha_bluetooth_proxy_design.md) §5, §8.1). |
+| `GET /api/bluetooth/key` | `{"key": "..."}`, btproxy's API encryption key for adding the proxy in Home Assistant; `Cache-Control: no-store`. 404 before btproxy's first start; 403 on the setup hotspot, whose console asks for no password. |
 | `GET /api/wifi/status` | Current Wi-Fi link status (`connected`, `ssid`, `bssid`, `rssi`, `quality_pct`, `speed_mbps`, `freq`, `ip`, `mac`, `wpa_state`). |
 | `GET /api/wifi/scan` | Scan nearby 2.4 GHz SSIDs sorted by RSSI (`?refresh=1` triggers fresh `wpa_cli scan`). |
 | `POST /api/wifi/connect` | Connect to Wi-Fi SSID (`{"ssid": "...", "password": "..."}`) via `wpa_cli` / `wpa_supplicant.conf`. |

@@ -115,7 +115,4 @@ idle and scanning rounds, plus `ping -c 15 -i 0.2` to the router from the device
   pattern (`pkill -f '[b]leprobe'`).
 - **zsh does not split a variable into words**: `S="ssh -i key host"; $S cmd` fails. Use a small wrapper script.
 - The first `scripts/lint.sh` run in the session failed unnoticed: read the exit code, not only the tail.
-- `scripts/lint.sh` fails on `src/go/mixpad/internal/uid/wifi_setup.go` (gofmt alignment of a struct's comments),
-  already in HEAD since commit `2cac207`, unrelated to this work. `scripts/lint.sh --fix` formats it; make it its own
-  commit.
 - `build/arm64/*` show as modified in the working tree from an earlier rebuild: never include them in these commits.

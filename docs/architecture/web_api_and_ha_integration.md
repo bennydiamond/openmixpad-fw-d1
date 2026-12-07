@@ -384,7 +384,7 @@ Every entity id starts with the device name (4.3), for example `light.cuisine` a
 | `event` | The front button: `single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`, with `duration_ms`. The steps in between (`press`, `release`, `hold_tick`) are not events. |
 | `number` | Fade on and fade off time and minimum level (a dimmer only), multi-click window and hold time, night-mode brightness and screen timeout, and auto-return timeout. |
 | `select` | Dimming curve (a dimmer only), what happens after a power loss, and `LCD page` (`select.<name>_lcd_page`, dynamically synced from `ui.main_page` / `ui.pages`, returning to `Page 0` if the selected page is deleted in the LCD UI Editor and following touchscreen swipes / auto-return to main page). |
-| `switch` | Night mode (`LCD Night Mode Enable`), automatic brightness, night screen off, night wake on button, and auto-return to main page. |
+| `switch` | Night mode (`LCD Night Mode Enable`), automatic brightness, night screen off, night wake on button, and auto-return to main page. `Bluetooth proxy` (`bluetooth.proxy_enabled`, [`ha_bluetooth_proxy_design.md`](ha_bluetooth_proxy_design.md) §8.2), only on firmware that has the `bluetooth` namespace; the entry reloads when an update brings it, as for a change of mode (4.6). |
 | `time` | Night mode start and end. |
 
 There is **no** dimmer/switch mode entity: the mode is changed on the device only, and the integration follows it (4.6). The advanced settings stay in the web console.

@@ -412,7 +412,7 @@ The key is not served on the setup hotspot, whose console asks for no password.
 
 | Entity | From | Behaviour |
 | :--- | :--- | :--- |
-| `switch.<device>_bluetooth_proxy` | **openmixpad** (owner: the on/off switch only, 2026-12-06) | `proxy_enabled`. Off: btproxy stops, and its ESPHome entry shows unavailable until it is turned on again. Available while the proxy cannot run (Wi-Fi setup): the switch is the setting, not the state |
+| `switch.<device>_bluetooth_proxy` | **openmixpad** (owner: the on/off switch only, 2026-12-06; **built**) | `proxy_enabled`. Off: btproxy stops, and its ESPHome entry shows unavailable until it is turned on again. Available while the proxy cannot run (Wi-Fi setup): the switch is the setting, not the state |
 | Diagnostic sensors, update entity off | btproxy (ESPHome) | As listed in §4.1 |
 | `switch.<proxy>_scanning`, restart buttons | btproxy (ESPHome) | Not created: `-ha-controls=false` (§4.2) |
 
@@ -442,7 +442,7 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   (**done**, §4.2); `-ha-controls` (**done**); the fork in the build and tests (**done**, §4.4); `mixpad_btd` (start/stop by §6, flags from §5, the key, status to D-Bus; **built**, with the
   `bluetooth` namespace, its start in `user_services.sh` and both programs in the update package, §4.3);
   the bounded wait in `wifi_failover.sh`; the `bluetooth` namespace; the console's status and settings (**built**, §8.1); the
-  openmixpad switch; the `BLE proxy:` line in Quick Settings. Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
+  openmixpad switch (**built**); the `BLE proxy:` line in Quick Settings. Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2
   of `provisioning_and_hardening.md` §8 with the proxy on, and a first adoption by Home Assistant (one device page or
   two, §4.1).

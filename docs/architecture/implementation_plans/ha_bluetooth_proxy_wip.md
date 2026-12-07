@@ -58,7 +58,8 @@ Phase 1 of the design (§9):
    covered by `services/tests/wifi_failover_test.sh`. `mixpad_btd` publishes `RadioOwner` on D-Bus.
 4. **Done:** the `mixpad_configd` namespace `bluetooth`; the web console's Bluetooth tab and pill (status from
    `GET /api/bluetooth`, settings through `/api/config/bluetooth`, the key from `GET /api/bluetooth/key`, refused on
-   the hotspot; French texts). **To do:** the openmixpad `switch`; the Quick Settings line.
+   the hotspot; French texts). The openmixpad `switch` (**done**: integration branch `feat/bluetooth-proxy-switch`, not yet on its `main`).
+   **To do:** the Quick Settings line.
 5. On the device, only when the owner asks for a deployment: a first adoption by Home Assistant (check that btproxy's
    ESPHome device merges into the MixPad's device page through the shared Wi-Fi MAC), Wi-Fi test 2 of
    `provisioning_and_hardening.md` §8 with the proxy on.

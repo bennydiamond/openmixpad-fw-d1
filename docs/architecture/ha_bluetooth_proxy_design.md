@@ -531,8 +531,16 @@ Dev deploy as above, on a Home Assistant 2026.10.4 test instance (`scripts/ha.sh
 - **Test 5 (one page or two): two, soft-linked** under *Linked devices* on the MixPad's page (§4.1); the intended result.
 - **Test 6 (hidden controls):** the proxy's device has only diagnostic sensors and one binary sensor (Bluetooth
   stack): no *Scanning* switch and no restart buttons.
-- **Test 9:** the switch turns the proxy on; turning it off again was not tried.
-- Still open: 8, 9 (off), 10 to 18.
+- **Test 9 passes:** off, btproxy stopped, `RadioOwner` `none`, `hci0` down, the proxy's entities `unavailable` (the
+  ESPHome entry itself stays *loaded*, as Home Assistant retries the connection); on, btproxy back and Home Assistant
+  connected within 30 s.
+- **Test 11 passes** (over SSH, `killall -9 btproxy` twice within a minute): the first restart 2 s later, the second
+  4 s later, `Restarts` 2, last error `btproxy exited (signal: killed)`. The pill colour was not looked at.
+- **Test 12 passes:** after `killall mixpad_btd` the supervisor started it again and btproxy with it; one btproxy at
+  a time (`pidof`), Home Assistant connected.
+- **Test 18 passes:** after a reboot `mixpad_btd` and btproxy both run at nice +10, `oom_score_adj` 400, btproxy
+  within a minute of boot, `RadioOwner` `btproxy`, Home Assistant connected again with no action.
+- Still open: 8, 10, 13 to 17.
 
 ### 12.2 Test plan (owner, from another computer)
 

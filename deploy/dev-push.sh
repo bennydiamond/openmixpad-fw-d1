@@ -17,12 +17,14 @@ Components:
   Go daemons:   mixpad_webd mixpad_dimmerd mixpad_buttond
                 mixpad_dimmer_coordinator mixpad_configd mixpad_energyd
                 mixpad_uid mixpad_thermald mixpad_dimmer
+  Bluetooth:    mixpad_btd btproxy (btproxy restarts mixpad_btd, which runs it)
   Native bins:  mixpad_portal mixpad_ble_improv mixpad_btn_daemon
   Scripts:      system_init user_services wifi_failover
   Recovery:     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd
+  D-Bus policy: dbus_policy (services/dbus/org.mixpad.conf; the bus reloads it)
   UI bundle:    mixpad_flutter_gui (or libapp.so; uses FLUTTER_APP_SO)
   Shortcuts:    ui (mixpad_webd + FLUTTER_APP_SO if set)
-                go (all Go daemons)
+                go (all Go daemons, mixpad_btd and btproxy)
                 all (all Go, native, scripts, recovery + FLUTTER_APP_SO if set)
 
 Environment:
@@ -106,7 +108,7 @@ for arg in "$@"; do
         go)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
                      mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
-                     thermal_supervisor proc_limits; do
+                     mixpad_btd btproxy thermal_supervisor proc_limits; do
                 add_comp "$c"
             done
             ;;
@@ -118,7 +120,7 @@ for arg in "$@"; do
         all)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
                      mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
-                     mixpad_portal mixpad_ble_improv mixpad_btn_daemon \
+                     mixpad_btd btproxy mixpad_portal mixpad_ble_improv mixpad_btn_daemon \
                      system_init user_services wifi_failover thermal_supervisor proc_limits \
                      mixpad_updater mixpad_recovery_web mixpad_recovery_lcd; do
                 add_comp "$c"
@@ -127,6 +129,11 @@ for arg in "$@"; do
                 add_comp mixpad_flutter_gui
                 add_flutter_runner
             fi
+            ;;
+        btproxy)
+            # mixpad_btd runs btproxy: it is restarted with it.
+            add_comp btproxy
+            add_comp mixpad_btd
             ;;
         libapp.so)
             add_comp mixpad_flutter_gui
@@ -148,7 +155,7 @@ if [ "$DO_BUILD" -eq 1 ]; then
     for c in $EXPANDED; do
         case "$c" in
             mixpad_configd|mixpad_dimmerd|mixpad_buttond|mixpad_dimmer_coordinator|\
-            mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid)
+            mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid|mixpad_btd|btproxy)
                 NEED_GO=1 ;;
             mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
                 NEED_DAEMONS=1 ;;
@@ -183,6 +190,16 @@ for c in $EXPANDED; do
         mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid)
             src_path="$REPO_ROOT/build/arm64/$c"
             dst_path="/oem/$c"
+            ;;
+        mixpad_btd|btproxy)
+            src_path="$REPO_ROOT/build/arm64/$c"
+            dst_path="/oem/$c"
+            ;;
+        dbus_policy)
+            # Written through the merged path (the overlay's upper layer is never written directly).
+            src_path="$REPO_ROOT/services/dbus/org.mixpad.conf"
+            dst_path="/etc/dbus-1/system.d/org.mixpad.conf"
+            mode="644"
             ;;
         mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
             src_path="$REPO_ROOT/src/daemons/$c/$c"
@@ -299,6 +316,15 @@ printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
     esac
 done
 
+# /etc lives on the overlay, whose backing /overlay is read-only in normal operation.
+OVERLAY_WAS_RO=0
+case "$ITEMS" in
+    *'|/etc/'*)
+        case "$(grep ' /overlay ' /proc/mounts)" in *' ro,'*) OVERLAY_WAS_RO=1 ;; esac
+        mount -o remount,rw /overlay 2>/dev/null || true
+        ;;
+esac
+
 if [ "$RESTART" -eq 1 ]; then
     printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
         [ -n "$comp" ] || continue
@@ -312,6 +338,11 @@ if [ "$RESTART" -eq 1 ]; then
                 ;;
             mixpad_thermald)
                 killall thermal_supervisor.sh mixpad_thermald 2>/dev/null || true
+                ;;
+            mixpad_btd)
+                # Its supervisor first, or it would start it again; mixpad_btd stops btproxy as it exits.
+                [ -x /oem/proc_limits.sh ] && /oem/proc_limits.sh stop mixpad_btd 2>/dev/null || true
+                killall mixpad_btd 2>/dev/null || true
                 ;;
             mixpad_btn_daemon)
                 killall -9 btn_listener.sh evtest mixpad_btn_daemon 2>/dev/null || true
@@ -337,6 +368,18 @@ printf '%s\n' "$ITEMS" | while IFS='|' read -r comp base dst mode; do
     echo "Installed $comp -> $dst"
 done
 sync
+
+# The bus reads its policy at start and on ReloadConfig: new bus names are allowed from now on.
+case "$ITEMS" in
+    *'dbus_policy|'*)
+        dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig \
+            && echo "Reloaded the D-Bus policy"
+        ;;
+esac
+if [ "$OVERLAY_WAS_RO" -eq 1 ]; then
+    sync
+    mount -o remount,ro /overlay 2>/dev/null || echo "note: /overlay stays read-write"
+fi
 
 if [ "$RESTART" -eq 1 ]; then
     STARTED=""
@@ -371,6 +414,23 @@ if [ "$RESTART" -eq 1 ]; then
                     exec nice -n 0 "/oem/$comp"
                 ) </dev/null >/dev/null 2>&1 &
                 echo "Launched $comp"
+                ;;
+            mixpad_btd)
+                # As user_services.sh starts it (Tier 4: nice +10, OOM +400, userland CPU cgroup), under its supervisor.
+                # A restart of user_services.sh in the same push starts it already.
+                case "$ITEMS" in *'user_services|'*) continue ;; esac
+                if [ -x /oem/mixpad_btd ] && [ -x /oem/proc_limits.sh ]; then
+                    (
+                        ulimit -c 0
+                        export GOMEMLIMIT=12MiB GOGC=50
+                        # shellcheck disable=SC2016 # $$ is the inner shell's, which exec keeps
+                        exec sh -c '[ -f /dev/cgroup/cpu/userland/cgroup.procs ] && echo $$ > /dev/cgroup/cpu/userland/cgroup.procs
+                            echo 400 > /proc/$$/oom_score_adj
+                            renice 10 -p $$ >/dev/null
+                            exec /oem/proc_limits.sh supervise mixpad_btd /oem/mixpad_btd'
+                    ) </dev/null >/dev/null 2>&1 &
+                    echo "Launched mixpad_btd"
+                fi
                 ;;
             mixpad_thermald)
                 if [ -x /oem/thermal_supervisor.sh ]; then

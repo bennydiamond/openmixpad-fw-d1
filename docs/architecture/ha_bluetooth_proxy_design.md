@@ -1,8 +1,9 @@
 # Home Assistant Bluetooth Proxy Design
 
-> **Status:** Design / Planned, 2026-12-06 (tracked in [`docs/TODO.md`](../TODO.md)). Nothing is built. Phase 0
-> (measurements on the device, and a trial of [btproxy](https://github.com/yuzi-co/btproxy)) is done: §3. The proxy
-> is **our fork of btproxy** (owner, 2026-12-06), changed for this kernel and radio: §4.2.
+> **Status:** Phase 1 built, 2026-12-06 (tracked in [`docs/TODO.md`](../TODO.md)). Phase 0 (measurements on the
+> device, and a trial of [btproxy](https://github.com/yuzi-co/btproxy)) is done: §3. The proxy is **our fork of
+> btproxy** (owner, 2026-12-06), changed for this kernel and radio: §4.2. Phase 1 is built (§9), dev-deployed on the
+> test device and through a first run (§12.1); the owner's device tests are §12.2. Phases 2 and 3 are not started.
 > **Owns:** the BLE proxy, its settings, its sharing of the radio with Wi-Fi, its handoff with BLE Improv, the
 > web console's Bluetooth page and the Bluetooth entities in Home Assistant.
 > **Does not own:** the Bluetooth hardware ([`bluetooth_rtl8723ds.md`](../hardware/bluetooth_rtl8723ds.md)), BLE
@@ -198,7 +199,8 @@ Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
 
 ### 4.3 `mixpad_btd` (new daemon, small)
 
-**Built** (2026-12-06): `cmd/mixpad_btd` and `internal/btd` in `src/go/mixpad`; not yet run on a device.
+**Built** (2026-12-06): `cmd/mixpad_btd` and `internal/btd` in `src/go/mixpad`. First run on the test device the
+same day (§12.1).
 
 - **Tier 4** (`nice +10`, `oom_score_adj +400`, `userland` CPU cgroup), started by `user_services.sh` under
   `proc_limits.sh supervise`: the slot reserved for "BLE proxy" in `dbus_daemons_and_ipc.md` §6. The limits are set
@@ -219,8 +221,9 @@ Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
   (why, in words), `RadioOwner` (`btproxy`, `improv` or `none`: who holds the Bluetooth side), `Enabled`, `Pid`, `HAClients`, `Connections`, `ConnectionSlots`, `AdvertRate`, `ScanFailed`,
   `Restarts`, `LastError`. btproxy's metrics are not read: the status file has what the console and the LCD show.
 - **The D-Bus policy** (`services/dbus/org.mixpad.conf`) lists `org.mixpad.Bluetooth`. Update packages do not install
-  that file (`provisioning_and_hardening.md`; shipping it is in `docs/TODO.md`), so a device needs it copied before
-  another daemon can call `mixpad_btd`; `mixpad_btd` itself owns its name through the policy's `own_prefix`.
+  that file (`provisioning_and_hardening.md`; shipping it is in `docs/TODO.md`). A dev deploy does:
+  `scripts/deploy.sh dbus_policy` writes it through the merged `/etc` path and reloads the bus. Without it no other
+  daemon can call `mixpad_btd`, and on the test device `mixpad_btd` could not own its name either.
 - For the console's scan and pairing (Phase 3) it uses the **control socket** too: subscribe to advertisements, pair,
   unpair, list the bonds. No ESPHome API client is needed in `mixpad_btd`.
 - Its name must not contain `ble_proxy` or `bt_proxy`, which Improv kills by name.
@@ -451,7 +454,10 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   openmixpad switch (**built**); the `BLE proxy:` line in Quick Settings (**built**, §8.3). Tests: `mixpad_btd`'s state machine and flag building in Go, with a fake
   btproxy; the handoff in `services/tests/wifi_failover_test.sh`; the integration's tests; on the device, Wi-Fi test 2
   of `provisioning_and_hardening.md` §8 with the proxy on, and a first adoption by Home Assistant (one device page or
-  two, §4.1).
+  two, §4.1). **State:** all built; the settings backup items too (`settings_backup_and_restore.md`). Dev-deployed and
+  run once on the test device (§12.1); the device tests of §12.2 are the owner's. Left before a release: `NOTICE`
+  (btproxy's MIT licence, modified, and its dependencies), the D-Bus policy in update packages (`docs/TODO.md`), and
+  the integration's branch merged into its `main`.
 - **Phase 2 — Scan window and coexistence**: in the fork, the HCI scan backend (window, passive and active), the
   connection scan window and the control socket (§4.2), with the kernel risks of §4.2 checked on the device; radio
   pressure from `mixpad_uid`; the window and the policy applied; the measurements of §7.2.
@@ -488,3 +494,77 @@ Tracked in [`docs/TODO.md`](../TODO.md).
    and its branches are decided, §4.2).
 3. **Default window**: 9 % (12 reports a second here) or more for presence and room tracking (31 %: 47 a second), now
    that the Wi-Fi cost of 100 % is known to be moderate.
+
+## 12. Testing on the device
+
+### 12.1 What was checked at the first run (2026-12-06)
+
+A dev deploy to the test device (`scripts/deploy.sh dbus_policy mixpad_btd btproxy mixpad_webd mixpad_uid
+mixpad_configd user_services wifi_failover`), then:
+
+- `mixpad_btd` runs under `proc_limits.sh supervise`, one supervisor, at nice +10, `oom_score_adj` 400, in the
+  `userland` CPU cgroup, 7 MB resident. The first start from an SSH session gave nice -5 (the session runs at -15 and
+  the start added 10); the start now sets +10 (`renice` without `-n`).
+- Proxy off (the default): `State` `off`, `RadioOwner` `none`, no btproxy, `hci0` down.
+- Proxy turned on (`proxy_enabled=true`): btproxy started about 10 s later, made `/userdata/cfg/btproxy.key`
+  (0600), brought `hci0` up and ran with the kernel 4.4 fix (no `unexpected EOF` at start). Same limits as
+  `mixpad_btd`, 6 MB resident. `State` `running`, "waiting for Home Assistant", `RadioOwner` `btproxy`,
+  `/tmp/bt_owner` naming it. Its log: "avoiding BLE data channels 2-10" (Wi-Fi on channel 2), mDNS as
+  `<hostname>-ble.local` on `wlan0`, encryption on.
+- Proxy turned off again: btproxy stopped, `RadioOwner` `none`, `/tmp/bt_owner` empty, `hci0` down.
+- Advertisements stayed at 0/s: **btproxy scans only while a client is subscribed to advertisements**, so the rate
+  stays 0 until Home Assistant has adopted the proxy. That is expected, not a fault.
+
+Not checked yet: everything with Home Assistant, the console and the LCD by eye, restarts and failures, the Wi-Fi
+handoff, the backup items. Those are §12.2.
+
+### 12.2 Test plan (owner, from another computer)
+
+**Setup.** Build (`scripts/build.sh`) and deploy from any computer with this repository. The device comes from
+`scripts/local.env` (`MIXPAD_DEVICE`, `SSH_IDENTITY_FILE`) or `--device root@<address> --identity <key>`, never from a
+document:
+
+```sh
+scripts/deploy.sh dbus_policy mixpad_btd btproxy mixpad_webd mixpad_uid mixpad_configd user_services wifi_failover
+scripts/status.sh          # mixpad_btd running; the integrity mismatch after a dev deploy is expected
+```
+
+Useful while testing (read-only):
+
+```sh
+scripts/logs.sh -f -g btproxy        # btproxy's own lines, forwarded by mixpad_btd ("btproxy: ...")
+scripts/logs.sh -f mixpad_btd        # starts, stops, restarts and why
+ssh root@<device> 'dbus-send --system --print-reply --dest=org.mixpad.Bluetooth /org/mixpad/Bluetooth \
+    org.mixpad.Bluetooth.GetState'   # the whole state: State, Detail, RadioOwner, HAClients, AdvertRate, ...
+ssh root@<device> 'cat /tmp/bt_owner; cat /tmp/btproxy-status.json; hciconfig'
+```
+
+**Is the proxy hearing devices?** The console's Bluetooth tab shows advertisements per second, once Home Assistant is
+subscribed (above). The devices themselves are listed by Home Assistant: *Settings → Devices & services →
+Bluetooth*, the proxy's adapter, *Advertisement monitor* (address, name, signal, source; the source is the proxy's
+name). The console's own list of nearby devices is Phase 3 (§8.1), not built.
+
+| # | Test | Steps | Pass when |
+| :--- | :--- | :--- | :--- |
+| 1 | Off by default | After the deploy, open the console's **Bluetooth** tab and the LCD's Quick Settings | Tab: *Off*, radio *Free*; pill grey; Quick Settings: `BLE proxy: Off` (grey); `hciconfig`: `hci0` DOWN |
+| 2 | Turn on | Tab: switch on, **Save** | Within ~15 s: tab *Waiting for Home Assistant*, radio *Bluetooth proxy*; pill amber; Quick Settings `Waiting for Home Assistant` (amber); log `btproxy started` |
+| 3 | Key | Tab: **Show Key**, **Copy** | A 44-character base64 key; copy works (or the page says to copy by hand on plain HTTP) |
+| 4 | Adoption | Home Assistant: *Settings → Devices & services*; the ESPHome discovery `<hostname>-ble` (else **Add integration → ESPHome**, the device's address, port 6053); paste the key | The entry is added; tab and Quick Settings: *Home Assistant connected* / `Scanning` (blue); advertisements per second above 0 |
+| 5 | One device page or two | Home Assistant: the MixPad's device page | The proxy's entities on the MixPad's page (shared Wi-Fi MAC, §4.1), or note that it is a second device |
+| 6 | Hidden controls | The proxy's ESPHome device | No *Scanning* switch and no restart buttons (`-ha-controls=false`); diagnostic sensors present |
+| 7 | Devices heard | *Advertisement monitor* (above) for a few minutes | Nearby BLE devices with the proxy as source; a known sensor's readings update in Home Assistant |
+| 8 | A connection | A device Home Assistant connects to (a lock, a plant sensor, a SwitchBot, ...) | It connects through the proxy; tab *Connections 1 / 2*; Quick Settings `Scanning · 1 connected` |
+| 9 | openmixpad switch | Home Assistant: `switch.<device>_bluetooth_proxy` off, then on | Off: btproxy stops, the ESPHome entry unavailable, tab *Off*; on: back within ~15 s and reconnected |
+| 10 | Settings restart it | Tab: slots 3, scan mode *Passive*, **Save** | Log: btproxy stopped and started with `-connections 3 -scan-mode passive`; *Restarts* stays 0 (an intended restart) |
+| 11 | Crash and back-off | `ssh root@<device> killall -9 btproxy`, twice within a minute | Restarted after 2 s, then 4 s; *Restarts* 1, then 2, with the last error; pill red while it waits |
+| 12 | Daemon restart | `ssh root@<device> killall mixpad_btd` | The supervisor restarts it; btproxy stopped with it and started again; never two btproxy (`pidof btproxy`) |
+| 13 | Wi-Fi handoff (Wi-Fi test 2) | Proxy on and adopted; press the button 7 times (or `/oem/wifi_failover.sh ap`) | btproxy stops at once (log, `RadioOwner` none); the hotspot and BLE Improv come up together; *MixPad-D1-Improv* is seen by a phone; provisioning through Improv works (`provisioning_and_hardening.md` §8, test 2) |
+| 14 | Back to Wi-Fi | After test 13 the device rejoins the network | btproxy starts again ~10 s after `sta`; Home Assistant reconnects without action |
+| 15 | Outage | Turn the access point off for 1 minute, then on (or move the device out of range) | btproxy stops at the first failed check (`lost`), starts ~10 s after the link is back |
+| 16 | Load | Proxy adopted and scanning, 30 minutes; open a camera popup on the LCD meanwhile | `mixpad_btd` + btproxy under ~20 MB together, CPU low (`top`); the LCD, the light and the camera unaffected; no Wi-Fi drop |
+| 17 | Backup | Console: *System & Time → Backup and Restore* | Items *Bluetooth proxy* and *Bluetooth proxy pairings* (the latter marked *this device*); the Home Assistant link item now includes the key. Restoring needs the recovery suite from an update package, not a dev deploy |
+| 18 | Reboot | `reboot` with the proxy on | After boot: `mixpad_btd` at nice +10 under its supervisor; btproxy running ~10 s after Wi-Fi; Home Assistant reconnects |
+| 19 | French | Console and LCD in French | Every text of the tab and the Quick Settings line translated |
+
+Record failures with `scripts/logs.sh -n 2000 > device.log` and the output of `GetState`. When done, leave the proxy on
+or off as wanted; `scripts/deploy.sh full` (an update package) clears the integrity mismatch of the dev deploy.

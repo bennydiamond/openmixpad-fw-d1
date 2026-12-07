@@ -1,7 +1,7 @@
 # Work in progress: Home Assistant Bluetooth proxy (handoff)
 
 > **For:** the next agent (or person) picking this up. **State on 2026-12-06:** design written, Phase 0 done on the
-> device, the btproxy fork and its submodule set up (§4), `mixpad_btd` built (not yet run on a device). The design itself is owned by
+> device, the btproxy fork and its submodule set up (§4), Phase 1 built, dev-deployed and run once on the test device (design §12.1). The design itself is owned by
 > [`ha_bluetooth_proxy_design.md`](../ha_bluetooth_proxy_design.md); this file holds only what is needed to resume:
 > the open questions, the next steps, and how Phase 0 was done (the patch and the scripts lived in a temporary folder
 > that is gone). Delete this file when Phase 1 starts and its content is no longer needed.
@@ -52,7 +52,8 @@ Phase 1 of the design (§9):
    `bluetooth` namespace in `mixpad_configd`; its start (Tier 4, `proc_limits.sh supervise`) and stop in
    `user_services.sh`; the D-Bus policy; both programs in `deploy/package.json`, the build and the updater's stop
    list. The settings backup items (**done**: `ble_proxy`, `ble_proxy_pairings`, the key in `homeassistant`; the factory
-   reset empties `/userdata/lib/btproxy`). **Not yet:** run on a device.
+   reset empties `/userdata/lib/btproxy`). First run on the test device done (design §12.1); `dev-push.sh` deploys
+   `mixpad_btd`, `btproxy` and `dbus_policy`. **To do:** the owner's device tests (design §12.2); `NOTICE`.
 3. `wifi_failover.sh`. **Done:** the hotspot mode is published before the hotspot starts (`enter_hotspot`), and
    `bring_up_hotspot` waits up to 3 s for `/tmp/bt_owner` before `bluetoothd` and Improv (`wait_bluetooth_released`);
    covered by `services/tests/wifi_failover_test.sh`. `mixpad_btd` publishes `RadioOwner` on D-Bus.

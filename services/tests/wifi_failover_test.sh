@@ -64,6 +64,16 @@ fresh() {
 passes() { n=0; while [ "$n" -lt "$1" ]; do supervise_once; n=$((n + 1)); done; }
 state() { sed -n "s/^$1=//p" "$STATE_FILE"; }
 called() { grep -qx "$1" "$tmp/calls"; }
+# The console starts in the background: wait (at most 5 s) until it has recorded its start, so that a slow start never
+# writes into the next test's calls.
+console_started() {
+    n=0
+    until grep -q "^webd" "$tmp/calls"; do
+        n=$((n + 1))
+        [ "$n" -le 100 ] || return 1
+        command sleep 0.05
+    done
+}
 count() { grep -cx "$1" "$tmp/calls"; }
 
 # Connected: nothing happens.
@@ -195,7 +205,7 @@ check "no temporary file left" '[ ! -e "$STATE_FILE.tmp" ]'
 fresh SILENT_AP
 WEBD_UP=1
 keep_console_for_hotspot
-command sleep 0.3
+console_started
 check "the console is restarted on the hotspot" 'called "killall webd"'
 check "without its port-80 redirect" 'grep -qx "webd -port80=false" "$tmp/calls"'
 check "and remembered as such" '[ -f "$CONSOLE_HOTSPOT_FLAG" ]'
@@ -216,7 +226,7 @@ check "Recovery Mode: nor restarted" '! grep -q "^webd" "$tmp/calls"'
 fresh SILENT_AP
 WEBD_UP=0
 ensure_console_in_hotspot
-command sleep 0.3
+console_started
 check "a dead console is restarted on the hotspot" 'grep -qx "webd -port80=false" "$tmp/calls"'
 fresh SILENT_AP
 WEBD_UP=1

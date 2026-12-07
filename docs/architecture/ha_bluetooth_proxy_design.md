@@ -540,7 +540,9 @@ Dev deploy as above, on a Home Assistant 2026.10.4 test instance (`scripts/ha.sh
   a time (`pidof`), Home Assistant connected.
 - **Test 18 passes:** after a reboot `mixpad_btd` and btproxy both run at nice +10, `oom_score_adj` 400, btproxy
   within a minute of boot, `RadioOwner` `btproxy`, Home Assistant connected again with no action.
-- Still open: 8, 10, 13 to 17.
+- **Test 10 passes** (owner, from the console; checked on the device): saving 3 slots and a new scan mode stopped
+  btproxy ("settings changed") and started it again a second later with `-connections 3`; `Restarts` stayed 0.
+- Still open: 8, 13 to 17.
 
 ### 12.2 Test plan (owner, from another computer)
 

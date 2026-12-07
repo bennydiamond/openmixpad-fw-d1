@@ -53,8 +53,9 @@ Phase 1 of the design (§9):
    `user_services.sh`; the D-Bus policy; both programs in `deploy/package.json`, the build and the updater's stop
    list. **Not yet:** run on a device; the settings backup items (`settings_backup_and_restore.md` owns them:
    `bluetooth.json`, `/userdata/lib/btproxy`, the key with the Home Assistant link items).
-3. `wifi_failover.sh`: wait up to 3 s for `/tmp/bt_owner` to be empty before starting Improv
-   (`services/tests/wifi_failover_test.sh` covers the supervisor with stubs).
+3. `wifi_failover.sh`. **Done:** the hotspot mode is published before the hotspot starts (`enter_hotspot`), and
+   `bring_up_hotspot` waits up to 3 s for `/tmp/bt_owner` before `bluetoothd` and Improv (`wait_bluetooth_released`);
+   covered by `services/tests/wifi_failover_test.sh`. `mixpad_btd` publishes `RadioOwner` on D-Bus.
 4. `mixpad_configd` namespace `bluetooth`; web console Bluetooth page; openmixpad `switch`; Quick Settings line.
 5. On the device, only when the owner asks for a deployment: a first adoption by Home Assistant (check that btproxy's
    ESPHome device merges into the MixPad's device page through the shared Wi-Fi MAC), Wi-Fi test 2 of

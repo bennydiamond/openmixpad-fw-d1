@@ -22,7 +22,7 @@ check() {
 }
 
 FORCE_AP=$tmp/force_ap FORCE_STA=$tmp/force_sta STATE_FILE=$tmp/state WPA_CONF=$tmp/wpa.conf BLE_ACTIVE=$tmp/ble
-HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot
+HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot BT_OWNER_FILE=$tmp/bt_owner
 # A stand-in for the web console that records how it was started.
 WEBD_BIN=$tmp/mixpad_webd
 printf '#!/bin/sh\necho "webd $*" >> "%s"\nsleep 60\n' "$tmp/calls" > "$WEBD_BIN"
@@ -43,8 +43,8 @@ refresh_scan_cache() { :; }
 ensure_ap_services_healthy() { :; }
 wpa_cli() { echo "wpa_cli $*" >> "$tmp/calls"; }
 start_station_mode() { echo station >> "$tmp/calls"; echo "$(state mode)" > "$tmp/mode_at_station"; }
-start_silent_ap() { echo silent_ap >> "$tmp/calls"; }
-start_full_ap() { echo full_ap >> "$tmp/calls"; }
+start_silent_ap() { echo silent_ap >> "$tmp/calls"; echo "$(state mode)" > "$tmp/mode_at_hotspot"; }
+start_full_ap() { echo full_ap >> "$tmp/calls"; echo "$(state mode) ${1:-}" > "$tmp/mode_at_hotspot"; }
 release_display() { echo release_display >> "$tmp/calls"; }
 WEBD_UP=0
 pidof() { [ "$1" = mixpad_webd ] && [ "$WEBD_UP" = 1 ]; }
@@ -235,6 +235,37 @@ fresh SILENT_AP
 WEBD_UP=1
 restore_console_for_station
 check "a console that never ran for the hotspot is left alone" '! called "killall webd"'
+
+# Entering a hotspot: the state file says so before the slow start, so that mixpad_btd frees the Bluetooth radio.
+fresh STA
+HEALTHY=0
+passes 36
+check "the hotspot mode is published before the hotspot starts" '[ "$(cat "$tmp/mode_at_hotspot")" = silent_ap ]'
+fresh STA
+touch "$FORCE_AP"
+passes 1
+check "7 presses in station: full_ap published first, the hotspot brought up" '[ "$(cat "$tmp/mode_at_hotspot")" = "full_ap STA" ] && [ "$CURRENT_MODE" = FULL_AP ]'
+fresh SILENT_AP
+touch "$FORCE_AP"
+passes 1
+check "7 presses on the silent hotspot: it is already up" '[ "$(cat "$tmp/mode_at_hotspot")" = "full_ap SILENT_AP" ]'
+
+# The wait for the Bluetooth proxy before Improv: at most 3 s, and only for an owner that is alive.
+SLEPT=0
+sleep() { SLEPT=$((SLEPT + 1)); }
+rm -f "$BT_OWNER_FILE"
+wait_bluetooth_released
+check "no owner file: no wait" '[ "$SLEPT" = 0 ]'
+: > "$BT_OWNER_FILE"
+wait_bluetooth_released
+check "an empty owner: no wait" '[ "$SLEPT" = 0 ]'
+echo "btproxy 999999999" > "$BT_OWNER_FILE"
+wait_bluetooth_released
+check "an owner that is gone: no wait" '[ "$SLEPT" = 0 ]'
+echo "btproxy $$" > "$BT_OWNER_FILE"
+wait_bluetooth_released
+check "a live owner: 3 s, then Improv anyway" '[ "$SLEPT" = 3 ]'
+sleep() { :; }
 
 echo "wifi supervisor: $checks checks, $fails failed"
 [ "$fails" -eq 0 ]

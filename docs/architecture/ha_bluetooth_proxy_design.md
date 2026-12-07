@@ -216,7 +216,7 @@ Home Assistant keeps adopting the proxy through its ESPHome integration (§4.1).
   unknown) and publishes it as **`org.mixpad.Bluetooth`**, with the standard properties of `busutil` (as
   `org.mixpad.Energy`: `PropertiesChanged`, `StateChanged`, `GetState`) for `mixpad_webd` and `mixpad_uid`:
   `State` (`off`, `waiting_wifi`, `improv`, `bluetoothd`, `starting`, `running`, `stopping`, `restarting`), `Detail`
-  (why, in words), `Enabled`, `Pid`, `HAClients`, `Connections`, `ConnectionSlots`, `AdvertRate`, `ScanFailed`,
+  (why, in words), `RadioOwner` (`btproxy`, `improv` or `none`: who holds the Bluetooth side), `Enabled`, `Pid`, `HAClients`, `Connections`, `ConnectionSlots`, `AdvertRate`, `ScanFailed`,
   `Restarts`, `LastError`. btproxy's metrics are not read: the status file has what the console and the LCD show.
 - **The D-Bus policy** (`services/dbus/org.mixpad.conf`) lists `org.mixpad.Bluetooth`. Update packages do not install
   that file (`provisioning_and_hardening.md`; shipping it is in `docs/TODO.md`), so a device needs it copied before
@@ -310,14 +310,18 @@ status` (`freq=`) when btproxy starts; a change of channel takes effect at its n
 | Event | Who does what |
 | :--- | :--- |
 | `sta` → `lost` (outage) | `mixpad_btd` sees the mode change (it reads the state file every second) and stops btproxy with SIGTERM: it drops its connections, sends mDNS goodbyes and exits. `mixpad_btd` then brings `hci0` down and empties `/tmp/bt_owner`. Improv is at least 180 s away |
-| `sta` → `full_ap` (7 presses, at any moment) | `wifi_failover.sh` writes the mode first, then **waits up to 3 s** for `/tmp/bt_owner` to be empty before starting `bluetoothd` and Improv. It continues after 3 s regardless: the hotspot has priority. Improv's own eviction (it kills any process holding a Bluetooth socket) is the backstop: it would kill a stuck btproxy. `mixpad_btd` does not restart btproxy while the lock exists |
+| `sta` → `full_ap` (7 presses, at any moment), or any entry into a hotspot | **Built** (2026-12-06): entering a hotspot mode (`enter_hotspot`) publishes the mode before the hotspot starts, as a try of the network already did, so `mixpad_btd` stops btproxy while the hotspot comes up (several seconds). Before it starts `bluetoothd` and Improv, `bring_up_hotspot` **waits up to 3 s** (`wait_bluetooth_released`) for `/tmp/bt_owner` to be empty or to name a process that is gone. It continues after 3 s regardless: the hotspot has priority. Improv's own eviction (it kills any process holding a Bluetooth socket) is the backstop: it would kill a stuck btproxy. `mixpad_btd` does not restart btproxy while the lock exists |
 | Hotspot → `sta` | Unchanged: `start_station_mode` kills Improv and `bluetoothd`, disables advertising and brings `hci0` down (each tool under `timeout 3`). After 10 s of `sta`, `mixpad_btd` brings `hci0` up, sends an HCI Reset (clearing Improv's advertising data), and starts btproxy |
 | btproxy crashes | `mixpad_btd` restarts it with a back-off (2 s, doubling, up to 60 s), only while §6.1 holds |
 
-- `/tmp/bt_owner` (RAM): `btproxy <pid>`, `improv <pid>`, or empty. The web console shows it.
+- `/tmp/bt_owner` (RAM): `btproxy <pid>` while btproxy runs, else empty; written by `mixpad_btd` only. Improv's
+  own lock is `/tmp/ble_recovery_lock`. `mixpad_btd` publishes both as `RadioOwner` (§4.3) for the web console and
+  the LCD; the files stay the handoff, so that `wifi_failover.sh` and Improv never depend on D-Bus or on
+  `mixpad_btd`.
 - Nothing in this path calls `bluetoothctl`, which can hang (`wifi_recovery_and_provisioning.md` §6.8).
 - The rule of `wifi_recovery_and_provisioning.md` §6.3 is unchanged: the two never share the Bluetooth side, and the
-  hotspot always wins. The only change to `wifi_failover.sh` is the bounded wait before Improv.
+  hotspot always wins. The changes to `wifi_failover.sh`: the hotspot mode published before the hotspot starts, and
+  the bounded wait before Improv.
 
 ### 6.3 Without Home Assistant
 

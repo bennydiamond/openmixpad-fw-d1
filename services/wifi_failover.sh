@@ -34,6 +34,7 @@ FORCE_STA=${FORCE_STA:-/tmp/wifi_force_sta}
 STATE_FILE=${STATE_FILE:-/tmp/wifi_setup_state}
 WPA_CONF=${WPA_CONF:-/userdata/cfg/wpa_supplicant.conf}
 BLE_ACTIVE=${BLE_ACTIVE:-/tmp/ble_provisioning_active}
+BT_OWNER_FILE=${BT_OWNER_FILE:-/tmp/bt_owner}  # who else holds the Bluetooth radio: "btproxy <pid>" (mixpad_btd), or empty
 
 # Locate binaries across standard and ROM paths
 find_bin() {
@@ -249,6 +250,7 @@ takeover_display_recovery() {
 
 # The full recovery mode: the still image first, so that someone at the device sees it at once, then the
 # hotspot (already up when coming from SILENT_AP). Unchanged in substance, and still the last resort.
+# start_full_ap [PREVIOUS_MODE]: the hotspot is already up when coming from SILENT_AP.
 start_full_ap() {
     log_msg "Launching Emergency Recovery Hotspot ($RECOVERY_SSID), full screen..."
     # Tells the UI watchdog in user_services.sh to leave the display and port 80 alone (see
@@ -256,7 +258,7 @@ start_full_ap() {
     echo "$$" > /tmp/wifi_recovery_ap.pid
     rm -f "$BLE_ACTIVE"
     takeover_display_recovery
-    if [ "${CURRENT_MODE:-}" != SILENT_AP ]; then
+    if [ "${1:-}" != SILENT_AP ]; then
         bring_up_hotspot
     fi
 }
@@ -266,6 +268,38 @@ start_silent_ap() {
     log_msg "Opening the setup hotspot ($RECOVERY_SSID) with the touch UI kept..."
     rm -f "$BLE_ACTIVE"
     bring_up_hotspot
+}
+
+# enter_hotspot SILENT_AP|FULL_AP: the state file says so first, so that the screen knows and mixpad_btd stops the
+# Bluetooth proxy while the hotspot comes up, which takes several seconds.
+enter_hotspot() {
+    prev=${CURRENT_MODE:-}
+    enter_mode "$1"
+    publish_state
+    if [ "$1" = FULL_AP ]; then
+        start_full_ap "$prev"
+    else
+        start_silent_ap
+    fi
+}
+
+# Waits up to 3 s for the Bluetooth proxy to give the radio back (mixpad_btd empties $BT_OWNER_FILE once btproxy
+# has stopped and hci0 is down; docs/architecture/ha_bluetooth_proxy_design.md section 6.2). The hotspot has
+# priority: after 3 s Improv starts anyway, and its own eviction of Bluetooth socket holders is the backstop. An
+# owner whose process is gone does not count.
+wait_bluetooth_released() {
+    tries=0
+    while [ "$tries" -lt 3 ]; do
+        owner=$(cat "$BT_OWNER_FILE" 2>/dev/null)
+        opid=${owner##* }
+        case "$opid" in
+            ''|*[!0-9]*) return 0 ;;
+        esac
+        kill -0 "$opid" 2>/dev/null || return 0
+        sleep 1
+        tries=$((tries + 1))
+    done
+    log_msg "Bluetooth still held by $owner after 3 s: starting BLE Improv anyway"
 }
 
 # The hotspot, its DHCP and DNS, the captive portal and BLE Improv (BLE Improv runs whenever the hotspot
@@ -339,7 +373,9 @@ log-dhcp
 EOF
     $DNSMASQ_BIN -C /tmp/dnsmasq.conf
 
-    # 4. Ensure rtk_hciattach & bluetoothd (-C -n -E for BlueZ GATT Manager) are running for BLE Improv
+    # 4. Ensure rtk_hciattach & bluetoothd (-C -n -E for BlueZ GATT Manager) are running for BLE Improv, once the
+    # Bluetooth proxy has let go of the radio
+    wait_bluetooth_released
     if ! pidof rtk_hciattach >/dev/null 2>&1; then
         echo 0 > /sys/class/rfkill/rfkill0/state 2>/dev/null
         sleep 1
@@ -505,9 +541,7 @@ supervise_once() {
     if [ -f "$FORCE_AP" ]; then
         rm -f "$FORCE_AP" "$FORCE_STA"
         log_msg "Immediate Failsafe Triggered (via button or $FORCE_AP)!"
-        start_full_ap
-        enter_mode FULL_AP
-        publish_state
+        enter_hotspot FULL_AP
         return
     fi
     # A setup just made through the portal or BLE Improv, or "Try my Wi-Fi now".
@@ -533,8 +567,7 @@ supervise_once() {
                 fi
             elif ! wifi_configured; then
                 log_msg "No Wi-Fi configured: opening the setup hotspot"
-                start_silent_ap
-                enter_mode SILENT_AP
+                enter_hotspot SILENT_AP
             else
                 FAIL_TIMER=$((FAIL_TIMER + PROBE_INTERVAL))
                 log_msg "Wi-Fi disconnected for ${FAIL_TIMER}s / ${FAIL_TIMEOUT}s..."
@@ -543,8 +576,7 @@ supervise_once() {
                     wpa_cli -i wlan0 reconnect >/dev/null 2>&1
                 fi
                 if [ "$FAIL_TIMER" -ge "$FAIL_TIMEOUT" ]; then
-                    start_silent_ap
-                    enter_mode SILENT_AP
+                    enter_hotspot SILENT_AP
                 fi
             fi
             ;;
@@ -556,8 +588,7 @@ supervise_once() {
                 PROBE_TIMER=$((PROBE_TIMER + PROBE_INTERVAL))
                 if [ "$PROBE_TIMER" -ge "$PROBE_TIMEOUT" ]; then
                     log_msg "The configured Wi-Fi did not connect within ${PROBE_TIMEOUT}s: back to the setup hotspot"
-                    start_silent_ap
-                    enter_mode SILENT_AP
+                    enter_hotspot SILENT_AP
                 fi
             fi
             ;;
@@ -578,9 +609,7 @@ supervise_once() {
                     GUI_MISSING=$((GUI_MISSING + PROBE_INTERVAL))
                     if [ "$GUI_MISSING" -ge "$GUI_MISSING_TIMEOUT" ]; then
                         log_msg "The touch UI is gone during the setup hotspot: showing the recovery screen"
-                        start_full_ap
-                        enter_mode FULL_AP
-                        publish_state
+                        enter_hotspot FULL_AP
                         return
                     fi
                 fi
@@ -665,8 +694,7 @@ hciconfig hci0 down 2>/dev/null
 if ! wifi_configured; then
     # A new or reset device: the setup hotspot at once, with the touch UI kept.
     log_msg "No Wi-Fi configured: opening the setup hotspot"
-    start_silent_ap
-    enter_mode SILENT_AP
+    enter_hotspot SILENT_AP
 # Only re-initialize station daemons if neither wpa_supplicant nor dhcpcd is running
 # (At early boot, S36load_wifi_modules and S41dhcpcd have already launched them)
 elif ! pidof wpa_supplicant >/dev/null 2>&1 || ! pidof dhcpcd >/dev/null 2>&1; then

@@ -258,6 +258,10 @@ router is only down loses its UI for as long as the router is.
   time, which would have killed the touch UI at each try from `silent_ap`; `release_display` now does it only
   when `mixpad_drm_view` runs. Leaving `full_ap` with no network configured goes back to `silent_ap`: the marker
   removed, the UI watchdog starts the UI again, the hotspot stays.
+- **Entering a hotspot publishes the mode first** (`enter_hotspot`), as a try of the network does: the screen knows,
+  and `mixpad_btd` stops the Bluetooth proxy while the hotspot comes up. Before `bluetoothd` and BLE Improv start,
+  `bring_up_hotspot` waits up to 3 s for `/tmp/bt_owner` to be released, then goes on regardless
+  ([`ha_bluetooth_proxy_design.md`](ha_bluetooth_proxy_design.md) §6.2).
 - **After the full mode,** a try of the network that fails continues in `silent_ap` (the touch UI back), not in a
   new 3-minute station grace period.
 

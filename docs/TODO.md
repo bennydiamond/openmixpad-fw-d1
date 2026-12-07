@@ -39,3 +39,7 @@ Central index of remaining planned features, UI migrations, and hardware verific
 - [ ] **Live DRM rendering test for `mixpad-update` splash** ([`software_update_redesign_plan.md`](architecture/software_update_redesign_plan.md#L90)).
 - [ ] **Live physical-press test of HA button `event` entity** ([`web_api_and_ha_integration.md`](architecture/web_api_and_ha_integration.md#L417)).
 - [ ] **In-wall thermal measurement** ([`lean_system_and_boot.md`](reverse_engineering/lean_system_and_boot.md#L291)).
+
+## Bugs
+
+- [ ] **BLE Improv is not restarted if it dies while the setup hotspot is up** — `bring_up_hotspot` in `services/wifi_failover.sh` starts the captive portal and BLE Improv together, but `ensure_ap_services_healthy` restarts only `mixpad_portal` (and dnsmasq, the console), so a crashed or OOM-killed `mixpad_ble_improv` leaves the hotspot without Improv until the next hotspot start. Restart it there like the portal (same limits: Tier 3, 48 MB, nice 0, oom 0); the pass already skips the check while `$BLE_ACTIVE` says Improv is testing credentials. Add the case to `services/tests/wifi_failover_test.sh`. [`wifi_recovery_and_provisioning.md`](architecture/wifi_recovery_and_provisioning.md) owns the behaviour. Fix on its own branch, not in the Bluetooth proxy work.

@@ -35,6 +35,14 @@ const (
 	statusStale  = 15 * time.Second // btproxy writes its status file every 5 s
 )
 
+// Owners of the Bluetooth side of the radio, as published in the RadioOwner property. The files behind it stay the
+// handoff itself (/tmp/bt_owner, /tmp/ble_recovery_lock), so that wifi_failover.sh and Improv never depend on D-Bus.
+const (
+	OwnerNone    = "none"
+	OwnerBTProxy = "btproxy"
+	OwnerImprov  = "improv"
+)
+
 // States, as published in the State property. Detail says why, in words for the logs and the web console.
 const (
 	StateOff        = "off"          // proxy_enabled is off, or no settings yet
@@ -55,6 +63,7 @@ const introspectXML = `
   <property name="State" type="s" access="read"/>
   <property name="Detail" type="s" access="read"/>
   <property name="Enabled" type="b" access="read"/>
+  <property name="RadioOwner" type="s" access="read"/>
   <property name="Pid" type="i" access="read"/>
   <property name="HAClients" type="i" access="read"/>
   <property name="Connections" type="i" access="read"/>

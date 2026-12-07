@@ -62,6 +62,7 @@ type Supervisor struct {
 	lastError string
 
 	state, detail string
+	improv        bool // BLE Improv holds its lock
 	status        ProxyStatus
 	statusOK      bool
 }
@@ -90,6 +91,7 @@ func (s *Supervisor) Step(now time.Time) bool {
 		s.mode, s.modeSince = m, now
 	}
 	s.reap(now)
+	s.improv = s.host.ImprovActive()
 	want, state, detail := s.wanted(now)
 
 	switch {
@@ -144,7 +146,7 @@ func (s *Supervisor) wanted(now time.Time) (bool, string, string) {
 		return false, StateWaitWiFi, "Wi-Fi mode " + orUnknown(s.mode)
 	case now.Sub(s.modeSince) < staSettle:
 		return false, StateWaitWiFi, "Wi-Fi just connected"
-	case s.host.ImprovActive():
+	case s.improv:
 		return false, StateImprov, "Wi-Fi setup in progress (Improv)"
 	case s.host.BluetoothdRunning():
 		return false, StateBluetoothd, "bluetoothd is running"
@@ -250,6 +252,7 @@ func (s *Supervisor) Shutdown() {
 // Status is the published state.
 type Status struct {
 	State, Detail string
+	RadioOwner    string
 	Enabled       bool
 	Pid           int
 	HAClients     int
@@ -271,8 +274,13 @@ func (s *Supervisor) Status() Status {
 func (s *Supervisor) statusLocked() Status {
 	st := Status{State: s.state, Detail: s.detail, Enabled: s.known && s.settings.Enabled, Slots: s.settings.Slots,
 		Restarts: s.restarts, LastError: s.lastError}
-	if s.proc != nil {
-		st.Pid = s.proc.Pid()
+	switch {
+	case s.proc != nil:
+		st.RadioOwner, st.Pid = OwnerBTProxy, s.proc.Pid()
+	case s.improv:
+		st.RadioOwner = OwnerImprov
+	default:
+		st.RadioOwner = OwnerNone
 	}
 	if s.statusOK {
 		st.HAClients, st.Connections = s.status.Clients, s.status.Connections

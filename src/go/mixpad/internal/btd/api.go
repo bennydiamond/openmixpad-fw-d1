@@ -74,6 +74,7 @@ func (d *Daemon) snapshot() map[string]dbus.Variant {
 	return map[string]dbus.Variant{
 		"State":           dbus.MakeVariant(st.State),
 		"Detail":          dbus.MakeVariant(st.Detail),
+		"RadioOwner":      dbus.MakeVariant(st.RadioOwner),
 		"Enabled":         dbus.MakeVariant(st.Enabled),
 		"Pid":             dbus.MakeVariant(int32(st.Pid)),
 		"HAClients":       dbus.MakeVariant(int32(st.HAClients)),

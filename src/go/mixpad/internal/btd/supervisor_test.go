@@ -149,6 +149,27 @@ func TestLeavingStaStopsAndReleasesTheRadio(t *testing.T) {
 	g.expect(g.at(staSettle), StateStarting, 2)
 }
 
+// RadioOwner says who holds the Bluetooth side: btproxy while it runs (stopping included), Improv while it holds its
+// lock, else nobody.
+func TestRadioOwner(t *testing.T) {
+	g := newRig(t)
+	if o := g.at(0).RadioOwner; o != OwnerNone {
+		t.Errorf("at start: %q", o)
+	}
+	g.s.Apply(ParseSettings(map[string]string{"proxy_enabled": "true"}))
+	if o := g.at(staSettle).RadioOwner; o != OwnerBTProxy {
+		t.Errorf("running: %q", o)
+	}
+	g.h.mode, g.h.improv = "full_ap", true
+	if o := g.at(time.Second).RadioOwner; o != OwnerBTProxy {
+		t.Errorf("stopping: %q", o)
+	}
+	g.r.last().exit(nil)
+	if o := g.at(time.Second).RadioOwner; o != OwnerImprov {
+		t.Errorf("Improv: %q", o)
+	}
+}
+
 func TestImprovAndBluetoothdKeepItStopped(t *testing.T) {
 	g := newRig(t)
 	g.s.Apply(ParseSettings(map[string]string{"proxy_enabled": "true"}))

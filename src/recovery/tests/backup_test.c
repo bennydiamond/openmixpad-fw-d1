@@ -120,7 +120,8 @@ static const char *const item_files[] = {
     "/userdata/cfg/ha_link.json", "/userdata/cfg/homeassistant.json", "/userdata/cfg/tls.crt",
     "/userdata/cfg/tls.key", "/userdata/cfg/mqtt.json", "/userdata/cfg/syslog.json", "/userdata/cfg/energy.json",
     "/userdata/cfg/media.json", "/userdata/lib/bluetooth/00:11:22:12:34:57/settings",
-    "/userdata/lib/bluetooth/00:11:22:12:34:57/cache/AA:BB:CC:DD:EE:FF", NULL,
+    "/userdata/lib/bluetooth/00:11:22:12:34:57/cache/AA:BB:CC:DD:EE:FF", "/userdata/cfg/btproxy.key",
+    "/userdata/cfg/bluetooth.json", "/userdata/lib/btproxy/bonds-001122123457.json", NULL,
 };
 static const char *const untouched[] = {
     "/userdata/cfg/dhcpcd.duid", "/userdata/cfg/ui.json.lock", "/userdata/cfg/hosts",
@@ -295,6 +296,9 @@ static void test_list(void) {
     CHECK(run(args) == 0, "list");
     CHECK(strstr(out_text, "{\"id\":\"ui\",\"files\":1,") != NULL, "ui present: %s", out_text);
     CHECK(strstr(out_text, "{\"id\":\"bluetooth\",\"files\":2,") != NULL, "bluetooth files: %s", out_text);
+    CHECK(strstr(out_text, "{\"id\":\"homeassistant\",\"files\":3,") != NULL, "the proxy key with the link: %s", out_text);
+    CHECK(strstr(out_text, "{\"id\":\"ble_proxy\",\"files\":1,") != NULL, "proxy settings: %s", out_text);
+    CHECK(strstr(out_text, "{\"id\":\"ble_proxy_pairings\",\"files\":1,") != NULL, "proxy bonds: %s", out_text);
     char path[512];
     pathf(path, sizeof(path), "/userdata/cfg/mqtt.json");
     unlink(path);
@@ -311,6 +315,7 @@ static void test_round_trip_of_every_item(void) {
     CHECK(strstr(out_text, "\"name\":\"mixpad-backup-Salle-manger-") != NULL, "file name from the device name: %s", out_text);
     change_all();
     put("/userdata/lib/bluetooth/11:22:33:44:55:66/settings", "a pairing made after the backup\n");
+    put("/userdata/lib/btproxy/.bonds-123", "btproxy's temporary file\n");
     CHECK(request("all", 0) == 0, "request: %s", out_text);
     CHECK(exists("/orb_data/.restore") && exists("/userdata/.restore/backup.tar.gz"), "staged");
     CHECK(!exists("/orb_data/.factory_reset"), "no reset unless asked");
@@ -319,6 +324,7 @@ static void test_round_trip_of_every_item(void) {
     n = 0;
     for (const char *const *f = item_files; *f; f++, n++) CHECK(same(*f, originals[n]), "restored: %s", *f);
     CHECK(!exists("/userdata/lib/bluetooth/11:22:33:44:55:66"), "the Bluetooth directory ends as in the archive");
+    CHECK(!exists("/userdata/lib/btproxy/.bonds-123"), "the proxy's bond directory ends as in the archive");
     for (const char *const *f = untouched; *f; f++) CHECK(same(*f, "keep\n"), "untouched: %s", *f);
     CHECK(!exists("/userdata/cfg/ui.json.bak"), "the .bak of a restored file is removed");
     CHECK(!exists("/orb_data/.restore") && !exists("/userdata/.restore"), "the request is gone");

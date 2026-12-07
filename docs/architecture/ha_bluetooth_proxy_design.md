@@ -285,10 +285,9 @@ status` (`freq=`) when btproxy starts; a change of channel takes effect at its n
 - **`-avoid-wifi`** keeps BLE connections off the Bluetooth data channels that overlap the Wi-Fi channel (the
   device's Wi-Fi was on channel 2 during Phase 0). It does not change scanning, which uses the advertising channels.
   btproxy reports whether the controller took the command; to check on the RTL8723DS.
-- The file joins the settings items of the backup (owner: `settings_backup_and_restore.md`), and so does
-  `/userdata/lib/btproxy` (the bonds: an identity item, like `bluetooth`, useful only on the same device). A factory
-  reset erases both. The key file goes with the Home Assistant link items: restoring it on another device would
-  make Home Assistant connect to the wrong proxy with a valid key.
+- **Backup (built):** the settings file is the `ble_proxy` item, the bonds in `/userdata/lib/btproxy` the
+  `ble_proxy_pairings` item (identity), and the key file is in the `homeassistant` item; `settings_backup_and_restore.md`
+  §3 owns the items. A factory reset erases all three (`boot_loop_recovery_and_factory_reset.md`).
 
 ---
 

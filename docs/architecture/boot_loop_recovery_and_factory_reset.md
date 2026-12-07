@@ -344,6 +344,7 @@ From the files on a real device (2026-11-30):
 | `/userdata/cfg/wpa_supplicant.conf` (and `.lock`) | **Erase**, unless *keep Wi-Fi* | Stock `S36load_wifi_modules` copies the empty template `/etc/wpa_supplicant.conf` when the file is missing or empty (read on the device), so Wi-Fi starts with no network. `wifi_failover.sh` opens the recovery hotspot and BLE Improv after its 180-second outage rule |
 | `/userdata/cfg/hosts` | **Rewrite** as stock: `127.0.0.1 localhost` and `127.0.1.1` with the stock host name from `/etc/hostname` (`rk3326_64`) | `/etc/hosts` links to it. Nothing of ours writes it; any host the owner added goes. `mixpad_configd` sets the device's host name at run time, independently |
 | `/userdata/lib/bluetooth/*` | **Erase** the contents | BlueZ pairings (`/var/lib/bluetooth` links here, so the directory stays) |
+| `/userdata/lib/btproxy/*` | **Erase** the contents | The Bluetooth proxy's bonds (`ha_bluetooth_proxy_design.md` §5) |
 | `/userdata/mixpad_ui/*` | **Erase** the contents | UI state (`flutter_engine/`) |
 | `/userdata/cfg/dhcpcd.duid` | Keep | The DHCP identity: the device gets its reserved address back |
 | `/userdata/cfg/.wpa_supplicant.conf.bak`, `wifi_chip`, `bt_pcba_test`, `bin/`, `recovery/`, `config/speech/` | Keep | Stock files the base system needs or recreates (`lean_system_and_boot.md`, 4.2) |

@@ -3931,16 +3931,18 @@
     button: ['Button timing', 'Click, hold and repeat timings'],
     wifi: ['Wi-Fi and IP settings', 'Network and password, static IP or DHCP'],
     system: ['Name, time and language', 'Device name, time zone, clock servers, languages, web console password'],
-    homeassistant: ['Home Assistant link', 'The token Home Assistant gave this device, update intervals'],
+    homeassistant: ['Home Assistant link', 'The token Home Assistant gave this device, the Bluetooth proxy key, update intervals'],
     certificate: ['HTTPS certificate', 'The key and certificate Home Assistant trusts'],
     mqtt: ['MQTT', 'Broker, user name, topic prefix'],
     logging: ['Logging', 'Remote syslog, local log size'],
     energy: ['Energy totals', 'The energy counters'],
     volume: ['Volume', 'Volume and mute'],
     bluetooth: ['Bluetooth pairings', 'Paired Bluetooth devices: useful only on this unit'],
+    ble_proxy: ['Bluetooth proxy', 'Proxy on or off, connection slots, scanning, advertisement filter'],
+    ble_proxy_pairings: ['Bluetooth proxy pairings', 'Devices paired through the proxy: useful only on this unit'],
   };
   const BACKUP_SECRET = ['wifi', 'system', 'homeassistant', 'certificate'];
-  const BACKUP_IDENTITY = ['homeassistant', 'certificate', 'bluetooth'];
+  const BACKUP_IDENTITY = ['homeassistant', 'certificate', 'bluetooth', 'ble_proxy_pairings'];
   let restoreInfo = null;
 
   function backupItemRow(listId, id, enabled, ticked, extra) {

@@ -51,8 +51,8 @@ Phase 1 of the design (§9):
    key, status file, D-Bus `org.mixpad.Bluetooth`, `/tmp/bt_owner`, tests with a fake device and btproxy); the
    `bluetooth` namespace in `mixpad_configd`; its start (Tier 4, `proc_limits.sh supervise`) and stop in
    `user_services.sh`; the D-Bus policy; both programs in `deploy/package.json`, the build and the updater's stop
-   list. **Not yet:** run on a device; the settings backup items (`settings_backup_and_restore.md` owns them:
-   `bluetooth.json`, `/userdata/lib/btproxy`, the key with the Home Assistant link items).
+   list. The settings backup items (**done**: `ble_proxy`, `ble_proxy_pairings`, the key in `homeassistant`; the factory
+   reset empties `/userdata/lib/btproxy`). **Not yet:** run on a device.
 3. `wifi_failover.sh`. **Done:** the hotspot mode is published before the hotspot starts (`enter_hotspot`), and
    `bring_up_hotspot` waits up to 3 s for `/tmp/bt_owner` before `bluetoothd` and Improv (`wait_bluetooth_released`);
    covered by `services/tests/wifi_failover_test.sh`. `mixpad_btd` publishes `RadioOwner` on D-Bus.

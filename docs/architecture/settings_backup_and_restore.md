@@ -58,13 +58,15 @@ Each item is a set of files. Paths are on the device; `cfg/` is `/userdata/cfg/`
 | `button` | Button timing | `cfg/button.json` | Click, hold and repeat timings |
 | `wifi` | Wi-Fi and IP settings | `cfg/wpa_supplicant.conf`, `cfg/network.json` | **Secret**: the Wi-Fi password. Static IP or DHCP |
 | `system` | Name, time and language | `cfg/system.json`, `cfg/locale.json` | Device name, time zone, NTP, languages. **Secret**: the web console's password hash; a restore sets that password back |
-| `homeassistant` | Home Assistant link | `cfg/ha_link.json`, `cfg/homeassistant.json` | **Secret and identity**: the token Home Assistant gave this device. Update intervals |
+| `homeassistant` | Home Assistant link | `cfg/ha_link.json`, `cfg/homeassistant.json`, `cfg/btproxy.key` | **Secret and identity**: the token Home Assistant gave this device, and the Bluetooth proxy's API encryption key (restored on another unit while this one runs, Home Assistant would reach the wrong proxy with a valid key). Update intervals |
 | `certificate` | HTTPS certificate | `cfg/tls.crt`, `cfg/tls.key` | **Secret and identity**: the private key. Home Assistant pins this certificate, so keeping it keeps the link working after a reset |
 | `mqtt` | MQTT | `cfg/mqtt.json` | Broker, user name, topic prefix |
 | `logging` | Logging | `cfg/syslog.json` | Remote syslog, local log size |
 | `energy` | Energy totals | `cfg/energy.json` | Counters of `mixpad_energyd`. A restore moves the totals back (or forward): Home Assistant's long-term statistics see a step |
 | `volume` | Volume | `cfg/media.json` | Volume and mute |
 | `bluetooth` | Bluetooth pairings | `/userdata/lib/bluetooth/**` | **Identity**: BlueZ files under the adapter's address. Useful only on the same device |
+| `ble_proxy` | Bluetooth proxy | `cfg/bluetooth.json` | The proxy's settings: on or off, connection slots, scanning, advertisement filter (`ha_bluetooth_proxy_design.md` §5) |
+| `ble_proxy_pairings` | Bluetooth proxy pairings | `/userdata/lib/btproxy/**` | **Identity**: btproxy's bonds, in a file named after the adapter's address. Useful only on the same device |
 
 **Never in a backup**, on purpose: `dhcpcd.duid` (the device's DHCP identity: restored on another unit it
 would take this unit's reserved address; a factory reset keeps it anyway), sound files (`/userdata/audio/`:
@@ -74,7 +76,7 @@ installed by provisioning, not settings), `hosts` (stock content),
 in `/oem` or `/orb_data`.
 
 **Secret** items hold something that gives access: anyone with the archive has it. **Identity** items
-(`homeassistant`, `certificate`, `bluetooth`) belong to one device: restored on a second device while the
+(`homeassistant`, `certificate`, `bluetooth`, `ble_proxy_pairings`) belong to one device: restored on a second device while the
 first still runs, both claim the same Home Assistant link and certificate. The web pages mark both kinds
 (section 5).
 
@@ -93,7 +95,7 @@ takes a few minutes by hand.
 | The device's identity in Home Assistant: `device_id` is `mixpad_d1_<Wi-Fi MAC>` | Home Assistant sees a new device. Remove the old one and add the new one (the integration enrols it again); rename its entities if automations or dashboards use the old entity ids |
 | The default name and hostname (`OpenMixPad-<last 3 bytes of the MAC>`), used while no name is set | Set a device name before the backup, or after the restore |
 | The DHCP identity and the MAC addresses | The router gives another address: update its reservation |
-| Bluetooth pairings | Re-pair: the paired devices know the old adapter's address |
+| Bluetooth pairings, the Bluetooth proxy's included | Re-pair: the paired devices know the old adapter's address |
 | SSH host keys, root keys and password (in `/oem`, from provisioning) | Nothing: the replacement keeps its own; SSH clients warn about a new host key |
 | The software | Install the same release on the replacement before the restore |
 

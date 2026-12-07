@@ -957,8 +957,10 @@ static int cmd_crash_delete(const char *id, int all) {
  * reset without changing this list. */
 static const char *const cfg_keep[] = { "dhcpcd.duid", ".wpa_supplicant.conf.bak", NULL };
 static const char *const cfg_keep_wifi[] = { "wpa_supplicant.conf", "wpa_supplicant.conf.lock", NULL };
-/* Directories whose contents are erased (the directories stay: /var/lib/bluetooth links to the first). */
-static const char *const emptied_dirs[] = { "/userdata/lib/bluetooth", "/userdata/mixpad_ui", NULL };
+/* Directories whose contents are erased (the directories stay: /var/lib/bluetooth links to the first).
+ * /userdata/lib/btproxy holds the Bluetooth proxy's bonds. */
+static const char *const emptied_dirs[] = { "/userdata/lib/bluetooth", "/userdata/lib/btproxy", "/userdata/mixpad_ui",
+                                            NULL };
 
 static int in_list(const char *name, const char *const *list) {
     for (; *list; list++) {

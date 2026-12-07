@@ -570,7 +570,7 @@ static const char *const cfg_settings[] = {
     "dimmer_coordinator.json", "display.json", "energy.json", "energy.json.lock", "ha_link.json",
     "homeassistant.json", "locale.json", "media.json", "mqtt.json", "network.json", "syslog.json",
     "system.json", "system.json.bak", "tls.crt", "tls.key", "ui.json", "ui.json.bak", "ui.json.lock",
-    "future_namespace.json", NULL,
+    "bluetooth.json", "btproxy.key", "future_namespace.json", NULL,
 };
 static const char *const kept_files[] = {
     "/userdata/cfg/dhcpcd.duid", "/userdata/cfg/.wpa_supplicant.conf.bak", "/userdata/wifi_chip",
@@ -582,6 +582,7 @@ static const char *const kept_files[] = {
 static void fixture_userdata(void) {
     mkdirs("/userdata/cfg");
     mkdirs("/userdata/lib/bluetooth/00:11:22:12:34:57");
+    mkdirs("/userdata/lib/btproxy");
     mkdirs("/userdata/mixpad_ui/flutter_engine");
     mkdirs("/userdata/bin");
     mkdirs("/userdata/recovery");
@@ -599,6 +600,7 @@ static void fixture_userdata(void) {
     put("/userdata/cfg/wpa_supplicant.conf", "network={ssid=\"home\"}\n");
     put("/userdata/cfg/wpa_supplicant.conf.lock", "");
     put("/userdata/lib/bluetooth/00:11:22:12:34:57/settings", "pairing\n");
+    put("/userdata/lib/btproxy/bonds-001122123457.json", "{}\n");
     put("/userdata/mixpad_ui/flutter_engine/state", "x\n");
     for (const char *const *f = kept_files; *f; f++) put(*f, "keep\n");
     put("/oem/watchdog.off", "");
@@ -652,6 +654,7 @@ static void check_erased_and_kept(int wifi_kept) {
     for (const char *const *f = kept_files; *f; f++) CHECK(exists(*f), "kept: %s", *f);
     CHECK(!exists("/userdata/cfg/link_to_file") && !exists("/userdata/cfg/link_to_dir"), "links in cfg removed");
     CHECK(exists("/userdata/lib/bluetooth") && count_dir("/userdata/lib/bluetooth", "") == 0, "pairings erased, directory kept");
+    CHECK(exists("/userdata/lib/btproxy") && count_dir("/userdata/lib/btproxy", "") == 0, "proxy bonds erased, directory kept");
     CHECK(exists("/userdata/mixpad_ui") && count_dir("/userdata/mixpad_ui", "") == 0, "UI state erased");
     CHECK(!exists("/oem/watchdog.off"), "watchdog.off removed");
     char *hosts = slurp("/userdata/cfg/hosts");

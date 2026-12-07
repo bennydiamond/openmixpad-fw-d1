@@ -61,13 +61,16 @@ static const item_t ITEMS[] = {
     { "button",        { "/userdata/cfg/button.json" }, NULL },
     { "wifi",          { "/userdata/cfg/wpa_supplicant.conf", "/userdata/cfg/network.json" }, NULL },
     { "system",        { "/userdata/cfg/system.json", "/userdata/cfg/locale.json" }, NULL },
-    { "homeassistant", { "/userdata/cfg/ha_link.json", "/userdata/cfg/homeassistant.json" }, NULL },
+    { "homeassistant", { "/userdata/cfg/ha_link.json", "/userdata/cfg/homeassistant.json",
+                         "/userdata/cfg/btproxy.key" }, NULL },
     { "certificate",   { "/userdata/cfg/tls.crt", "/userdata/cfg/tls.key" }, NULL },
     { "mqtt",          { "/userdata/cfg/mqtt.json" }, NULL },
     { "logging",       { "/userdata/cfg/syslog.json" }, NULL },
     { "energy",        { "/userdata/cfg/energy.json" }, NULL },
     { "volume",        { "/userdata/cfg/media.json" }, NULL },
     { "bluetooth",     { NULL }, "/userdata/lib/bluetooth" },
+    { "ble_proxy",     { "/userdata/cfg/bluetooth.json" }, NULL },
+    { "ble_proxy_pairings", { NULL }, "/userdata/lib/btproxy" },
 };
 #define NITEMS ((int)(sizeof(ITEMS) / sizeof(ITEMS[0])))
 

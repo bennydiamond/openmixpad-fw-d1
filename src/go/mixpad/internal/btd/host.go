@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +30,7 @@ type SystemHost struct {
 	KeyPath        string
 	BondDir        string
 	StatusPath     string
+	ControlSocket  string
 	Log            *log.Logger
 }
 
@@ -220,6 +223,43 @@ func (r *ExecRunner) Start(args []string) (Proc, error) {
 		close(p.done)
 	}()
 	return p, nil
+}
+
+// SetScanProfile sends a runtime scan profile change to btproxy over its Unix control socket.
+func (h *SystemHost) SetScanProfile(intervalMS, windowMS int, paused bool) error {
+	if h.ControlSocket == "" {
+		return nil
+	}
+	c, err := net.DialTimeout("unix", h.ControlSocket, 2*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+	req, _ := json.Marshal(struct {
+		Cmd        string `json:"cmd"`
+		IntervalMS int    `json:"interval_ms"`
+		WindowMS   int    `json:"window_ms"`
+		Paused     bool   `json:"paused"`
+	}{Cmd: "set_scan", IntervalMS: intervalMS, WindowMS: windowMS, Paused: paused})
+	if _, err := c.Write(append(req, '\n')); err != nil {
+		return err
+	}
+	line, err := bufio.NewReader(c).ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(line, &resp); err != nil {
+		return err
+	}
+	if !resp.OK {
+		return fmt.Errorf("btproxy control: %s", resp.Error)
+	}
+	return nil
 }
 
 func forwardLog(rd io.Reader, l *log.Logger) {

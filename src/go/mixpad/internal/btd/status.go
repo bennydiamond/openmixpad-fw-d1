@@ -9,6 +9,7 @@ import (
 // ProxyStatus is what btproxy writes to its -status-file every 5 s.
 type ProxyStatus struct {
 	Updated     int64   `json:"updated"` // Unix seconds
+	Version     string  `json:"version"`
 	Clients     int     `json:"clients"` // API clients: Home Assistant, and our own later
 	Connections int     `json:"connections"`
 	AdvertRate  float64 `json:"advert_rate"`

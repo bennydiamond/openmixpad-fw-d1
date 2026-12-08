@@ -1,9 +1,11 @@
 # Home Assistant Bluetooth Proxy Design
 
-> **Status:** Phase 1 built, 2026-12-06 (tracked in [`docs/TODO.md`](../TODO.md)). Phase 0 (measurements on the
-> device, and a trial of [btproxy](https://github.com/yuzi-co/btproxy)) is done: §3. The proxy is **our fork of
-> btproxy** (owner, 2026-12-06), changed for this kernel and radio: §4.2. Phase 1 is built (§9), dev-deployed on the
-> test device and through a first run (§12.1); the owner's device tests are §12.2. Phases 2 and 3 are not started.
+> **Status:** Phases 1 and 2 built and dev-deployed, 2026-12-07 (tracked in [`docs/TODO.md`](../TODO.md)). Phase 0
+> (measurements on the device, and a trial of [btproxy](https://github.com/yuzi-co/btproxy)) is done: §3. The proxy is
+> **our fork of btproxy** (owner, 2026-12-06), changed for this kernel and radio: §4.2. Phase 1 is built and verified
+> (§9, §12.1). Phase 2 (raw HCI scan, control socket, radio pressure and coexistence) is built, dev-deployed on the
+> test device and verified for passive scanning, 9 % default window, and live `camera video` coexistence (§12.1.2).
+> Phase 3 is not started.
 > **Owns:** the BLE proxy, its settings, its sharing of the radio with Wi-Fi, its handoff with BLE Improv, the
 > web console's Bluetooth page and the Bluetooth entities in Home Assistant.
 > **Does not own:** the Bluetooth hardware ([`bluetooth_rtl8723ds.md`](../hardware/bluetooth_rtl8723ds.md)), BLE
@@ -460,9 +462,13 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   two, §4.1). **State:** all built; the settings backup items too (`settings_backup_and_restore.md`). Dev-deployed and
   run once on the test device (§12.1); the device tests of §12.2 are the owner's. Left before a release: the
   integration's branch merged into its `main` (`NOTICE` and the D-Bus policy in update packages are done).
-- **Phase 2 — Scan window and coexistence**: in the fork, the HCI scan backend (window, passive and active), the
-  connection scan window and the control socket (§4.2), with the kernel risks of §4.2 checked on the device; radio
-  pressure from `mixpad_uid`; the window and the policy applied; the measurements of §7.2.
+- **Phase 2 — Scan window and coexistence**: **built and verified on the test device** (2026-12-07, §12.1.2):
+  in the fork, the HCI scan backend (window, passive and active, kernel 4.4 overwrite protection), the connection scan
+  window and the control socket (`-control-socket /tmp/btproxy.sock`, §4.2); radio pressure (`SetRadioPressure`) from
+  `mixpad_uid` and `mixpad_webd`; `coex_policy` (`reduce`, `pause` with 10 min fallback, `ignore`) with 5 s hysteresis
+  in `mixpad_btd`; `Version` and `RadioPressure` in the web console and `Reduced:` / `Paused:` in Quick Settings. Still
+  to check under load: connection-scan-window with an active BLE connection and formal Wi-Fi throughput measurement
+  during camera video.
 - **Phase 3 — Nearby devices and pairing in the console** (§8.1): devices, pair and forget on the control socket.
 - **Later, not now — Bluetooth explorer**: an advanced page (web console, and perhaps an LCD popup following
   `ui_design_guidelines.md`) to inspect one device the way phone apps such as nRF Connect do: its advertisement decoded,
@@ -542,7 +548,31 @@ Dev deploy as above, on a Home Assistant 2026.10.4 test instance (`scripts/ha.sh
   within a minute of boot, `RadioOwner` `btproxy`, Home Assistant connected again with no action.
 - **Test 10 passes** (owner, from the console; checked on the device): saving 3 slots and a new scan mode stopped
   btproxy ("settings changed") and started it again a second later with `-connections 3`; `Restarts` stayed 0.
-- Still open: 8, 13 to 17.
+- **Tests 13 and 14 pass** (2026-12-07): 7 button presses started BLE Improv (`MixPad-D1-Improv` provisioned cleanly); after rejoining `sta`, `mixpad_btd` restarted `btproxy` (`Restarts: 0`), Home Assistant reconnected automatically (`HAClients: 1`, `12.8 adv/s`).
+- **Test 15 passes** (2026-12-07): blocking the MixPad in UniFi triggered `Wi-Fi mode lost` (`mixpad_btd` stopped `btproxy` within 1 s) and silent failover; after unblocking and rejoining `sta` (verified both via SoftAP captive portal and via BLE Improv provisioning), `btproxy` restarted (`Restarts: 0`, `Pid: 10801`) and Home Assistant reconnected (`12.58 adv/s`).
+- **Test 16 passes** (2026-12-07): 30-minute soak with live camera video playing (`RadioPressure: critical`, `ScanReduced: true`, `AdvertRate: 1.15 /s`). Same PIDs throughout (`btproxy` `10801`, `mixpad_btd` `22345`), `Restarts: 0`, `HAClients: 1`, `LastError: ""`; RSS stayed flat (`btproxy` `8,168 KB` → `7,884 KB`, `mixpad_btd` `8,424 KB` → `8,444 KB`, ~15.9 MiB combined).
+- **Test 8 partial pass** (2026-12-07): connected through `openmixpad-123456-ble` (`aioesphomeapi`) to an Android nRF Connect peripheral (`MixPadTest`, `0x4708bf92e7ab`, random address, `RSSI -72`), negotiated `MTU 517`, discovered 8 GATT services, held the link 8 s, and disconnected cleanly. (Caught and fixed a Phase 2 `hciscan.go` bug where `onHCICommand` reacted to the kernel's own passive connect scan and sent a redundant `LE Set Scan Enable` disable.) **Note:** an end-to-end Home Assistant integration-driven active connection (e.g. SwitchBot, lock, or LED BLE) has not been tested yet due to lack of a physical connectable HA-supported BLE device on hand.
+- Still open: 17.
+
+### 12.1.2 Phase 2 run: HCI scan and coexistence (2026-12-07)
+
+Dev deploy (`dbus_policy`, `btproxy`, `mixpad_btd`, `mixpad_uid`, `mixpad_webd`, `ui`) to the test device, running
+against Home Assistant 2026.10.4:
+
+- **Passive & active HCI scan on kernel 4.4:** Home Assistant's ESPHome device (`openmixpad-123456-ble`,
+  `0.10.0-mixpad+9fbc83b.dirty`) reports `Scan setting: Passive` (`Advertisement source: HCI monitor`), with the
+  activity log showing live transitions (`Active` → `Passive`). `Advertisements dropped: 0`, `Last problem: none`,
+  `8.1 MiB` resident after `9,900 s` uptime.
+- **9 % default scan window (`320 ms` / `29 ms`):** `13.6 adv/s` (matching Phase 0's `12–14 adv/s` prediction),
+  forwarding 20+ nearby BLE devices in Home Assistant's Advertisement monitor.
+- **End-to-end BTHome v2 sensor:** Home Assistant auto-discovered an Android nRF Connect BTHome v2 advertiser
+  (`MixPadTest 85A8`, UUID `0xFCD2`) through `openmixpad-123456-ble`, decoded Temperature and Humidity (`25.1 °C`,
+  `50.55%`), and updated live when the advertised payload changed.
+- **Camera video coexistence:**
+  - Snapshot-only 3u camera widget on the LCD leaves `RadioPressure: normal` (no unnecessary reduction).
+  - Opening a live HLS camera stream in the camera popup triggers `RadioPressure: critical`,
+    `RadioPressureReason: camera video`, `ScanReduced: true`, dropping `AdvertRate` live to `1.68 /s` (2 % profile,
+    `1280 ms` / `30 ms`) with `Restarts: 0`.
 
 ### 12.2 Test plan (owner, from another computer)
 

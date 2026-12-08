@@ -19,6 +19,7 @@ type fakeHost struct {
 	owner      string
 	status     ProxyStatus
 	statusOK   bool
+	profiles   []scanProfile
 }
 
 func (h *fakeHost) WiFiMode() string        { return h.mode }
@@ -33,6 +34,10 @@ func (h *fakeHost) RadioDown() error                          { h.radio = append
 func (h *fakeHost) SetOwner(o string)                         { h.owner = o }
 func (h *fakeHost) EnsureKey() error                          { return nil }
 func (h *fakeHost) ProxyStatus(time.Time) (ProxyStatus, bool) { return h.status, h.statusOK }
+func (h *fakeHost) SetScanProfile(intervalMS, windowMS int, paused bool) error {
+	h.profiles = append(h.profiles, scanProfile{intervalMS: intervalMS, windowMS: windowMS, paused: paused})
+	return nil
+}
 
 type fakeProc struct {
 	pid        int
@@ -260,4 +265,65 @@ func TestRadioFailureBacksOff(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	g.expect(g.at(time.Second), StateRestarting, 0)
+}
+
+func TestCoexistencePolicyAndHysteresis(t *testing.T) {
+	h := &fakeHost{mode: "sta", statusOK: true, status: ProxyStatus{Version: "0.10.0-mixpad+abc", Clients: 1}}
+	r := &fakeRunner{}
+	s := NewSupervisor(h, r, Paths{}, log.New(io.Discard, "", 0))
+	s.Apply(Settings{Enabled: true, Slots: 2, ScanWindowPct: 31, ScanMode: "auto", CoexPolicy: "reduce"})
+
+	now := time.Unix(1_700_000_000, 0)
+	s.Step(now)
+	now = now.Add(staSettle)
+	s.Step(now) // btproxy starts
+
+	if st := s.Status(); st.Version != "0.10.0-mixpad+abc" || st.RadioPressure != PressureNormal {
+		t.Fatalf("unexpected initial status: %+v", st)
+	}
+
+	// Elevated pressure caps window at 9% (29ms).
+	s.SetRadioPressure("uid", PressureElevated, "audio streaming")
+	now = now.Add(time.Second)
+	s.Step(now)
+	if len(h.profiles) != 1 || h.profiles[0] != (scanProfile{intervalMS: 320, windowMS: 29}) {
+		t.Fatalf("elevated profiles = %+v", h.profiles)
+	}
+
+	// Critical pressure under reduce drops to 2% (1280ms / 30ms).
+	s.SetRadioPressure("uid", PressureCritical, "camera video")
+	now = now.Add(time.Second)
+	s.Step(now)
+	if n := len(h.profiles); n != 2 || h.profiles[1] != (scanProfile{intervalMS: 1280, windowMS: 30}) {
+		t.Fatalf("critical profiles = %+v", h.profiles)
+	}
+
+	// Clearing pressure waits 5 s (leaveDelay) before restoring.
+	s.SetRadioPressure("uid", PressureNormal, "")
+	now = now.Add(time.Second)
+	s.Step(now) // arms 5 s hysteresis
+	now = now.Add(3 * time.Second)
+	s.Step(now)
+	if st := s.Status(); st.RadioPressure != PressureCritical {
+		t.Fatalf("expected critical during 5s hysteresis, got %s", st.RadioPressure)
+	}
+	now = now.Add(2 * time.Second)
+	s.Step(now)
+	if st := s.Status(); st.RadioPressure != PressureNormal || len(h.profiles) != 3 || h.profiles[2].windowMS != 99 {
+		t.Fatalf("expected restore to 99ms after hysteresis, status=%+v profiles=%+v", st, h.profiles)
+	}
+
+	// Pause policy pauses scanning on critical, then falls back to 2% after 10 minutes.
+	s.Apply(Settings{Enabled: true, Slots: 2, ScanWindowPct: 31, ScanMode: "auto", CoexPolicy: "pause"})
+	s.SetRadioPressure("uid", PressureCritical, "camera video")
+	now = now.Add(time.Second)
+	s.Step(now)
+	if last := h.profiles[len(h.profiles)-1]; !last.paused {
+		t.Fatalf("expected paused under pause policy, got %+v", last)
+	}
+	now = now.Add(pauseFallback)
+	s.Step(now)
+	if last := h.profiles[len(h.profiles)-1]; last.paused || last.intervalMS != 1280 || last.windowMS != 30 {
+		t.Fatalf("expected 10m fallback to 2%%, got %+v", last)
+	}
 }

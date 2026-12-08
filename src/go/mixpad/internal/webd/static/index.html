@@ -2218,6 +2218,7 @@
           <div class="metric-label">Proxy</div>
           <div class="metric-value" id="bt_state" style="font-size:15px; font-weight:700;">--</div>
           <div class="metric-sub" id="bt_detail">--</div>
+          <div class="metric-sub" id="bt_version" style="margin-top:2px; font-family:monospace; font-size:11px;"></div>
         </div>
         <div class="metric-box">
           <div class="metric-label">Bluetooth Radio</div>
@@ -2233,6 +2234,11 @@
           <div class="metric-label">Advertisements</div>
           <div class="metric-value" id="bt_adverts">-- /s</div>
           <div class="metric-sub" id="bt_scan">--</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Radio Pressure</div>
+          <div class="metric-value" id="bt_pressure" style="font-size:15px;">--</div>
+          <div class="metric-sub" id="bt_pressure_reason">--</div>
         </div>
         <div class="metric-box">
           <div class="metric-label">Restarts</div>
@@ -2280,7 +2286,7 @@
 
         <div class="field">
           <label>
-            <span class="label-text">Scan Window (%) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The share of time the radio listens for Bluetooth; the rest is left to Wi-Fi. Stored now, applied in a later version.</span></span></span>
+            <span class="label-text">Scan Window (%) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The share of time the radio listens for Bluetooth; the rest is left to Wi-Fi.</span></span></span>
             <span class="hint">1..100 % (Default: 9)</span>
           </label>
           <input type="number" id="cfg_bt_scan_window_pct" min="1" max="100" step="1" value="9" />
@@ -7142,11 +7148,16 @@
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     set('bt_state', text);
     set('bt_detail', st && st.available ? (st.Detail || '--') : '--');
+    set('bt_version', st && st.Version ? st.Version : '');
     set('bt_owner', bluetoothOwnerText(st && st.RadioOwner));
     const slots = st && st.ConnectionSlots ? st.ConnectionSlots : (appState.config?.bluetooth?.connection_slots || '--');
     set('bt_connections', `${running ? st.Connections : 0} / ${slots}`);
     set('bt_adverts', running ? `${Number(st.AdvertRate || 0).toFixed(1)} /s` : '-- /s');
-    set('bt_scan', running ? (st.ScanFailed ? 'Scanning failed' : 'Scanning') : 'Not scanning');
+    set('bt_scan', running ? (st.ScanFailed ? 'Scanning failed' : st.ScanPaused ? 'Paused (coexistence)' : st.ScanReduced ? 'Reduced (coexistence)' : 'Scanning') : 'Not scanning');
+    const pressure = (st && st.RadioPressure) || 'normal';
+    const pressureLabel = pressure.charAt(0).toUpperCase() + pressure.slice(1);
+    set('bt_pressure', st && st.available ? pressureLabel : '--');
+    set('bt_pressure_reason', st && st.RadioPressureReason ? st.RadioPressureReason : 'No active load');
     set('bt_restarts', st && st.available ? String(st.Restarts || 0) : '--');
     set('bt_last_error', st && st.LastError ? st.LastError : 'No failure');
   }

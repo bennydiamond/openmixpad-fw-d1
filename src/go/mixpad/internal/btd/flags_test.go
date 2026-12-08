@@ -9,14 +9,17 @@ import (
 )
 
 func TestArgs(t *testing.T) {
-	p := Paths{KeyFile: "/userdata/cfg/btproxy.key", BondDir: "/userdata/lib/btproxy", StatusFile: "/tmp/s.json"}
+	p := Paths{KeyFile: "/userdata/cfg/btproxy.key", BondDir: "/userdata/lib/btproxy", StatusFile: "/tmp/s.json",
+		ControlSocket: "/tmp/btproxy.sock"}
 	f := Facts{Hostname: "MixPad-Kitchen.local", MAC: "aa:bb:cc:dd:ee:ff", WiFiChannel: 6}
 
 	got := Args(ParseSettings(map[string]string{"proxy_enabled": "true"}), f, p)
 	want := []string{"-backend", "kernel", "-adapter", "hci0", "-listen", ":6053", "-mdns-iface", "wlan0",
 		"-name", "mixpad-kitchen-ble", "-bond-dir", "/userdata/lib/btproxy",
 		"-encryption-key-file", "/userdata/cfg/btproxy.key", "-update-check=false", "-ha-controls=false",
-		"-status-file", "/tmp/s.json", "-connections", "2", "-mac", "aa:bb:cc:dd:ee:ff", "-avoid-wifi", "6"}
+		"-status-file", "/tmp/s.json", "-connections", "2", "-scan-interval", "320ms",
+		"-scan-window", "29ms", "-connection-scan-window", "30ms", "-control-socket", "/tmp/btproxy.sock",
+		"-mac", "aa:bb:cc:dd:ee:ff", "-avoid-wifi", "6"}
 	if !slices.Equal(got, want) {
 		t.Errorf("defaults:\n got %q\nwant %q", got, want)
 	}
@@ -38,8 +41,9 @@ func TestArgs(t *testing.T) {
 }
 
 func TestParseSettingsFallsBackToDefaults(t *testing.T) {
-	s := ParseSettings(map[string]string{"connection_slots": "9", "scan_mode": "turbo"})
-	if s.Enabled || s.Slots != 2 || s.ScanMode != "auto" || !s.AvoidWiFi {
+	s := ParseSettings(map[string]string{"connection_slots": "9", "scan_mode": "turbo",
+		"scan_window_pct": "0", "coex_policy": "bogus"})
+	if s.Enabled || s.Slots != 2 || s.ScanMode != "auto" || !s.AvoidWiFi || s.ScanWindowPct != 9 || s.CoexPolicy != "reduce" {
 		t.Errorf("%+v", s)
 	}
 }

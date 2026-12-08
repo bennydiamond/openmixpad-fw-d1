@@ -102,6 +102,7 @@ type Device interface {
 	ScanWiFi(refresh bool) ([]map[string]any, error)
 	GetThermal() map[string]any
 	GetBluetooth() map[string]any
+	SetRadioPressure(source, level, reason string)
 	GetTime() map[string]any
 
 	// Controls

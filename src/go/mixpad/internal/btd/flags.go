@@ -1,6 +1,7 @@
 package btd
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
@@ -9,7 +10,9 @@ import (
 type Settings struct {
 	Enabled       bool
 	Slots         int
+	ScanWindowPct int    // 1..100, default 9
 	ScanMode      string // auto, passive or active
+	CoexPolicy    string // ignore, reduce or pause
 	AdvDeny       string // comma-separated btproxy filter entries
 	AdvDenyRandom bool
 	AvoidWiFi     bool
@@ -22,7 +25,9 @@ func ParseSettings(v map[string]string) Settings {
 	s := Settings{
 		Enabled:       v["proxy_enabled"] == "true",
 		Slots:         2,
+		ScanWindowPct: 9,
 		ScanMode:      "auto",
+		CoexPolicy:    "reduce",
 		AdvDeny:       strings.ReplaceAll(v["adv_deny"], " ", ""),
 		AdvDenyRandom: v["adv_deny_random"] == "true",
 		AvoidWiFi:     v["avoid_wifi"] != "false",
@@ -31,9 +36,16 @@ func ParseSettings(v map[string]string) Settings {
 	if n, err := strconv.Atoi(v["connection_slots"]); err == nil && n >= 1 && n <= 3 {
 		s.Slots = n
 	}
+	if n, err := strconv.Atoi(v["scan_window_pct"]); err == nil && n >= 1 && n <= 100 {
+		s.ScanWindowPct = n
+	}
 	switch v["scan_mode"] {
 	case "passive", "active":
 		s.ScanMode = v["scan_mode"]
+	}
+	switch v["coex_policy"] {
+	case "ignore", "reduce", "pause":
+		s.CoexPolicy = v["coex_policy"]
 	}
 	return s
 }
@@ -47,9 +59,25 @@ type Facts struct {
 
 // Paths are the files btproxy is given.
 type Paths struct {
-	KeyFile    string
-	BondDir    string
-	StatusFile string
+	KeyFile       string
+	BondDir       string
+	StatusFile    string
+	ControlSocket string
+}
+
+// scanWindowMS converts a percentage (1..100) of the 320 ms scan interval to milliseconds.
+func scanWindowMS(pct int) int {
+	if pct < 1 {
+		pct = 1
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	ms := int(math.Round(float64(pct) * 320.0 / 100.0))
+	if ms < 3 {
+		ms = 3
+	}
+	return ms
 }
 
 // Args builds btproxy's command line (§5). The fixed part makes it the MixPad's proxy: the kernel backend on hci0,
@@ -68,12 +96,18 @@ func Args(s Settings, f Facts, p Paths) []string {
 		"-ha-controls=false",
 		"-status-file", p.StatusFile,
 		"-connections", strconv.Itoa(s.Slots),
+		"-scan-interval", "320ms",
+		"-scan-window", strconv.Itoa(scanWindowMS(s.ScanWindowPct)) + "ms",
+		"-connection-scan-window", "30ms",
+	}
+	if p.ControlSocket != "" {
+		a = append(a, "-control-socket", p.ControlSocket)
 	}
 	if f.MAC != "" {
 		a = append(a, "-mac", f.MAC)
 	}
 	if s.ScanMode != "auto" {
-		a = append(a, "-scan-mode", s.ScanMode)
+		a = append(a, "-scan-mode", s.ScanMode, "-pin-scan-mode")
 	}
 	if s.AdvDeny != "" {
 		a = append(a, "-adv-deny", s.AdvDeny)

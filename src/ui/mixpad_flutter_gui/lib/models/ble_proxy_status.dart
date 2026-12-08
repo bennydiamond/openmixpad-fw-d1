@@ -11,6 +11,10 @@ class BleProxyStatus {
     this.haClients = 0,
     this.connections = 0,
     this.scanFailed = false,
+    this.radioPressure = 'normal',
+    this.radioPressureReason = '',
+    this.scanReduced = false,
+    this.scanPaused = false,
   });
 
   /// Nothing heard (no mixpad_btd, or firmware without the proxy): the sheet shows no line.
@@ -22,6 +26,10 @@ class BleProxyStatus {
         haClients: (m['ha_clients'] as num?)?.toInt() ?? 0,
         connections: (m['connections'] as num?)?.toInt() ?? 0,
         scanFailed: m['scan_failed'] == true,
+        radioPressure: m['radio_pressure']?.toString() ?? 'normal',
+        radioPressureReason: m['radio_pressure_reason']?.toString() ?? '',
+        scanReduced: m['scan_reduced'] == true,
+        scanPaused: m['scan_paused'] == true,
       );
 
   final bool known;
@@ -31,6 +39,10 @@ class BleProxyStatus {
   final int haClients;
   final int connections;
   final bool scanFailed;
+  final String radioPressure;
+  final String radioPressureReason;
+  final bool scanReduced;
+  final bool scanPaused;
 
   bool get _failed => state == 'restarting' || (state == 'running' && scanFailed);
   bool get _serving => state == 'running' && !scanFailed && haClients > 0;
@@ -52,6 +64,14 @@ class BleProxyStatus {
         return t('main.ble_stopping');
       case 'running':
         if (haClients == 0) return t('main.ble_waiting_ha');
+        if (scanPaused && radioPressureReason.isNotEmpty) {
+          return t('main.ble_paused_coex', {'reason': radioPressureReason});
+        }
+        if (scanReduced && radioPressureReason.isNotEmpty) {
+          return connections > 0
+              ? t('main.ble_reduced_connected', {'reason': radioPressureReason, 'count': connections})
+              : t('main.ble_reduced', {'reason': radioPressureReason});
+        }
         return connections > 0 ? t('main.ble_scanning_connected', {'count': connections}) : t('main.ble_scanning');
     }
     return state;
@@ -72,8 +92,13 @@ class BleProxyStatus {
       other.state == state &&
       other.haClients == haClients &&
       other.connections == connections &&
-      other.scanFailed == scanFailed;
+      other.scanFailed == scanFailed &&
+      other.radioPressure == radioPressure &&
+      other.radioPressureReason == radioPressureReason &&
+      other.scanReduced == scanReduced &&
+      other.scanPaused == scanPaused;
 
   @override
-  int get hashCode => Object.hash(known, state, haClients, connections, scanFailed);
+  int get hashCode => Object.hash(
+      known, state, haClients, connections, scanFailed, radioPressure, radioPressureReason, scanReduced, scanPaused);
 }

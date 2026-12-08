@@ -633,9 +633,11 @@ func (s *Server) startAsyncUpdate(source, packagePath string, release *updatepkg
 			case "upload":
 				err = updatepkg.ApplyPackage(packagePath, updatepkg.ApplyOptions{Root: s.o.UpdateRoot})
 			case "url":
+				s.dev.SetRadioPressure("webd:update", "critical", "update download")
 				err = updatepkg.DownloadAndApplyVersionAndHash(release.PackageURL, release.Version, release.PackageSHA256, updatepkg.ApplyOptions{
 					Root: s.o.UpdateRoot,
 				})
+				s.dev.SetRadioPressure("webd:update", "normal", "")
 			}
 			s.updateMu.Lock()
 			s.updateRunning = false

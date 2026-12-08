@@ -72,18 +72,23 @@ func (d *Daemon) Run(ctx context.Context) {
 func (d *Daemon) snapshot() map[string]dbus.Variant {
 	st := d.sup.Status()
 	return map[string]dbus.Variant{
-		"State":           dbus.MakeVariant(st.State),
-		"Detail":          dbus.MakeVariant(st.Detail),
-		"RadioOwner":      dbus.MakeVariant(st.RadioOwner),
-		"Enabled":         dbus.MakeVariant(st.Enabled),
-		"Pid":             dbus.MakeVariant(int32(st.Pid)),
-		"HAClients":       dbus.MakeVariant(int32(st.HAClients)),
-		"Connections":     dbus.MakeVariant(int32(st.Connections)),
-		"ConnectionSlots": dbus.MakeVariant(int32(st.Slots)),
-		"AdvertRate":      dbus.MakeVariant(st.AdvertRate),
-		"ScanFailed":      dbus.MakeVariant(st.ScanFailed),
-		"Restarts":        dbus.MakeVariant(st.Restarts),
-		"LastError":       dbus.MakeVariant(st.LastError),
+		"State":               dbus.MakeVariant(st.State),
+		"Detail":              dbus.MakeVariant(st.Detail),
+		"RadioOwner":          dbus.MakeVariant(st.RadioOwner),
+		"Enabled":             dbus.MakeVariant(st.Enabled),
+		"Pid":                 dbus.MakeVariant(int32(st.Pid)),
+		"HAClients":           dbus.MakeVariant(int32(st.HAClients)),
+		"Connections":         dbus.MakeVariant(int32(st.Connections)),
+		"ConnectionSlots":     dbus.MakeVariant(int32(st.Slots)),
+		"AdvertRate":          dbus.MakeVariant(st.AdvertRate),
+		"ScanFailed":          dbus.MakeVariant(st.ScanFailed),
+		"Restarts":            dbus.MakeVariant(st.Restarts),
+		"LastError":           dbus.MakeVariant(st.LastError),
+		"Version":             dbus.MakeVariant(st.Version),
+		"RadioPressure":       dbus.MakeVariant(st.RadioPressure),
+		"RadioPressureReason": dbus.MakeVariant(st.RadioPressureReason),
+		"ScanReduced":         dbus.MakeVariant(st.ScanReduced),
+		"ScanPaused":          dbus.MakeVariant(st.ScanPaused),
 	}
 }
 
@@ -92,4 +97,11 @@ type api struct{ d *Daemon }
 // GetState returns every property at once.
 func (a *api) GetState() (map[string]dbus.Variant, *dbus.Error) {
 	return a.d.snapshot(), nil
+}
+
+// SetRadioPressure updates a consumer's radio pressure level ("normal", "elevated", "critical").
+func (a *api) SetRadioPressure(source, level, reason string) *dbus.Error {
+	a.d.sup.SetRadioPressure(source, level, reason)
+	a.d.poke()
+	return nil
 }

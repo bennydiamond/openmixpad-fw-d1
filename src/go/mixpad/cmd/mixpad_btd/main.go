@@ -20,6 +20,7 @@ func main() {
 	keyFile := flag.String("key", btd.DefaultKeyFile, "btproxy's API encryption key file, made on first start")
 	bondDir := flag.String("bond-dir", btd.DefaultBondDir, "btproxy's directory for bonded devices")
 	statusFile := flag.String("status-file", btd.DefaultStatusFile, "btproxy's status file")
+	controlSock := flag.String("control-socket", btd.DefaultControlSocket, "btproxy's control socket")
 	lock := flag.String("lock", "/var/run/mixpad_btd.lock", "single-instance lock file")
 	bus := flag.String("bus", "system", "D-Bus to use: system|session")
 	stderr := flag.Bool("stderr", false, "log to stderr instead of syslog")
@@ -41,13 +42,14 @@ func main() {
 		KeyPath:        *keyFile,
 		BondDir:        *bondDir,
 		StatusPath:     *statusFile,
+		ControlSocket:  *controlSock,
 		Log:            logger,
 	}
 	host.StopStrays()
 	host.SetOwner("")
 	runner := &btd.ExecRunner{Path: *btproxy, Env: []string{"GOMEMLIMIT=16MiB", "GOGC=50"}, Log: logger}
-	sup := btd.NewSupervisor(host, runner, btd.Paths{KeyFile: *keyFile, BondDir: *bondDir, StatusFile: *statusFile},
-		logger)
+	sup := btd.NewSupervisor(host, runner, btd.Paths{KeyFile: *keyFile, BondDir: *bondDir, StatusFile: *statusFile,
+		ControlSocket: *controlSock}, logger)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer cancel()

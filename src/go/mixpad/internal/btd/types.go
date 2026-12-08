@@ -16,23 +16,33 @@ const (
 
 	Namespace = "bluetooth" // the mixpad_configd namespace
 
-	DefaultBTProxy    = "/oem/btproxy"
-	DefaultKeyFile    = "/userdata/cfg/btproxy.key"
-	DefaultBondDir    = "/userdata/lib/btproxy"
-	DefaultStatusFile = "/tmp/btproxy-status.json"
-	DefaultOwnerFile  = "/tmp/bt_owner"
-	DefaultWiFiState  = "/tmp/wifi_setup_state"
-	DefaultImprovLock = "/tmp/ble_recovery_lock"
+	DefaultBTProxy       = "/oem/btproxy"
+	DefaultKeyFile       = "/userdata/cfg/btproxy.key"
+	DefaultBondDir       = "/userdata/lib/btproxy"
+	DefaultStatusFile    = "/tmp/btproxy-status.json"
+	DefaultControlSocket = "/tmp/btproxy.sock"
+	DefaultOwnerFile     = "/tmp/bt_owner"
+	DefaultWiFiState     = "/tmp/wifi_setup_state"
+	DefaultImprovLock    = "/tmp/ble_recovery_lock"
 )
 
 // The timing rules of the design's §6.
 const (
-	staSettle    = 10 * time.Second // sta must hold this long: the 30 s probe and a flapping link do not start btproxy
-	stopGrace    = 5 * time.Second  // after SIGTERM, before SIGKILL
-	backoffFirst = 2 * time.Second
-	backoffMax   = 60 * time.Second
-	stableUptime = 60 * time.Second // a run this long resets the back-off
-	statusStale  = 15 * time.Second // btproxy writes its status file every 5 s
+	staSettle     = 10 * time.Second // sta must hold this long: the 30 s probe and a flapping link do not start btproxy
+	stopGrace     = 5 * time.Second  // after SIGTERM, before SIGKILL
+	backoffFirst  = 2 * time.Second
+	backoffMax    = 60 * time.Second
+	stableUptime  = 60 * time.Second // a run this long resets the back-off
+	statusStale   = 15 * time.Second // btproxy writes its status file every 5 s
+	leaveDelay    = 5 * time.Second  // hysteresis before stepping down from a higher radio pressure
+	pauseFallback = 10 * time.Minute // after this long paused, fall back to 2% so HA keeps devices
+)
+
+// Radio pressure levels (§7.2).
+const (
+	PressureNormal   = "normal"
+	PressureElevated = "elevated"
+	PressureCritical = "critical"
 )
 
 // Owners of the Bluetooth side of the radio, as published in the RadioOwner property. The files behind it stay the
@@ -60,6 +70,11 @@ const introspectXML = `
   <method name="GetState">
     <arg name="state" type="a{sv}" direction="out"/>
   </method>
+  <method name="SetRadioPressure">
+    <arg name="source" type="s" direction="in"/>
+    <arg name="level" type="s" direction="in"/>
+    <arg name="reason" type="s" direction="in"/>
+  </method>
   <property name="State" type="s" access="read"/>
   <property name="Detail" type="s" access="read"/>
   <property name="Enabled" type="b" access="read"/>
@@ -72,6 +87,11 @@ const introspectXML = `
   <property name="ScanFailed" type="b" access="read"/>
   <property name="Restarts" type="u" access="read"/>
   <property name="LastError" type="s" access="read"/>
+  <property name="Version" type="s" access="read"/>
+  <property name="RadioPressure" type="s" access="read"/>
+  <property name="RadioPressureReason" type="s" access="read"/>
+  <property name="ScanReduced" type="b" access="read"/>
+  <property name="ScanPaused" type="b" access="read"/>
   <signal name="StateChanged">
     <arg name="state" type="a{sv}"/>
   </signal>

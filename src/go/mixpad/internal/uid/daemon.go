@@ -578,6 +578,7 @@ func (d *Daemon) updateMediaStatus(st media.Status) {
 	d.mu.Unlock()
 
 	d.broadcast(payload)
+	go d.reportRadioPressure(st)
 }
 
 func (d *Daemon) requestMediaChange(action string, volumePct uint32, muted bool) {

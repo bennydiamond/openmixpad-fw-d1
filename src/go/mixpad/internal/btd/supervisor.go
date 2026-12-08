@@ -19,6 +19,7 @@ type Host interface {
 	SetOwner(owner string) // /tmp/bt_owner: "btproxy <pid>", or "" when nobody holds the radio
 	EnsureKey() error      // the API encryption key file, made once
 	ProxyStatus(now time.Time) (ProxyStatus, bool)
+	SetScanProfile(intervalMS, windowMS int, paused bool) error
 }
 
 // Runner starts btproxy; tests replace it.
@@ -65,12 +66,33 @@ type Supervisor struct {
 	improv        bool // BLE Improv holds its lock
 	status        ProxyStatus
 	statusOK      bool
+
+	pressures      map[string]pressureEntry
+	effPressure    string
+	effReason      string
+	stepDownAt     time.Time
+	stepDownTarget string
+	stepDownReason string
+	pausedSince    time.Time
+	appliedProfile scanProfile
+	appliedKnown   bool
+}
+
+type pressureEntry struct {
+	level  string
+	reason string
+}
+
+type scanProfile struct {
+	intervalMS int
+	windowMS   int
+	paused     bool
 }
 
 // NewSupervisor makes a supervisor that starts nothing until it has settings.
 func NewSupervisor(h Host, r Runner, p Paths, l *log.Logger) *Supervisor {
 	return &Supervisor{host: h, runner: r, paths: p, log: l, backoff: backoffFirst, state: StateOff,
-		detail: "no settings yet"}
+		detail: "no settings yet", pressures: map[string]pressureEntry{}, effPressure: PressureNormal}
 }
 
 // Apply takes new settings. A change that alters btproxy's flags restarts it at the next Step.
@@ -80,6 +102,24 @@ func (s *Supervisor) Apply(st Settings) {
 	s.settings, s.known = st, true
 }
 
+// SetRadioPressure records a consumer's radio pressure level ("normal", "elevated", "critical").
+func (s *Supervisor) SetRadioPressure(source, level, reason string) {
+	if source == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pressures == nil {
+		s.pressures = map[string]pressureEntry{}
+	}
+	switch level {
+	case PressureElevated, PressureCritical:
+		s.pressures[source] = pressureEntry{level: level, reason: reason}
+	default:
+		delete(s.pressures, source)
+	}
+}
+
 // Step brings btproxy in line with the settings and the radio's owner, and reports whether the published state
 // changed.
 func (s *Supervisor) Step(now time.Time) bool {
@@ -87,6 +127,7 @@ func (s *Supervisor) Step(now time.Time) bool {
 	defer s.mu.Unlock()
 	before := s.snapshotKey()
 
+	s.updatePressure(now)
 	if m := s.host.WiFiMode(); m != s.mode || s.modeSince.IsZero() {
 		s.mode, s.modeSince = m, now
 	}
@@ -128,8 +169,13 @@ func (s *Supervisor) Step(now time.Time) bool {
 		default:
 			state, detail = StateStarting, "starting"
 		}
+		if !s.stopping && s.statusOK {
+			s.syncScanProfile(now)
+		}
 	} else {
 		s.status, s.statusOK = ProxyStatus{}, false
+		s.appliedKnown = false
+		s.pausedSince = time.Time{}
 	}
 	s.state, s.detail = state, detail
 	return s.snapshotKey() != before
@@ -205,6 +251,8 @@ func (s *Supervisor) reap(now time.Time) {
 	}
 	pid, err, intended := s.proc.Pid(), s.proc.Err(), s.stopping
 	s.proc, s.args, s.stopping = nil, nil, false
+	s.appliedKnown = false
+	s.pausedSince = time.Time{}
 	if err := s.host.RadioDown(); err != nil {
 		s.log.Printf("hci0 down: %v", err)
 	}
@@ -251,17 +299,22 @@ func (s *Supervisor) Shutdown() {
 
 // Status is the published state.
 type Status struct {
-	State, Detail string
-	RadioOwner    string
-	Enabled       bool
-	Pid           int
-	HAClients     int
-	Connections   int
-	Slots         int
-	AdvertRate    float64
-	ScanFailed    bool
-	Restarts      uint32
-	LastError     string
+	State, Detail       string
+	RadioOwner          string
+	Enabled             bool
+	Pid                 int
+	HAClients           int
+	Connections         int
+	Slots               int
+	AdvertRate          float64
+	ScanFailed          bool
+	Restarts            uint32
+	LastError           string
+	Version             string
+	RadioPressure       string
+	RadioPressureReason string
+	ScanReduced         bool
+	ScanPaused          bool
 }
 
 // Status returns the published state.
@@ -272,8 +325,19 @@ func (s *Supervisor) Status() Status {
 }
 
 func (s *Supervisor) statusLocked() Status {
+	pressure := s.effPressure
+	if pressure == "" {
+		pressure = PressureNormal
+	}
+	_, reduced, paused := s.desiredProfile(time.Now())
+	if s.appliedKnown {
+		paused = s.appliedProfile.paused
+		baseWin := scanWindowMS(s.settings.ScanWindowPct)
+		reduced = !paused && (s.appliedProfile.intervalMS != 320 || s.appliedProfile.windowMS < baseWin)
+	}
 	st := Status{State: s.state, Detail: s.detail, Enabled: s.known && s.settings.Enabled, Slots: s.settings.Slots,
-		Restarts: s.restarts, LastError: s.lastError}
+		Restarts: s.restarts, LastError: s.lastError, RadioPressure: pressure,
+		RadioPressureReason: s.effReason, ScanReduced: reduced, ScanPaused: paused}
 	switch {
 	case s.proc != nil:
 		st.RadioOwner, st.Pid = OwnerBTProxy, s.proc.Pid()
@@ -285,6 +349,7 @@ func (s *Supervisor) statusLocked() Status {
 	if s.statusOK {
 		st.HAClients, st.Connections = s.status.Clients, s.status.Connections
 		st.AdvertRate, st.ScanFailed = s.status.AdvertRate, s.status.ScanFailed
+		st.Version = s.status.Version
 	}
 	return st
 }

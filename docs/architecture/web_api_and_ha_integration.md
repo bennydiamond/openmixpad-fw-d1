@@ -416,7 +416,8 @@ The device persists `icon` and `icon_svg` in `dimmer.json` so the LCD keeps the 
 ### 4.8 Status
 
 - **Tested live** (the real device and a real Home Assistant, `scripts/ha.sh check` and by hand): the config flow, the entities and their states against the device's own API, the light, a number and a select, the sensor reporting rule with its settings changed live, switch mode and back, and the whole association life cycle (enrol, remove from either side, Home Assistant down, frozen and back, removal while it is away, re-association).
-- **Not yet seen live:** the button `event` entity firing from a physical press (the frames it reads were captured from the device, and the rule is tested), and long-run behaviour.
+- **Tested live** (2026-12-08): the button `event` entity from physical presses: `single_click`, `double_click`, `triple_click`, and a hold (`hold_start`, then `hold_release` when the button is let go).
+- **Not yet seen live:** long-run behaviour.
 - **Not built:** discovery (zeroconf) and encrypted transport, camera/intercom, and the BLE proxy. (The LCD entity feed and `media_player` speaker playback/volume/mute are implemented.)
 
 

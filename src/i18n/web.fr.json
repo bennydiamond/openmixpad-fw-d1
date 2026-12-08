@@ -357,6 +357,7 @@
   "Heartbeat: {0}s ago": "Signal de vie : il y a {0} s",
   "Help": "Aide",
   "Hide": "Masquer",
+  "Hide beacons": "Masquer les balises",
   "Hide random MACs": "Masquer les MAC aléatoires",
   "High Threshold (Anti-Flicker LED)": "Seuil élevé (LED anti-scintillement)",
   "High Threshold: Anti-flicker curve for LED drivers that need a higher conduction floor.": "Seuil élevé : courbe anti-scintillement pour les drivers LED qui exigent un seuil de conduction plus élevé.",

@@ -2392,6 +2392,10 @@
               <input type="checkbox" id="btHideRandom" onchange="renderBluetoothDevices()" />
               <span>Hide random MACs</span>
             </label>
+            <label style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" id="btHideBeacons" onchange="renderBluetoothDevices()" />
+              <span>Hide beacons</span>
+            </label>
             <select id="btConnectableFilter" onchange="renderBluetoothDevices()" style="font-size:12px; padding:5px 8px;">
               <option value="all">All devices</option>
               <option value="only">Connectable only</option>
@@ -7428,6 +7432,10 @@
     return !Number.isNaN(first) && (first & 0xc0) === 0xc0;
   }
 
+  function isBeaconDevice(d) {
+    return !!(d.ibeacon || d.eddystone_uid || d.altbeacon);
+  }
+
   function blockTargetFor(d) {
     if (d.address_type === 0 || (d.address_type === 1 && isStaticRandomMAC(d.address))) {
       return d.address || '';
@@ -7451,6 +7459,7 @@
 
     const query = (document.getElementById('btNearbySearch')?.value || '').trim().toLowerCase();
     const hideRandom = !!document.getElementById('btHideRandom')?.checked;
+    const hideBeacons = !!document.getElementById('btHideBeacons')?.checked;
     const connFilter = document.getElementById('btConnectableFilter')?.value || 'all';
     const maxAgeSec = Number(document.getElementById('btMaxAge')?.value || 0);
     const blocked = btDevicesCache.blocked || [];
@@ -7463,7 +7472,10 @@
     }));
 
     if (hideRandom) {
-      rows = rows.filter(d => d.address_type === 0);
+      rows = rows.filter(d => d.address_type === 0 || isBeaconDevice(d));
+    }
+    if (hideBeacons) {
+      rows = rows.filter(d => !isBeaconDevice(d));
     }
     if (connFilter === 'only') {
       rows = rows.filter(d => !!d.connectable);

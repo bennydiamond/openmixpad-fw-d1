@@ -422,7 +422,7 @@ The key is not served on the setup hotspot, whose console asks for no password.
   - **Nearby Devices**: always-on passive supervisor table backed by btproxy's 1024-entry RAM-only `seen` cache
     (oldest `last_heard` evicted when full; never logged; zero extra radio cost) via `GET /api/bluetooth/devices`,
     polling every 2 s while the tab is open. Includes a live search bar (name, MAC, details), **Hide random MACs**
-    toggle, **Connectable** filter (`All devices`, `Connectable only`, `Non-connectable only`), **Max age** filter
+    toggle (keeps detected beacons visible), **Hide beacons** toggle, **Connectable** filter (`All devices`, `Connectable only`, `Non-connectable only`), **Max age** filter
     (`10s`..`1h`, `All`), clickable sorting on **Address** (ascending default), **Name**, **Signal**, and **Last
     Heard**, expandable `▸`/`▾` advertisement details (Flags, TX Power, Appearance, iBeacon, Eddystone-UID, AltBeacon,
     Manufacturer Data, Service UUIDs, Service Data), and **Block / Unblock** for public MACs, static-random MACs

@@ -66,16 +66,36 @@ const (
 	StateRestarting = "restarting"   // btproxy exited; waiting before the next start
 )
 
+// ServiceDataEntry is one BLE Service Data AD structure (0x16, 0x20, 0x21).
+type ServiceDataEntry struct {
+	UUID string `json:"uuid"`
+	Data string `json:"data,omitempty"`
+}
+
+// IBeaconInfo is a decoded Apple iBeacon payload (manufacturer 0x004c, type 0x02 0x15).
+type IBeaconInfo struct {
+	UUID    string `json:"uuid"`
+	Major   uint16 `json:"major"`
+	Minor   uint16 `json:"minor"`
+	TxPower int8   `json:"tx_power"`
+}
+
 // NearbyDevice is one BLE device heard by btproxy (RAM-only, never logged).
 type NearbyDevice struct {
-	Address      string   `json:"address"`
-	AddressType  uint32   `json:"address_type"`
-	Name         string   `json:"name,omitempty"`
-	RSSI         int8     `json:"rssi"`
-	AgeMS        int64    `json:"age_ms"`
-	Connectable  bool     `json:"connectable"`
-	Manufacturer int32    `json:"manufacturer"` // -1 when absent
-	ServiceUUIDs []string `json:"service_uuids,omitempty"`
+	Address      string             `json:"address"`
+	AddressType  uint32             `json:"address_type"`
+	Name         string             `json:"name,omitempty"`
+	RSSI         int8               `json:"rssi"`
+	AgeMS        int64              `json:"age_ms"`
+	Connectable  bool               `json:"connectable"`
+	Manufacturer int32              `json:"manufacturer"` // -1 when absent
+	MfgData      string             `json:"manufacturer_data,omitempty"`
+	Flags        *uint8             `json:"flags,omitempty"`
+	TxPower      *int8              `json:"tx_power,omitempty"`
+	Appearance   *uint16            `json:"appearance,omitempty"`
+	IBeacon      *IBeaconInfo       `json:"ibeacon,omitempty"`
+	ServiceUUIDs []string           `json:"service_uuids,omitempty"`
+	ServiceData  []ServiceDataEntry `json:"service_data,omitempty"`
 }
 
 // DevicesSnapshot is the result of GetDevices: nearby devices heard by btproxy.

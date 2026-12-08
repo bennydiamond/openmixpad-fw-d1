@@ -7299,6 +7299,16 @@
   let btSortKey = 'address';
   let btSortAsc = true;
   let btPollTimer = null;
+  const expandedBtAddrs = new Set();
+
+  function toggleBtDetails(addr) {
+    if (expandedBtAddrs.has(addr)) {
+      expandedBtAddrs.delete(addr);
+    } else {
+      expandedBtAddrs.add(addr);
+    }
+    renderBluetoothDevices();
+  }
 
   function setBtSort(key) {
     if (btSortKey === key) {
@@ -7314,14 +7324,83 @@
     renderBluetoothDevices();
   }
 
+  function shortBtUuid(u) {
+    return u.startsWith('0000') && u.endsWith('-0000-1000-8000-00805f9b34fb') ? '0x' + u.slice(4, 8) : u;
+  }
+
   function formatBtDetails(d) {
     const details = [];
     if (d.connectable) details.push('Connectable');
+    if (d.ibeacon) details.push(`iBeacon (${d.ibeacon.major}:${d.ibeacon.minor})`);
     if (d.manufacturer >= 0) details.push('Mfr 0x' + d.manufacturer.toString(16).padStart(4, '0'));
     if (d.service_uuids && d.service_uuids.length) {
-      details.push('UUIDs: ' + d.service_uuids.map(u => u.startsWith('0000') && u.endsWith('-0000-1000-8000-00805f9b34fb') ? '0x' + u.slice(4, 8) : u).join(', '));
+      details.push('UUIDs: ' + d.service_uuids.map(shortBtUuid).join(', '));
+    }
+    if (d.service_data && d.service_data.length) {
+      details.push('SvcData: ' + d.service_data.map(s => shortBtUuid(s.uuid)).join(', '));
+    }
+    if (d.tx_power !== undefined && d.tx_power !== null) {
+      details.push(`TX ${d.tx_power} dBm`);
     }
     return details.join(' · ');
+  }
+
+  function formatBtDetailsSearch(d) {
+    const parts = [formatBtDetails(d)];
+    if (d.manufacturer_data) parts.push(d.manufacturer_data);
+    if (d.ibeacon) parts.push(`${d.ibeacon.uuid} ${d.ibeacon.major} ${d.ibeacon.minor}`);
+    if (d.service_uuids) parts.push(d.service_uuids.join(' '));
+    if (d.service_data) parts.push(d.service_data.map(s => `${s.uuid} ${s.data || ''}`).join(' '));
+    return parts.join(' ');
+  }
+
+  function hasExpandableBtDetails(d) {
+    return !!(
+      d.manufacturer_data ||
+      d.ibeacon ||
+      (d.service_uuids && d.service_uuids.length) ||
+      (d.service_data && d.service_data.length) ||
+      d.flags !== undefined ||
+      d.tx_power !== undefined ||
+      d.appearance !== undefined
+    );
+  }
+
+  function formatBtFlags(f) {
+    const names = [];
+    if (f & 0x01) names.push('LE Limited');
+    if (f & 0x02) names.push('LE General');
+    if (f & 0x04) names.push('No BR/EDR');
+    return `0x${f.toString(16).padStart(2, '0')}${names.length ? ' (' + names.join(', ') + ')' : ''}`;
+  }
+
+  function formatBtExpanded(d) {
+    const lines = [];
+    if (d.flags !== undefined && d.flags !== null) {
+      lines.push(`<div><b>Flags:</b> ${escapeHtml(formatBtFlags(d.flags))}</div>`);
+    }
+    if (d.tx_power !== undefined && d.tx_power !== null) {
+      lines.push(`<div><b>TX Power:</b> ${Number(d.tx_power)} dBm</div>`);
+    }
+    if (d.appearance !== undefined && d.appearance !== null) {
+      lines.push(`<div><b>Appearance:</b> 0x${Number(d.appearance).toString(16).padStart(4, '0')}</div>`);
+    }
+    if (d.ibeacon) {
+      lines.push(`<div><b>iBeacon:</b> <span style="font-family:monospace;">${escapeHtml(d.ibeacon.uuid)}</span> · Major ${Number(d.ibeacon.major)} · Minor ${Number(d.ibeacon.minor)} · Cal ${Number(d.ibeacon.tx_power)} dBm</div>`);
+    }
+    if (d.manufacturer >= 0) {
+      const mfrHex = '0x' + d.manufacturer.toString(16).padStart(4, '0');
+      const payload = d.manufacturer_data ? ` <span style="font-family:monospace;">${escapeHtml(d.manufacturer_data)}</span>` : '';
+      lines.push(`<div><b>Manufacturer Data:</b> ${mfrHex}${payload}</div>`);
+    }
+    if (d.service_uuids && d.service_uuids.length) {
+      lines.push(`<div><b>Service UUIDs:</b> <span style="font-family:monospace;">${d.service_uuids.map(escapeHtml).join(', ')}</span></div>`);
+    }
+    if (d.service_data && d.service_data.length) {
+      const items = d.service_data.map(s => `<span style="font-family:monospace;">${escapeHtml(shortBtUuid(s.uuid))}: ${escapeHtml(s.data || '(empty)')}</span>`).join('<br/>');
+      lines.push(`<div><b>Service Data:</b><div style="margin-left:8px;">${items}</div></div>`);
+    }
+    return `<div style="margin-top:6px; padding:6px 8px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:6px; font-size:11px; line-height:1.5; color:var(--text);">${lines.join('')}</div>`;
   }
 
   function formatBtAge(ms) {
@@ -7347,6 +7426,7 @@
     let rows = (btDevicesCache.nearby || []).map(d => ({
       ...d,
       detailsText: formatBtDetails(d),
+      searchDetails: formatBtDetailsSearch(d),
     }));
 
     if (hideRandom) {
@@ -7364,7 +7444,7 @@
       rows = rows.filter(d =>
         (d.address || '').toLowerCase().includes(query) ||
         (d.name || '').toLowerCase().includes(query) ||
-        d.detailsText.toLowerCase().includes(query)
+        d.searchDetails.toLowerCase().includes(query)
       );
     }
 
@@ -7392,12 +7472,17 @@
         const action = d.address_type === 0
           ? `<button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="setBluetoothBlock('${escapeHtml(d.address)}', ${!isBlocked}, '${escapeHtml(d.name || '')}')">${isBlocked ? 'Unblock' : 'Block'}</button>`
           : '<span style="color:var(--text-muted);">--</span>';
-        return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+        const expandable = hasExpandableBtDetails(d);
+        const expanded = expandable && expandedBtAddrs.has(d.address);
+        const detailsCell = expandable
+          ? `<div style="cursor:pointer;" onclick="toggleBtDetails('${escapeHtml(d.address)}')"><span>${expanded ? '▾' : '▸'}</span> ${escapeHtml(d.detailsText || 'Details')}</div>${expanded ? formatBtExpanded(d) : ''}`
+          : escapeHtml(d.detailsText || '--');
+        return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05); vertical-align:top;">
           <td style="padding:6px 8px; font-family:monospace;">${escapeHtml(d.address)} <span style="color:var(--text-muted); font-size:10px;">(${typeLabel})</span></td>
           <td style="padding:6px 8px;">${escapeHtml(d.name || '--')}</td>
           <td style="padding:6px 8px; white-space:nowrap;">${Number(d.rssi)} dBm</td>
           <td style="padding:6px 8px; white-space:nowrap;">${formatBtAge(d.age_ms)}</td>
-          <td style="padding:6px 8px; color:var(--text-muted);">${escapeHtml(d.detailsText || '--')}</td>
+          <td style="padding:6px 8px; color:var(--text-muted);">${detailsCell}</td>
           <td style="padding:6px 8px; text-align:right;">${action}</td>
         </tr>`;
       }).join('');

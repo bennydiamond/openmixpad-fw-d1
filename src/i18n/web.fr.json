@@ -976,7 +976,7 @@
   "{0} saved to /userdata/cfg/{1}.json": "{0} enregistré dans /userdata/cfg/{1}.json",
   "{0}: the minimum delta must be 0 or more": "{0} : le delta minimal doit être de 0 ou plus",
   "{0}: the minimum interval cannot exceed the maximum": "{0} : l’intervalle minimal ne peut pas dépasser le maximal",
-  "{3} dBm": "{3} dBm",
+  "{5} dBm": "{5} dBm",
   "• RTC ready": "• RTC prête",
   "↻ Refresh Now": "↻ Actualiser maintenant",
   "↻ Refresh state from Home Assistant": "↻ Actualiser l’état depuis Home Assistant",

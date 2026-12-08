@@ -7304,6 +7304,14 @@
   let btSortAsc = true;
   let btPollTimer = null;
   const expandedBtAddrs = new Set();
+  let highlightedBtAddr = '';
+
+  function onBtRowClick(ev, addr) {
+    if (ev.target && ev.target.closest('button, a, input, [data-bt-no-highlight]')) return;
+    const upper = (addr || '').toUpperCase();
+    highlightedBtAddr = highlightedBtAddr === upper ? '' : upper;
+    renderBluetoothDevices();
+  }
 
   function toggleBtDetails(addr) {
     if (expandedBtAddrs.has(addr)) {
@@ -7518,12 +7526,14 @@
         const action = target
           ? `<button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="setBluetoothBlock('${escapeHtml(target)}', ${!isBlocked}, '${escapeHtml(d.name || '')}')">${isBlocked ? 'Unblock' : 'Block'}</button>`
           : '<span style="color:var(--text-muted);">--</span>';
+        const isHighlighted = highlightedBtAddr && highlightedBtAddr === (d.address || '').toUpperCase();
+        const rowBg = isHighlighted ? 'background:rgba(59,130,246,0.16); box-shadow:inset 3px 0 0 #3b82f6;' : '';
         const expandable = hasExpandableBtDetails(d);
         const expanded = expandable && expandedBtAddrs.has(d.address);
         const detailsCell = expandable
-          ? `<div style="cursor:pointer;" onclick="toggleBtDetails('${escapeHtml(d.address)}')"><span>${expanded ? '▾' : '▸'}</span> ${escapeHtml(d.detailsText || 'Details')}</div>${expanded ? formatBtExpanded(d) : ''}`
+          ? `<div data-bt-no-highlight="1" style="cursor:pointer;" onclick="toggleBtDetails('${escapeHtml(d.address)}')"><span>${expanded ? '▾' : '▸'}</span> ${escapeHtml(d.detailsText || 'Details')}</div>${expanded ? formatBtExpanded(d) : ''}`
           : escapeHtml(d.detailsText || '--');
-        return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05); vertical-align:top;">
+        return `<tr onclick="onBtRowClick(event, '${escapeHtml(d.address)}')" style="cursor:pointer; border-bottom:1px solid rgba(255,255,255,0.05); vertical-align:top; ${rowBg}">
           <td style="padding:6px 8px; font-family:monospace;">${escapeHtml(d.address)} <span style="color:var(--text-muted); font-size:10px;">(${typeLabel})</span></td>
           <td style="padding:6px 8px;">${escapeHtml(d.name || '--')}</td>
           <td style="padding:6px 8px; white-space:nowrap;">${Number(d.rssi)} dBm</td>

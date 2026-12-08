@@ -424,7 +424,7 @@ The key is not served on the setup hotspot, whose console asks for no password.
     polling every 2 s while the tab is open. Includes a live search bar (name, MAC, details), **Hide random MACs**
     toggle (keeps detected beacons visible), **Hide beacons** toggle, **Connectable** filter (`All devices`, `Connectable only`, `Non-connectable only`), **Max age** filter
     (`10s`..`1h`, `All`), clickable sorting on **Address** (ascending default), **Name**, **Signal**, and **Last
-    Heard**, expandable `▸`/`▾` advertisement details (Flags, TX Power, Appearance, iBeacon, Eddystone-UID, AltBeacon,
+    Heard**, click-to-highlight row tracking across live re-sorts, expandable `▸`/`▾` advertisement details (Flags, TX Power, Appearance, iBeacon, Eddystone-UID, AltBeacon,
     Manufacturer Data, Service UUIDs, Service Data), and **Block / Unblock** for public MACs, static-random MACs
     (`0xC0..0xFF`), and rotating-random devices emitting static unencrypted beacon IDs (`ibeacon:`, `eddystone:`,
     `altbeacon:`).

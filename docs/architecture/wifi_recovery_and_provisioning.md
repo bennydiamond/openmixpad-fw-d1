@@ -153,7 +153,9 @@ The helper script [`services/apply_network.sh`](../../services/apply_network.sh)
   mode. While that pid is alive, the watchdog in `user_services.sh` does not restart `mixpad_gui` (which would
   cover the recovery screen) or `mixpad_webd` (which would take port 80 from the captive portal). Both did before
   this was added.
-* **Success sound.** After a successful provisioning, `mixpad_ble_improv` and `mixpad_portal` play
+* **Success sound.** `mixpad_ble_improv` plays it after its own connection test succeeds. `mixpad_portal` does not: it only
+  leaves `/tmp/wifi_portal_chime`, and `wifi_failover.sh` plays the sound the second the station of the `probe` is
+  healthy, so a wrong password stays silent. The sound is
   `/userdata/audio/provisioning_success.wav` with `aplay`, falling back to the stock chime
   `/oem/config/tts/volume_control_sound.wav` if it exists. The repository ships a default chime,
   [`assets/sounds/provisioning_success.wav`](../../assets/sounds/provisioning_success.wav) (synthesised, no

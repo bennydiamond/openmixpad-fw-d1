@@ -22,7 +22,7 @@ check() {
 }
 
 FORCE_AP=$tmp/force_ap FORCE_STA=$tmp/force_sta STATE_FILE=$tmp/state WPA_CONF=$tmp/wpa.conf BLE_ACTIVE=$tmp/ble
-HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot BT_OWNER_FILE=$tmp/bt_owner
+PORTAL_CHIME_FLAG=$tmp/portal_chime HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot BT_OWNER_FILE=$tmp/bt_owner
 # A stand-in for the web console that records how it was started.
 WEBD_BIN=$tmp/mixpad_webd
 printf '#!/bin/sh\necho "webd $*" >> "%s"\nsleep 60\n' "$tmp/calls" > "$WEBD_BIN"
@@ -44,6 +44,7 @@ update_recovery_active() { [ "$RECOVERY" = 1 ]; }
 uptime_s() { echo "$UPTIME"; }
 refresh_scan_cache() { :; }
 ensure_ap_services_healthy() { :; }
+play_provisioning_chime() { echo chime >> "$tmp/calls"; }
 wpa_cli() { echo "wpa_cli $*" >> "$tmp/calls"; }
 start_station_mode() { echo station >> "$tmp/calls"; echo "$(state mode)" > "$tmp/mode_at_station"; }
 start_silent_ap() { echo silent_ap >> "$tmp/calls"; echo "$(state mode)" > "$tmp/mode_at_hotspot"; }
@@ -65,7 +66,7 @@ configured() { printf 'ctrl_interface=/var/run/wpa_supplicant\nnetwork={\n\tssid
 unconfigured() { printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > "$WPA_CONF"; }
 fresh() {
     : > "$tmp/calls"
-    rm -f "$FORCE_AP" "$FORCE_STA" "$BLE_ACTIVE" "$HOTSPOT_MARKER" "$CONSOLE_HOTSPOT_FLAG"
+    rm -f "$FORCE_AP" "$FORCE_STA" "$BLE_ACTIVE" "$PORTAL_CHIME_FLAG" "$HOTSPOT_MARKER" "$CONSOLE_HOTSPOT_FLAG"
     HEALTHY=1 CLIENT=0 GUI=1 RECOVERY=0
     configured
     enter_mode "$1"
@@ -304,6 +305,41 @@ touch "$BLE_ACTIVE"
 ensure_improv_in_hotspot
 wait 2>/dev/null || true
 check "BLE Improv testing credentials: not restarted" '! grep -qx "improv" "$tmp/calls"'
+
+# Portal chime: survives FORCE_STA -> start_station_mode, plays when PROBE gets an IP, and is cleared if PROBE fails.
+fresh SILENT_AP
+HEALTHY=1
+touch "$FORCE_STA" "$PORTAL_CHIME_FLAG"
+passes 1
+check "portal chime flag survives FORCE_STA into PROBE" '[ "$CURRENT_MODE" = PROBE ] && [ -e "$PORTAL_CHIME_FLAG" ] && ! called chime'
+passes 1
+check "portal chime plays when PROBE gets an IP" 'called chime && [ ! -e "$PORTAL_CHIME_FLAG" ]'
+
+# The chime does not wait for the next 5 s pass: the main loop's 1 s check plays it as soon as the IP is there.
+fresh PROBE
+touch "$PORTAL_CHIME_FLAG"
+HEALTHY=0
+portal_chime_check
+check "no IP yet: the 1 s check keeps the flag, no chime" '! called chime && [ -e "$PORTAL_CHIME_FLAG" ]'
+HEALTHY=1
+portal_chime_check
+check "IP arrives: the 1 s check plays the chime once" 'called chime && [ ! -e "$PORTAL_CHIME_FLAG" ]'
+: > "$tmp/calls"
+portal_chime_check
+check "the chime does not repeat" '! called chime'
+fresh STA
+touch "$PORTAL_CHIME_FLAG"
+portal_chime_check
+check "outside PROBE the 1 s check does nothing" '! called chime && [ -e "$PORTAL_CHIME_FLAG" ]'
+fresh PROBE
+HEALTHY=0
+touch "$PORTAL_CHIME_FLAG"
+passes 6
+check "portal chime does not play when PROBE times out" '! called chime && [ ! -e "$PORTAL_CHIME_FLAG" ]'
+fresh PROBE
+HEALTHY=1
+passes 1
+check "normal PROBE without portal flag does not chime" '! called chime'
 
 echo "wifi supervisor: $checks checks, $fails failed"
 [ "$fails" -eq 0 ]

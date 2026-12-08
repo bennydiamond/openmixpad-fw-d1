@@ -70,33 +70,6 @@ static void log_kmsg(const char *msg) {
     printf("[mixpad_portal] %s\n", msg);
 }
 
-static void play_sound(const char *path) {
-    if (access(path, R_OK) != 0) return;
-    pid_t pid = fork();
-    if (pid == 0) {
-        int devnull = open("/dev/null", O_WRONLY);
-        if (devnull >= 0) {
-            dup2(devnull, STDOUT_FILENO);
-            dup2(devnull, STDERR_FILENO);
-            close(devnull);
-        }
-        execl("/usr/bin/aplay", "aplay", "-D", "default", path, (char *)NULL);
-        _exit(1);
-    } else if (pid > 0) {
-        waitpid(pid, NULL, 0);
-    }
-}
-
-static void play_success_sound(void) {
-    const char *grunt = "/userdata/audio/provisioning_success.wav";
-    const char *chime = "/oem/config/tts/volume_control_sound.wav";
-    if (access(grunt, R_OK) == 0) {
-        play_sound(grunt);
-    } else if (access(chime, R_OK) == 0) {
-        play_sound(chime);
-    }
-}
-
 static int hex2int(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -759,7 +732,8 @@ static void handle_client(int client_fd) {
                 if (save_wifi_credentials(decoded_ssid, decoded_pass, is_static, ip_val, mask_val, gw_val, dns_val) == 0) {
                     send_json(client_fd, "{\"status\":\"ok\",\"message\":\"Connecting to Wi-Fi...\"}");
                     close(client_fd);
-                    play_success_sound();
+                    int cf = open("/tmp/wifi_portal_chime", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                    if (cf >= 0) close(cf);
                     trigger_sta_reconnect();
                     return;
                 } else {

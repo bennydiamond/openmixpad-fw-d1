@@ -36,6 +36,7 @@ FORCE_STA=${FORCE_STA:-/tmp/wifi_force_sta}
 STATE_FILE=${STATE_FILE:-/tmp/wifi_setup_state}
 WPA_CONF=${WPA_CONF:-/userdata/cfg/wpa_supplicant.conf}
 BLE_ACTIVE=${BLE_ACTIVE:-/tmp/ble_provisioning_active}
+PORTAL_CHIME_FLAG=${PORTAL_CHIME_FLAG:-/tmp/wifi_portal_chime}
 BT_OWNER_FILE=${BT_OWNER_FILE:-/tmp/bt_owner}  # who else holds the Bluetooth radio: "btproxy <pid>" (mixpad_btd), or empty
 
 # Locate binaries across standard and ROM paths
@@ -428,6 +429,26 @@ start_portal() {
     echo 0 > "/proc/$portal_pid/oom_score_adj" 2>/dev/null
 }
 
+play_provisioning_chime() {
+    for wav in /userdata/audio/provisioning_success.wav /oem/config/tts/volume_control_sound.wav /userdata/audio/chime_up.wav; do
+        if [ -r "$wav" ]; then
+            log_msg "Playing provisioning chime ($wav)..."
+            /usr/bin/aplay -D default "$wav" >/dev/null 2>&1 &
+            return 0
+        fi
+    done
+    log_msg "No provisioning chime audio file found"
+}
+
+# After a setup through the portal, play the chime the second the station has its IP, instead of at the next 5 s
+# supervisor pass. Called every second by the main loop; does nothing unless a portal setup is being tried.
+portal_chime_check() {
+    [ "$CURRENT_MODE" = PROBE ] && [ -f "$PORTAL_CHIME_FLAG" ] || return 0
+    is_station_healthy || return 0
+    rm -f "$PORTAL_CHIME_FLAG"
+    play_provisioning_chime
+}
+
 ensure_improv_in_hotspot() {
     [ -f "$BLE_ACTIVE" ] && return 0
     if [ -x "$IMPROV_BIN" ] && ! pidof mixpad_ble_improv >/dev/null 2>&1; then
@@ -595,11 +616,16 @@ supervise_once() {
         PROBE)
             if is_station_healthy; then
                 log_msg "Wi-Fi connected."
+                if [ -f "$PORTAL_CHIME_FLAG" ]; then
+                    rm -f "$PORTAL_CHIME_FLAG"
+                    play_provisioning_chime
+                fi
                 enter_mode STA
             else
                 PROBE_TIMER=$((PROBE_TIMER + PROBE_INTERVAL))
                 if [ "$PROBE_TIMER" -ge "$PROBE_TIMEOUT" ]; then
                     log_msg "The configured Wi-Fi did not connect within ${PROBE_TIMEOUT}s: back to the setup hotspot"
+                    rm -f "$PORTAL_CHIME_FLAG"
                     enter_hotspot SILENT_AP
                 fi
             fi
@@ -723,6 +749,7 @@ while true; do
         if [ -f "$FORCE_AP" ] || [ -f "$FORCE_STA" ]; then
             break
         fi
+        portal_chime_check
         sleep 1
         tick=$((tick + 1))
     done

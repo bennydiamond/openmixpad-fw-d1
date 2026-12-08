@@ -46,10 +46,13 @@ refresh_scan_cache() { :; }
 ensure_ap_services_healthy() { :; }
 play_provisioning_chime() { echo chime >> "$tmp/calls"; }
 wpa_cli() { echo "wpa_cli $*" >> "$tmp/calls"; }
-start_station_mode() { echo station >> "$tmp/calls"; echo "$(state mode)" > "$tmp/mode_at_station"; }
+start_station_mode() { echo station >> "$tmp/calls"; [ "${KEEP_DISPLAY:-0}" = 1 ] && echo keep_display >> "$tmp/calls"; true; echo "$(state mode)" > "$tmp/mode_at_station"; }
 start_silent_ap() { echo silent_ap >> "$tmp/calls"; echo "$(state mode)" > "$tmp/mode_at_hotspot"; }
 start_full_ap() { echo full_ap >> "$tmp/calls"; echo "$(state mode) ${1:-}" > "$tmp/mode_at_hotspot"; }
 release_display() { echo release_display >> "$tmp/calls"; }
+show_connected_screen() { echo connected_screen >> "$tmp/calls"; }
+show_connecting_screen() { echo connecting_screen >> "$tmp/calls"; }
+restore_touch_ui() { echo restore_touch_ui >> "$tmp/calls"; }
 WEBD_UP=0
 IMPROV_UP=0
 pidof() {
@@ -340,6 +343,58 @@ fresh PROBE
 HEALTHY=1
 passes 1
 check "normal PROBE without portal flag does not chime" '! called chime'
+
+# From the full recovery mode, the still image stays and the touch UI is not restarted until the network is confirmed;
+# a failed try goes back to the full mode.
+fresh FULL_AP
+touch "$FORCE_STA" "$PORTAL_CHIME_FLAG"
+passes 1
+check "full mode try shows the connecting screen" 'called connecting_screen'
+check "full mode try: PROBE, display kept, UI not restored" '[ "$CURRENT_MODE" = PROBE ] && called station && called keep_display && ! called restore_touch_ui && ! called release_display'
+HEALTHY=0
+passes 5
+check "full mode try: still no UI while connecting" '[ "$CURRENT_MODE" = PROBE ] && ! called restore_touch_ui'
+passes 1
+check "full mode try fails: back to the full mode, not the touch UI" '[ "$CURRENT_MODE" = FULL_AP ] && called full_ap && ! called silent_ap && ! called restore_touch_ui && ! called chime'
+fresh FULL_AP
+touch "$FORCE_STA"
+passes 1
+HEALTHY=1
+passes 1
+check "full mode try succeeds: the touch UI comes back only now" 'called restore_touch_ui && [ "$CURRENT_MODE" = STA ]'
+fresh FULL_AP
+HEALTHY=0
+CLIENT=0
+passes 36
+check "idle full mode probes with the display kept" 'called keep_display && ! called restore_touch_ui'
+fresh SILENT_AP
+touch "$FORCE_STA"
+passes 1
+check "a try from the touch-UI hotspot does not keep the display" 'called station && ! called keep_display && ! called connecting_screen'
+HEALTHY=0
+passes 6
+check "a failed try from the touch-UI hotspot returns to it" '[ "$CURRENT_MODE" = SILENT_AP ] && ! called full_ap'
+
+# The "connected" image comes the second the network is confirmed, not at the next pass, and the pass then hands the screen back.
+fresh FULL_AP
+touch "$FORCE_STA"
+passes 1
+HEALTHY=0
+connected_screen_check; r=$?
+check "connected check: nothing while the network is not there" '[ "$r" != 0 ] && ! called connected_screen'
+HEALTHY=1
+connected_screen_check; r=$?
+check "connected check: the image at once" '[ "$r" = 0 ] && called connected_screen && ! called restore_touch_ui'
+: > "$tmp/calls"
+connected_screen_check; r=$?
+check "connected check: only once" '[ "$r" != 0 ] && ! called connected_screen'
+passes 1
+check "the next pass shows it and gives the screen back" 'called connected_screen && called restore_touch_ui && [ "$CURRENT_MODE" = STA ]'
+fresh SILENT_AP
+touch "$FORCE_STA"
+passes 1
+connected_screen_check; r=$?
+check "connected check: not for a try that kept the touch UI" '[ "$r" != 0 ] && ! called connected_screen'
 
 echo "wifi supervisor: $checks checks, $fails failed"
 [ "$fails" -eq 0 ]

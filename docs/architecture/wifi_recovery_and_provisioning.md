@@ -218,7 +218,7 @@ router is only down loses its UI for as long as the router is.
 | **`silent_ap` from the start** | **A new or reset device: no Wi-Fi configured** (no `network={...}` block in `wpa_supplicant.conf`). Entered as soon as `wifi_failover.sh` starts, with no 30 s or 3 min wait | Hotspot, portal, BLE Improv | **Touch UI kept**, with the Wi-Fi page and a **Wi-Fi setup icon on page 0** (6.5) | Wi-Fi set through the portal or BLE: `sta`. Nothing to probe until then. Full button or 7 presses: `full_ap` |
 | `lost` | Not connected, Wi-Fi configured | Station, reconnecting (as today) | Touch UI; from 30 s the Wi-Fi page and the drawer button | Connected: `sta`. 180 s: `silent_ap`. Full button or 7 presses: `full_ap` |
 | `silent_ap` | 180 s in `lost`, Wi-Fi configured | Hotspot, portal, BLE Improv (as today's AP) | **Touch UI kept**; page and drawer show the hotspot and *Try my Wi-Fi now* | Wi-Fi set through the portal or BLE: `sta`. Every 180 s without a client on the hotspot, and on *Try now*: `probe`. Full button or 7 presses: `full_ap` |
-| `probe` | From `silent_ap` | Station, **30 s** (owner's decision: plenty to reassociate with a router that is there) | Touch UI | Connected: `sta`. 30 s without: back to `silent_ap` |
+| `probe` | From `silent_ap` | Station, **30 s** (owner's decision: plenty to reassociate with a router that is there) | Touch UI | Connected: `sta`. 30 s without: back to `silent_ap`, or to `full_ap` when the try started from it |
 | `full_ap` | 7 presses, the full button, `wifi_failover.sh ap` | Hotspot, portal, BLE Improv | **Today's still image; the UI killed** | **Unchanged from today**, including its 3-minute idle return to the station |
 
 - **The full mode keeps its priority.** `/tmp/wifi_force_ap` (the 7 presses) is read every second, as today, and
@@ -227,6 +227,9 @@ router is only down loses its UI for as long as the router is.
 - **No device stays without instructions.** In `silent_ap`, if `mixpad_gui` is not running for 20 s (a crash,
   the OOM killer, an install), `wifi_failover.sh` takes the screen as in `full_ap`: someone at the device always
   sees how to set it up.
+- **A try from `full_ap` keeps a still image.** `/oem/connecting_screen.raw` (made by `src/drivers/mixpad_drm_view/make_connecting_image.py`) replaces the recovery screen while it runs, without flicker: the full mode starts `mixpad_drm_view show recovery connecting connected`, and the supervisor swaps the image with `SIGUSR1` (connecting), `SIGUSR2` (recovery) and `SIGHUP` (connected) instead of restarting the viewer. The *connected* image (`/oem/connected_screen.raw`) appears the second the network is confirmed (the main loop checks every second) and stays while the touch UI loads, which takes a few seconds. The handover to the touch UI kills the viewer and starts the UI, whose display start-up makes the kernel switch the screen off and on once (`vop_crtc_enable` in the log): one brief flicker, known and accepted. A viewer that gives up the display first (`drmDropMaster`) was tried and made no difference. Without those files the recovery screen stays. The touch UI is not restarted (`restore_touch_ui`) until the network is
+  confirmed: while `probe` runs the recovery screen stays, and a failed try returns to `full_ap` (hotspot up again), never
+  to the touch UI. Only a connected `sta` gives the screen back. A try from `silent_ap` has the touch UI running all along.
 - **A client on the hotspot is protected**, as today: no probe while someone is connected to `MixPad-D1-Recovery`.
 - **A device with no Wi-Fi configured** has nothing to probe: it stays in `silent_ap` until it is set up.
 - **Bluetooth.** BLE Improv is part of the Wi-Fi setup: it runs **whenever the hotspot is up**, in `silent_ap`

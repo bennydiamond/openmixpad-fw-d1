@@ -240,6 +240,8 @@ scp -i mixpad_d1_ecdsa \
     build/arm64/mixpad_dimmer \
     assets/screens/home_assistant_screen.raw \
     assets/screens/recovery_screen.raw \
+    assets/screens/connecting_screen.raw \
+    assets/screens/connected_screen.raw \
     root@<DEVICE_IP>:/oem/
 
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /oem/mixpad_portal /oem/mixpad_ble_improv /oem/mixpad_btn_daemon /oem/mixpad_drm_view /oem/mixpad_dimmer && sync && mount -o remount,ro /oem"
@@ -357,7 +359,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/oem/mixpad_portal`** | [`src/daemons/mixpad_portal/`](../../src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
 | **`/oem/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
 | **`/oem/mixpad_btn_daemon`** | [`src/daemons/mixpad_btn_daemon/`](../../src/daemons/mixpad_btn_daemon) | The 30-second hold failsafe: a real-time, memory-locked, OOM -1000 program that reads the button and reboots the device itself. Started by `system_init.sh`. See [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) (button layers) and the process document ("The 30-second button hold"). |
-| **`/oem/home_assistant_screen.raw`** & **`/oem/recovery_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). |
+| **`/oem/home_assistant_screen.raw`**, **`/oem/recovery_screen.raw`**, **`/oem/connecting_screen.raw`** & **`/oem/connected_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). |
 
 ---
 
@@ -379,7 +381,7 @@ To ensure a fresh device can never lose remote access mid-provisioning even if p
 5. **Copy Core Supervisors & Dimmer Daemons to `/oem`**:
    - Copy `proc_limits.sh`, `btn_listener.sh`, `wifi_failover.sh`, `system_init.sh`, `user_services.sh`, `mixpad_configd`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and `mixpad_dimmer` to `/oem/` (`chmod 755` on binaries/scripts).
 6. **Copy the Recovery Programs and Screen Frames to `/oem`**:
-   - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_btn_daemon` and `mixpad_drm_view` (`chmod 755`), and `home_assistant_screen.raw` and `recovery_screen.raw`, to `/oem/`. Nothing we install goes to `/userdata/`.
+   - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_btn_daemon` and `mixpad_drm_view` (`chmod 755`), and `home_assistant_screen.raw`, `recovery_screen.raw`, `connecting_screen.raw` and `connected_screen.raw`, to `/oem/`. Nothing we install goes to `/userdata/`.
 7. **Apply `power-key.sh` & `S98_lunch_init` Overlays (`/etc/...` via `/overlay`)**:
    - Copy `services/power-key.sh` to `/etc/power-key.sh` and `services/S98_lunch_init` to `/etc/init.d/S98_lunch_init` (`chmod 755`) **only after** `/oem/system_init.sh` and `/oem/user_services.sh` are already in place on `/oem`.
 8. **Purge Stock Orvibo Bloatware, Lock Partitions (`ro`), and Reboot**:
@@ -534,6 +536,8 @@ scp -i mixpad_d1_ecdsa \
     src/drivers/mixpad_drm_view/mixpad_drm_view \
     assets/screens/home_assistant_screen.raw \
     assets/screens/recovery_screen.raw \
+    assets/screens/connecting_screen.raw \
+    assets/screens/connected_screen.raw \
     root@<DEVICE_IP>:/oem/
 
 # 4. Set permissions, sync, and lock /overlay & /oem RO

@@ -37,6 +37,7 @@ STATE_FILE=${STATE_FILE:-/tmp/wifi_setup_state}
 WPA_CONF=${WPA_CONF:-/userdata/cfg/wpa_supplicant.conf}
 BLE_ACTIVE=${BLE_ACTIVE:-/tmp/ble_provisioning_active}
 PORTAL_CHIME_FLAG=${PORTAL_CHIME_FLAG:-/tmp/wifi_portal_chime}
+VIEWER_MULTI=${VIEWER_MULTI:-/tmp/wifi_viewer_multi}  # present while mixpad_drm_view shows both the recovery and the connecting image
 BT_OWNER_FILE=${BT_OWNER_FILE:-/tmp/bt_owner}  # who else holds the Bluetooth radio: "btproxy <pid>" (mixpad_btd), or empty
 
 # Locate binaries across standard and ROM paths
@@ -105,7 +106,7 @@ update_recovery_active() {
 # the time the touch UI holds it, and freeing it would kill the UI. Removing the marker lets the UI watchdog
 # of user_services.sh start the UI again (it keeps mixpad_webd off while the portal holds port 80).
 release_display() {
-    rm -f /tmp/wifi_recovery_ap.pid
+    rm -f /tmp/wifi_recovery_ap.pid "$VIEWER_MULTI"
     if pidof mixpad_drm_view >/dev/null 2>&1; then
         killall -9 mixpad_drm_view 2>/dev/null
         fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
@@ -160,6 +161,25 @@ restore_console_for_station() {
     stop_console
 }
 
+# Gives the screen back to the touch UI: frees the display from the full mode's still image, and starts the UI and its
+# services when they are not running (unless updating or in Recovery Mode).
+restore_touch_ui() {
+    release_display
+    if ! update_recovery_active && ! pidof mixpad_gui >/dev/null 2>&1; then
+        if [ -x /oem/user_services.sh ]; then
+            /oem/user_services.sh start &
+        elif [ -x /userdata/flutter_gui/mixpad_gui ]; then
+            (
+                cd /userdata/flutter_gui
+                export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
+                export FLUTTER_DRM_DEVICE=/dev/dri/card0
+                echo 200 > /proc/self/oom_score_adj 2>/dev/null
+                exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
+            ) 2>&1 | logger -t mixpad_gui -p daemon.warning &
+        fi
+    fi
+}
+
 start_station_mode() {
     log_msg "Switching to Station Mode (connecting to configured AP)..."
     rm -f "$BLE_ACTIVE"
@@ -174,21 +194,10 @@ start_station_mode() {
     killall bluetoothd 2>/dev/null
     sleep 1
 
-    release_display
-
-    # Restart user services & Flutter UI if not running (unless updating or in Recovery Mode)
-    if ! update_recovery_active && ! pidof mixpad_gui >/dev/null 2>&1; then
-        if [ -x /oem/user_services.sh ]; then
-            /oem/user_services.sh start &
-        elif [ -x /userdata/flutter_gui/mixpad_gui ]; then
-            (
-                cd /userdata/flutter_gui
-                export LD_LIBRARY_PATH=/userdata/flutter_gui/bundle/lib:$LD_LIBRARY_PATH
-                export FLUTTER_DRM_DEVICE=/dev/dri/card0
-                echo 200 > /proc/self/oom_score_adj 2>/dev/null
-                exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
-            ) 2>&1 | logger -t mixpad_gui -p daemon.warning &
-        fi
+    # KEEP_DISPLAY=1: a try of the network from the full recovery mode. The still image stays and the touch UI is not
+    # restarted until the network is confirmed (restore_touch_ui); a failed try goes back to the full mode.
+    if [ "${KEEP_DISPLAY:-0}" != 1 ]; then
+        restore_touch_ui
     fi
 
     ifconfig p2p0 down 2>/dev/null
@@ -228,6 +237,13 @@ takeover_display_recovery() {
 
     # 2. Kill Flutter GUI and any previous viewers to free /dev/dri/card0
     killall -9 mixpad_gui 2>/dev/null
+    # A viewer of both still images (see show_connecting_screen) is kept: swapping its image does not flicker.
+    if [ -f "$VIEWER_MULTI" ] && pidof mixpad_drm_view >/dev/null 2>&1; then
+        killall -USR2 mixpad_drm_view 2>/dev/null
+        log_msg "Recovery screen displayed (swapped back in the running viewer)."
+        return 0
+    fi
+    rm -f "$VIEWER_MULTI"
     killall -9 mixpad_drm_view 2>/dev/null
     fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
     sleep 1
@@ -244,7 +260,14 @@ takeover_display_recovery() {
     fi
 
     if [ -n "$DRM_VIEW_BIN" ] && [ -n "$RECOVERY_RAW" ]; then
-        $DRM_VIEW_BIN show "$RECOVERY_RAW" >/dev/null 2>&1 &
+        if [ -f /oem/connecting_screen.raw ] && [ -f /oem/connected_screen.raw ]; then
+            # The three images, so that a try of the network swaps them with SIGUSR2 (recovery), SIGUSR1 (connecting)
+            # and SIGHUP (connected) and no flicker.
+            $DRM_VIEW_BIN show "$RECOVERY_RAW" /oem/connecting_screen.raw /oem/connected_screen.raw >/dev/null 2>&1 &
+            : > "$VIEWER_MULTI"
+        else
+            $DRM_VIEW_BIN show "$RECOVERY_RAW" >/dev/null 2>&1 &
+        fi
         log_msg "Recovery screen displayed via $DRM_VIEW_BIN."
     else
         log_msg "ERROR: mixpad_drm_view or recovery_screen.raw not found!"
@@ -540,6 +563,45 @@ enter_mode() {
     PROBE_TIMER=0
     GUI_MISSING=0
     AP_CLIENT=0
+    PROBE_RETURN=
+    CONNECTED_SHOWN=0
+}
+
+# The still image of a try of the network, in place of the recovery screen: the running viewer swaps its image (SIGUSR1).
+# Without the image, or with a viewer that cannot swap, the recovery screen stays.
+show_connecting_screen() {
+    [ -f "$VIEWER_MULTI" ] && pidof mixpad_drm_view >/dev/null 2>&1 || return 0
+    killall -USR1 mixpad_drm_view 2>/dev/null
+}
+
+# The network is confirmed while the touch UI is still to load, which takes a few seconds: say so on the still image.
+show_connected_screen() {
+    [ -f "$VIEWER_MULTI" ] && pidof mixpad_drm_view >/dev/null 2>&1 || return 0
+    killall -HUP mixpad_drm_view 2>/dev/null
+}
+
+# Called every second by the main loop. Returns 0 (and shows the "connected" image) the moment a try from the full mode
+# has its network, so that the loop does not wait for its next 5 s pass to hand the screen back.
+connected_screen_check() {
+    [ "$CURRENT_MODE" = PROBE ] && [ "$PROBE_RETURN" = FULL_AP ] && [ "$CONNECTED_SHOWN" != 1 ] || return 1
+    is_station_healthy || return 1
+    CONNECTED_SHOWN=1
+    show_connected_screen
+    return 0
+}
+
+# Tries the configured network. From the full recovery mode the still image stays up and the touch UI is not restarted
+# until the network is confirmed: a failed try returns to the full mode (PROBE_RETURN), not to the touch UI.
+try_station() {
+    if [ "$1" = FULL_AP ]; then
+        show_connecting_screen
+        KEEP_DISPLAY=1 start_station_mode
+    else
+        start_station_mode
+    fi
+    enter_mode PROBE
+    [ "$1" = FULL_AP ] && PROBE_RETURN=FULL_AP
+    return 0
 }
 
 # What mixpad_uid shows: the mode, whether the LCD's Wi-Fi page is due, and the countdowns.
@@ -582,10 +644,10 @@ supervise_once() {
         rm -f "$FORCE_STA"
         log_msg "Trying the configured Wi-Fi now..."
         # Tell the screen first: starting the station blocks for several seconds.
+        prev=$CURRENT_MODE
         enter_mode PROBE
         publish_state
-        start_station_mode
-        enter_mode PROBE
+        try_station "$prev"
         publish_state
         return
     fi
@@ -620,13 +682,23 @@ supervise_once() {
                     rm -f "$PORTAL_CHIME_FLAG"
                     play_provisioning_chime
                 fi
+                # Only now does the touch UI replace the full mode's screen, which says "connected" while the UI loads.
+                if [ "$PROBE_RETURN" = FULL_AP ]; then
+                    show_connected_screen
+                    restore_touch_ui
+                fi
                 enter_mode STA
             else
                 PROBE_TIMER=$((PROBE_TIMER + PROBE_INTERVAL))
                 if [ "$PROBE_TIMER" -ge "$PROBE_TIMEOUT" ]; then
-                    log_msg "The configured Wi-Fi did not connect within ${PROBE_TIMEOUT}s: back to the setup hotspot"
                     rm -f "$PORTAL_CHIME_FLAG"
-                    enter_hotspot SILENT_AP
+                    if [ "$PROBE_RETURN" = FULL_AP ]; then
+                        log_msg "The configured Wi-Fi did not connect within ${PROBE_TIMEOUT}s: back to the full setup mode"
+                        enter_hotspot FULL_AP
+                    else
+                        log_msg "The configured Wi-Fi did not connect within ${PROBE_TIMEOUT}s: back to the setup hotspot"
+                        enter_hotspot SILENT_AP
+                    fi
                 fi
             fi
             ;;
@@ -661,8 +733,7 @@ supervise_once() {
                 if [ "$AP_IDLE_TIMER" -ge "$AP_IDLE_TIMEOUT" ]; then
                     if wifi_configured; then
                         log_msg "No client connected to Recovery AP for ${AP_IDLE_TIMEOUT}s. Probing primary Wi-Fi..."
-                        start_station_mode
-                        enter_mode PROBE
+                        try_station "$CURRENT_MODE"
                     elif [ "$CURRENT_MODE" = FULL_AP ]; then
                         # Nothing to try: the hotspot stays, the touch UI comes back.
                         log_msg "No client connected to Recovery AP for ${AP_IDLE_TIMEOUT}s and no Wi-Fi configured: back to the touch UI"
@@ -750,6 +821,7 @@ while true; do
             break
         fi
         portal_chime_check
+        connected_screen_check && break
         sleep 1
         tick=$((tick + 1))
     done

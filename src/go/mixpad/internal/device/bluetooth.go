@@ -1,6 +1,9 @@
 package device
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"github.com/godbus/dbus/v5"
 
 	"mixpad/internal/btd"
@@ -50,4 +53,20 @@ func (m *Manager) SetRadioPressure(source, level, reason string) {
 		return
 	}
 	_ = m.conn.Object(btd.BusName, btd.Path).Call(btd.Iface+".SetRadioPressure", 0, source, level, reason).Err
+}
+
+// GetBluetoothDevices returns the passive nearby-device table from mixpad_btd.
+func (m *Manager) GetBluetoothDevices() (btd.DevicesSnapshot, error) {
+	var snap btd.DevicesSnapshot
+	if m.conn == nil {
+		return snap, fmt.Errorf("dbus not connected")
+	}
+	var raw string
+	if err := m.conn.Object(btd.BusName, btd.Path).Call(btd.Iface+".GetDevices", 0).Store(&raw); err != nil {
+		return snap, err
+	}
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+		return snap, err
+	}
+	return snap, nil
 }

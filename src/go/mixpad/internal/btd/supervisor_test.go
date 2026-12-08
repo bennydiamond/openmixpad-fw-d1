@@ -20,6 +20,8 @@ type fakeHost struct {
 	status     ProxyStatus
 	statusOK   bool
 	profiles   []scanProfile
+	advFilters []string
+	seen       []NearbyDevice
 }
 
 func (h *fakeHost) WiFiMode() string        { return h.mode }
@@ -37,6 +39,13 @@ func (h *fakeHost) ProxyStatus(time.Time) (ProxyStatus, bool) { return h.status,
 func (h *fakeHost) SetScanProfile(intervalMS, windowMS int, paused bool) error {
 	h.profiles = append(h.profiles, scanProfile{intervalMS: intervalMS, windowMS: windowMS, paused: paused})
 	return nil
+}
+func (h *fakeHost) SetAdvFilter(advDeny string, _ bool) error {
+	h.advFilters = append(h.advFilters, advDeny)
+	return nil
+}
+func (h *fakeHost) SeenDevices() ([]NearbyDevice, error) {
+	return slices.Clone(h.seen), nil
 }
 
 type fakeProc struct {

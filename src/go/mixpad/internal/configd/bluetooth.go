@@ -10,7 +10,7 @@ import (
 // the fork of btproxy can change its scan (Phase 2).
 
 var bluetoothKeys = []string{"proxy_enabled", "connection_slots", "scan_window_pct", "scan_mode", "coex_policy",
-	"adv_deny", "adv_deny_random", "avoid_wifi", "friendly_name"}
+	"adv_deny", "adv_deny_notes", "adv_deny_random", "avoid_wifi", "friendly_name"}
 
 func bluetoothDefaults() map[string]string {
 	return map[string]string{
@@ -20,6 +20,7 @@ func bluetoothDefaults() map[string]string {
 		"scan_mode":        "auto",
 		"coex_policy":      "reduce",
 		"adv_deny":         "",
+		"adv_deny_notes":   "",
 		"adv_deny_random":  "false",
 		"avoid_wifi":       "true",
 		"friendly_name":    "",
@@ -61,6 +62,9 @@ func validateBluetooth(m map[string]string) error {
 				return invalid("bluetooth.adv_deny entry %q is not an address, an address prefix, uuid:<uuid> or mfr:<id>", e)
 			}
 		}
+	}
+	if notes := m["adv_deny_notes"]; len(notes) > 4096 {
+		return invalid("bluetooth.adv_deny_notes is longer than 4096 characters")
 	}
 	if err := checkPrintableMaxLen(m["friendly_name"], 64, "bluetooth.friendly_name"); err != nil {
 		return err

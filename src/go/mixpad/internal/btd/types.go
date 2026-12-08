@@ -36,6 +36,7 @@ const (
 	statusStale   = 15 * time.Second // btproxy writes its status file every 5 s
 	leaveDelay    = 5 * time.Second  // hysteresis before stepping down from a higher radio pressure
 	pauseFallback = 10 * time.Minute // after this long paused, fall back to 2% so HA keeps devices
+	scanDuration  = 60 * time.Second // maximum duration of a console nearby-device scan (§6.1, §8.1)
 )
 
 // Radio pressure levels (§7.2).
@@ -65,6 +66,23 @@ const (
 	StateRestarting = "restarting"   // btproxy exited; waiting before the next start
 )
 
+// NearbyDevice is one BLE device heard by btproxy (RAM-only, never logged).
+type NearbyDevice struct {
+	Address      string   `json:"address"`
+	AddressType  uint32   `json:"address_type"`
+	Name         string   `json:"name,omitempty"`
+	RSSI         int8     `json:"rssi"`
+	AgeMS        int64    `json:"age_ms"`
+	Connectable  bool     `json:"connectable"`
+	Manufacturer int32    `json:"manufacturer"` // -1 when absent
+	ServiceUUIDs []string `json:"service_uuids,omitempty"`
+}
+
+// DevicesSnapshot is the result of GetDevices: nearby devices heard by btproxy.
+type DevicesSnapshot struct {
+	Nearby []NearbyDevice `json:"nearby"`
+}
+
 const introspectXML = `
 <interface name="org.mixpad.Bluetooth">
   <method name="GetState">
@@ -74,6 +92,9 @@ const introspectXML = `
     <arg name="source" type="s" direction="in"/>
     <arg name="level" type="s" direction="in"/>
     <arg name="reason" type="s" direction="in"/>
+  </method>
+  <method name="GetDevices">
+    <arg name="devices" type="s" direction="out"/>
   </method>
   <property name="State" type="s" access="read"/>
   <property name="Detail" type="s" access="read"/>

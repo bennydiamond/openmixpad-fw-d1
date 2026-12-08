@@ -20,6 +20,8 @@ type Host interface {
 	EnsureKey() error      // the API encryption key file, made once
 	ProxyStatus(now time.Time) (ProxyStatus, bool)
 	SetScanProfile(intervalMS, windowMS int, paused bool) error
+	SetAdvFilter(advDeny string, advDenyRandom bool) error
+	SeenDevices() ([]NearbyDevice, error)
 }
 
 // Runner starts btproxy; tests replace it.
@@ -67,15 +69,18 @@ type Supervisor struct {
 	status        ProxyStatus
 	statusOK      bool
 
-	pressures      map[string]pressureEntry
-	effPressure    string
-	effReason      string
-	stepDownAt     time.Time
-	stepDownTarget string
-	stepDownReason string
-	pausedSince    time.Time
-	appliedProfile scanProfile
-	appliedKnown   bool
+	pressures            map[string]pressureEntry
+	effPressure          string
+	effReason            string
+	stepDownAt           time.Time
+	stepDownTarget       string
+	stepDownReason       string
+	pausedSince          time.Time
+	appliedProfile       scanProfile
+	appliedKnown         bool
+	appliedAdvDeny       string
+	appliedAdvDenyRandom bool
+	appliedAdvKnown      bool
 }
 
 type pressureEntry struct {
@@ -144,7 +149,7 @@ func (s *Supervisor) Step(now time.Time) bool {
 	case s.proc != nil && !want:
 		s.stop(now, detail)
 	case s.proc != nil:
-		if args := s.buildArgs(); !slices.Equal(args, s.args) {
+		if args := s.buildArgs(); !slices.Equal(argsWithoutAdvFilter(args), argsWithoutAdvFilter(s.args)) {
 			s.stop(now, "settings changed")
 			s.nextStart = now // an intended stop: restart without back-off
 		}
@@ -171,10 +176,12 @@ func (s *Supervisor) Step(now time.Time) bool {
 		}
 		if !s.stopping && s.statusOK {
 			s.syncScanProfile(now)
+			s.syncAdvFilter()
 		}
 	} else {
 		s.status, s.statusOK = ProxyStatus{}, false
 		s.appliedKnown = false
+		s.appliedAdvKnown = false
 		s.pausedSince = time.Time{}
 	}
 	s.state, s.detail = state, detail
@@ -229,6 +236,7 @@ func (s *Supervisor) start(now time.Time) {
 		return
 	}
 	s.proc, s.args, s.startedAt, s.stopping = p, args, now, false
+	s.appliedAdvDeny, s.appliedAdvDenyRandom, s.appliedAdvKnown = s.settings.AdvDeny, s.settings.AdvDenyRandom, true
 	s.host.SetOwner(fmt.Sprintf("btproxy %d", p.Pid()))
 	s.log.Printf("btproxy started (pid %d): %v", p.Pid(), args)
 }
@@ -252,6 +260,7 @@ func (s *Supervisor) reap(now time.Time) {
 	pid, err, intended := s.proc.Pid(), s.proc.Err(), s.stopping
 	s.proc, s.args, s.stopping = nil, nil, false
 	s.appliedKnown = false
+	s.appliedAdvKnown = false
 	s.pausedSince = time.Time{}
 	if err := s.host.RadioDown(); err != nil {
 		s.log.Printf("hci0 down: %v", err)

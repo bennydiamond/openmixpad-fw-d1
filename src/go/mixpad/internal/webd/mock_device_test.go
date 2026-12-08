@@ -2,6 +2,7 @@ package webd
 
 import (
 	"errors"
+	"mixpad/internal/btd"
 	"mixpad/internal/device"
 	"os"
 	"sync"
@@ -400,6 +401,23 @@ func (m *mockDevice) GetBluetooth() map[string]any {
 }
 
 func (m *mockDevice) SetRadioPressure(source, level, reason string) {}
+
+func (m *mockDevice) GetBluetoothDevices() (btd.DevicesSnapshot, error) {
+	return btd.DevicesSnapshot{
+		Nearby: []btd.NearbyDevice{
+			{
+				Address:      "AA:BB:CC:DD:EE:01",
+				AddressType:  0,
+				Name:         "Sensor Tag",
+				RSSI:         -58,
+				AgeMS:        1200,
+				Connectable:  true,
+				Manufacturer: 0x004c,
+				ServiceUUIDs: []string{"0000180f-0000-1000-8000-00805f9b34fb"},
+			},
+		},
+	}, nil
+}
 
 func (m *mockDevice) SetThermal(targetTemp *float64, manualOverride *int32, governor string) (map[string]any, error) {
 	st := m.GetThermal()

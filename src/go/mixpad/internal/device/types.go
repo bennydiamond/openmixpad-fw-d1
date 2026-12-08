@@ -3,6 +3,8 @@ package device
 import (
 	"log"
 	"time"
+
+	"mixpad/internal/btd"
 )
 
 // Event represents a normalized state change or hardware event broadcast across transports.
@@ -102,6 +104,7 @@ type Device interface {
 	ScanWiFi(refresh bool) ([]map[string]any, error)
 	GetThermal() map[string]any
 	GetBluetooth() map[string]any
+	GetBluetoothDevices() (btd.DevicesSnapshot, error)
 	SetRadioPressure(source, level, reason string)
 	GetTime() map[string]any
 

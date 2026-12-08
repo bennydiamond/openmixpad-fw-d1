@@ -1,11 +1,13 @@
 # Home Assistant Bluetooth Proxy Design
 
-> **Status:** Phases 1 and 2 built and dev-deployed, 2026-12-07 (tracked in [`docs/TODO.md`](../TODO.md)). Phase 0
+> **Status:** Phases 1, 2, and 3 built and dev-deployed, 2026-12-08 (tracked in [`docs/TODO.md`](../TODO.md)). Phase 0
 > (measurements on the device, and a trial of [btproxy](https://github.com/yuzi-co/btproxy)) is done: §3. The proxy is
 > **our fork of btproxy** (owner, 2026-12-06), changed for this kernel and radio: §4.2. Phase 1 is built and verified
 > (§9, §12.1). Phase 2 (raw HCI scan, control socket, radio pressure and coexistence) is built, dev-deployed on the
 > test device and verified for passive scanning, 9 % default window, and live `camera video` coexistence (§12.1.2).
-> Phase 3 is not started.
+> Phase 3 (passive 1024-entry nearby devices supervisor, dynamic search/sort/max-age filtering, and persistent
+> non-random MAC block/unblock in the console) is built, unit-tested, and dev-deployed on the test device for final
+> human validation (§8.1, §9).
 > **Owns:** the BLE proxy, its settings, its sharing of the radio with Wi-Fi, its handoff with BLE Improv, the
 > web console's Bluetooth page and the Bluetooth entities in Home Assistant.
 > **Does not own:** the Bluetooth hardware ([`bluetooth_rtl8723ds.md`](../hardware/bluetooth_rtl8723ds.md)), BLE
@@ -469,7 +471,12 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   in `mixpad_btd`; `Version` and `RadioPressure` in the web console and `Reduced:` / `Paused:` in Quick Settings. Still
   to check under load: connection-scan-window with an active BLE connection and formal Wi-Fi throughput measurement
   during camera video.
-- **Phase 3 — Nearby devices and pairing in the console** (§8.1): devices, pair and forget on the control socket.
+- **Phase 3 — Passive nearby devices & persistent blocking in the console**: **built and dev-deployed on the test
+  device** (2026-12-08, §8.1):
+  passive 1024-entry RAM-only `seen` table on `-control-socket` in `btproxy` (no extra scan or radio cost), `GetDevices`
+  on `org.mixpad.Bluetooth` in `mixpad_btd`, `/api/bluetooth/devices` and `/api/bluetooth/block` (`bluetooth.adv_deny`)
+  in `mixpad_webd`, and the **Nearby Devices** (dynamic search on name/MAC/details, sort by Name/Signal/Last Heard,
+  configurable max-age filter, Block/Unblock for non-random public MACs) + **Blocked Devices** cards in the web console.
 - **Later, not now — Bluetooth explorer**: an advanced page (web console, and perhaps an LCD popup following
   `ui_design_guidelines.md`) to inspect one device the way phone apps such as nRF Connect do: its advertisement decoded,
   then connect and browse its services and characteristics and read their values. A connection from it takes a slot.

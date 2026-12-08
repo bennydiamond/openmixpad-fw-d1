@@ -2364,6 +2364,62 @@
           <button class="btn btn-secondary" id="btnBtCopyKey" onclick="copyBluetoothKey()" disabled>Copy</button>
         </div>
       </div>
+
+      <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:20px;">
+        <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:4px;">Blocked Devices</div>
+        <div class="hint" style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Persisted in Ignored Advertisements; never forwarded to Home Assistant.</div>
+        <div id="btBlockedList" style="display:flex; flex-direction:column; gap:8px; font-size:13px; color:var(--text-muted);">No blocked devices.</div>
+      </div>
+
+      <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:20px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+          <div>
+            <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted);">Nearby Devices</div>
+            <div class="hint" style="font-size:12px; color:var(--text-muted);">Passively heard by the proxy (up to 1024 devices, kept in memory only).</div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="text" id="btNearbySearch" placeholder="Filter by name, MAC, or details..." oninput="renderBluetoothDevices()" style="min-width:210px; font-size:12px; padding:6px 10px;" />
+            <label style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" id="btHideRandom" onchange="renderBluetoothDevices()" />
+              <span>Hide random MACs</span>
+            </label>
+            <select id="btConnectableFilter" onchange="renderBluetoothDevices()" style="font-size:12px; padding:5px 8px;">
+              <option value="all">All devices</option>
+              <option value="only">Connectable only</option>
+              <option value="hide">Non-connectable only</option>
+            </select>
+            <label style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+              <span>Max age</span>
+              <select id="btMaxAge" onchange="renderBluetoothDevices()" style="font-size:12px; padding:5px 8px;">
+                <option value="10">10s</option>
+                <option value="30">30s</option>
+                <option value="60">1m</option>
+                <option value="300" selected>5m</option>
+                <option value="900">15m</option>
+                <option value="3600">1h</option>
+                <option value="0">All</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:12px;" id="btNearbyTable">
+            <thead>
+              <tr style="text-align:left; color:var(--text-muted); border-bottom:1px solid var(--border);">
+                <th style="padding:6px 8px;">Address</th>
+                <th style="padding:6px 8px; cursor:pointer; user-select:none;" onclick="setBtSort('name')">Name <span id="btSort_name"></span></th>
+                <th style="padding:6px 8px; cursor:pointer; user-select:none;" onclick="setBtSort('rssi')">Signal <span id="btSort_rssi">▼</span></th>
+                <th style="padding:6px 8px; cursor:pointer; user-select:none;" onclick="setBtSort('age')">Last Heard <span id="btSort_age"></span></th>
+                <th style="padding:6px 8px;">Details</th>
+                <th style="padding:6px 8px; text-align:right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="btNearbyBody">
+              <tr><td colspan="6" style="padding:10px 8px; color:var(--text-muted);">No Bluetooth devices heard yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <div class="tab-panel" id="tab-thermal">
@@ -2955,7 +3011,7 @@
     if (name === 'thermal') loadThermalStatus();
     if (name === 'system') { loadSystemTime(); loadLocale(); loadCrashReports(); loadBackupItems(); }
     if (name === 'homeassistant') loadHAStatus();
-    if (name === 'bluetooth') loadBluetoothStatus();
+    if (name === 'bluetooth') { loadBluetoothStatus(); loadBluetoothDevices(); }
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
 
@@ -7201,6 +7257,7 @@
         coex_policy: val('cfg_bt_coex_policy'),
         friendly_name: val('cfg_bt_friendly_name').trim(),
         adv_deny: val('cfg_bt_adv_deny').trim(),
+        adv_deny_notes: appState.config?.bluetooth?.adv_deny_notes || '',
         adv_deny_random: on('cfg_bt_adv_deny_random'),
         avoid_wifi: on('cfg_bt_avoid_wifi')
       });
@@ -7224,6 +7281,187 @@
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       document.getElementById('btKeyValue').value = data.key;
       document.getElementById('btnBtCopyKey').disabled = false;
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  let btDevicesCache = { nearby: [], blocked: [] };
+  let btSortKey = 'rssi';
+  let btSortAsc = false;
+  let btPollTimer = null;
+
+  function setBtSort(key) {
+    if (btSortKey === key) {
+      btSortAsc = !btSortAsc;
+    } else {
+      btSortKey = key;
+      btSortAsc = key === 'name' || key === 'age';
+    }
+    for (const k of ['name', 'rssi', 'age']) {
+      const el = document.getElementById('btSort_' + k);
+      if (el) el.textContent = btSortKey === k ? (btSortAsc ? '▲' : '▼') : '';
+    }
+    renderBluetoothDevices();
+  }
+
+  function formatBtDetails(d) {
+    const details = [];
+    if (d.connectable) details.push('Connectable');
+    if (d.manufacturer >= 0) details.push('Mfr 0x' + d.manufacturer.toString(16).padStart(4, '0'));
+    if (d.service_uuids && d.service_uuids.length) {
+      details.push('UUIDs: ' + d.service_uuids.map(u => u.startsWith('0000') && u.endsWith('-0000-1000-8000-00805f9b34fb') ? '0x' + u.slice(4, 8) : u).join(', '));
+    }
+    return details.join(' · ');
+  }
+
+  function formatBtAge(ms) {
+    const s = Math.max(0, Math.round((ms || 0) / 1000));
+    if (s < 60) return `${s}s ago`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ago`;
+    return `${Math.floor(m / 60)}h ago`;
+  }
+
+  function renderBluetoothDevices() {
+    const tbody = document.getElementById('btNearbyBody');
+    const blockedEl = document.getElementById('btBlockedList');
+    if (!tbody || !blockedEl) return;
+
+    const query = (document.getElementById('btNearbySearch')?.value || '').trim().toLowerCase();
+    const hideRandom = !!document.getElementById('btHideRandom')?.checked;
+    const connFilter = document.getElementById('btConnectableFilter')?.value || 'all';
+    const maxAgeSec = Number(document.getElementById('btMaxAge')?.value || 0);
+    const blocked = btDevicesCache.blocked || [];
+    const blockedUpper = new Set(blocked.map(x => (x.address || '').toUpperCase()));
+
+    let rows = (btDevicesCache.nearby || []).map(d => ({
+      ...d,
+      detailsText: formatBtDetails(d),
+    }));
+
+    if (hideRandom) {
+      rows = rows.filter(d => d.address_type === 0);
+    }
+    if (connFilter === 'only') {
+      rows = rows.filter(d => !!d.connectable);
+    } else if (connFilter === 'hide') {
+      rows = rows.filter(d => !d.connectable);
+    }
+    if (maxAgeSec > 0) {
+      rows = rows.filter(d => (d.age_ms || 0) <= maxAgeSec * 1000);
+    }
+    if (query) {
+      rows = rows.filter(d =>
+        (d.address || '').toLowerCase().includes(query) ||
+        (d.name || '').toLowerCase().includes(query) ||
+        d.detailsText.toLowerCase().includes(query)
+      );
+    }
+
+    rows.sort((a, b) => {
+      let cmp = 0;
+      if (btSortKey === 'name') {
+        cmp = (a.name || '\uffff').localeCompare(b.name || '\uffff');
+      } else if (btSortKey === 'age') {
+        cmp = (a.age_ms || 0) - (b.age_ms || 0);
+      } else {
+        cmp = (a.rssi || 0) - (b.rssi || 0);
+      }
+      if (cmp !== 0) return btSortAsc ? cmp : -cmp;
+      return (a.address || '').localeCompare(b.address || '');
+    });
+
+    if (rows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" style="padding:10px 8px; color:var(--text-muted);">${(btDevicesCache.nearby || []).length ? 'No devices match the current filter.' : 'No Bluetooth devices heard yet.'}</td></tr>`;
+    } else {
+      tbody.innerHTML = rows.map(d => {
+        const typeLabel = d.address_type === 0 ? 'public' : 'random';
+        const isBlocked = blockedUpper.has((d.address || '').toUpperCase());
+        const action = d.address_type === 0
+          ? `<button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="setBluetoothBlock('${escapeHtml(d.address)}', ${!isBlocked}, '${escapeHtml(d.name || '')}')">${isBlocked ? 'Unblock' : 'Block'}</button>`
+          : '<span style="color:var(--text-muted);">--</span>';
+        return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+          <td style="padding:6px 8px; font-family:monospace;">${escapeHtml(d.address)} <span style="color:var(--text-muted); font-size:10px;">(${typeLabel})</span></td>
+          <td style="padding:6px 8px;">${escapeHtml(d.name || '--')}</td>
+          <td style="padding:6px 8px;">${Number(d.rssi)} dBm</td>
+          <td style="padding:6px 8px;">${formatBtAge(d.age_ms)}</td>
+          <td style="padding:6px 8px; color:var(--text-muted);">${escapeHtml(d.detailsText || '--')}</td>
+          <td style="padding:6px 8px; text-align:right;">${action}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    if (!blockedEl.contains(document.activeElement)) {
+      if (blocked.length === 0) {
+        blockedEl.textContent = 'No blocked devices.';
+      } else {
+        blockedEl.innerHTML = blocked.map((item, idx) => {
+          const addr = item.address || '';
+          const inputId = 'btNote_' + idx;
+          const nameBadge = item.name
+            ? `<span style="color:var(--text-muted); font-size:12px;">(${escapeHtml(item.name)})</span>`
+            : '';
+          return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border); border-radius:8px;">
+            <div style="display:flex; align-items:center; gap:8px; min-width:170px;">
+              <span style="font-family:monospace; color:var(--text);">${escapeHtml(addr)}</span>
+              ${nameBadge}
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:220px;">
+              <input type="text" id="${inputId}" value="${escapeHtml(item.note || '')}" maxlength="120" placeholder="Custom description..." style="flex:1; min-width:140px; font-size:12px; padding:4px 8px;" />
+              <button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="saveBluetoothBlockNote('${escapeHtml(addr)}', '${inputId}')">Save</button>
+              <button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="setBluetoothBlock('${escapeHtml(addr)}', false)">Unblock</button>
+            </div>
+          </div>`;
+        }).join('');
+      }
+    }
+  }
+
+  async function loadBluetoothDevices() {
+    try {
+      const res = await fetch('/api/bluetooth/devices', { cache: 'no-store' });
+      if (!res.ok) return;
+      btDevicesCache = await res.json();
+      renderBluetoothDevices();
+    } catch (_) { /* ignore transient poll failures */ }
+    if (!btPollTimer) {
+      btPollTimer = setInterval(() => {
+        const tab = document.getElementById('tab-bluetooth');
+        if (tab && tab.classList.contains('active')) loadBluetoothDevices();
+      }, 2000);
+    }
+  }
+
+  async function setBluetoothBlock(address, blocked, name = '') {
+    try {
+      const data = await apiPost('/api/bluetooth/block', { address, blocked, name });
+      const denyInput = document.getElementById('cfg_bt_adv_deny');
+      if (denyInput && typeof data.adv_deny === 'string') denyInput.value = data.adv_deny;
+      if (appState.config?.bluetooth && typeof data.adv_deny_notes === 'string') {
+        appState.config.bluetooth.adv_deny_notes = data.adv_deny_notes;
+      }
+      btDevicesCache.blocked = data.blocked || [];
+      renderBluetoothDevices();
+      showToast(blocked ? `Blocked ${address}` : `Unblocked ${address}`);
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function saveBluetoothBlockNote(address, inputId) {
+    const el = document.getElementById(inputId);
+    const note = el ? el.value.trim() : '';
+    try {
+      const data = await apiPost('/api/bluetooth/block/note', { address, note });
+      if (appState.config?.bluetooth && typeof data.adv_deny_notes === 'string') {
+        appState.config.bluetooth.adv_deny_notes = data.adv_deny_notes;
+      }
+      btDevicesCache.blocked = data.blocked || [];
+      if (el) el.blur();
+      renderBluetoothDevices();
+      showToast(`Saved note for ${address}`);
     } catch (e) {
       showToast(e.message, true);
     }

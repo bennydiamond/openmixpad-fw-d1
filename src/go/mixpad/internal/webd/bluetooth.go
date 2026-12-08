@@ -1,8 +1,10 @@
 package webd
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -45,4 +47,307 @@ func (s *Server) handleBluetoothKey(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]string{"key": strings.TrimSpace(string(raw))})
+}
+
+type blockedEntry struct {
+	Address string `json:"address"`
+	Name    string `json:"name,omitempty"`
+	Note    string `json:"note,omitempty"`
+}
+
+type blockedMeta struct {
+	Name string `json:"name,omitempty"`
+	Note string `json:"note,omitempty"`
+}
+
+func parseAdvDenyList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		p := strings.TrimSpace(part)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	if out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func parseAdvDenyMeta(raw string) map[string]blockedMeta {
+	out := map[string]blockedMeta{}
+	if strings.TrimSpace(raw) == "" {
+		return out
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return out
+	}
+	for k, v := range obj {
+		k = strings.ToUpper(strings.TrimSpace(k))
+		if k == "" {
+			continue
+		}
+		var m blockedMeta
+		if err := json.Unmarshal(v, &m); err == nil {
+			m.Name = strings.TrimSpace(m.Name)
+			m.Note = strings.TrimSpace(m.Note)
+			if m.Name != "" || m.Note != "" {
+				out[k] = m
+			}
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(v, &s); err == nil {
+			s = strings.TrimSpace(s)
+			if s != "" {
+				out[k] = blockedMeta{Note: s}
+			}
+		}
+	}
+	return out
+}
+
+func buildBlockedEntries(cfg map[string]string, nearby []btd.NearbyDevice) []blockedEntry {
+	deny := parseAdvDenyList(cfg["adv_deny"])
+	meta := parseAdvDenyMeta(cfg["adv_deny_notes"])
+	names := make(map[string]string, len(nearby))
+	for _, d := range nearby {
+		if d.Name != "" {
+			names[strings.ToUpper(d.Address)] = d.Name
+		}
+	}
+	out := make([]blockedEntry, 0, len(deny))
+	for _, entry := range deny {
+		key := strings.ToUpper(entry)
+		m := meta[key]
+		name := m.Name
+		if live := names[key]; live != "" {
+			name = live
+		}
+		out = append(out, blockedEntry{
+			Address: entry,
+			Name:    name,
+			Note:    m.Note,
+		})
+	}
+	return out
+}
+
+func (s *Server) handleBluetoothDevices(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	snap, err := s.dev.GetBluetoothDevices()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	cfg, ok := s.dev.GetConfigNamespace("bluetooth")
+	if ok && len(snap.Nearby) > 0 && cfg["adv_deny"] != "" {
+		meta := parseAdvDenyMeta(cfg["adv_deny_notes"])
+		names := make(map[string]string, len(snap.Nearby))
+		for _, d := range snap.Nearby {
+			if d.Name != "" {
+				names[strings.ToUpper(d.Address)] = d.Name
+			}
+		}
+		changed := false
+		for _, entry := range parseAdvDenyList(cfg["adv_deny"]) {
+			key := strings.ToUpper(entry)
+			if live := names[key]; live != "" && meta[key].Name != live {
+				m := meta[key]
+				m.Name = live
+				meta[key] = m
+				changed = true
+			}
+		}
+		if changed {
+			updated := make(map[string]string, len(cfg)+1)
+			for k, v := range cfg {
+				updated[k] = v
+			}
+			b, _ := json.Marshal(meta)
+			updated["adv_deny_notes"] = string(b)
+			if err := s.dev.SetConfigNamespace("bluetooth", updated); err == nil {
+				cfg = updated
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"nearby":  snap.Nearby,
+		"blocked": buildBlockedEntries(cfg, snap.Nearby),
+	})
+}
+
+func (s *Server) handleBluetoothBlock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Address string `json:"address"`
+		Blocked bool   `json:"blocked"`
+		Name    string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	addr := strings.ToUpper(strings.TrimSpace(req.Address))
+	if _, err := net.ParseMAC(addr); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid mac address")
+		return
+	}
+
+	var nearby []btd.NearbyDevice
+	if snap, err := s.dev.GetBluetoothDevices(); err == nil {
+		nearby = snap.Nearby
+	}
+
+	rawCfg, _ := s.dev.GetConfigNamespace("bluetooth")
+	cfg := make(map[string]string, len(rawCfg)+2)
+	for k, v := range rawCfg {
+		cfg[k] = v
+	}
+
+	cur := parseAdvDenyList(cfg["adv_deny"])
+	var next []string
+	found := false
+	for _, entry := range cur {
+		if strings.EqualFold(entry, addr) {
+			if req.Blocked && !found {
+				next = append(next, addr)
+				found = true
+			}
+			continue
+		}
+		next = append(next, entry)
+	}
+	if req.Blocked && !found {
+		next = append(next, addr)
+	}
+	if next == nil {
+		next = []string{}
+	}
+	cfg["adv_deny"] = strings.Join(next, ", ")
+
+	meta := parseAdvDenyMeta(cfg["adv_deny_notes"])
+	if !req.Blocked {
+		delete(meta, addr)
+	} else {
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			for _, d := range nearby {
+				if strings.EqualFold(d.Address, addr) && d.Name != "" {
+					name = d.Name
+					break
+				}
+			}
+		}
+		if name != "" {
+			m := meta[addr]
+			m.Name = name
+			meta[addr] = m
+		}
+	}
+	for _, entry := range next {
+		key := strings.ToUpper(entry)
+		for _, d := range nearby {
+			if strings.EqualFold(d.Address, key) && d.Name != "" && meta[key].Name != d.Name {
+				m := meta[key]
+				m.Name = d.Name
+				meta[key] = m
+				break
+			}
+		}
+	}
+	if len(meta) == 0 {
+		cfg["adv_deny_notes"] = ""
+	} else {
+		b, _ := json.Marshal(meta)
+		cfg["adv_deny_notes"] = string(b)
+	}
+
+	if err := s.dev.SetConfigNamespace("bluetooth", cfg); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"adv_deny":       cfg["adv_deny"],
+		"adv_deny_notes": cfg["adv_deny_notes"],
+		"blocked":        buildBlockedEntries(cfg, nearby),
+	})
+}
+
+func (s *Server) handleBluetoothBlockNote(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Address string `json:"address"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	addr := strings.ToUpper(strings.TrimSpace(req.Address))
+	if addr == "" {
+		writeError(w, http.StatusBadRequest, "missing address")
+		return
+	}
+	note := strings.TrimSpace(req.Note)
+	if len(note) > 120 {
+		note = note[:120]
+	}
+
+	var nearby []btd.NearbyDevice
+	if snap, err := s.dev.GetBluetoothDevices(); err == nil {
+		nearby = snap.Nearby
+	}
+
+	rawCfg, _ := s.dev.GetConfigNamespace("bluetooth")
+	cfg := make(map[string]string, len(rawCfg)+1)
+	for k, v := range rawCfg {
+		cfg[k] = v
+	}
+	meta := parseAdvDenyMeta(cfg["adv_deny_notes"])
+	m := meta[addr]
+	m.Note = note
+	if m.Name == "" {
+		for _, d := range nearby {
+			if strings.EqualFold(d.Address, addr) && d.Name != "" {
+				m.Name = d.Name
+				break
+			}
+		}
+	}
+	if m.Name == "" && m.Note == "" {
+		delete(meta, addr)
+	} else {
+		meta[addr] = m
+	}
+	if len(meta) == 0 {
+		cfg["adv_deny_notes"] = ""
+	} else {
+		b, _ := json.Marshal(meta)
+		cfg["adv_deny_notes"] = string(b)
+	}
+	if err := s.dev.SetConfigNamespace("bluetooth", cfg); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"adv_deny_notes": cfg["adv_deny_notes"],
+		"blocked":        buildBlockedEntries(cfg, nearby),
+	})
 }

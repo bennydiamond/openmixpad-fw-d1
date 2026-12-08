@@ -230,34 +230,71 @@ func (h *SystemHost) SetScanProfile(intervalMS, windowMS int, paused bool) error
 	if h.ControlSocket == "" {
 		return nil
 	}
+	return h.controlCall(2*time.Second, struct {
+		Cmd        string `json:"cmd"`
+		IntervalMS int    `json:"interval_ms"`
+		WindowMS   int    `json:"window_ms"`
+		Paused     bool   `json:"paused"`
+	}{Cmd: "set_scan", IntervalMS: intervalMS, WindowMS: windowMS, Paused: paused}, nil)
+}
+
+// SetAdvFilter updates btproxy's advertisement deny filter at runtime without restarting btproxy.
+func (h *SystemHost) SetAdvFilter(advDeny string, advDenyRandom bool) error {
+	if h.ControlSocket == "" {
+		return nil
+	}
+	return h.controlCall(2*time.Second, struct {
+		Cmd           string `json:"cmd"`
+		AdvDeny       string `json:"adv_deny"`
+		AdvDenyRandom bool   `json:"adv_deny_random"`
+	}{Cmd: "set_adv_deny", AdvDeny: advDeny, AdvDenyRandom: advDenyRandom}, nil)
+}
+
+// SeenDevices returns the passive nearby-device table held in btproxy's RAM.
+func (h *SystemHost) SeenDevices() ([]NearbyDevice, error) {
+	if h.ControlSocket == "" {
+		return nil, nil
+	}
+	var resp struct {
+		OK    bool           `json:"ok"`
+		Error string         `json:"error"`
+		Seen  []NearbyDevice `json:"seen"`
+	}
+	if err := h.controlCall(2*time.Second, struct {
+		Cmd string `json:"cmd"`
+	}{Cmd: "seen"}, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Seen, nil
+}
+
+func (h *SystemHost) controlCall(timeout time.Duration, req any, out any) error {
 	c, err := net.DialTimeout("unix", h.ControlSocket, 2*time.Second)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
-	req, _ := json.Marshal(struct {
-		Cmd        string `json:"cmd"`
-		IntervalMS int    `json:"interval_ms"`
-		WindowMS   int    `json:"window_ms"`
-		Paused     bool   `json:"paused"`
-	}{Cmd: "set_scan", IntervalMS: intervalMS, WindowMS: windowMS, Paused: paused})
-	if _, err := c.Write(append(req, '\n')); err != nil {
+	_ = c.SetDeadline(time.Now().Add(timeout))
+	b, _ := json.Marshal(req)
+	if _, err := c.Write(append(b, '\n')); err != nil {
 		return err
 	}
 	line, err := bufio.NewReader(c).ReadBytes('\n')
 	if err != nil {
 		return err
 	}
-	var resp struct {
+	var status struct {
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`
 	}
-	if err := json.Unmarshal(line, &resp); err != nil {
+	if err := json.Unmarshal(line, &status); err != nil {
 		return err
 	}
-	if !resp.OK {
-		return fmt.Errorf("btproxy control: %s", resp.Error)
+	if !status.OK {
+		return fmt.Errorf("btproxy control: %s", status.Error)
+	}
+	if out != nil {
+		return json.Unmarshal(line, out)
 	}
 	return nil
 }

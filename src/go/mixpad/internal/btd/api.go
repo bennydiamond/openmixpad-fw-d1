@@ -2,6 +2,7 @@ package btd
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"time"
 
@@ -104,4 +105,13 @@ func (a *api) SetRadioPressure(source, level, reason string) *dbus.Error {
 	a.d.sup.SetRadioPressure(source, level, reason)
 	a.d.poke()
 	return nil
+}
+
+// GetDevices returns nearby devices heard by btproxy (RAM-only) as JSON.
+func (a *api) GetDevices() (string, *dbus.Error) {
+	b, err := json.Marshal(a.d.sup.Devices())
+	if err != nil {
+		return "", dbus.MakeFailedError(err)
+	}
+	return string(b), nil
 }

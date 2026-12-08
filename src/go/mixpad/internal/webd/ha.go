@@ -1,11 +1,13 @@
 package webd
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -54,7 +56,7 @@ var (
 	// A Home Assistant connection that says nothing for this long is dead (the integration pings every 5 s, and the
 	// browser's own connection is not subject to this): this is what turns the console's pill red when Home
 	// Assistant's host goes away without closing the connection.
-	haReadTimeout = 20 * time.Second
+	haReadTimeout = 12 * time.Second
 	// How long the console waits for Home Assistant to confirm that it has removed the device.
 	haDissociateWait = 8 * time.Second
 )
@@ -89,6 +91,26 @@ func (t *haTracker) isHA(c *wsConn) bool {
 	defer t.mu.Unlock()
 	_, ok := t.conns[c]
 	return ok
+}
+
+func (t *haTracker) hasConnections() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.conns) > 0
+}
+
+func (t *haTracker) dropAll() []*wsConn {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.conns) == 0 {
+		return nil
+	}
+	out := make([]*wsConn, 0, len(t.conns))
+	for c := range t.conns {
+		out = append(out, c)
+	}
+	clear(t.conns)
+	return out
 }
 
 // connectionsOf are the open connections of the integration of instance id.
@@ -730,4 +752,48 @@ func orID(name, id string) string {
 		return name
 	}
 	return id
+}
+
+func (s *Server) startHAWiFiWatch(ctx context.Context) {
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				s.dropHAIfWiFiDown()
+			}
+		}
+	}()
+}
+
+func (s *Server) dropHAIfWiFiDown() {
+	if !s.ha.hasConnections() || !s.wifiDownForHA() {
+		return
+	}
+	for _, c := range s.ha.dropAll() {
+		_ = c.Close()
+	}
+	s.broadcastHA()
+}
+
+func (s *Server) wifiDownForHA() bool {
+	if s.o.WiFiUp != nil {
+		return !s.o.WiFiUp()
+	}
+	if b, err := os.ReadFile("/sys/class/net/wlan0/operstate"); err == nil {
+		if strings.TrimSpace(string(b)) != "up" {
+			return true
+		}
+	}
+	if b, err := os.ReadFile("/tmp/wifi_setup_state"); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			if mode, ok := strings.CutPrefix(strings.TrimSpace(line), "mode="); ok && mode != "sta" {
+				return true
+			}
+		}
+	}
+	return false
 }

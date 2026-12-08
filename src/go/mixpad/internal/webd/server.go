@@ -75,6 +75,7 @@ type Options struct {
 	MediaStatePath   string           // Optional override for /userdata/cfg/media.json
 	MediaBackend     media.Backend    // Optional override for ALSA/ffmpeg backend (tests)
 	IsAPMode         func() bool      // Optional AP-mode check override (tests)
+	WiFiUp           func() bool      // Optional Wi-Fi link/station check override (tests)
 	PWRecoveryStop   func()           // Optional hook when 3-minute password recovery ends early (tests)
 	Now              func() time.Time // Optional clock override (tests)
 	BTProxyKeyPath   string           // Optional override for btproxy's key file (default /userdata/cfg/btproxy.key)
@@ -226,6 +227,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 
 	s.startEventForwarder(ctx)
 	s.startCameraRefresh(ctx)
+	s.startHAWiFiWatch(ctx)
 
 	if vals, ok := dev.GetConfigNamespace("syslog"); ok {
 		if sev := vals["max_severity"]; sev != "" {

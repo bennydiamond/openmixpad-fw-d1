@@ -19,9 +19,10 @@ Components:
                 mixpad_uid mixpad_thermald mixpad_dimmer
   Bluetooth:    mixpad_btd btproxy (btproxy restarts mixpad_btd, which runs it)
   Native bins:  mixpad_portal mixpad_ble_improv mixpad_btn_daemon
-  Failover display: mixpad_drm_view recovery_screen connecting_screen connected_screen
-                (failover_display installs all four)
-  Scripts:      system_init user_services wifi_failover
+  Scripts:      system_init user_services
+  Wi-Fi failover: wifi_failover = the script, the still-image viewer (mixpad_drm_view) and the three images
+                (recovery_screen connecting_screen connected_screen), one component of the package;
+                each of the four can also be named alone
   Recovery:     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd
   D-Bus policy: dbus_policy (services/dbus/org.mixpad.conf to /oem/dbus and /etc; the bus reloads it)
   UI bundle:    mixpad_flutter_gui (or libapp.so; uses FLUTTER_APP_SO)
@@ -114,8 +115,9 @@ for arg in "$@"; do
                 add_comp "$c"
             done
             ;;
-        failover_display)
-            # The still-image viewer and the three images of the full failover mode.
+        wifi_failover)
+            # One component of the package: the script, the still-image viewer and the three images of the full mode.
+            add_comp wifi_failover
             add_comp mixpad_drm_view
             add_comp recovery_screen
             add_comp connecting_screen
@@ -191,9 +193,9 @@ if [ "$DO_BUILD" -eq 1 ]; then
     # scripts/build.sh takes the component, make the build- target.
     if [ "$NEED_DRM" -eq 1 ]; then
         if [ -n "${MIXPAD_IN_CONTAINER:-}" ] || [ "${BUILD_IN_DOCKER:-1}" != 1 ]; then
-            build_make build-mixpad_drm_view
+            build_make build-wifi_failover
         else
-            build_make mixpad_drm_view
+            build_make wifi_failover
         fi
     fi
     [ "$NEED_RECOVERY" -eq 1 ] && build_make recovery

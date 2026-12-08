@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
@@ -119,7 +120,11 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 		Version: "web-test-v1",
 		Files: []updatepkg.SpecFile{
 			{Source: source, Path: "/oem/mixpad_webd", Mode: 0755},
-			{Source: scriptSource, Path: "/oem/wifi_failover.sh", Mode: 0755},
+			{Source: scriptSource, Path: "/oem/wifi_failover.sh", Mode: 0755, Component: "wifi_failover"},
+			{Source: source, Path: "/oem/mixpad_drm_view", Mode: 0755, Component: "wifi_failover"},
+			{Source: scriptSource, Path: "/oem/recovery_screen.raw", Mode: 0644, Component: "wifi_failover"},
+			{Source: scriptSource, Path: "/oem/connecting_screen.raw", Mode: 0644, Component: "wifi_failover"},
+			{Source: scriptSource, Path: "/oem/connected_screen.raw", Mode: 0644, Component: "wifi_failover"},
 		},
 	})
 	if err := os.WriteFile(specPath, specData, 0600); err != nil {
@@ -207,12 +212,17 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 				t.Fatalf("unexpected component checksum entry: %+v", component)
 			}
 		}
-		if component.Path == "/oem/wifi_failover.sh" {
+		if component.Name == "wifi_failover" {
+			// One entry for the script, the viewer and the three images; the viewer is not run (the test file has no
+			// --version) and the data files are never run.
 			foundScript = true
-			if component.Status != "verified" || component.Version != "web-test-v1" ||
-				component.VersionSource != "package" || component.VersionError != "" {
+			if component.Status != "verified" || component.Version != "web-test-v1" || component.Path != "/oem/wifi_failover.sh" ||
+				component.VersionSource != "package" || component.VersionError != "" || len(component.Files) != 5 {
 				t.Fatalf("unexpected script component entry: %+v", component)
 			}
+		}
+		if component.Path == "/oem/recovery_screen.raw" || component.Path == "/oem/mixpad_drm_view" {
+			t.Errorf("%s listed on its own: it belongs to the wifi_failover entry", component.Path)
 		}
 	}
 	if !found {
@@ -245,6 +255,35 @@ func TestUpdateUploadInstallAndComponentChecksums(t *testing.T) {
 	}
 	if status["current_version"] != "web-test-v1" || status["current_version_known"] != true {
 		t.Fatalf("unexpected update status: %v", status)
+	}
+}
+
+func TestGroupComponentStatus(t *testing.T) {
+	file := func(status string) updateComponent { return updateComponent{Path: "/oem/x", Status: status} }
+	cases := []struct {
+		name  string
+		files []updateComponent
+		want  string
+	}{
+		{"all verified", []updateComponent{file("verified"), file("verified")}, "verified"},
+		{"one missing", []updateComponent{file("verified"), file("missing")}, "incomplete"},
+		{"all missing", []updateComponent{file("missing"), file("missing")}, "missing"},
+		{"one modified", []updateComponent{file("verified"), file("modified")}, "modified"},
+		{"not from a package", []updateComponent{file("unmanaged"), file("verified")}, "unmanaged"},
+	}
+	for _, c := range cases {
+		if got := groupComponent("g", c.files).Status; got != c.want {
+			t.Errorf("%s: status %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The inventory must never try to run a data file (it has no --version): the package's version is shown instead.
+func TestReportComponentVersionSkipsDataFiles(t *testing.T) {
+	for _, path := range []string{"/oem/recovery_screen.raw", "/oem/connecting_screen.raw", "/userdata/x/libapp.so", "/oem/wifi_failover.sh"} {
+		if _, err := reportComponentVersion(t.TempDir(), path, "x"); !errors.Is(err, errVersionNotSupported) {
+			t.Errorf("%s: want errVersionNotSupported, got %v", path, err)
+		}
 	}
 }
 

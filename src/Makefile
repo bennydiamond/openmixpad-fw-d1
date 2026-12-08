@@ -152,8 +152,8 @@ $(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view
 	  -Wl,-rpath-link=$(FULL_ROOTFS)/rom/usr/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_view.c
-	$(CC) $(CFLAGS) $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
+drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_view.c FORCE_COMPONENT_VERSION | update-tool
+	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,wifi_failover)"' $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
 
 drivers/mixpad_drm_view/player.o: drivers/mixpad_drm_view/player.c
 	$(CC) $(CFLAGS) $(HOST_INC_FLAG) /usr/include/ffmpeg4.4 $(HOSTINC) -c $< -o $@
@@ -302,7 +302,7 @@ UPDATE_NATIVE_TARGETS = $(if $(strip $(UPDATE_COMPONENTS)),\
     $(if $(filter mixpad_ble_improv,$(UPDATE_COMPONENT_LIST)),$(BLE_IMPROV_TARGET)) \
     $(if $(filter mixpad_btn_daemon,$(UPDATE_COMPONENT_LIST)),$(BTN_TARGET)) \
     $(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET)) \
-    $(if $(filter mixpad_drm_view,$(UPDATE_COMPONENT_LIST)),$(DRM_TARGET)) \
+    $(if $(filter wifi_failover,$(UPDATE_COMPONENT_LIST)),$(DRM_TARGET)) \
     $(if $(filter mixpad_recovery_lcd,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_LCD_TARGET)) \
     $(if $(filter mixpad_updater,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_UPDATER_TARGET)) \
     $(if $(filter mixpad_recovery_web,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_WEB_TARGET)),\
@@ -332,7 +332,7 @@ $(addprefix build-,$(GO_COMPONENTS)): build-%: go-%
 build-mixpad_ble_improv: $(BLE_IMPROV_TARGET)
 build-mixpad_btn_daemon: $(BTN_TARGET)
 build-mixpad_portal: $(PORTAL_TARGET)
-build-mixpad_drm_view: $(DRM_TARGET)
+build-wifi_failover: $(DRM_TARGET)
 build-mixpad_updater: $(RECOVERY_UPDATER_TARGET)
 build-mixpad_recovery_web: $(RECOVERY_WEB_TARGET)
 build-mixpad_recovery_lcd: $(RECOVERY_LCD_TARGET)

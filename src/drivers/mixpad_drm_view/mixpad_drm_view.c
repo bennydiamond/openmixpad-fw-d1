@@ -25,6 +25,10 @@
  *    - 'clear [0xHEX]'    : Solid color fill.
  */
 
+#ifndef MIXPAD_VERSION
+#define MIXPAD_VERSION "dev+unknown"
+#endif
+
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -503,6 +507,11 @@ static int send_ipc_cmd(const char *cmd) {
 }
 
 int main(int argc, char *argv[]) {
+    /* Before anything touches the display: the web console runs this to list the installed versions. */
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        puts(MIXPAD_VERSION);
+        return 0;
+    }
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
     signal(SIGPIPE, SIG_IGN);

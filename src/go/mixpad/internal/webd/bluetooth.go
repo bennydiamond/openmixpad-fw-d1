@@ -3,6 +3,7 @@ package webd
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -111,13 +112,44 @@ func parseAdvDenyMeta(raw string) map[string]blockedMeta {
 	return out
 }
 
+func normalizeBlockTarget(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if _, err := net.ParseMAC(s); err == nil {
+		return strings.ToUpper(s), true
+	}
+	low := strings.ToLower(s)
+	if strings.HasPrefix(low, "ibeacon:") || strings.HasPrefix(low, "eddystone:") || strings.HasPrefix(low, "altbeacon:") {
+		if !strings.ContainsAny(low, ", \t\r\n") {
+			return low, true
+		}
+	}
+	return "", false
+}
+
+func blockTargetKeys(d btd.NearbyDevice) []string {
+	keys := []string{strings.ToUpper(d.Address)}
+	if d.IBeacon != nil {
+		keys = append(keys, strings.ToUpper(fmt.Sprintf("ibeacon:%s:%d:%d", d.IBeacon.UUID, d.IBeacon.Major, d.IBeacon.Minor)))
+		keys = append(keys, strings.ToUpper(fmt.Sprintf("ibeacon:%s", d.IBeacon.UUID)))
+	}
+	if d.EddystoneUID != "" {
+		keys = append(keys, strings.ToUpper("eddystone:"+d.EddystoneUID))
+	}
+	if d.AltBeacon != "" {
+		keys = append(keys, strings.ToUpper("altbeacon:"+d.AltBeacon))
+	}
+	return keys
+}
+
 func buildBlockedEntries(cfg map[string]string, nearby []btd.NearbyDevice) []blockedEntry {
 	deny := parseAdvDenyList(cfg["adv_deny"])
 	meta := parseAdvDenyMeta(cfg["adv_deny_notes"])
 	names := make(map[string]string, len(nearby))
 	for _, d := range nearby {
 		if d.Name != "" {
-			names[strings.ToUpper(d.Address)] = d.Name
+			for _, k := range blockTargetKeys(d) {
+				names[k] = d.Name
+			}
 		}
 	}
 	out := make([]blockedEntry, 0, len(deny))
@@ -153,7 +185,9 @@ func (s *Server) handleBluetoothDevices(w http.ResponseWriter, r *http.Request) 
 		names := make(map[string]string, len(snap.Nearby))
 		for _, d := range snap.Nearby {
 			if d.Name != "" {
-				names[strings.ToUpper(d.Address)] = d.Name
+				for _, k := range blockTargetKeys(d) {
+					names[k] = d.Name
+				}
 			}
 		}
 		changed := false
@@ -199,11 +233,12 @@ func (s *Server) handleBluetoothBlock(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	addr := strings.ToUpper(strings.TrimSpace(req.Address))
-	if _, err := net.ParseMAC(addr); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid mac address")
+	addr, ok := normalizeBlockTarget(req.Address)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid block target")
 		return
 	}
+	metaKey := strings.ToUpper(addr)
 
 	var nearby []btd.NearbyDevice
 	if snap, err := s.dev.GetBluetoothDevices(); err == nil {
@@ -239,31 +274,47 @@ func (s *Server) handleBluetoothBlock(w http.ResponseWriter, r *http.Request) {
 
 	meta := parseAdvDenyMeta(cfg["adv_deny_notes"])
 	if !req.Blocked {
-		delete(meta, addr)
+		delete(meta, metaKey)
 	} else {
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			for _, d := range nearby {
-				if strings.EqualFold(d.Address, addr) && d.Name != "" {
-					name = d.Name
+				if d.Name != "" {
+					for _, k := range blockTargetKeys(d) {
+						if k == metaKey {
+							name = d.Name
+							break
+						}
+					}
+				}
+				if name != "" {
 					break
 				}
 			}
 		}
 		if name != "" {
-			m := meta[addr]
+			m := meta[metaKey]
 			m.Name = name
-			meta[addr] = m
+			meta[metaKey] = m
 		}
 	}
 	for _, entry := range next {
 		key := strings.ToUpper(entry)
 		for _, d := range nearby {
-			if strings.EqualFold(d.Address, key) && d.Name != "" && meta[key].Name != d.Name {
-				m := meta[key]
-				m.Name = d.Name
-				meta[key] = m
-				break
+			if d.Name != "" && meta[key].Name != d.Name {
+				matched := false
+				for _, k := range blockTargetKeys(d) {
+					if k == key {
+						matched = true
+						break
+					}
+				}
+				if matched {
+					m := meta[key]
+					m.Name = d.Name
+					meta[key] = m
+					break
+				}
 			}
 		}
 	}

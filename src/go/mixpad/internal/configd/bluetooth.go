@@ -28,8 +28,9 @@ func bluetoothDefaults() map[string]string {
 }
 
 // An advertisement filter entry, as btproxy takes it: an address or an address prefix (hex bytes and colons), a
-// 16-bit, 32-bit or 128-bit service UUID after "uuid:", or a manufacturer id after "mfr:".
-var advFilterEntry = regexp.MustCompile(`^(?:[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){0,5}|uuid:[0-9A-Fa-f-]{4,36}|mfr:(?:0x)?[0-9A-Fa-f]{1,4})$`)
+// 16-bit, 32-bit or 128-bit service UUID after "uuid:", a manufacturer id after "mfr:", or a static beacon id
+// ("ibeacon:<uuid>[:major:minor]", "eddystone:<hex>", "altbeacon:<hex>").
+var advFilterEntry = regexp.MustCompile(`^(?:[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){0,5}|uuid:[0-9A-Fa-f-]{4,36}|mfr:(?:0x)?[0-9A-Fa-f]{1,4}|ibeacon:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?::[0-9]{1,5}:[0-9]{1,5})?|eddystone:(?:[0-9A-Fa-f]{20}|[0-9A-Fa-f]{32})|altbeacon:[0-9A-Fa-f]{40})$`)
 
 func validateBluetooth(m map[string]string) error {
 	for _, k := range []string{"proxy_enabled", "adv_deny_random", "avoid_wifi"} {

@@ -7332,6 +7332,8 @@
     const details = [];
     if (d.connectable) details.push('Connectable');
     if (d.ibeacon) details.push(`iBeacon (${d.ibeacon.major}:${d.ibeacon.minor})`);
+    if (d.eddystone_uid) details.push('Eddystone-UID');
+    if (d.altbeacon) details.push('AltBeacon');
     if (d.manufacturer >= 0) details.push('Mfr 0x' + d.manufacturer.toString(16).padStart(4, '0'));
     if (d.service_uuids && d.service_uuids.length) {
       details.push('UUIDs: ' + d.service_uuids.map(shortBtUuid).join(', '));
@@ -7349,6 +7351,8 @@
     const parts = [formatBtDetails(d)];
     if (d.manufacturer_data) parts.push(d.manufacturer_data);
     if (d.ibeacon) parts.push(`${d.ibeacon.uuid} ${d.ibeacon.major} ${d.ibeacon.minor}`);
+    if (d.eddystone_uid) parts.push(`eddystone ${d.eddystone_uid}`);
+    if (d.altbeacon) parts.push(`altbeacon ${d.altbeacon}`);
     if (d.service_uuids) parts.push(d.service_uuids.join(' '));
     if (d.service_data) parts.push(d.service_data.map(s => `${s.uuid} ${s.data || ''}`).join(' '));
     return parts.join(' ');
@@ -7358,6 +7362,8 @@
     return !!(
       d.manufacturer_data ||
       d.ibeacon ||
+      d.eddystone_uid ||
+      d.altbeacon ||
       (d.service_uuids && d.service_uuids.length) ||
       (d.service_data && d.service_data.length) ||
       d.flags !== undefined ||
@@ -7388,6 +7394,12 @@
     if (d.ibeacon) {
       lines.push(`<div><b>iBeacon:</b> <span style="font-family:monospace;">${escapeHtml(d.ibeacon.uuid)}</span> · Major ${Number(d.ibeacon.major)} · Minor ${Number(d.ibeacon.minor)} · Cal ${Number(d.ibeacon.tx_power)} dBm</div>`);
     }
+    if (d.eddystone_uid) {
+      lines.push(`<div><b>Eddystone-UID:</b> <span style="font-family:monospace;">${escapeHtml(d.eddystone_uid)}</span></div>`);
+    }
+    if (d.altbeacon) {
+      lines.push(`<div><b>AltBeacon:</b> <span style="font-family:monospace;">${escapeHtml(d.altbeacon)}</span></div>`);
+    }
     if (d.manufacturer >= 0) {
       const mfrHex = '0x' + d.manufacturer.toString(16).padStart(4, '0');
       const payload = d.manufacturer_data ? ` <span style="font-family:monospace;">${escapeHtml(d.manufacturer_data)}</span>` : '';
@@ -7409,6 +7421,27 @@
     const m = Math.floor(s / 60);
     if (m < 60) return `${m}m ago`;
     return `${Math.floor(m / 60)}h ago`;
+  }
+
+  function isStaticRandomMAC(addr) {
+    const first = parseInt((addr || '').slice(0, 2), 16);
+    return !Number.isNaN(first) && (first & 0xc0) === 0xc0;
+  }
+
+  function blockTargetFor(d) {
+    if (d.address_type === 0 || (d.address_type === 1 && isStaticRandomMAC(d.address))) {
+      return d.address || '';
+    }
+    if (d.ibeacon) {
+      return `ibeacon:${d.ibeacon.uuid}:${d.ibeacon.major}:${d.ibeacon.minor}`;
+    }
+    if (d.eddystone_uid) {
+      return `eddystone:${d.eddystone_uid}`;
+    }
+    if (d.altbeacon) {
+      return `altbeacon:${d.altbeacon}`;
+    }
+    return '';
   }
 
   function renderBluetoothDevices() {
@@ -7467,10 +7500,11 @@
       tbody.innerHTML = `<tr><td colspan="6" style="padding:10px 8px; color:var(--text-muted);">${(btDevicesCache.nearby || []).length ? 'No devices match the current filter.' : 'No Bluetooth devices heard yet.'}</td></tr>`;
     } else {
       tbody.innerHTML = rows.map(d => {
-        const typeLabel = d.address_type === 0 ? 'public' : 'random';
-        const isBlocked = blockedUpper.has((d.address || '').toUpperCase());
-        const action = d.address_type === 0
-          ? `<button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="setBluetoothBlock('${escapeHtml(d.address)}', ${!isBlocked}, '${escapeHtml(d.name || '')}')">${isBlocked ? 'Unblock' : 'Block'}</button>`
+        const typeLabel = d.address_type === 0 ? 'public' : (isStaticRandomMAC(d.address) ? 'static random' : 'random');
+        const target = blockTargetFor(d);
+        const isBlocked = target ? blockedUpper.has(target.toUpperCase()) : false;
+        const action = target
+          ? `<button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="setBluetoothBlock('${escapeHtml(target)}', ${!isBlocked}, '${escapeHtml(d.name || '')}')">${isBlocked ? 'Unblock' : 'Block'}</button>`
           : '<span style="color:var(--text-muted);">--</span>';
         const expandable = hasExpandableBtDetails(d);
         const expanded = expandable && expandedBtAddrs.has(d.address);

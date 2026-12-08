@@ -94,6 +94,8 @@ type NearbyDevice struct {
 	TxPower      *int8              `json:"tx_power,omitempty"`
 	Appearance   *uint16            `json:"appearance,omitempty"`
 	IBeacon      *IBeaconInfo       `json:"ibeacon,omitempty"`
+	EddystoneUID string             `json:"eddystone_uid,omitempty"`
+	AltBeacon    string             `json:"altbeacon,omitempty"`
 	ServiceUUIDs []string           `json:"service_uuids,omitempty"`
 	ServiceData  []ServiceDataEntry `json:"service_data,omitempty"`
 }

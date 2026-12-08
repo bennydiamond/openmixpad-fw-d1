@@ -7,7 +7,7 @@
  *    - Eliminates screen tearing and release flickers.
  *
  * 2. Priority-Based Display Orchestrator:
- *    - Priority 0  (DEFAULT) : Home Assistant Standby Screen (/oem/home_assistant_screen.raw).
+ *    - Priority 0  (DEFAULT) : Home Assistant Standby Screen (builtin:home_assistant).
  *    - Priority 1  (DIMMER)  : Dimmer state & brightness (/oem/dimmer_screen.raw), 15s timeout.
  *    - Priority 5  (VIDEO)   : Hardware-accelerated Video + Audio playback (Rockchip MPP + ALSA).
  *    - Priority 10 (RECOVERY): Wi-Fi Recovery & Setup (/oem/recovery_screen.raw), no timeout.
@@ -22,7 +22,7 @@
  *    - 'set default'      : Forces default Home Assistant screen.
  *    - 'status'           : Prints current priority, active screen, and playback status.
  *    - 'show <image> [<image2> [<image3>]]' : Direct blit override. An image is a raw file or a built-in one
- *      (builtin:recovery, builtin:connecting, builtin:connected, builtin:pw_recovery); with several, SIGUSR2 shows the
+ *      (builtin:home_assistant, builtin:recovery, builtin:connecting, builtin:connected, builtin:pw_recovery); with several, SIGUSR2 shows the
  *      first, SIGUSR1 the second and SIGHUP the third without releasing the display.
  *    - 'clear [0xHEX]'    : Solid color fill.
  */
@@ -61,7 +61,7 @@
 #define HEIGHT              320
 #define SOCK_PATH           "/tmp/mixpad_screen.sock"
 
-#define PATH_DEFAULT_RAW    "/oem/home_assistant_screen.raw"
+#define PATH_DEFAULT_RAW    EMBEDDED_PREFIX "home_assistant"
 #define PATH_RECOVERY_RAW   EMBEDDED_PREFIX "recovery"
 #define PATH_DIMMER_RAW     "/oem/dimmer_screen.raw"
 
@@ -321,9 +321,6 @@ static void orchestrator_revert_default(app_drm_ctx_t *ctx, screen_state_t *stat
         player_stop();
     }
     const char *def_path = PATH_DEFAULT_RAW;
-    if (access(def_path, R_OK) != 0) {
-        def_path = "/oem/orientation_test.raw";
-    }
     blit_raw_file(ctx, def_path);
     state->current_prio = PRIO_DEFAULT;
     strncpy(state->current_path, def_path, sizeof(state->current_path) - 1);
@@ -615,9 +612,6 @@ int main(int argc, char *argv[]) {
     } else {
         /* Default: display Home Assistant standby screen */
         const char *def_path = PATH_DEFAULT_RAW;
-        if (access(def_path, R_OK) != 0) {
-            def_path = "/oem/orientation_test.raw";
-        }
         blit_raw_file(&ctx, def_path);
     }
 

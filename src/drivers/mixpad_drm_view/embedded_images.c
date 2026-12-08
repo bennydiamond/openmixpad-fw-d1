@@ -13,6 +13,7 @@
             ".previous\n");                                                        \
     extern const unsigned char name##_start[], name##_end[];
 
+EMBED(img_home_assistant, "home_assistant_screen.raw")
 EMBED(img_recovery, "recovery_screen.raw")
 EMBED(img_connecting, "connecting_screen.raw")
 EMBED(img_connected, "connected_screen.raw")
@@ -22,6 +23,7 @@ static const struct {
     const char *name;
     const unsigned char *start, *end;
 } images[] = {
+    {"home_assistant", img_home_assistant_start, img_home_assistant_end},
     {"recovery", img_recovery_start, img_recovery_end},
     {"connecting", img_connecting_start, img_connecting_end},
     {"connected", img_connected_start, img_connected_end},

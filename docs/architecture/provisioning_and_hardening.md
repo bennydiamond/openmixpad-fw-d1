@@ -230,7 +230,7 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S98_lunch_init /o
 
 ### Step 4.6: Deploy Recovery Daemons, Screen Assets & Dimmer CLI
 
-Copy the cross-compiled userland programs and the pre-rendered screen frames into `/oem/`. **Programs and screen frames live in `/oem/`; `/userdata/` is for the device's own data (settings, caches), not for anything we install.**
+Copy the cross-compiled userland programs into `/oem/`. **Programs live in `/oem/`; `/userdata/` is for the device's own data (settings, caches), not for anything we install.**
 ```bash
 scp -i mixpad_d1_ecdsa \
     src/daemons/mixpad_portal/mixpad_portal \
@@ -238,7 +238,6 @@ scp -i mixpad_d1_ecdsa \
     src/daemons/mixpad_btn_daemon/mixpad_btn_daemon \
     src/drivers/mixpad_drm_view/mixpad_drm_view \
     build/arm64/mixpad_dimmer \
-    assets/screens/home_assistant_screen.raw \
     root@<DEVICE_IP>:/oem/
 
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /oem/mixpad_portal /oem/mixpad_ble_improv /oem/mixpad_btn_daemon /oem/mixpad_drm_view /oem/mixpad_dimmer && sync && mount -o remount,ro /oem"
@@ -352,11 +351,10 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/oem/mixpad_buttond`** | [`src/go/mixpad/cmd/mixpad_buttond/`](../../src/go/mixpad/cmd/mixpad_buttond) | Stateless userland gesture classifier (`org.mixpad.Button` on D-Bus): publishes click/hold gestures only; coordinator decides what they mean. |
 | **`/oem/mixpad_dimmer`** | [`src/go/mixpad/cmd/mixpad_dimmer/`](../../src/go/mixpad/cmd/mixpad_dimmer) | Unified CLI tool controlling the dimmer via D-Bus or direct UART (`--direct`). |
 | **`/userdata/cfg/*.json`** & **`*.json.bak`** | Managed by `mixpad_configd` | Versioned persistent settings (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`); config access is serialized using stable `.lock` sidecars. |
-| **`/oem/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](../../src/drivers/mixpad_drm_view) | DRM dumb-buffer raw frame renderer (`/dev/dri/card0`, 704B stride) used by `wifi_failover.sh` (recovery, connecting and connected images) and `pw_recovery.sh` (password recovery image) in `show` mode. The four still images are built into it from [`assets/screens/`](../../assets/screens) (`builtin:recovery`, `builtin:connecting`, `builtin:connected`, `builtin:pw_recovery`), so there are no image files to install; it is a component of the update package. |
+| **`/oem/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](../../src/drivers/mixpad_drm_view) | DRM dumb-buffer raw frame renderer (`/dev/dri/card0`, 704B stride) used by `wifi_failover.sh` (recovery, connecting and connected images) and `pw_recovery.sh` (password recovery image) in `show` mode. The five still images are built into it from [`assets/screens/`](../../assets/screens) (`builtin:home_assistant`, the default, `builtin:recovery`, `builtin:connecting`, `builtin:connected` and `builtin:pw_recovery`), so there are no image files to install; it is a component of the update package. |
 | **`/oem/mixpad_portal`** | [`src/daemons/mixpad_portal/`](../../src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
 | **`/oem/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
 | **`/oem/mixpad_btn_daemon`** | [`src/daemons/mixpad_btn_daemon/`](../../src/daemons/mixpad_btn_daemon) | The 30-second hold failsafe: a real-time, memory-locked, OOM -1000 program that reads the button and reboots the device itself. Started by `system_init.sh`. See [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) (button layers) and the process document ("The 30-second button hold"). |
-| **`/oem/home_assistant_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frame (217,600 bytes), the viewer's default image. The failover and password recovery images are built into `mixpad_drm_view`. |
 
 ---
 
@@ -377,8 +375,8 @@ To ensure a fresh device can never lose remote access mid-provisioning even if p
    - Copy `services/dbus/org.mixpad.conf` to `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path, then reload with `dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig`. Needed once: later `full` update packages ship the policy in `/oem/dbus/` and `system_init.sh` copies it at boot ([`software_updates.md`](software_updates.md)).
 5. **Copy Core Supervisors & Dimmer Daemons to `/oem`**:
    - Copy `proc_limits.sh`, `btn_listener.sh`, `wifi_failover.sh`, `system_init.sh`, `user_services.sh`, `mixpad_configd`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and `mixpad_dimmer` to `/oem/` (`chmod 755` on binaries/scripts).
-6. **Copy the Recovery Programs and Screen Frames to `/oem`**:
-   - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_btn_daemon` and `mixpad_drm_view` (`chmod 755`), and `home_assistant_screen.raw`, to `/oem/`. Nothing we install goes to `/userdata/`.
+6. **Copy the Recovery Programs to `/oem`** (their screen images are built into `mixpad_drm_view`):
+   - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_btn_daemon` and `mixpad_drm_view` (`chmod 755`) to `/oem/`. Nothing we install goes to `/userdata/`.
 7. **Apply `power-key.sh` & `S98_lunch_init` Overlays (`/etc/...` via `/overlay`)**:
    - Copy `services/power-key.sh` to `/etc/power-key.sh` and `services/S98_lunch_init` to `/etc/init.d/S98_lunch_init` (`chmod 755`) **only after** `/oem/system_init.sh` and `/oem/user_services.sh` are already in place on `/oem`.
 8. **Purge Stock Orvibo Bloatware, Lock Partitions (`ro`), and Reboot**:
@@ -531,7 +529,6 @@ scp -i mixpad_d1_ecdsa \
     src/daemons/mixpad_ble_improv/mixpad_ble_improv \
     src/daemons/mixpad_btn_daemon/mixpad_btn_daemon \
     src/drivers/mixpad_drm_view/mixpad_drm_view \
-    assets/screens/home_assistant_screen.raw \
     root@<DEVICE_IP>:/oem/
 
 # 4. Set permissions, sync, and lock /overlay & /oem RO

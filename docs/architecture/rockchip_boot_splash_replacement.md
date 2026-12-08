@@ -62,7 +62,7 @@ Splash Roles:
   - 'logo.bmp': Rendered immediately by U-Boot upon power application (labeled "U-Boot").
   - 'logo_kernel.bmp': Handed off to Linux DRM/KMS during early kernel init to
     prevent display blinking/flicker (labeled "Linux Boot").
-  - 'home_assistant_screen.raw': Rendered by mixpad_drm_view once userland starts
+  - 'home_assistant_screen.raw': Built into mixpad_drm_view (its default image, builtin:home_assistant)
     (labeled "Standby").
   All three images share the exact same 170x320 geometry, background color (#0E1117),
   centered 80px OpenMixPad logo (`dark_icon@2x.png`), and typography so the boot sequence

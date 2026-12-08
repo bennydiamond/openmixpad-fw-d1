@@ -156,7 +156,7 @@ drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_vi
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_drm_view)"' $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
 
 # The still images are built into the viewer (assets/screens/*.raw, included by the assembler).
-SCREEN_IMAGES = $(addprefix ../assets/screens/,recovery_screen.raw connecting_screen.raw connected_screen.raw pw_recovery_screen.raw)
+SCREEN_IMAGES = $(addprefix ../assets/screens/,home_assistant_screen.raw recovery_screen.raw connecting_screen.raw connected_screen.raw pw_recovery_screen.raw)
 drivers/mixpad_drm_view/embedded_images.o: drivers/mixpad_drm_view/embedded_images.c drivers/mixpad_drm_view/embedded_images.h $(SCREEN_IMAGES)
 	$(CC) $(CFLAGS) -DSCREENS_DIR='"$(abspath ../assets/screens)"' -c $< -o $@
 

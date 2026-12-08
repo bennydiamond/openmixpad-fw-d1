@@ -87,7 +87,7 @@
   - **Verifying / Restarting**: indeterminate spinner + status message.
   - **Recovery / Failed**: red accent banner, short failure reason, device IP / URL (`http://<ip>` and `:8080` note if AP mode), 30s-hold reboot hint.
 - [x] Support line-based control over stdin and/or `/tmp/mixpad_recovery_lcd.sock` (`STATE`, `PROGRESS <0-100> <msg>`, `ERROR <msg>`, `IP <addr>`, `QUIT`).
-- [x] Add build target in `src/Makefile` and verify binary size (67 KB stripped ARM64) + headless PPM & socket IPC tests; [ ] test live DRM rendering on MixPad D1 hardware.
+- [x] Add build target in `src/Makefile` and verify binary size (67 KB stripped ARM64) + headless PPM & socket IPC tests; [x] tested live DRM rendering on MixPad D1 hardware (2026-12-08: the progress bar and spinner showed correctly during a full package install).
 
 ### Phase 3: C Two-Pass Streaming Updater (`mixpad_updater`)
 - [x] Add compact standalone C SHA-256 helper (`src/recovery/sha256.{c,h}`) in `src/recovery/` and verify against standard SHA-256 test vectors (no Ed25519 signing).

@@ -104,12 +104,12 @@ class Ha:
 
 
 async def device_get(s: aiohttp.ClientSession, host: str, path: str) -> Any:
-    async with s.get(f"http://{host}:8080{path}") as r:
+    async with s.get(f"https://{host}{path}", ssl=False) as r:
         return await r.json()
 
 
 async def device_post(s: aiohttp.ClientSession, host: str, path: str, body: dict) -> None:
-    async with s.post(f"http://{host}:8080{path}", json=body):
+    async with s.post(f"https://{host}{path}", json=body, ssl=False):
         pass
 
 
@@ -122,7 +122,7 @@ async def main(host: str) -> int:
         entries = [e for e in await ha.get("/api/config/config_entries/entry") if e["domain"] == "openmixpad"]
         if not entries:
             flow = await ha.post("/api/config/config_entries/flow", {"handler": "openmixpad"})
-            res = await ha.post(f"/api/config/config_entries/flow/{flow['flow_id']}", {"host": host, "port": 8080})
+            res = await ha.post(f"/api/config/config_entries/flow/{flow['flow_id']}", {"host": host, "port": 443})
             check("config flow creates the entry", res.get("type") == "create_entry", str(res.get("type")))
             await asyncio.sleep(3)
             entries = [e for e in await ha.get("/api/config/config_entries/entry") if e["domain"] == "openmixpad"]
@@ -161,14 +161,17 @@ async def main(host: str) -> int:
         # -- what Home Assistant shows against what the device says --------------------------------------
         print("\nStates against the device")
         states = {k: await ha.state(v) for k, v in enabled.items()}
-        # An event entity reads "unknown" until its first event, so it only has to be available.
+        # Event and button entities read "unknown" until their first trigger, so they only have to be available.
         unavailable = [
             k
             for k, st in states.items()
-            if st["state"] == "unavailable" or (st["state"] == "unknown" and not st["entity_id"].startswith("event."))
+            if st["state"] == "unavailable"
+            or (st["state"] == "unknown" and not st["entity_id"].startswith(("event.", "button.")))
         ]
         check(
-            "no enabled entity is unavailable (or unknown, apart from events)", not unavailable, ", ".join(unavailable)
+            "no enabled entity is unavailable (or unknown, apart from events/buttons)",
+            not unavailable,
+            ", ".join(unavailable),
         )
         sensors = await device_get(s, host, "/api/sensors")
         dimmer = await device_get(s, host, "/api/dimmer")

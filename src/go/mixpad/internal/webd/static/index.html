@@ -7392,7 +7392,10 @@
       }).join('');
     }
 
-    if (!blockedEl.contains(document.activeElement)) {
+    const editingBlockedNote = document.activeElement &&
+      document.activeElement.tagName === 'INPUT' &&
+      blockedEl.contains(document.activeElement);
+    if (!editingBlockedNote) {
       if (blocked.length === 0) {
         blockedEl.textContent = 'No blocked devices.';
       } else {

@@ -34,6 +34,7 @@ Central index of remaining planned features, UI migrations, and hardware verific
 
 ## Platform & Hardware Verification
 
+- [ ] **Failover display files in the full update package** — `deploy/package.json` ships `wifi_failover.sh` and `mixpad_portal` but not `mixpad_drm_view` nor the `/oem/*.raw` screens (`recovery_screen.raw`, `connecting_screen.raw`, `connected_screen.raw`), which only the one-time provisioning installs ([`provisioning_and_hardening.md`](architecture/provisioning_and_hardening.md)). Without them a package-updated device falls back to the plain recovery screen (no *Connecting* / *Connected* screens, no flicker-free swaps). Add them to the package, with their component versions ([`wifi_recovery_and_provisioning.md`](architecture/wifi_recovery_and_provisioning.md) owns the behaviour).
 - [ ] **Multi-hour Flutter stability & memory soak** ([`flutter_upgrade_plan.md`](architecture/flutter_upgrade_plan.md#L86), [`own_flutter_runner_plan.md`](architecture/own_flutter_runner_plan.md#L124)).
 - [ ] **Flutter backend tuning & docs** — Persistent cache path (`C4`), Dart heap threshold comparison (`C6`), backend benchmark repeat (`D3`), and doc updates (`D4`) ([`own_flutter_backend_plan.md`](architecture/own_flutter_backend_plan.md#L115-L139)).
 - [ ] **Live DRM rendering test for `mixpad-update` splash** ([`software_update_redesign_plan.md`](architecture/software_update_redesign_plan.md#L90)).
@@ -42,4 +43,4 @@ Central index of remaining planned features, UI migrations, and hardware verific
 
 ## Bugs
 
-- [ ] **Captive portal plays the provisioning success sound before Wi-Fi gets an IP** — When saving Wi-Fi credentials in the SoftAP captive portal (`mixpad_portal` / `wifi_failover.sh`), the success chime plays as soon as the credentials are submitted rather than waiting until the device associates and obtains an IP address (unlike BLE Improv, which waits for an IP before reporting success and chiming). [`wifi_recovery_and_provisioning.md`](architecture/wifi_recovery_and_provisioning.md) owns the behaviour.
+_None open._

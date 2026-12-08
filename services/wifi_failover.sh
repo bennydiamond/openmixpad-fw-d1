@@ -27,6 +27,8 @@ DHCP_END="10.201.126.150"
 PID_FILE="/var/run/wifi_failover.pid"
 # Tests set these.
 WEBD_BIN=${WEBD_BIN:-/oem/mixpad_webd}
+IMPROV_BIN=${IMPROV_BIN:-/oem/mixpad_ble_improv}
+PORTAL_BIN=${PORTAL_BIN:-/oem/mixpad_portal}
 HOTSPOT_MARKER=${HOTSPOT_MARKER:-/tmp/wifi_setup_ap.pid}      # the setup hotspot is up (any mode): the console's "AP mode"
 CONSOLE_HOTSPOT_FLAG=${CONSOLE_HOTSPOT_FLAG:-/tmp/wifi_webd_hotspot} # the console runs without its port-80 redirect
 FORCE_AP=${FORCE_AP:-/tmp/wifi_force_ap}
@@ -393,31 +395,45 @@ EOF
 
     # 5. Launch BLE Improv Provisioning Daemon (Tier 3: 48MB cap, nice 0, oom 0 - prioritized over UI)
     killall -9 mixpad_ble_improv 2>/dev/null
-    if [ -x /oem/mixpad_ble_improv ]; then
-        (
-            ulimit -c 0 2>/dev/null
-            ulimit -n 256 2>/dev/null
-            ulimit -v 49152 2>/dev/null
-            exec nice -n 0 /oem/mixpad_ble_improv
-        ) &
-        ble_pid=$!
-        echo 0 > "/proc/$ble_pid/oom_score_adj" 2>/dev/null
-    fi
+    start_improv
 
     # 6. Launch HTTP Captive Portal Daemon (Tier 3: 32MB cap, nice 0, oom 0 - prioritized over UI)
     killall -9 mixpad_portal 2>/dev/null
-    if [ -x /oem/mixpad_portal ]; then
-        (
-            ulimit -c 0 2>/dev/null
-            ulimit -n 256 2>/dev/null
-            ulimit -v 32768 2>/dev/null
-            exec nice -n 0 /oem/mixpad_portal
-        ) &
-        portal_pid=$!
-        echo 0 > "/proc/$portal_pid/oom_score_adj" 2>/dev/null
-    fi
+    start_portal
 
     log_msg "Emergency Open AP '$RECOVERY_SSID', Captive Portal, and BLE Improv active."
+}
+
+start_improv() {
+    [ -x "$IMPROV_BIN" ] || return 0
+    (
+        ulimit -c 0 2>/dev/null
+        ulimit -n 256 2>/dev/null
+        ulimit -v 49152 2>/dev/null
+        exec nice -n 0 "$IMPROV_BIN"
+    ) &
+    ble_pid=$!
+    echo 0 > "/proc/$ble_pid/oom_score_adj" 2>/dev/null
+}
+
+start_portal() {
+    [ -x "$PORTAL_BIN" ] || return 0
+    (
+        ulimit -c 0 2>/dev/null
+        ulimit -n 256 2>/dev/null
+        ulimit -v 32768 2>/dev/null
+        exec nice -n 0 "$PORTAL_BIN"
+    ) &
+    portal_pid=$!
+    echo 0 > "/proc/$portal_pid/oom_score_adj" 2>/dev/null
+}
+
+ensure_improv_in_hotspot() {
+    [ -f "$BLE_ACTIVE" ] && return 0
+    if [ -x "$IMPROV_BIN" ] && ! pidof mixpad_ble_improv >/dev/null 2>&1; then
+        log_msg "Respawning mixpad_ble_improv..."
+        start_improv
+    fi
 }
 
 ensure_ap_services_healthy() {
@@ -432,15 +448,11 @@ ensure_ap_services_healthy() {
         $DNSMASQ_BIN -C /tmp/dnsmasq.conf
     fi
     ensure_console_in_hotspot
+    ensure_improv_in_hotspot
     # Ensure captive portal is alive
-    if [ -x /oem/mixpad_portal ] && ! pidof mixpad_portal >/dev/null 2>&1; then
+    if [ -x "$PORTAL_BIN" ] && ! pidof mixpad_portal >/dev/null 2>&1; then
         log_msg "Respawning mixpad_portal..."
-        (
-            ulimit -c 0 2>/dev/null
-            ulimit -n 256 2>/dev/null
-            ulimit -v 32768 2>/dev/null
-            exec nice -n 0 /oem/mixpad_portal
-        ) &
+        start_portal
     fi
 }
 

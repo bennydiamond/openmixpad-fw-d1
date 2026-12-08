@@ -27,6 +27,9 @@ HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot BT_OWNER_
 WEBD_BIN=$tmp/mixpad_webd
 printf '#!/bin/sh\necho "webd $*" >> "%s"\nsleep 60\n' "$tmp/calls" > "$WEBD_BIN"
 chmod +x "$WEBD_BIN"
+IMPROV_BIN=$tmp/mixpad_ble_improv
+printf '#!/bin/sh\necho "improv" >> "%s"\n' "$tmp/calls" > "$IMPROV_BIN"
+chmod +x "$IMPROV_BIN"
 MIXPAD_SOURCE_ONLY=1
 # shellcheck source=../wifi_failover.sh
 . "$here/../wifi_failover.sh"
@@ -47,7 +50,14 @@ start_silent_ap() { echo silent_ap >> "$tmp/calls"; echo "$(state mode)" > "$tmp
 start_full_ap() { echo full_ap >> "$tmp/calls"; echo "$(state mode) ${1:-}" > "$tmp/mode_at_hotspot"; }
 release_display() { echo release_display >> "$tmp/calls"; }
 WEBD_UP=0
-pidof() { [ "$1" = mixpad_webd ] && [ "$WEBD_UP" = 1 ]; }
+IMPROV_UP=0
+pidof() {
+    case "$1" in
+        mixpad_webd) [ "$WEBD_UP" = 1 ] ;;
+        mixpad_ble_improv) [ "$IMPROV_UP" = 1 ] ;;
+        *) return 1 ;;
+    esac
+}
 killall() { [ "$1" = mixpad_webd ] && { echo "killall webd" >> "$tmp/calls"; WEBD_UP=0; }; return 0; }
 sleep() { :; }
 
@@ -276,6 +286,24 @@ echo "btproxy $$" > "$BT_OWNER_FILE"
 wait_bluetooth_released
 check "a live owner: 3 s, then Improv anyway" '[ "$SLEPT" = 3 ]'
 sleep() { :; }
+
+# BLE Improv on the hotspot: a dead daemon is restarted unless it is actively testing credentials.
+fresh SILENT_AP
+IMPROV_UP=0
+ensure_improv_in_hotspot
+wait 2>/dev/null || true
+check "a dead BLE Improv is restarted on the hotspot" 'grep -qx "improv" "$tmp/calls"'
+fresh SILENT_AP
+IMPROV_UP=1
+ensure_improv_in_hotspot
+wait 2>/dev/null || true
+check "a running BLE Improv is left alone" '! grep -qx "improv" "$tmp/calls"'
+fresh SILENT_AP
+IMPROV_UP=0
+touch "$BLE_ACTIVE"
+ensure_improv_in_hotspot
+wait 2>/dev/null || true
+check "BLE Improv testing credentials: not restarted" '! grep -qx "improv" "$tmp/calls"'
 
 echo "wifi supervisor: $checks checks, $fails failed"
 [ "$fails" -eq 0 ]

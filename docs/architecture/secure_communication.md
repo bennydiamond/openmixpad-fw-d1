@@ -70,7 +70,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
   - Failed attempts on `/api/auth/login`, `/api/auth/password` (`current_password`), and HTTP Basic Auth trigger per-IP exponential cooldowns (`1s` $\rightarrow$ `30s` max), returning `429 Too Many Requests` with `Retry-After`.
 - **Recovery Paths**:
   - **AP Mode**: Authentication is bypassed while Wi-Fi Failsafe AP (`/tmp/wifi_recovery_ap.pid`) is active so the user can configure or reset the password in **System & Time**.
-  - **10-Press Physical Button Recovery**: Pressing the wall button **10 times** rapidly (`services/power-key.sh`, settled separately from the 7-press Wi-Fi AP trigger) runs `/oem/pw_recovery.sh start`, displays `/oem/pw_recovery_screen.raw` on the LCD, and unlocks `mixpad_webd` via loopback `POST /api/auth/recovery` for **3 minutes**. Saving a new password (or letting the 3-minute timer expire) re-locks the Web UI and resumes the normal Flutter LCD UI.
+  - **10-Press Physical Button Recovery**: Pressing the wall button **10 times** rapidly (`services/power-key.sh`, settled separately from the 7-press Wi-Fi AP trigger) runs `/oem/pw_recovery.sh start`, displays its built-in image (`mixpad_drm_view show builtin:pw_recovery`) on the LCD, and unlocks `mixpad_webd` via loopback `POST /api/auth/recovery` for **3 minutes**. Saving a new password (or letting the 3-minute timer expire) re-locks the Web UI and resumes the normal Flutter LCD UI.
 
 ---
 

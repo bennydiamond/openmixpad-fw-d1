@@ -21,7 +21,9 @@
  *    - 'set dimmer [sec]' : Engages Priority 1 Dimmer screen for N seconds (default: 15s).
  *    - 'set default'      : Forces default Home Assistant screen.
  *    - 'status'           : Prints current priority, active screen, and playback status.
- *    - 'show <file>'      : Direct blit override.
+ *    - 'show <image> [<image2> [<image3>]]' : Direct blit override. An image is a raw file or a built-in one
+ *      (builtin:recovery, builtin:connecting, builtin:connected, builtin:pw_recovery); with several, SIGUSR2 shows the
+ *      first, SIGUSR1 the second and SIGHUP the third without releasing the display.
  *    - 'clear [0xHEX]'    : Solid color fill.
  */
 
@@ -51,6 +53,7 @@
 #include <drm.h>
 #include <drm_fourcc.h>
 
+#include "embedded_images.h"
 #include "player.h"
 
 #define DRM_CARD            "/dev/dri/card0"
@@ -59,7 +62,7 @@
 #define SOCK_PATH           "/tmp/mixpad_screen.sock"
 
 #define PATH_DEFAULT_RAW    "/oem/home_assistant_screen.raw"
-#define PATH_RECOVERY_RAW   "/oem/recovery_screen.raw"
+#define PATH_RECOVERY_RAW   EMBEDDED_PREFIX "recovery"
 #define PATH_DIMMER_RAW     "/oem/dimmer_screen.raw"
 
 enum {
@@ -215,23 +218,13 @@ static void player_commit_callback(void) {
     }
 }
 
-/* Pitch-aware blit function. The file is read first and copied over the whole frame, so that the screen never shows
- * a cleared frame in between: a swap of one image for another does not flicker. */
-static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
-    FILE *f = fopen(filepath, "rb");
-    if (!f) {
-        fprintf(stderr, "Failed to open image file: %s\n", filepath);
-        return -1;
-    }
-
+/* Pitch-aware blit of one frame. The image is copied over the whole frame, so that the screen never shows a cleared
+ * frame in between: a swap of one image for another does not flicker. */
+static int blit_buffer(app_drm_ctx_t *ctx, const unsigned char *data, size_t len) {
     uint32_t row_bytes = WIDTH * 4;
     uint8_t *img = calloc(HEIGHT, row_bytes);
-    if (!img) {
-        fclose(f);
-        return -1;
-    }
-    (void)!fread(img, 1, (size_t)HEIGHT * row_bytes, f);
-    fclose(f);
+    if (!img) return -1;
+    memcpy(img, data, len < (size_t)HEIGHT * row_bytes ? len : (size_t)HEIGHT * row_bytes);
 
     for (uint32_t y = 0; y < HEIGHT; y++) {
         memcpy((uint8_t *)ctx->map + (y * ctx->pitch), img + (size_t)y * row_bytes, row_bytes);
@@ -240,6 +233,36 @@ static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
 
     drm_commit(ctx);
     return 0;
+}
+
+/* "builtin:NAME" is an image built into this program, anything else a raw file. */
+static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
+    if (strncmp(filepath, EMBEDDED_PREFIX, strlen(EMBEDDED_PREFIX)) == 0) {
+        size_t len = 0;
+        const unsigned char *img = embedded_image(filepath + strlen(EMBEDDED_PREFIX), &len);
+        if (!img) {
+            fprintf(stderr, "No built-in image called %s\n", filepath);
+            return -1;
+        }
+        return blit_buffer(ctx, img, len);
+    }
+
+    FILE *f = fopen(filepath, "rb");
+    if (!f) {
+        fprintf(stderr, "Failed to open image file: %s\n", filepath);
+        return -1;
+    }
+    size_t want = (size_t)HEIGHT * WIDTH * 4;
+    unsigned char *buf = calloc(1, want);
+    if (!buf) {
+        fclose(f);
+        return -1;
+    }
+    size_t got = fread(buf, 1, want, f);
+    fclose(f);
+    int r = blit_buffer(ctx, buf, got);
+    free(buf);
+    return r;
 }
 
 static void clear_screen(app_drm_ctx_t *ctx, uint32_t color) {
@@ -580,7 +603,7 @@ int main(int argc, char *argv[]) {
         printf("Screen cleared with color 0x%08X (pitch %u)\n", color, ctx.pitch);
     } else if (argc >= 2 && strcmp(argv[1], "show") == 0) {
         if (argc < 3) {
-            fprintf(stderr, "Usage: %s show <raw_file> [<second_raw_file> [<third_raw_file>]]\n", argv[0]);
+            fprintf(stderr, "Usage: %s show <image> [<second_image> [<third_image>]]  (a raw file or builtin:NAME)\n", argv[0]);
             return 1;
         }
         blit_raw_file(&ctx, argv[2]);

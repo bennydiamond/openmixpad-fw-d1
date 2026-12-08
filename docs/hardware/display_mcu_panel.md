@@ -82,7 +82,7 @@ Located in [`reconstructed_programs/mixpad_fb/mixpad_drm_view.c`](../../src/driv
 
 ```bash
 # Display orientation calibration image
-/oem/mixpad_drm_view show /oem/recovery_screen.raw
+/oem/mixpad_drm_view show builtin:recovery
 
 # Clear screen to solid black (0x000000)
 /oem/mixpad_drm_view clear 0x000000

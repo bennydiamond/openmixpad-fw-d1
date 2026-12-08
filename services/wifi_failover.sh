@@ -37,7 +37,7 @@ STATE_FILE=${STATE_FILE:-/tmp/wifi_setup_state}
 WPA_CONF=${WPA_CONF:-/userdata/cfg/wpa_supplicant.conf}
 BLE_ACTIVE=${BLE_ACTIVE:-/tmp/ble_provisioning_active}
 PORTAL_CHIME_FLAG=${PORTAL_CHIME_FLAG:-/tmp/wifi_portal_chime}
-VIEWER_MULTI=${VIEWER_MULTI:-/tmp/wifi_viewer_multi}  # present while mixpad_drm_view shows both the recovery and the connecting image
+VIEWER_MULTI=${VIEWER_MULTI:-/tmp/wifi_viewer_multi}  # present while mixpad_drm_view shows the recovery, connecting and connected images
 BT_OWNER_FILE=${BT_OWNER_FILE:-/tmp/bt_owner}  # who else holds the Bluetooth radio: "btproxy <pid>" (mixpad_btd), or empty
 
 # Locate binaries across standard and ROM paths
@@ -248,29 +248,14 @@ takeover_display_recovery() {
     fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
     sleep 1
 
-    # 3. Launch mixpad_drm_view in show mode with recovery screen
-    DRM_VIEW_BIN=""
+    # 3. Launch mixpad_drm_view in show mode with its three built-in images: a try of the network swaps them with SIGUSR2
+    # (recovery), SIGUSR1 (connecting) and SIGHUP (connected), and no flicker.
     if [ -x /oem/mixpad_drm_view ]; then
-        DRM_VIEW_BIN="/oem/mixpad_drm_view"
-    fi
-
-    RECOVERY_RAW=""
-    if [ -f /oem/recovery_screen.raw ]; then
-        RECOVERY_RAW="/oem/recovery_screen.raw"
-    fi
-
-    if [ -n "$DRM_VIEW_BIN" ] && [ -n "$RECOVERY_RAW" ]; then
-        if [ -f /oem/connecting_screen.raw ] && [ -f /oem/connected_screen.raw ]; then
-            # The three images, so that a try of the network swaps them with SIGUSR2 (recovery), SIGUSR1 (connecting)
-            # and SIGHUP (connected) and no flicker.
-            $DRM_VIEW_BIN show "$RECOVERY_RAW" /oem/connecting_screen.raw /oem/connected_screen.raw >/dev/null 2>&1 &
-            : > "$VIEWER_MULTI"
-        else
-            $DRM_VIEW_BIN show "$RECOVERY_RAW" >/dev/null 2>&1 &
-        fi
-        log_msg "Recovery screen displayed via $DRM_VIEW_BIN."
+        /oem/mixpad_drm_view show builtin:recovery builtin:connecting builtin:connected >/dev/null 2>&1 &
+        : > "$VIEWER_MULTI"
+        log_msg "Recovery screen displayed via /oem/mixpad_drm_view."
     else
-        log_msg "ERROR: mixpad_drm_view or recovery_screen.raw not found!"
+        log_msg "ERROR: /oem/mixpad_drm_view not found!"
     fi
 }
 
@@ -568,7 +553,6 @@ enter_mode() {
 }
 
 # The still image of a try of the network, in place of the recovery screen: the running viewer swaps its image (SIGUSR1).
-# Without the image, or with a viewer that cannot swap, the recovery screen stays.
 show_connecting_screen() {
     [ -f "$VIEWER_MULTI" ] && pidof mixpad_drm_view >/dev/null 2>&1 || return 0
     killall -USR1 mixpad_drm_view 2>/dev/null

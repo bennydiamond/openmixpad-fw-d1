@@ -3,7 +3,7 @@
 
 PID_FILE="/tmp/pw_recovery.pid"
 TIMER_PID_FILE="/tmp/pw_recovery_timer.pid"
-RAW_IMAGE="/oem/pw_recovery_screen.raw"
+IMAGE="builtin:pw_recovery"  # built into mixpad_drm_view
 
 stop_recovery() {
     if [ -f "$TIMER_PID_FILE" ]; then
@@ -44,8 +44,8 @@ case "${1:-start}" in
         killall -9 mixpad_drm_view 2>/dev/null
         fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
         sleep 1
-        if [ -x /oem/mixpad_drm_view ] && [ -f "$RAW_IMAGE" ]; then
-            /oem/mixpad_drm_view show "$RAW_IMAGE" >/dev/null 2>&1 &
+        if [ -x /oem/mixpad_drm_view ]; then
+            /oem/mixpad_drm_view show "$IMAGE" >/dev/null 2>&1 &
         fi
 
         # 3. Auto-lock & resume normal LCD UI after 3 minutes (180s).

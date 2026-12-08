@@ -4213,7 +4213,7 @@
           : '';
         return `
         <tr>
-          <td><strong>${escapeHtml(component.name)}</strong><br><span class="component-path">${escapeHtml(component.path)}</span>${(component.files || []).length > 1 ? `<br><small class="component-path" title="${escapeHtml(component.files.map(f => `${f.path}: ${f.status}`).join('\n'))}">+ ${component.files.length - 1} more files</small>` : ''}</td>
+          <td><strong>${escapeHtml(component.name)}</strong><br><span class="component-path">${escapeHtml(component.path)}</span></td>
           <td>${escapeHtml(ver)}${pkgDiff ? `<br><small class="component-path">pkg: ${escapeHtml(component.package_version)}</small>` : ''}${component.version_error ? `<br><small class="component-path">${escapeHtml(component.version_error)}</small>` : ''}</td>
           <td><span class="component-status ${stClass}"${tip}>${escapeHtml(st)}</span>${diffHint}</td>
         </tr>`;

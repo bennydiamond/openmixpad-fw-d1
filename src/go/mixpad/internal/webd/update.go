@@ -31,29 +31,14 @@ var updateComponents = []string{
 	"/oem/mixpad_ble_improv",
 	"/oem/mixpad_btn_daemon",
 	"/oem/mixpad_portal",
+	"/oem/mixpad_drm_view",
 	"/oem/system_init.sh",
 	"/oem/user_services.sh",
+	"/oem/wifi_failover.sh",
 	"/orb_data/recovery/mixpad_updater",
 	"/orb_data/recovery/mixpad_recovery_web",
 	"/orb_data/recovery/mixpad_recovery_lcd",
 	"/userdata/flutter_gui/bundle/lib/libapp.so",
-}
-
-// A component made of several files is listed once, under the component name of deploy/package.json, with its files
-// below it: the Wi-Fi failover is a script, the still-image viewer and the three images it shows.
-type updateGroup struct {
-	Name  string
-	Paths []string
-}
-
-var updateGroups = []updateGroup{
-	{Name: "wifi_failover", Paths: []string{
-		"/oem/wifi_failover.sh",
-		"/oem/mixpad_drm_view",
-		"/oem/recovery_screen.raw",
-		"/oem/connecting_screen.raw",
-		"/oem/connected_screen.raw",
-	}},
 }
 
 type updateComponent struct {
@@ -66,8 +51,6 @@ type updateComponent struct {
 	SHA256         string `json:"sha256,omitempty"`
 	PackageSHA256  string `json:"package_sha256,omitempty"`
 	Status         string `json:"status"`
-	// Files of a component made of several files (the first one gives its version).
-	Files []updateComponent `json:"files,omitempty"`
 }
 
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +139,8 @@ func (s *Server) handleUpdateComponents(w http.ResponseWriter, r *http.Request) 
 			managed[file.Path] = file
 		}
 	}
-	inspect := func(filePath string) (updateComponent, error) {
+	components := make([]updateComponent, 0, len(updateComponents))
+	for _, filePath := range updateComponents {
 		component := updateComponent{
 			Name: filepath.Base(filePath),
 			Path: filePath,
@@ -179,7 +163,8 @@ func (s *Server) handleUpdateComponents(w http.ResponseWriter, r *http.Request) 
 		case errors.Is(err, os.ErrNotExist):
 			component.Status = "missing"
 		case err != nil:
-			return component, fmt.Errorf("inspect %s: %w", filePath, err)
+			writeError(w, http.StatusInternalServerError, fmt.Sprintf("inspect %s: %v", filePath, err))
+			return
 		default:
 			component.SHA256 = checksum
 			switch {
@@ -202,67 +187,12 @@ func (s *Server) handleUpdateComponents(w http.ResponseWriter, r *http.Request) 
 				component.VersionSource = "package"
 			}
 		}
-		return component, nil
-	}
-	components := make([]updateComponent, 0, len(updateComponents)+len(updateGroups))
-	for _, filePath := range updateComponents {
-		component, err := inspect(filePath)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
 		components = append(components, component)
-	}
-	for _, group := range updateGroups {
-		files := make([]updateComponent, 0, len(group.Paths))
-		for _, filePath := range group.Paths {
-			component, err := inspect(filePath)
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-			files = append(files, component)
-		}
-		components = append(components, groupComponent(group.Name, files))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":    version,
 		"components": components,
 	})
-}
-
-// groupComponent is the one entry of a component made of several files: the first file gives the path and the version,
-// and the status is the worst of the files (all missing: missing; some missing: incomplete).
-func groupComponent(name string, files []updateComponent) updateComponent {
-	group := files[0]
-	group.Name = name
-	group.SHA256 = ""
-	group.PackageSHA256 = ""
-	group.Files = files
-	missing, modified, unmanaged := 0, 0, 0
-	for _, f := range files {
-		switch f.Status {
-		case "missing":
-			missing++
-		case "modified":
-			modified++
-		case "unmanaged":
-			unmanaged++
-		}
-	}
-	switch {
-	case missing == len(files):
-		group.Status = "missing"
-	case missing > 0:
-		group.Status = "incomplete"
-	case modified > 0:
-		group.Status = "modified"
-	case unmanaged > 0:
-		group.Status = "unmanaged"
-	default:
-		group.Status = "verified"
-	}
-	return group
 }
 
 var errVersionNotSupported = errors.New("component does not expose a version command")
@@ -284,7 +214,7 @@ func componentNameForPath(filePath string) string {
 
 func reportComponentVersion(root, filePath, component string) (string, error) {
 	switch filepath.Ext(filePath) {
-	case ".so", ".sh", ".raw":
+	case ".so", ".sh":
 		return "", errVersionNotSupported
 	}
 	componentPath := filepath.Join(root, strings.TrimPrefix(filepath.Clean(filePath), string(filepath.Separator)))

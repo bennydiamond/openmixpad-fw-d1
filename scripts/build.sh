@@ -14,8 +14,7 @@
 #              packages   both update packages (builds what they need)
 #              full | ui  one update package
 #   components any component of deploy/package.json, e.g. mixpad_webd, mixpad_portal,
-#              mixpad_flutter_gui (system_init and user_services are scripts; wifi_failover is the script, the
-#              still-image viewer and the images it shows, so it builds the viewer)
+#              mixpad_flutter_gui (system_init, user_services and wifi_failover are scripts)
 #   btproxy    the Bluetooth proxy, built by its own submodule (src/go/btproxy)
 #
 #   --version V            version label of the packages (default: build date and time)
@@ -58,8 +57,7 @@ for t in "${targets[@]}"; do
 		packages) add_make flutter; add_profile full; add_profile ui ;;
 		full) add_make flutter; add_profile full ;;
 		ui) add_make flutter; add_profile ui ;;
-		wifi_failover) add_make build-wifi_failover ;;
-		system_init|user_services) info "$t is a shell script: nothing to build" ;;
+		system_init|user_services|wifi_failover) info "$t is a shell script: nothing to build" ;;
 		mixpad_*) add_make "build-$t" ;;
 		btproxy) add_make btproxy ;;
 		*) die "unknown target: $t (see --help)" ;;

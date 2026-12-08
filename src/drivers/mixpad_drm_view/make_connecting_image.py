@@ -4,8 +4,8 @@
 Shown by wifi_failover.sh in place of the recovery screen while the full failover mode tries the network that was just set up.
 Outputs:
   - assets/screens/connecting_screen.png (preview)
-  - assets/screens/connecting_screen.raw (installed as /oem/connecting_screen.raw)
-  - assets/screens/connected_screen.png and .raw (installed as /oem/connected_screen.raw): shown from the moment the network
+  - assets/screens/connecting_screen.raw (built into mixpad_drm_view)
+  - assets/screens/connected_screen.png and .raw (built into mixpad_drm_view): shown from the moment the network
     is confirmed until the touch UI has loaded
 """
 

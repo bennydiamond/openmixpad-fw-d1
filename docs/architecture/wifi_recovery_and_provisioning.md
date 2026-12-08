@@ -249,7 +249,8 @@ router is only down loses its UI for as long as the router is.
 - **The UI watchdog** (`user_services.sh`) leaves the screen alone only in `full_ap`: the marker it reads,
   `/tmp/wifi_recovery_ap.pid`, is written in `full_ap` only. In `silent_ap` it goes on restarting a crashed UI. It
   skips its checks of `mixpad_webd` while `mixpad_portal` runs, so on the hotspot `wifi_failover.sh` itself keeps the
-  console alive (`ensure_console_in_hotspot`).
+  console (`ensure_console_in_hotspot`), `mixpad_portal`, and BLE Improv (`ensure_improv_in_hotspot`, unless
+  `/tmp/ble_provisioning_active` is present) alive.
 - **A second marker, `/tmp/wifi_setup_ap.pid`,** is written whenever the hotspot is up, silent or full, and removed on
   leaving it. The web console reads both markers (`apMarkers` in `webd/auth.go`) to know it is on a setup hotspot,
   where it asks for no password; the full mode's marker alone would have left the silent hotspot's console

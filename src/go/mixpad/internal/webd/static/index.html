@@ -2365,7 +2365,16 @@
         </div>
       </div>
 
-      <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:20px;">
+      <div style="margin-top:28px; padding-top:22px; border-top:1px solid var(--border);">
+        <div class="card-header" style="margin-bottom:14px;">
+          <div>
+            <div class="card-title" style="font-size:16px;">Bluetooth Devices Management</div>
+            <div class="card-subtitle">Monitor nearby BLE devices and manage persisted Home Assistant blocklist rules</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:12px; padding:14px;">
         <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:4px;">Blocked Devices</div>
         <div class="hint" style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Persisted in Ignored Advertisements; never forwarded to Home Assistant.</div>
         <div id="btBlockedList" style="display:flex; flex-direction:column; gap:8px; font-size:13px; color:var(--text-muted);">No blocked devices.</div>
@@ -7384,8 +7393,8 @@
         return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
           <td style="padding:6px 8px; font-family:monospace;">${escapeHtml(d.address)} <span style="color:var(--text-muted); font-size:10px;">(${typeLabel})</span></td>
           <td style="padding:6px 8px;">${escapeHtml(d.name || '--')}</td>
-          <td style="padding:6px 8px;">${Number(d.rssi)} dBm</td>
-          <td style="padding:6px 8px;">${formatBtAge(d.age_ms)}</td>
+          <td style="padding:6px 8px; white-space:nowrap;">${Number(d.rssi)} dBm</td>
+          <td style="padding:6px 8px; white-space:nowrap;">${formatBtAge(d.age_ms)}</td>
           <td style="padding:6px 8px; color:var(--text-muted);">${escapeHtml(d.detailsText || '--')}</td>
           <td style="padding:6px 8px; text-align:right;">${action}</td>
         </tr>`;

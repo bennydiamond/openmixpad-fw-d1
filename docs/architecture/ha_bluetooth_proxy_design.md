@@ -231,8 +231,10 @@ same day (§12.1).
   as `/oem/dbus/org.mixpad.conf` and `system_init.sh` copies it to `/etc` at boot (`software_updates.md`). A dev deploy
   does both: `scripts/deploy.sh dbus_policy` writes it to `/oem/dbus` and through the merged `/etc` path, and reloads the bus. Without it no other
   daemon can call `mixpad_btd`, and on the test device `mixpad_btd` could not own its name either.
-- For the console's scan and pairing (Phase 3) it uses the **control socket** too: subscribe to advertisements, pair,
-  unpair, list the bonds. No ESPHome API client is needed in `mixpad_btd`.
+- For the console's supervisor view and runtime filtering (Phase 3) it uses the **control socket** too: `seen`
+  reads btproxy's 1024-entry RAM-only device cache and `set_adv_deny` updates `adv_deny` / `adv_deny_random` live
+  without restarting btproxy or clearing the cache. Published on D-Bus via `GetDevices`. No ESPHome API client is
+  needed in `mixpad_btd`.
 - Its name must not contain `ble_proxy` or `bt_proxy`, which Improv kills by name.
 
 ### 4.4 Building and shipping the fork
@@ -279,7 +281,8 @@ changes).
 | `scan_window_pct` | **1 to 100 %** (owner: the window as a percentage) | `9` | `-scan-interval 320ms -scan-window <pct × 320 ms>` (§4.2); the interval fixed at 320 ms, ESPHome's default |
 | `scan_mode` | `auto`, `passive`, `active` | `auto` | `-scan-mode`, the HCI scan type (§4.2); `auto` leaves it to Home Assistant |
 | `coex_policy` | `ignore`, `reduce`, `pause` | **`reduce`** (owner) | run-time changes, §7 |
-| `adv_deny` | list (addresses, prefixes, `uuid:`, `mfr:`) | empty | `-adv-deny` |
+| `adv_deny` | list (addresses, prefixes, `uuid:`, `mfr:`, `ibeacon:`, `eddystone:`, `altbeacon:`) | empty | `-adv-deny` at start, updated live via `set_adv_deny` without restart |
+| `adv_deny_notes` | JSON map `{ "<target>": { "name": "...", "note": "..." } }` | empty | web console metadata only (advertised name + user description; never passed to btproxy) |
 | `adv_deny_random` | bool | `false` | `-adv-deny-random` (drops phones' private addresses, and with them phone presence) |
 | `avoid_wifi` | bool | `true` | `-avoid-wifi <wlan0 channel>`, read from `iw dev wlan0 info` when btproxy starts and when the channel changes |
 | `friendly_name` | text | the device name | `-friendly-name` |
@@ -411,12 +414,20 @@ The key is not served on the setup hotspot, whose console asks for no password.
   advertisement filter; keep connections off the Wi-Fi channel; the **encryption key** to give Home Assistant (shown on
   request, with copy), and how to add the proxy in Home Assistant. A short note under the toggle: *Home Assistant
   decides which devices to connect to. Pair here only devices that require it.*
-- **Nearby devices** (Phase 3): **Scan** lists the devices heard (address and type, name, signal, last heard,
-  connectable, manufacturer, service UUIDs), sorted by signal and updated live, from `mixpad_btd`'s subscription on
-  the control socket. Held in RAM only and never logged: neighbours' phones show up here. A subscription makes btproxy scan,
-  so the console's scan is limited to 60 s and needs §6.1.
-- **Paired devices** (Phase 3): the bonds in `/userdata/lib/btproxy`, each with **Forget** (`unpair` on the control
-  socket); **Pair** on a scanned device (`pair` on the control socket, Just Works only).
+- **Bluetooth Devices Management** (Phase 3, separated below proxy configuration):
+  - **Blocked Devices** (placed above Nearby Devices so the dynamic scan table never pushes it down): lists persisted
+    `adv_deny` entries from `/userdata/cfg/bluetooth.json` with their advertised name (kept in sync when the device's
+    advertised name changes), an inline custom description field + **Save** (`POST /api/bluetooth/block/note`, stored in
+    `bluetooth.adv_deny_notes`), and **Unblock** (`POST /api/bluetooth/block`).
+  - **Nearby Devices**: always-on passive supervisor table backed by btproxy's 1024-entry RAM-only `seen` cache
+    (oldest `last_heard` evicted when full; never logged; zero extra radio cost) via `GET /api/bluetooth/devices`,
+    polling every 2 s while the tab is open. Includes a live search bar (name, MAC, details), **Hide random MACs**
+    toggle, **Connectable** filter (`All devices`, `Connectable only`, `Non-connectable only`), **Max age** filter
+    (`10s`..`1h`, `All`), clickable sorting on **Address** (ascending default), **Name**, **Signal**, and **Last
+    Heard**, expandable `▸`/`▾` advertisement details (Flags, TX Power, Appearance, iBeacon, Eddystone-UID, AltBeacon,
+    Manufacturer Data, Service UUIDs, Service Data), and **Block / Unblock** for public MACs, static-random MACs
+    (`0xC0..0xFF`), and rotating-random devices emitting static unencrypted beacon IDs (`ibeacon:`, `eddystone:`,
+    `altbeacon:`).
 
 ### 8.2 Home Assistant
 
@@ -473,10 +484,13 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   during camera video.
 - **Phase 3 — Passive nearby devices & persistent blocking in the console**: **built and dev-deployed on the test
   device** (2026-12-08, §8.1):
-  passive 1024-entry RAM-only `seen` table on `-control-socket` in `btproxy` (no extra scan or radio cost), `GetDevices`
-  on `org.mixpad.Bluetooth` in `mixpad_btd`, `/api/bluetooth/devices` and `/api/bluetooth/block` (`bluetooth.adv_deny`)
-  in `mixpad_webd`, and the **Nearby Devices** (dynamic search on name/MAC/details, sort by Name/Signal/Last Heard,
-  configurable max-age filter, Block/Unblock for non-random public MACs) + **Blocked Devices** cards in the web console.
+  passive 1024-entry RAM-only `seen` cache + rich AD decoding (Flags, TX Power, Appearance, Manufacturer Data, iBeacon,
+  Eddystone-UID, AltBeacon, Service UUIDs, Service Data) and runtime `set_adv_deny` on `-control-socket` in `btproxy`;
+  `GetDevices` and live `SetAdvFilter` sync in `mixpad_btd`; `adv_deny` static-beacon rules + `adv_deny_notes` in
+  `mixpad_configd`; `/api/bluetooth/devices`, `/api/bluetooth/block`, and `/api/bluetooth/block/note` in `mixpad_webd`;
+  and the **Bluetooth Devices Management** subsection (**Blocked Devices** with live-synced names & custom notes +
+  **Nearby Devices** with search, random-MAC toggle, connectable filter, max-age filter, Address-default sorting,
+  expandable details, and public / static-random / static-beacon blocking) in the web console.
 - **Later, not now — Bluetooth explorer**: an advanced page (web console, and perhaps an LCD popup following
   `ui_design_guidelines.md`) to inspect one device the way phone apps such as nRF Connect do: its advertisement decoded,
   then connect and browse its services and characteristics and read their values. A connection from it takes a slot.

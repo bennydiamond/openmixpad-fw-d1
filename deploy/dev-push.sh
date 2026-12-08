@@ -19,6 +19,8 @@ Components:
                 mixpad_uid mixpad_thermald mixpad_dimmer
   Bluetooth:    mixpad_btd btproxy (btproxy restarts mixpad_btd, which runs it)
   Native bins:  mixpad_portal mixpad_ble_improv mixpad_btn_daemon
+  Failover display: mixpad_drm_view recovery_screen connecting_screen connected_screen
+                (failover_display installs all four)
   Scripts:      system_init user_services wifi_failover
   Recovery:     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd
   D-Bus policy: dbus_policy (services/dbus/org.mixpad.conf to /oem/dbus and /etc; the bus reloads it)
@@ -112,6 +114,13 @@ for arg in "$@"; do
                 add_comp "$c"
             done
             ;;
+        failover_display)
+            # The still-image viewer and the three images of the full failover mode.
+            add_comp mixpad_drm_view
+            add_comp recovery_screen
+            add_comp connecting_screen
+            add_comp connected_screen
+            ;;
         thermal_supervisor)
             # The script is only read when it starts: the daemon is restarted with it.
             add_comp thermal_supervisor
@@ -121,6 +130,7 @@ for arg in "$@"; do
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
                      mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
                      mixpad_btd btproxy mixpad_portal mixpad_ble_improv mixpad_btn_daemon \
+                     mixpad_drm_view recovery_screen connecting_screen connected_screen \
                      system_init user_services wifi_failover thermal_supervisor proc_limits \
                      mixpad_updater mixpad_recovery_web mixpad_recovery_lcd; do
                 add_comp "$c"
@@ -151,6 +161,7 @@ done
 if [ "$DO_BUILD" -eq 1 ]; then
     NEED_GO=0
     NEED_DAEMONS=0
+    NEED_DRM=0
     NEED_RECOVERY=0
     for c in $EXPANDED; do
         case "$c" in
@@ -159,6 +170,8 @@ if [ "$DO_BUILD" -eq 1 ]; then
                 NEED_GO=1 ;;
             mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
                 NEED_DAEMONS=1 ;;
+            mixpad_drm_view)
+                NEED_DRM=1 ;;
             mixpad_updater|mixpad_recovery_web|mixpad_recovery_lcd)
                 NEED_RECOVERY=1 ;;
         esac
@@ -175,6 +188,14 @@ if [ "$DO_BUILD" -eq 1 ]; then
     }
     [ "$NEED_GO" -eq 1 ] && build_make go
     [ "$NEED_DAEMONS" -eq 1 ] && build_make daemons
+    # scripts/build.sh takes the component, make the build- target.
+    if [ "$NEED_DRM" -eq 1 ]; then
+        if [ -n "${MIXPAD_IN_CONTAINER:-}" ] || [ "${BUILD_IN_DOCKER:-1}" != 1 ]; then
+            build_make build-mixpad_drm_view
+        else
+            build_make mixpad_drm_view
+        fi
+    fi
     [ "$NEED_RECOVERY" -eq 1 ] && build_make recovery
 fi
 
@@ -204,6 +225,16 @@ for c in $EXPANDED; do
         mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
             src_path="$REPO_ROOT/src/daemons/$c/$c"
             dst_path="/oem/$c"
+            ;;
+        mixpad_drm_view)
+            # A running viewer keeps its old image of the file until it exits: no restart needed.
+            src_path="$REPO_ROOT/src/drivers/mixpad_drm_view/mixpad_drm_view"
+            dst_path="/oem/mixpad_drm_view"
+            ;;
+        recovery_screen|connecting_screen|connected_screen)
+            src_path="$REPO_ROOT/assets/screens/$c.raw"
+            dst_path="/oem/$c.raw"
+            mode="644"
             ;;
         system_init|user_services|wifi_failover|thermal_supervisor|proc_limits)
             src_path="$REPO_ROOT/services/$c.sh"

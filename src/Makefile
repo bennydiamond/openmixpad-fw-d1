@@ -302,10 +302,11 @@ UPDATE_NATIVE_TARGETS = $(if $(strip $(UPDATE_COMPONENTS)),\
     $(if $(filter mixpad_ble_improv,$(UPDATE_COMPONENT_LIST)),$(BLE_IMPROV_TARGET)) \
     $(if $(filter mixpad_btn_daemon,$(UPDATE_COMPONENT_LIST)),$(BTN_TARGET)) \
     $(if $(filter mixpad_portal,$(UPDATE_COMPONENT_LIST)),$(PORTAL_TARGET)) \
+    $(if $(filter mixpad_drm_view,$(UPDATE_COMPONENT_LIST)),$(DRM_TARGET)) \
     $(if $(filter mixpad_recovery_lcd,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_LCD_TARGET)) \
     $(if $(filter mixpad_updater,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_UPDATER_TARGET)) \
     $(if $(filter mixpad_recovery_web,$(UPDATE_COMPONENT_LIST)),$(RECOVERY_WEB_TARGET)),\
-    $(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET) $(RECOVERY)))
+    $(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET) $(DRM_TARGET) $(RECOVERY)))
 
 GO_COMPONENTS = mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator mixpad_energyd \
     mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid mixpad_btd
@@ -331,6 +332,7 @@ $(addprefix build-,$(GO_COMPONENTS)): build-%: go-%
 build-mixpad_ble_improv: $(BLE_IMPROV_TARGET)
 build-mixpad_btn_daemon: $(BTN_TARGET)
 build-mixpad_portal: $(PORTAL_TARGET)
+build-mixpad_drm_view: $(DRM_TARGET)
 build-mixpad_updater: $(RECOVERY_UPDATER_TARGET)
 build-mixpad_recovery_web: $(RECOVERY_WEB_TARGET)
 build-mixpad_recovery_lcd: $(RECOVERY_LCD_TARGET)

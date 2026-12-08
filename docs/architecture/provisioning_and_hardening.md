@@ -359,7 +359,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/oem/mixpad_portal`** | [`src/daemons/mixpad_portal/`](../../src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
 | **`/oem/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
 | **`/oem/mixpad_btn_daemon`** | [`src/daemons/mixpad_btn_daemon/`](../../src/daemons/mixpad_btn_daemon) | The 30-second hold failsafe: a real-time, memory-locked, OOM -1000 program that reads the button and reboots the device itself. Started by `system_init.sh`. See [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) (button layers) and the process document ("The 30-second button hold"). |
-| **`/oem/home_assistant_screen.raw`**, **`/oem/recovery_screen.raw`**, **`/oem/connecting_screen.raw`** & **`/oem/connected_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). |
+| **`/oem/home_assistant_screen.raw`**, **`/oem/recovery_screen.raw`**, **`/oem/connecting_screen.raw`** & **`/oem/connected_screen.raw`** | [`assets/screens/`](../../assets/screens) | Pre-rendered 170×320 BGRA raw screen frames (217,600 bytes each). The viewer and the recovery, connecting and connected images are also in the full update package. |
 
 ---
 

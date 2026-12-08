@@ -6,8 +6,8 @@
 > (§9, §12.1). Phase 2 (raw HCI scan, control socket, radio pressure and coexistence) is built, dev-deployed on the
 > test device and verified for passive scanning, 9 % default window, and live `camera video` coexistence (§12.1.2).
 > Phase 3 (passive 1024-entry nearby devices supervisor, dynamic search/sort/max-age filtering, and persistent
-> non-random MAC block/unblock in the console) is built, unit-tested, and dev-deployed on the test device for final
-> human validation (§8.1, §9).
+> non-random MAC / static-beacon block/unblock in the console) is built, unit-tested, dev-deployed, and verified on
+> the test device (§8.1, §9).
 > **Owns:** the BLE proxy, its settings, its sharing of the radio with Wi-Fi, its handoff with BLE Improv, the
 > web console's Bluetooth page and the Bluetooth entities in Home Assistant.
 > **Does not own:** the Bluetooth hardware ([`bluetooth_rtl8723ds.md`](../hardware/bluetooth_rtl8723ds.md)), BLE
@@ -482,7 +482,7 @@ Tracked in [`docs/TODO.md`](../TODO.md).
   in `mixpad_btd`; `Version` and `RadioPressure` in the web console and `Reduced:` / `Paused:` in Quick Settings. Still
   to check under load: connection-scan-window with an active BLE connection and formal Wi-Fi throughput measurement
   during camera video.
-- **Phase 3 — Passive nearby devices & persistent blocking in the console**: **built and dev-deployed on the test
+- **Phase 3 — Passive nearby devices & persistent blocking in the console**: **built and verified on the test
   device** (2026-12-08, §8.1):
   passive 1024-entry RAM-only `seen` cache + rich AD decoding (Flags, TX Power, Appearance, Manufacturer Data, iBeacon,
   Eddystone-UID, AltBeacon, Service UUIDs, Service Data) and runtime `set_adv_deny` on `-control-socket` in `btproxy`;

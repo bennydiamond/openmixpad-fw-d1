@@ -92,6 +92,14 @@ static void sig_handler(int sig) {
     g_running = 0;
 }
 
+/* 'show' with several files: SIGUSR2 swaps to the first, SIGUSR1 to the second, SIGHUP to the third, without releasing
+ * the display. */
+static volatile sig_atomic_t g_show_request = -1;
+
+static void show_swap_handler(int sig) {
+    g_show_request = (sig == SIGUSR1) ? 1 : (sig == SIGHUP) ? 2 : 0;
+}
+
 static uint64_t get_time_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -203,7 +211,8 @@ static void player_commit_callback(void) {
     }
 }
 
-/* Pitch-aware blit function */
+/* Pitch-aware blit function. The file is read first and copied over the whole frame, so that the screen never shows
+ * a cleared frame in between: a swap of one image for another does not flicker. */
 static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
     FILE *f = fopen(filepath, "rb");
     if (!f) {
@@ -211,15 +220,19 @@ static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
         return -1;
     }
 
-    memset(ctx->map, 0, ctx->size);
-
     uint32_t row_bytes = WIDTH * 4;
-    for (uint32_t y = 0; y < HEIGHT; y++) {
-        uint8_t *dst_row = (uint8_t *)ctx->map + (y * ctx->pitch);
-        size_t r = fread(dst_row, 1, row_bytes, f);
-        if (r != row_bytes) break;
+    uint8_t *img = calloc(HEIGHT, row_bytes);
+    if (!img) {
+        fclose(f);
+        return -1;
     }
+    (void)!fread(img, 1, (size_t)HEIGHT * row_bytes, f);
     fclose(f);
+
+    for (uint32_t y = 0; y < HEIGHT; y++) {
+        memcpy((uint8_t *)ctx->map + (y * ctx->pitch), img + (size_t)y * row_bytes, row_bytes);
+    }
+    free(img);
 
     drm_commit(ctx);
     return 0;
@@ -558,10 +571,15 @@ int main(int argc, char *argv[]) {
         printf("Screen cleared with color 0x%08X (pitch %u)\n", color, ctx.pitch);
     } else if (argc >= 2 && strcmp(argv[1], "show") == 0) {
         if (argc < 3) {
-            fprintf(stderr, "Usage: %s show <raw_file>\n", argv[0]);
+            fprintf(stderr, "Usage: %s show <raw_file> [<second_raw_file> [<third_raw_file>]]\n", argv[0]);
             return 1;
         }
         blit_raw_file(&ctx, argv[2]);
+        if (argc >= 4) {
+            signal(SIGUSR1, show_swap_handler);
+            signal(SIGUSR2, show_swap_handler);
+            signal(SIGHUP, show_swap_handler);
+        }
     } else {
         /* Default: display Home Assistant standby screen */
         const char *def_path = PATH_DEFAULT_RAW;
@@ -576,6 +594,13 @@ int main(int argc, char *argv[]) {
 
     while (g_running) {
         sleep(1);
+        int req = g_show_request;
+        if (req >= 0) {
+            g_show_request = -1;
+            if (argc >= 4 && strcmp(argv[1], "show") == 0 && 2 + req < argc) {
+                blit_raw_file(&ctx, argv[2 + req]);
+            }
+        }
     }
 
     if (ctx.map && ctx.map != MAP_FAILED) munmap(ctx.map, ctx.size);

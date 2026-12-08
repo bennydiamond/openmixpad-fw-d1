@@ -109,6 +109,7 @@ void main() {
     expect(VacuumControls.forHaEntity(makeVac(caps: const {'start'})).onDock, isNull);
     expect(vacuumFanSpeeds({'fan_speed_list': ['min', '', 3, 'max']}), ['min', 'max']);
     expect(vacuumFanSpeedLabel('auto_clean'), 'Auto clean');
+    expect(vacuumFanSpeedLabel('auto_clean', {'fan_speed_labels': {'auto_clean': 'Nettoyage auto'}}), 'Nettoyage auto');
     expect(vacuumStatusLines('docked', {'status': 'Docked', 'error': 'Brush stuck'}), ['Brush stuck']);
   });
 

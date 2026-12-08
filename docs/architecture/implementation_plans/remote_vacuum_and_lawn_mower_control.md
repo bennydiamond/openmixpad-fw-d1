@@ -64,7 +64,7 @@ The popups follow [`ui_design_guidelines.md`](../ui_design_guidelines.md) and ar
 3. **Lawn mower popup (`lib/widgets/lawn_mower_control.dart`):** page 1 is the state (and its `error` text) and the one big button (Pause while it mows, Mow otherwise, Resume when paused), with Dock and Stop under it; page 2 is the details (zone, area, time, next start, status, error), only when it reports some.
 4. **Localisation (`src/i18n/en.json`, `fr.json`):** `vacuum.start`, `vacuum.resume`, `vacuum.pause`, `vacuum.stop`, `vacuum.dock`, `vacuum.locate`, `vacuum.spot`, `vacuum.tools`, `vacuum.details`, `vacuum.areas`, `vacuum.select_areas`, `vacuum.clean_named`, `vacuum.clean_multiple`, `lawn_mower.start`, `lawn_mower.resume`, `lawn_mower.pause`, `lawn_mower.stop`, `lawn_mower.dock`, `lawn_mower.details`.
 
-**Not done:** fan speed names are worded from their keys (`auto_clean` is `Auto clean`), not in Home Assistant's language. The read-only vacuum and mower popups scroll their details' text but do not yet follow the popup swipe rules (see the guidelines' status).
+**Fan speed localization (done 2026-12-08):** `StateWords.attribute_words_for` sends `fan_speed_labels` from Home Assistant's language pack (entity translation then domain fallback), and `vacuumFanSpeedLabel(raw, attrs)` uses it with title-case fallback when HA has no translation. **Not done:** the read-only vacuum and mower popups scroll their details' text but do not yet follow the popup swipe rules (see the guidelines' status).
 
 ---
 

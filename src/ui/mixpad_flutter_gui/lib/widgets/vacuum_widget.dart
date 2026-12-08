@@ -155,7 +155,7 @@ class VacuumCard extends StatelessWidget {
     }
 
     final attrs = entity!.attributes;
-    final fan = (attrs['fan_speed'] ?? '').toString().trim();
+    final fan = vacuumFanSpeedLabel((attrs['fan_speed'] ?? '').toString().trim(), attrs);
     final statusLabel = vacuumStatusLabel(rawState, wordsOf(entity));
 
     return GestureDetector(
@@ -477,7 +477,7 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                                   const Spacer(),
                                   if (fan.isNotEmpty)
                                     Text(
-                                      fan,
+                                      vacuumFanSpeedLabel(fan, attrs),
                                       key: const Key('vacuum_popup_fan'),
                                       style: const TextStyle(
                                           color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
@@ -504,7 +504,7 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                                           ),
                                         ),
                                         child: Text(
-                                          s,
+                                          vacuumFanSpeedLabel(s, attrs),
                                           style: TextStyle(
                                             color: s == fan ? Colors.white : Colors.white60,
                                             fontSize: 11,

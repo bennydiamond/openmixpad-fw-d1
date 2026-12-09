@@ -7,6 +7,7 @@ import 'card_backdrop.dart';
 import 'lock_widget.dart';
 import 'marquee_text.dart';
 import 'minute_ticker.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -20,6 +21,18 @@ String alarmStatusLabel(String state, [Map<String, String> labels = const {}]) {
   switch (state.trim().toLowerCase()) {
     default:
       return rawStateWord(state);
+  }
+}
+
+IconMotion? alarmIconMotion(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'arming':
+    case 'pending':
+      return IconMotion.pulse;
+    case 'triggered':
+      return IconMotion.alert;
+    default:
+      return null;
   }
 }
 
@@ -208,7 +221,10 @@ class AlarmCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
+          StatusIconAnimator(
+            motion: alarmIconMotion(entity!.state),
+            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -239,7 +255,10 @@ class AlarmCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+        StatusIconAnimator(
+          motion: alarmIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+        ),
         const SizedBox(height: 6),
         Text(
           title,

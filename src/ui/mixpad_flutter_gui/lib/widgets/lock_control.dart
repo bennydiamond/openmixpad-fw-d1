@@ -6,6 +6,7 @@ import '../services/ui_ipc_service.dart';
 import 'lock_widget.dart';
 import 'marquee_text.dart';
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 
 /// What a remote Home Assistant `lock` entity can do without a keypad,
@@ -180,12 +181,15 @@ class _LockControlPopupState extends State<LockControlPopup> {
       children: [
         Row(
           children: [
-            LightIcon(
-              key: const Key('lock_popup_icon'),
-              iconSvgPath: ent.iconSvg,
-              fallbackIcon: lockStatusIcon(state),
-              color: color,
-              size: 34,
+            StatusIconAnimator(
+              motion: lockIconMotion(state),
+              child: LightIcon(
+                key: const Key('lock_popup_icon'),
+                iconSvgPath: ent.iconSvg,
+                fallbackIcon: lockStatusIcon(state),
+                color: color,
+                size: 34,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(

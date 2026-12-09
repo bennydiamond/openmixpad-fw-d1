@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'humidifier_control.dart';
@@ -42,6 +43,13 @@ String humidifierActionLabel(String state, Map<String, dynamic> attrs, [Map<Stri
       final a = humidifierAction(state, attrs);
       return a[0].toUpperCase() + a.substring(1);
   }
+}
+
+IconMotion? humidifierIconMotion(String state, Map<String, dynamic> attrs) {
+  final action = (attrs['action'] ?? '').toString().trim().toLowerCase();
+  if (action == 'humidifying' || action == 'drying') return IconMotion.pulse;
+  if (action == 'idle' || action == 'off') return null;
+  return state.trim().toLowerCase() == 'on' ? IconMotion.pulse : null;
 }
 
 Color humidifierColor(String state, Map<String, dynamic> attrs) {
@@ -233,12 +241,15 @@ class HumidifierCard extends StatelessWidget {
     required Map<String, dynamic> attrs,
     required Color color,
   }) {
-    final icon = LightIcon(
-      key: const Key('humidifier_icon'),
-      iconSvgPath: entity!.iconSvg,
-      color: color,
-      size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
-      fallbackIcon: humidifierFallbackIcon(state),
+    final icon = StatusIconAnimator(
+      motion: humidifierIconMotion(state, attrs),
+      child: LightIcon(
+        key: const Key('humidifier_icon'),
+        iconSvgPath: entity!.iconSvg,
+        color: color,
+        size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
+        fallbackIcon: humidifierFallbackIcon(state),
+      ),
     );
     if (slot.size == WidgetSize.small) {
       return Row(
@@ -456,12 +467,15 @@ class _HumidifierDetailsPopupState extends State<HumidifierDetailsPopup> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                LightIcon(
-                                  key: const Key('humidifier_popup_icon'),
-                                  iconSvgPath: ent.iconSvg,
-                                  color: color,
-                                  size: 56,
-                                  fallbackIcon: humidifierFallbackIcon(state),
+                                StatusIconAnimator(
+                                  motion: humidifierIconMotion(state, attrs),
+                                  child: LightIcon(
+                                    key: const Key('humidifier_popup_icon'),
+                                    iconSvgPath: ent.iconSvg,
+                                    color: color,
+                                    size: 56,
+                                    fallbackIcon: humidifierFallbackIcon(state),
+                                  ),
                                 ),
                                 const SizedBox(height: 6),
                                 MarqueeText(

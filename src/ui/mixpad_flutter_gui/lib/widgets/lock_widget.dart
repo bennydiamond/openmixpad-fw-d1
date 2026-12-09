@@ -6,6 +6,7 @@ import 'card_backdrop.dart';
 import 'lock_control.dart';
 import 'marquee_text.dart';
 import 'minute_ticker.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -19,6 +20,18 @@ String lockStatusLabel(String state, [Map<String, String> labels = const {}]) {
   switch (state.trim().toLowerCase()) {
     default:
       return rawStateWord(state);
+  }
+}
+
+IconMotion? lockIconMotion(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'locking':
+    case 'unlocking':
+      return IconMotion.pulse;
+    case 'jammed':
+      return IconMotion.alert;
+    default:
+      return null;
   }
 }
 
@@ -213,7 +226,10 @@ class LockCard extends StatelessWidget {
       final sub = changedBy.isNotEmpty ? changedBy : ago;
       return Row(
         children: [
-          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 28),
+          StatusIconAnimator(
+            motion: lockIconMotion(entity!.state),
+            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 28),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -278,7 +294,10 @@ class LockCard extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+              StatusIconAnimator(
+                motion: lockIconMotion(entity!.state),
+                child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+              ),
               const SizedBox(height: 6),
               MarqueeText(
                 text: statusLabel,

@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'vacuum_widget.dart';
 
@@ -281,12 +282,15 @@ class _VacuumControlPopupState extends State<VacuumControlPopup> {
       children: [
         Row(
           children: [
-            LightIcon(
-              key: const Key('vacuum_popup_icon'),
-              iconSvgPath: ent.iconSvg,
-              fallbackIcon: vacuumStatusIcon(state),
-              color: color,
-              size: 34,
+            StatusIconAnimator(
+              motion: vacuumIconMotion(state),
+              child: LightIcon(
+                key: const Key('vacuum_popup_icon'),
+                iconSvgPath: ent.iconSvg,
+                fallbackIcon: vacuumStatusIcon(state),
+                color: color,
+                size: 34,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(

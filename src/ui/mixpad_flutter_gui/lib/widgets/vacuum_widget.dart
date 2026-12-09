@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'vacuum_control.dart';
@@ -19,6 +20,18 @@ String vacuumStatusLabel(String state, [Map<String, String> labels = const {}]) 
   switch (state.trim().toLowerCase()) {
     default:
       return rawStateWord(state);
+  }
+}
+
+IconMotion? vacuumIconMotion(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'cleaning':
+    case 'returning':
+      return IconMotion.sway;
+    case 'error':
+      return IconMotion.alert;
+    default:
+      return null;
   }
 }
 
@@ -224,7 +237,10 @@ class VacuumCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
+          StatusIconAnimator(
+            motion: vacuumIconMotion(entity!.state),
+            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -255,7 +271,10 @@ class VacuumCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+        StatusIconAnimator(
+          motion: vacuumIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+        ),
         const SizedBox(height: 6),
         Text(
           title,
@@ -446,11 +465,14 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                       child: SingleChildScrollView(
                         child: Column(
                           children: [
-                            LightIcon(
-                              iconSvgPath: ent.iconSvg,
-                              fallbackIcon: vacuumStatusIcon(rawState),
-                              color: statusColor,
-                              size: 56,
+                            StatusIconAnimator(
+                              motion: vacuumIconMotion(rawState),
+                              child: LightIcon(
+                                iconSvgPath: ent.iconSvg,
+                                fallbackIcon: vacuumStatusIcon(rawState),
+                                color: statusColor,
+                                size: 56,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             MarqueeText(

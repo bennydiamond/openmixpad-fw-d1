@@ -7,6 +7,7 @@ import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import 'status_icon_animator.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -221,6 +222,7 @@ class MediaArt extends StatelessWidget {
   final IconData icon;
   final Color color;
   final double size;
+  final bool animate;
 
   const MediaArt({
     Key? key,
@@ -228,12 +230,18 @@ class MediaArt extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.size,
+    this.animate = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final path = picturePath;
-    if (path == null) return Icon(icon, color: color, size: size);
+    if (path == null) {
+      return StatusIconAnimator(
+        motion: animate ? IconMotion.pulse : null,
+        child: Icon(icon, color: color, size: size),
+      );
+    }
     return Container(
       key: const Key('media_art'),
       width: size,
@@ -950,6 +958,7 @@ class MediaPlayerCard extends StatelessWidget {
                 artist: active ? mediaPlayerHeadline(attrs).secondary : '',
                 picturePath: entity!.picturePath,
                 playing: rawState.trim().toLowerCase() != 'paused',
+                animate: rawState.trim().toLowerCase() == 'playing',
                 progress: progress,
                 hasPopupIndicator: true,
               ),
@@ -1029,6 +1038,7 @@ class MediaPlayerCard extends StatelessWidget {
     required String artist,
     required String? picturePath,
     required bool playing,
+    bool animate = false,
     MediaPlayerProgress? progress,
     bool hasPopupIndicator = false,
   }) {
@@ -1039,7 +1049,13 @@ class MediaPlayerCard extends StatelessWidget {
         padding: EdgeInsets.only(right: hasPopupIndicator ? 16 : 0),
         child: Row(
           children: [
-            MediaArt(picturePath: picturePath, icon: icon, color: statusColor, size: picturePath != null ? 46 : 26),
+            MediaArt(
+              picturePath: picturePath,
+              icon: icon,
+              color: statusColor,
+              size: picturePath != null ? 46 : 26,
+              animate: animate,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -1085,7 +1101,10 @@ class MediaPlayerCard extends StatelessWidget {
             ),
           )
         else
-          Icon(icon, color: statusColor, size: slot.size == WidgetSize.large ? 64 : (progress != null ? 38 : 46)),
+          StatusIconAnimator(
+            motion: animate ? IconMotion.pulse : null,
+            child: Icon(icon, color: statusColor, size: slot.size == WidgetSize.large ? 64 : (progress != null ? 38 : 46)),
+          ),
         const SizedBox(height: 6),
         MarqueeText(
           text: title,
@@ -1317,6 +1336,7 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                   deviceClass: ent.deviceClass, contentType: _text(attrs, 'media_content_type')),
               color: statusColor,
               size: hasPicture ? plan.art : (plan.art < 56 ? plan.art : 56),
+              animate: ent.state.trim().toLowerCase() == 'playing',
             ),
             const SizedBox(height: 10),
             MarqueeText(

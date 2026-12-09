@@ -10,6 +10,7 @@ import '../services/video_state.dart';
 import 'card_backdrop.dart';
 import 'marquee_text.dart';
 import 'moment_format.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'timestamp_format.dart';
 import '../l10n/strings.dart';
@@ -18,6 +19,11 @@ const Color _kStreaming = Color(0xFF38BDF8);
 const Color _kRecording = Color(0xFFFB7185);
 const Color _kIdle = Color(0xFF94A3B8);
 const Color _kOff = Color(0xFF64748B);
+
+IconMotion? cameraIconMotion(HaEntityState e) {
+  final s = e.state.trim().toLowerCase();
+  return (s == 'recording' || s == 'streaming') ? IconMotion.pulse : null;
+}
 
 bool cameraIsImage(HaEntityState e) => e.entityId.startsWith('image.');
 
@@ -188,12 +194,15 @@ class CameraCard extends StatelessWidget {
     );
   }
 
-  Widget _icon(HaEntityState ent, Color color, double size) => LightIcon(
-        key: const Key('camera_icon'),
-        iconSvgPath: ent.iconSvg,
-        color: color,
-        size: size,
-        fallbackIcon: cameraFallbackIcon(ent),
+  Widget _icon(HaEntityState ent, Color color, double size) => StatusIconAnimator(
+        motion: cameraIconMotion(ent),
+        child: LightIcon(
+          key: const Key('camera_icon'),
+          iconSvgPath: ent.iconSvg,
+          color: color,
+          size: size,
+          fallbackIcon: cameraFallbackIcon(ent),
+        ),
       );
 
   // 1u: a small thumbnail (or the icon) beside the name and what it is doing.

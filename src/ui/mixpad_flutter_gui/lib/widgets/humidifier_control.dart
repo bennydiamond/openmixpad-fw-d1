@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import 'humidifier_widget.dart';
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 
 /// What a remote Home Assistant `humidifier` entity can do, from the capabilities the integration sends.
@@ -158,12 +159,15 @@ class _HumidifierControlPopupState extends State<HumidifierControlPopup> {
 
     final header = Row(
       children: [
-        LightIcon(
-          key: const Key('humidifier_popup_icon'),
-          iconSvgPath: ent.iconSvg,
-          color: color,
-          size: 30,
-          fallbackIcon: humidifierFallbackIcon(ent.state),
+        StatusIconAnimator(
+          motion: humidifierIconMotion(ent.state, attrs),
+          child: LightIcon(
+            key: const Key('humidifier_popup_icon'),
+            iconSvgPath: ent.iconSvg,
+            color: color,
+            size: 30,
+            fallbackIcon: humidifierFallbackIcon(ent.state),
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(

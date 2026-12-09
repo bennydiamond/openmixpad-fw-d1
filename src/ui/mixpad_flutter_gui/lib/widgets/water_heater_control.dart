@@ -6,6 +6,7 @@ import '../services/ui_ipc_service.dart';
 import 'climate_control.dart' show climateTempStep;
 import 'climate_widget.dart' show ClimateCard;
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'water_heater_widget.dart';
 
@@ -165,12 +166,15 @@ class _WaterHeaterControlPopupState extends State<WaterHeaterControlPopup> {
 
     final header = Row(
       children: [
-        LightIcon(
-          key: const Key('water_heater_popup_icon'),
-          iconSvgPath: ent.iconSvg,
-          color: color,
-          size: 30,
-          fallbackIcon: waterHeaterFallbackIcon(ent.state),
+        StatusIconAnimator(
+          motion: waterHeaterIconMotion(ent.state, attrs),
+          child: LightIcon(
+            key: const Key('water_heater_popup_icon'),
+            iconSvgPath: ent.iconSvg,
+            color: color,
+            size: 30,
+            fallbackIcon: waterHeaterFallbackIcon(ent.state),
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(

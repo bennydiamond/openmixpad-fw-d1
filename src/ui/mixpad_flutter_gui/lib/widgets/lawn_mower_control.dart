@@ -6,6 +6,7 @@ import '../services/ui_ipc_service.dart';
 import 'lawn_mower_widget.dart';
 import 'marquee_text.dart';
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 
 /// What a remote Home Assistant `lawn_mower` entity can do, from the capabilities the integration sends.
@@ -178,12 +179,15 @@ class _LawnMowerControlPopupState extends State<LawnMowerControlPopup> {
       children: [
         Row(
           children: [
-            LightIcon(
-              key: const Key('lawn_mower_popup_icon'),
-              iconSvgPath: ent.iconSvg,
-              fallbackIcon: lawnMowerStatusIcon(state),
-              color: color,
-              size: 34,
+            StatusIconAnimator(
+              motion: lawnMowerIconMotion(state),
+              child: LightIcon(
+                key: const Key('lawn_mower_popup_icon'),
+                iconSvgPath: ent.iconSvg,
+                fallbackIcon: lawnMowerStatusIcon(state),
+                color: color,
+                size: 34,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(

@@ -8,6 +8,7 @@ import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import '../services/video_state.dart';
 import 'card_backdrop.dart';
+import 'popup_swipe.dart';
 import 'marquee_text.dart';
 import 'moment_format.dart';
 import 'status_icon_animator.dart';
@@ -415,12 +416,10 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('camera_details_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) < -250) _close();
-        },
+        onClose: _close,
+        horizontalPages: false,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(

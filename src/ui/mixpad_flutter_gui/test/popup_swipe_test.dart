@@ -2,16 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/services/popup_navigation.dart';
+import 'package:mixpad_flutter_gui/widgets/air_quality_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/camera_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_control.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/fan_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/humidifier_control.dart';
+import 'package:mixpad_flutter_gui/widgets/humidifier_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/lawn_mower_control.dart';
+import 'package:mixpad_flutter_gui/widgets/lawn_mower_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/media_player_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/person_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/switch_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/trigger_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/vacuum_control.dart';
+import 'package:mixpad_flutter_gui/widgets/vacuum_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/water_heater_control.dart';
+import 'package:mixpad_flutter_gui/widgets/water_heater_widget.dart';
 
 /// The swipes a multi-page popup answers from anywhere on the screen: sideways between its pages (from the edge, from the
-/// backdrop, from the title), up to close, down to close and bring the notification area.
+/// backdrop, from the title), up to close, down to bring the notification area on top without closing the popup.
 void main() {
   final fan = HaEntityState(
     entityId: 'fan.f',
@@ -190,7 +200,7 @@ void main() {
     tester.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute<void>(builder: (_) => popup));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    return tester.getRect(find.byType(Scaffold).last);
+    return tester.getRect(find.byType(Navigator).last);
   }
 
   Future<void> settle(WidgetTester tester) async {
@@ -242,7 +252,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('${entry.key}: swipe up closes it; swipe down closes it and brings the notification area', (tester) async {
+    testWidgets('${entry.key}: swipe up closes it; swipe down brings the notification area without closing it', (tester) async {
       var notifications = 0;
       PopupNavigation.openNotifications = () => notifications++;
       addTearDown(() => PopupNavigation.openNotifications = null);
@@ -256,7 +266,7 @@ void main() {
       screen = await open(tester, build(entity));
       await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
       await settle(tester);
-      expect(find.byKey(Key(popupKey)), findsNothing, reason: 'swipe down closed it');
+      expect(find.byKey(Key(popupKey)), findsOneWidget, reason: 'swipe down keeps the popup open');
       expect(notifications, 1, reason: 'and asked for the notification area');
       expect(tester.takeException(), isNull);
     });
@@ -286,7 +296,7 @@ void main() {
   }
 
   // A read-only popup has one page, and still answers up and down.
-  testWidgets('a read-only popup: swipe up closes it; swipe down closes it and brings the notification area', (tester) async {
+  testWidgets('a read-only popup: swipe up closes it; swipe down brings the notification area without closing it', (tester) async {
     var notifications = 0;
     PopupNavigation.openNotifications = () => notifications++;
     addTearDown(() => PopupNavigation.openNotifications = null);
@@ -308,8 +318,127 @@ void main() {
     screen = await open(tester, popup());
     await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
     await settle(tester);
-    expect(find.byKey(const Key('climate_details_popup')), findsNothing);
+    expect(find.byKey(const Key('climate_details_popup')), findsOneWidget);
     expect(notifications, 1);
     expect(tester.takeException(), isNull);
   });
+
+  final singlePagePopups = <String, (Widget Function(), String)>{
+    'camera': (
+      () => CameraDetailsPopup(
+            title: 'Camera',
+            entity: const HaEntityState(entityId: 'camera.c', name: 'Camera', state: 'idle'),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'camera_details_popup',
+    ),
+    'person': (
+      () => PersonDetailsPopup(
+            title: 'Alice',
+            entity: const HaEntityState(entityId: 'person.a', name: 'Alice', state: 'home'),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'person_details_popup',
+    ),
+    'air_quality': (
+      () => AirQualityDetailsPopup(
+            title: 'Air',
+            entity: const HaEntityState(entityId: 'air_quality.a', name: 'Air', state: '12', unit: 'µg/m³'),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'air_quality_details_popup',
+    ),
+    'switch': (
+      () => SwitchDetailsPopup(
+            title: 'Switch',
+            entity: const HaEntityState(entityId: 'switch.s', name: 'Switch', state: 'on', controllable: true),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: const SwitchControls(capabilities: SwitchCapabilities({'toggle'})),
+          ),
+      'switch_details_popup',
+    ),
+    'trigger': (
+      () => TriggerDetailsPopup(
+            title: 'Scene',
+            entity: const HaEntityState(entityId: 'scene.s', name: 'Scene', state: 'scening', controllable: true),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: const TriggerControls(),
+          ),
+      'trigger_details_popup',
+    ),
+    'media_player': (
+      () => MediaPlayerDetailsPopup(
+            title: 'Speaker',
+            entity: const HaEntityState(entityId: 'media_player.m', name: 'Speaker', state: 'playing', controllable: true),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'media_player_details_popup',
+    ),
+    'vacuum': (
+      () => VacuumDetailsPopup(
+            title: 'Vacuum',
+            entity: vacuum,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'vacuum_details_popup',
+    ),
+    'lawn_mower': (
+      () => LawnMowerDetailsPopup(
+            title: 'Mower',
+            entity: mower,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'lawn_mower_details_popup',
+    ),
+    'humidifier': (
+      () => HumidifierDetailsPopup(
+            title: 'Humidifier',
+            entity: humidifier,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'humidifier_details_popup',
+    ),
+    'water_heater': (
+      () => WaterHeaterDetailsPopup(
+            title: 'Tank',
+            entity: waterHeater,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+          ),
+      'water_heater_details_popup',
+    ),
+  };
+
+  for (final entry in singlePagePopups.entries) {
+    final (build, popupKey) = entry.value;
+    testWidgets('${entry.key} (single-page): swipe up closes it; swipe down brings notifications without closing it', (tester) async {
+      var notifications = 0;
+      PopupNavigation.openNotifications = () => notifications++;
+      addTearDown(() => PopupNavigation.openNotifications = null);
+
+      var screen = await open(tester, build());
+      expect(find.byKey(Key(popupKey)), findsOneWidget);
+      await tester.flingFrom(Offset(screen.center.dx, screen.bottom - 30), const Offset(0, -150), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(popupKey)), findsNothing, reason: 'swipe up closed it');
+      expect(notifications, 0);
+
+      screen = await open(tester, build());
+      expect(find.byKey(Key(popupKey)), findsOneWidget);
+      await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
+      await settle(tester);
+      expect(find.byKey(Key(popupKey)), findsOneWidget, reason: 'swipe down keeps the popup open');
+      expect(notifications, 1, reason: 'and asked for the notification area');
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

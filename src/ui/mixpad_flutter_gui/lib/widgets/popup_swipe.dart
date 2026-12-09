@@ -5,16 +5,23 @@ import '../services/popup_navigation.dart';
 /// from edge to edge):
 ///
 /// - **up** closes the popup;
-/// - **down** closes it and brings the notification area, as a swipe down does on the main screen;
+/// - **down** brings the notification area down on top of the popup without closing it, as a swipe down does on the
+///   main screen;
 /// - **left and right** step the popup's pages, wrapping, for a swipe that starts outside the pages (the title row, the
 ///   strip under them). A swipe that starts on a page is the page view's own, so the page follows the finger.
 ///
 /// A control inside the popup that drags (a slider) takes its own drag first, as it does anywhere.
 class PopupSwipe extends StatelessWidget {
   final VoidCallback onClose;
+  final bool horizontalPages;
   final Widget child;
 
-  const PopupSwipe({super.key, required this.onClose, required this.child});
+  const PopupSwipe({
+    super.key,
+    required this.onClose,
+    this.horizontalPages = true,
+    required this.child,
+  });
 
   static const double _minVelocity = 250;
 
@@ -27,18 +34,19 @@ class PopupSwipe extends StatelessWidget {
         if (v < -_minVelocity) {
           onClose();
         } else if (v > _minVelocity) {
-          onClose();
           PopupNavigation.openNotifications?.call();
         }
       },
-      onHorizontalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        if (v < -_minVelocity) {
-          PopupNavigation.handleStep(1);
-        } else if (v > _minVelocity) {
-          PopupNavigation.handleStep(-1);
-        }
-      },
+      onHorizontalDragEnd: horizontalPages
+          ? (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v < -_minVelocity) {
+                PopupNavigation.handleStep(1);
+              } else if (v > _minVelocity) {
+                PopupNavigation.handleStep(-1);
+              }
+            }
+          : null,
       child: child,
     );
   }

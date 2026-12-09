@@ -508,6 +508,15 @@ func (m *Manager) SendHAActionResult(reqID string, ok bool, errMsg string) {
 	_ = obj.Call(uid.Iface+".HAActionResult", 0, reqID, ok, errMsg).Err
 }
 
+// SendHANotify forwards a Home Assistant notification payload to org.mixpad.UI.
+func (m *Manager) SendHANotify(payloadJSON string) {
+	if m.conn == nil || payloadJSON == "" {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".HANotify", 0, payloadJSON).Err
+}
+
 // SetMediaState forwards the speaker volume/mute/video state to org.mixpad.UI.
 func (m *Manager) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if m.conn == nil {

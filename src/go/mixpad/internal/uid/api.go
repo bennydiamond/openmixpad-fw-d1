@@ -68,6 +68,9 @@ const introspectXML = `<interface name="org.mixpad.UI">
 		<arg name="ok" type="b" direction="in"/>
 		<arg name="error" type="s" direction="in"/>
 	</method>
+	<method name="HANotify">
+		<arg name="payload" type="s" direction="in"/>
+	</method>
 	<signal name="Navigated">
 		<arg name="command" type="s"/>
 	</signal>
@@ -183,6 +186,12 @@ func (a *API) Reboot() (bool, *dbus.Error) {
 // HAActionResult forwards the outcome of a ha_action call back to UI clients.
 func (a *API) HAActionResult(reqID string, ok bool, errMsg string) *dbus.Error {
 	a.d.SendHAActionResult(reqID, ok, errMsg)
+	return nil
+}
+
+// HANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
+func (a *API) HANotify(payload string) *dbus.Error {
+	a.d.HandleHANotify(payload)
 	return nil
 }
 

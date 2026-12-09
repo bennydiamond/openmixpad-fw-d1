@@ -93,6 +93,8 @@ type Daemon struct {
 	haAssociated          bool
 	haConnected           bool
 	haEntityStates        string
+	notifications         []HANotification // volatile RAM-only notification queue
+	nextNotifySeq         uint64
 	dimmerCurve           int
 	dimmerMinStep         uint32
 	dimmerMaxStep         uint32
@@ -644,6 +646,139 @@ func (d *Daemon) requestHAAction(reqID, entityID, service, dataJSON string) {
 	}
 }
 
+// HANotification is a volatile RAM-only notification item owned by mixpad_uid.
+type HANotification struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Message      string `json:"message"`
+	Severity     string `json:"severity"` // "critical" | "normal" | "silent"
+	ShowPopup    bool   `json:"show_popup"`
+	Minimized    bool   `json:"minimized"`
+	Acknowledged bool   `json:"acknowledged"`
+	CreatedAt    int64  `json:"created_at"`
+}
+
+func normalizeNotificationSeverity(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "critical":
+		return "critical"
+	case "silent":
+		return "silent"
+	default:
+		return "normal"
+	}
+}
+
+func (d *Daemon) notificationsPayloadLocked(openID string) map[string]any {
+	items := make([]HANotification, len(d.notifications))
+	copy(items, d.notifications)
+	msg := map[string]any{
+		"cmd":           "ha_notifications",
+		"notifications": items,
+	}
+	if openID != "" {
+		msg["open_id"] = openID
+	}
+	return msg
+}
+
+// HandleHANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
+func (d *Daemon) HandleHANotify(payloadJSON string) {
+	var raw struct {
+		Title     string `json:"title"`
+		Message   string `json:"message"`
+		Severity  string `json:"severity"`
+		ShowPopup *bool  `json:"show_popup"`
+	}
+	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil {
+		return
+	}
+	msgText := strings.TrimSpace(raw.Message)
+	if msgText == "" {
+		return
+	}
+	sev := normalizeNotificationSeverity(raw.Severity)
+	showPopup := true
+	if raw.ShowPopup != nil {
+		showPopup = *raw.ShowPopup
+	}
+	if sev == "critical" {
+		showPopup = true
+	}
+
+	d.mu.Lock()
+	d.nextNotifySeq++
+	id := fmt.Sprintf("n_%d", d.nextNotifySeq)
+	item := HANotification{
+		ID:        id,
+		Title:     strings.TrimSpace(raw.Title),
+		Message:   msgText,
+		Severity:  sev,
+		ShowPopup: showPopup,
+		Minimized: !showPopup,
+		CreatedAt: time.Now().UnixMilli(),
+	}
+	// Prepend newest first.
+	d.notifications = append([]HANotification{item}, d.notifications...)
+	if len(d.notifications) > 20 {
+		d.notifications = d.notifications[:20]
+	}
+	openID := ""
+	if showPopup {
+		openID = id
+	}
+	payload := d.notificationsPayloadLocked(openID)
+	d.mu.Unlock()
+	d.broadcast(payload)
+}
+
+func (d *Daemon) handleNotifyUIAction(cmd, id string) {
+	id = strings.TrimSpace(id)
+	d.mu.Lock()
+	changed := false
+	openID := ""
+	switch cmd {
+	case "notify_minimize":
+		for i := range d.notifications {
+			if d.notifications[i].ID == id && !d.notifications[i].Minimized {
+				d.notifications[i].Minimized = true
+				changed = true
+			}
+		}
+	case "notify_open":
+		for i := range d.notifications {
+			if d.notifications[i].ID == id {
+				d.notifications[i].Minimized = false
+				openID = id
+				changed = true
+			}
+		}
+	case "notify_dismiss":
+		kept := d.notifications[:0]
+		for _, n := range d.notifications {
+			if n.ID == id {
+				changed = true
+				continue
+			}
+			kept = append(kept, n)
+		}
+		d.notifications = kept
+	case "notify_clear_all":
+		if len(d.notifications) > 0 {
+			d.notifications = nil
+			changed = true
+		}
+	}
+	var payload map[string]any
+	if changed {
+		payload = d.notificationsPayloadLocked(openID)
+	}
+	d.mu.Unlock()
+	if payload != nil {
+		d.broadcast(payload)
+	}
+}
+
 // SendHAActionResult broadcasts the result of a ha_action request to connected UI clients.
 func (d *Daemon) SendHAActionResult(reqID string, ok bool, errMsg string) {
 	msg := map[string]any{
@@ -1109,6 +1244,10 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		wRSSI := d.wifiRSSI
 		wIP := d.deviceIP
 		socT := d.socTempC
+		var notifyPayload map[string]any
+		if len(d.notifications) > 0 {
+			notifyPayload = d.notificationsPayloadLocked("")
+		}
 		d.mu.Unlock()
 		d.notifyChange()
 
@@ -1128,6 +1267,9 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		if currEntityStates != "" {
 			_ = client.enc.Encode(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(currEntityStates)})
+		}
+		if notifyPayload != nil {
+			_ = client.enc.Encode(notifyPayload)
 		}
 		if mediaKnown {
 			_ = client.enc.Encode(mediaPayload)
@@ -1193,6 +1335,7 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				Shuffle       *bool           `json:"shuffle"`
 				Repeat        string          `json:"repeat"`
 				ReqID         string          `json:"req_id"`
+				ID            string          `json:"id"`
 				Service       string          `json:"service"`
 				Data          json.RawMessage `json:"data"`
 			}
@@ -1294,6 +1437,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				}
 				if cmd == "camera_stream" && strings.TrimSpace(msg.EntityID) != "" {
 					go d.requestCameraStream(strings.TrimSpace(msg.EntityID))
+					continue
+				}
+				if cmd == "notify_minimize" || cmd == "notify_open" || cmd == "notify_dismiss" || cmd == "notify_clear_all" {
+					d.handleNotifyUIAction(cmd, msg.ID)
 					continue
 				}
 				if cmd == "ha_action" && strings.TrimSpace(msg.EntityID) != "" && strings.TrimSpace(msg.Service) != "" {

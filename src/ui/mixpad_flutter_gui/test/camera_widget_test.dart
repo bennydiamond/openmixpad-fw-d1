@@ -334,4 +334,20 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('camera_details_popup')), findsOneWidget);
   });
+
+  testWidgets('tapping an offline or unknown camera does not open popup or request stream', (tester) async {
+    final requested = <String>[];
+    cameraStreamRequester = requested.add;
+    addTearDown(() => cameraStreamRequester = (id) {});
+
+    for (final state in ['unavailable', 'unknown', '']) {
+      await tester.pumpWidget(cardHost(WidgetSize.medium, makeCam(state: state)));
+      await settle(tester);
+      expect(find.byIcon(Icons.info_outline), findsNothing, reason: 'state "$state"');
+      await tester.tap(find.byKey(const Key('camera_card')));
+      await settle(tester);
+      expect(find.byKey(const Key('camera_details_popup')), findsNothing, reason: 'state "$state"');
+      expect(requested, isEmpty, reason: 'state "$state"');
+    }
+  });
 }

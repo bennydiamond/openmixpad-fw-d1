@@ -27,6 +27,11 @@ IconMotion? cameraIconMotion(HaEntityState e) {
 
 bool cameraIsImage(HaEntityState e) => e.entityId.startsWith('image.');
 
+bool cameraIsOffline(HaEntityState e) {
+  final s = e.state.trim().toLowerCase();
+  return s == 'unavailable' || s == 'unknown' || s.isEmpty;
+}
+
 /// How a camera card asks for its stream to be played: through `mixpad_uid`, to the web daemon, which gets the
 /// address from Home Assistant. Replaced in tests.
 void Function(String entityId) cameraStreamRequester = (id) => UiIpcService.instance.sendCameraStream(id);
@@ -166,9 +171,10 @@ class CameraCard extends StatelessWidget {
     }
 
     final status = cameraStatusLabel(ent, clock());
+    final offline = cameraIsOffline(ent);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _openDetailsPopup(context),
+      onTap: offline ? null : () => _openDetailsPopup(context),
       child: Container(
         key: const Key('camera_card'),
         width: double.infinity,
@@ -183,7 +189,7 @@ class CameraCard extends StatelessWidget {
                 border: Border.all(color: const Color(0xFF26262A)),
               ),
         child: withPopupCornerBadge(
-          show: true,
+          show: !offline,
           isSmall: slot.size == WidgetSize.small,
           hasOuterPadding: false,
           child: slot.size == WidgetSize.small
@@ -296,7 +302,7 @@ class CameraCard extends StatelessWidget {
 
   void _openDetailsPopup(BuildContext context) {
     final ent = entity;
-    if (ent == null) return;
+    if (ent == null || cameraIsOffline(ent)) return;
     // A camera is asked for its stream at once (the video player opens over this popup when it is ready); an image
     // has none. If no video comes, the popup is what is left: the snapshot, to pan and zoom.
     final wantsVideo = ent.entityId.startsWith('camera.');

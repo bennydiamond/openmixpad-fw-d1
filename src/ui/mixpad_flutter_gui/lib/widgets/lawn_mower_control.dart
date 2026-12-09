@@ -190,11 +190,10 @@ class _LawnMowerControlPopupState extends State<LawnMowerControlPopup> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    lawnMowerStatusLabel(state, ent.labels),
+                  MarqueeText(
                     key: const Key('lawn_mower_popup_state'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    text: lawnMowerStatusLabel(state, ent.labels),
+                    maxShrinkFactor: 0.8,
                     style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   if (error.isNotEmpty && error.toLowerCase() != s)

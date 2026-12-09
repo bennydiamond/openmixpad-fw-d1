@@ -293,11 +293,10 @@ class _VacuumControlPopupState extends State<VacuumControlPopup> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    vacuumStatusLabel(state, ent.labels),
+                  MarqueeText(
                     key: const Key('vacuum_popup_state'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    text: vacuumStatusLabel(state, ent.labels),
+                    maxShrinkFactor: 0.8,
                     style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   if (lines.isNotEmpty)

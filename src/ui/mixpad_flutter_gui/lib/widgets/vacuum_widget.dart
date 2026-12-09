@@ -343,6 +343,34 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
     );
   }
 
+  Widget _detailRow(String label, String value, Key valueKey) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          // What does not fit scrolls, so a long label or value can always be read in full.
+          Flexible(
+            flex: 3,
+            child: MarqueeText(
+              text: label,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: MarqueeText(
+              key: valueKey,
+              text: value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildWithEntity(HaEntityState ent) {
     final attrs = ent.attributes;
     final rawState = ent.state;
@@ -425,8 +453,10 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                               size: 56,
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              stateLabel,
+                            MarqueeText(
+                              text: stateLabel,
+                              textAlign: TextAlign.center,
+                              maxShrinkFactor: 0.8,
                               style: TextStyle(color: statusColor, fontSize: 20, fontWeight: FontWeight.w700),
                             ),
                             for (final e in extras) ...[
@@ -437,84 +467,49 @@ class _VacuumDetailsPopupState extends State<VacuumDetailsPopup> {
                                 style: const TextStyle(color: Colors.white70, fontSize: 12),
                               ),
                             ],
-                            if (details.isNotEmpty) ...[
+                            if (fan.isNotEmpty || details.isNotEmpty) const SizedBox(height: 12),
+                            if (fan.isNotEmpty)
+                              _detailRow(
+                                t('vacuum.fan_speed'),
+                                vacuumFanSpeedLabel(fan, attrs),
+                                const Key('vacuum_popup_fan'),
+                              ),
+                            for (final d in details)
+                              _detailRow(
+                                d.key,
+                                d.value,
+                                Key('vacuum_popup_${d.key.toLowerCase().replaceAll(' ', '_')}'),
+                              ),
+                            if (fanList.isNotEmpty) ...[
                               const SizedBox(height: 12),
-                              for (final d in details)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 2),
-                                  child: Row(
-                                    children: [
-                                      // What does not fit scrolls, so a long label or value can always be read in full.
-                                      Flexible(
-                                        flex: 3,
-                                        child: MarqueeText(
-                                          text: d.key,
-                                          style: const TextStyle(color: Colors.white70, fontSize: 12),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        flex: 2,
-                                        child: MarqueeText(
-                                          key: Key('vacuum_popup_${d.key.toLowerCase().replaceAll(' ', '_')}'),
-                                          text: d.value,
-                                          textAlign: TextAlign.right,
-                                          style: const TextStyle(
-                                              color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                            if (fan.isNotEmpty || fanList.isNotEmpty) ...[
-                              const SizedBox(height: 12),
-                              Row(
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                alignment: WrapAlignment.center,
                                 children: [
-                                  const Icon(Icons.air, color: Colors.white70, size: 16),
-                                  const SizedBox(width: 4),
-                                  Text(t('vacuum.fan_speed'), style: TextStyle(color: Colors.white70, fontSize: 12)),
-                                  const Spacer(),
-                                  if (fan.isNotEmpty)
-                                    Text(
-                                      vacuumFanSpeedLabel(fan, attrs),
-                                      key: const Key('vacuum_popup_fan'),
-                                      style: const TextStyle(
-                                          color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                                  for (final s in fanList)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: s == fan
+                                            ? statusColor.withValues(alpha: 0.28)
+                                            : Colors.white.withValues(alpha: 0.06),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: s == fan ? statusColor : Colors.transparent,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        vacuumFanSpeedLabel(s, attrs),
+                                        style: TextStyle(
+                                          color: s == fan ? Colors.white : Colors.white60,
+                                          fontSize: 11,
+                                          fontWeight: s == fan ? FontWeight.w700 : FontWeight.w500,
+                                        ),
+                                      ),
                                     ),
                                 ],
                               ),
-                              if (fanList.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  alignment: WrapAlignment.center,
-                                  children: [
-                                    for (final s in fanList)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: s == fan
-                                              ? statusColor.withValues(alpha: 0.28)
-                                              : Colors.white.withValues(alpha: 0.06),
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(
-                                            color: s == fan ? statusColor : Colors.transparent,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          vacuumFanSpeedLabel(s, attrs),
-                                          style: TextStyle(
-                                            color: s == fan ? Colors.white : Colors.white60,
-                                            fontSize: 11,
-                                            fontWeight: s == fan ? FontWeight.w700 : FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
                             ],
                           ],
                         ),

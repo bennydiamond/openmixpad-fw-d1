@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
+import 'marquee_text.dart';
 import 'popup_controls.dart';
 import 'svg_icon.dart';
 
@@ -144,15 +145,11 @@ class _SirenControlPopupState extends State<SirenControlPopup> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          isOn ? t('siren.sounding') : t('siren.silent'),
-                          key: const Key('siren_popup_state'),
-                          maxLines: 1,
-                          style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
-                        ),
+                      MarqueeText(
+                        key: const Key('siren_popup_state'),
+                        text: isOn ? t('siren.sounding') : t('siren.silent'),
+                        maxShrinkFactor: 0.8,
+                        style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                       ),
                       if (!isOn && _selectedTone != null)
                         Text(
@@ -532,10 +529,10 @@ class RemoteControlPopup extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        isOn ? t('state.on') : t('state.off'),
+                      MarqueeText(
                         key: const Key('remote_popup_state'),
-                        maxLines: 1,
+                        text: isOn ? t('state.on') : t('state.off'),
+                        maxShrinkFactor: 0.8,
                         style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                       ),
                       if (currentActivity.isNotEmpty)

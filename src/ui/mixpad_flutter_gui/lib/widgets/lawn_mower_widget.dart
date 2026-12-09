@@ -413,8 +413,10 @@ class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
                               size: 56,
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              lawnMowerStatusLabel(ent.state, ent.labels),
+                            MarqueeText(
+                              text: lawnMowerStatusLabel(ent.state, ent.labels),
+                              textAlign: TextAlign.center,
+                              maxShrinkFactor: 0.8,
                               style: TextStyle(color: statusColor, fontSize: 20, fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 12),

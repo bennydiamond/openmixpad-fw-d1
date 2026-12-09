@@ -27,6 +27,9 @@ The screen is small and fingers are not. Do not cram: split.
   plain card.
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
+- **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:
+  - **Large display strings** (e.g. status headlines such as `Humidification`): try scaling down by up to **20%** (`0.8×` base font size) to fit on a single line without scrolling; if more than a 20% reduction would be needed, keep a readable size and scroll horizontally (`MarqueeText`: scroll to the end, pause, then reset to the beginning).
+  - **Small/secondary strings** (e.g. extra attribute labels/values, compact metadata) and **page/popup titles**: do not shrink (shrinking would hurt legibility); always scroll with `MarqueeText` when wider than the viewing area.
 
 ## 2. Scrollables and swipes
 

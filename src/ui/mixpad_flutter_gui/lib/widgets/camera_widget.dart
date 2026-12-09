@@ -461,11 +461,11 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
                           ),
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-                            child: Text(
-                              status,
+                            child: MarqueeText(
                               key: const Key('camera_popup_status'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              text: status,
+                              textAlign: TextAlign.center,
+                              maxShrinkFactor: 0.8,
                               style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w700),
                             ),
                           ),

@@ -231,4 +231,52 @@ void main() {
     expect(find.byKey(const Key('weather_forecast_popup')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Forecast popup uses condition_labels per day instead of current state label', (tester) async {
+    final tomorrow = DateTime.now().add(const Duration(days: 1)).toIso8601String();
+    final entity = HaEntityState(
+      entityId: 'weather.demo_weather_south',
+      state: 'sunny',
+      name: 'Demo Weather',
+      labels: const {'state': 'Ensoleillé'},
+      attributes: {
+        'temperature': 20,
+        'temperature_unit': '°C',
+        'condition_labels': const {'rainy': 'Pluvieux'},
+        'forecast': [
+          {'datetime': tomorrow, 'condition': 'rainy', 'temperature': 18, 'templow': 11},
+        ],
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 170,
+            height: 200,
+            child: WeatherCard(
+              slot: SlotConfig(entityId: entity.entityId, widgetType: 'weather', size: WidgetSize.medium),
+              entity: entity,
+              accentColor: const Color(0xFF38BDF8),
+              hasCustomAccent: false,
+              isUnlisted: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('weather_card')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Tomorrow'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('weather_forecast_popup')), matching: find.text('Pluvieux')),
+      findsOneWidget,
+    );
+  });
 }

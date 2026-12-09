@@ -510,9 +510,11 @@ class _SwitchDetailsPopupState extends State<SwitchDetailsPopup> {
                     ],
                   ),
                 ),
-                Text(
-                  statusText,
+                MarqueeText(
                   key: const Key('switch_popup_status'),
+                  text: statusText,
+                  textAlign: TextAlign.center,
+                  maxShrinkFactor: 0.8,
                   style: TextStyle(color: statusColor, fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 if (_domainOf(ent.entityId) == 'automation') ...[

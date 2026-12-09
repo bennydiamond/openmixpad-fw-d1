@@ -4,6 +4,7 @@ import '../l10n/strings.dart';
 import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import 'lock_widget.dart';
+import 'marquee_text.dart';
 import 'popup_controls.dart';
 import 'svg_icon.dart';
 
@@ -191,11 +192,10 @@ class _LockControlPopupState extends State<LockControlPopup> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    lockStatusLabel(state, ent.labels),
+                  MarqueeText(
                     key: const Key('lock_popup_state'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    text: lockStatusLabel(state, ent.labels),
+                    maxShrinkFactor: 0.8,
                     style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   if (changedBy.isNotEmpty)

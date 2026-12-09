@@ -730,10 +730,8 @@ class _TodoPageState extends State<_TodoPage> {
                   ),
                 ),
                 if (dueText.isNotEmpty)
-                  Text(
-                    dueText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  MarqueeText(
+                    text: dueText,
                     style: TextStyle(color: todoDueColor(status), fontSize: 11, fontWeight: FontWeight.w600),
                   ),
               ],

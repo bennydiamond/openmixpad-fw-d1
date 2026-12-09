@@ -73,10 +73,9 @@ class TileSlotPage extends StatelessWidget {
         children: [
           if (title.isNotEmpty) ...[
             // Header / Page Title
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            MarqueeText(
+              text: title,
+              textAlign: TextAlign.center,
               style: const TextStyle(
                 color: Colors.white70,
                 fontSize: 13,

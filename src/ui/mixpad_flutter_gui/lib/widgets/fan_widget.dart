@@ -1466,7 +1466,7 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                         borderRadius: BorderRadius.circular(14.0),
                         border: Border.all(color: color.withValues(alpha: 0.45)),
                       ),
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
                       // Everything here is short and fixed, but the safety net keeps it on the page whatever the
                       // fan reports: it scales down a little rather than overflow.
                       child: LayoutBuilder(
@@ -1481,9 +1481,11 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                                 // A speed already says the fan is on, so "On" is left out when it is shown.
                                 if (pct == null) ...[
                                   const SizedBox(height: 6),
-                                  Text(
-                                    fanStatusLabel(ent.state, ent.labels),
+                                  MarqueeText(
                                     key: const Key('fan_popup_state'),
+                                    text: fanStatusLabel(ent.state, ent.labels),
+                                    textAlign: TextAlign.center,
+                                    maxShrinkFactor: 0.8,
                                     style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700),
                                   ),
                                 ],

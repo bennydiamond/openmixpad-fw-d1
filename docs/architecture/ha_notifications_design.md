@@ -7,7 +7,7 @@
 
 ## 1. Goals & Core Constraints
 
-1. **Volatile (RAM-only) lifecycle:** Notifications are **never** written to flash (`/userdata/`, `persistconf`, etc.). A device reboot or daemon restart clears all notifications.
+1. **Volatile (RAM-only) lifecycle:** Notifications are **never** written to flash (`/userdata/`, `persistconf`, etc.). A device reboot or daemon restart clears all notifications, and **dissociating** the MixPad from its Home Assistant instance immediately wipes any notifications from that instance.
 2. **Every notification lives in the drawer:** Whether or not it opens a foreground popup on arrival, every active notification is queued in the top notification drawer in strict priority order.
 3. **Always recoverable:** Any foreground notification popup can be **minimized** back into the drawer regardless of severity. Tapping a notification in the drawer opens (or restores) its popup window.
 4. **HA-trackable & automatable:** Notifications support `tag`-based replacement and remote `clear`, report active/critical counts back to Home Assistant, and emit HA events on acknowledge, dismissal, or custom action button tap.

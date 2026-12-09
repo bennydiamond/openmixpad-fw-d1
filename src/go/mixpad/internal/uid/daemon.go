@@ -451,9 +451,17 @@ func (d *Daemon) SetHAStatus(associated, connected bool) {
 	}
 	d.haAssociated = associated
 	d.haConnected = connected
+	var notifyPayload map[string]any
+	if !associated && len(d.notifications) > 0 {
+		d.notifications = nil
+		notifyPayload = d.notificationsPayloadLocked("")
+	}
 	d.mu.Unlock()
 
 	d.broadcast(map[string]any{"cmd": "ha_status", "associated": associated, "connected": connected})
+	if notifyPayload != nil {
+		d.broadcast(notifyPayload)
+	}
 }
 
 // SetEntityStates stores the latest Home Assistant widget entity states JSON and broadcasts it to all UI clients.

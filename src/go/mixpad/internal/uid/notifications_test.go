@@ -58,4 +58,14 @@ func TestVolatileNotificationsQueue(t *testing.T) {
 		t.Fatalf("expected 0 notifications after clear_all, got %d", len(d.notifications))
 	}
 	d.mu.RUnlock()
+
+	// Dissociating from HA wipes any queued notifications.
+	d.SetHAStatus(true, true)
+	d.HandleHANotify(`{"title":"Door","message":"Open","severity":"normal"}`)
+	d.SetHAStatus(false, false)
+	d.mu.RLock()
+	if len(d.notifications) != 0 {
+		t.Fatalf("expected dissociation to wipe notifications, got %d", len(d.notifications))
+	}
+	d.mu.RUnlock()
 }

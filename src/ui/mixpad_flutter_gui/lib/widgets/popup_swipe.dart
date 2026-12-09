@@ -5,7 +5,8 @@ import '../services/popup_navigation.dart';
 /// from edge to edge):
 ///
 /// - **up** closes the popup;
-/// - **down** closes it and brings the notification area, as a swipe down does on the main screen;
+/// - **down** brings the notification area down on top of the popup without closing it, as a swipe down does on the
+///   main screen;
 /// - **left and right** step the popup's pages, wrapping, for a swipe that starts outside the pages (the title row, the
 ///   strip under them). A swipe that starts on a page is the page view's own, so the page follows the finger.
 ///
@@ -33,7 +34,6 @@ class PopupSwipe extends StatelessWidget {
         if (v < -_minVelocity) {
           onClose();
         } else if (v > _minVelocity) {
-          onClose();
           PopupNavigation.openNotifications?.call();
         }
       },

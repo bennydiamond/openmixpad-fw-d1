@@ -105,6 +105,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Drawer / Overlay States
   bool _showSettings = false;
   bool _showNotifications = false;
+  final OverlayPortalController _notificationPortal = OverlayPortalController();
   bool _showBacklightPopup = false;
   bool _showVolumePopup = false;
   bool _showDimmerPopup = false;
@@ -197,6 +198,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   void initState() {
     super.initState();
     PopupNavigation.openNotifications = _openNotificationsFromPopup;
+    _notificationPortal.show();
     _layout = UiLayout.defaultLayout();
     _mainPage = UiLayout.defaultMainPage();
     _loadInitialConfig();
@@ -1269,15 +1271,21 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ),
             ),
 
-          // Top Notification Shade (Animates Down)
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            top: _showNotifications ? 0 : -320,
-            left: 0,
-            right: 0,
-            height: 320,
-            child: _buildNotificationShade(),
+          // Top Notification Shade (Animates Down, overlays popups too)
+          OverlayPortal(
+            controller: _notificationPortal,
+            overlayChildBuilder: (_) => AnimatedPositioned(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              top: _showNotifications ? 0 : -320,
+              left: 0,
+              right: 0,
+              height: 320,
+              child: Material(
+                type: MaterialType.transparency,
+                child: _buildNotificationShade(),
+              ),
+            ),
           ),
 
           // Bottom Quick Settings Overlay (Animates Up)
@@ -1718,6 +1726,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   void _openWifiPage() {
     if (!_ring.wifiPage) return;
     if (_showNotifications) _closeNotifications();
+    Navigator.of(context).popUntil((route) => route.isFirst);
     _animateToLogicalPage(_ring.wifiIndex);
   }
 
@@ -2212,7 +2221,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     );
   }
 
-  /// A popup was swiped down: it has closed itself, and the notification area comes down as it does from the top edge.
+  /// A popup was swiped down: the notification area comes down on top of it without closing the popup.
   void _openNotificationsFromPopup() {
     if (!mounted || _showNotifications) return;
     setState(() {

@@ -21,7 +21,7 @@ import 'package:mixpad_flutter_gui/widgets/water_heater_control.dart';
 import 'package:mixpad_flutter_gui/widgets/water_heater_widget.dart';
 
 /// The swipes a multi-page popup answers from anywhere on the screen: sideways between its pages (from the edge, from the
-/// backdrop, from the title), up to close, down to close and bring the notification area.
+/// backdrop, from the title), up to close, down to bring the notification area on top without closing the popup.
 void main() {
   final fan = HaEntityState(
     entityId: 'fan.f',
@@ -252,7 +252,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('${entry.key}: swipe up closes it; swipe down closes it and brings the notification area', (tester) async {
+    testWidgets('${entry.key}: swipe up closes it; swipe down brings the notification area without closing it', (tester) async {
       var notifications = 0;
       PopupNavigation.openNotifications = () => notifications++;
       addTearDown(() => PopupNavigation.openNotifications = null);
@@ -266,7 +266,7 @@ void main() {
       screen = await open(tester, build(entity));
       await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
       await settle(tester);
-      expect(find.byKey(Key(popupKey)), findsNothing, reason: 'swipe down closed it');
+      expect(find.byKey(Key(popupKey)), findsOneWidget, reason: 'swipe down keeps the popup open');
       expect(notifications, 1, reason: 'and asked for the notification area');
       expect(tester.takeException(), isNull);
     });
@@ -296,7 +296,7 @@ void main() {
   }
 
   // A read-only popup has one page, and still answers up and down.
-  testWidgets('a read-only popup: swipe up closes it; swipe down closes it and brings the notification area', (tester) async {
+  testWidgets('a read-only popup: swipe up closes it; swipe down brings the notification area without closing it', (tester) async {
     var notifications = 0;
     PopupNavigation.openNotifications = () => notifications++;
     addTearDown(() => PopupNavigation.openNotifications = null);
@@ -318,7 +318,7 @@ void main() {
     screen = await open(tester, popup());
     await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
     await settle(tester);
-    expect(find.byKey(const Key('climate_details_popup')), findsNothing);
+    expect(find.byKey(const Key('climate_details_popup')), findsOneWidget);
     expect(notifications, 1);
     expect(tester.takeException(), isNull);
   });
@@ -420,7 +420,7 @@ void main() {
 
   for (final entry in singlePagePopups.entries) {
     final (build, popupKey) = entry.value;
-    testWidgets('${entry.key} (single-page): swipe up closes it; swipe down closes it and brings notifications', (tester) async {
+    testWidgets('${entry.key} (single-page): swipe up closes it; swipe down brings notifications without closing it', (tester) async {
       var notifications = 0;
       PopupNavigation.openNotifications = () => notifications++;
       addTearDown(() => PopupNavigation.openNotifications = null);
@@ -436,7 +436,7 @@ void main() {
       expect(find.byKey(Key(popupKey)), findsOneWidget);
       await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
       await settle(tester);
-      expect(find.byKey(Key(popupKey)), findsNothing, reason: 'swipe down closed it');
+      expect(find.byKey(Key(popupKey)), findsOneWidget, reason: 'swipe down keeps the popup open');
       expect(notifications, 1, reason: 'and asked for the notification area');
       expect(tester.takeException(), isNull);
     });

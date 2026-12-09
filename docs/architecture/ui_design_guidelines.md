@@ -72,8 +72,8 @@ A popup is a route over the main screen and is the whole screen. **Every popup f
 - **A swipe can start anywhere, the screen edge included.** The page view reaches from edge to edge of the popup and is
   never inside a side margin. Each page draws its own backdrop and its own side margin, so the rounded rectangle
   swipes with its page under the finger. A swipe from the title row or the strip under the pages steps them as well.
-- **Up closes the popup. Down closes it and brings the notification area down** (`PopupNavigation.openNotifications`, set
-  by the main screen), as a swipe down does on the main screen.
+- **Up closes the popup. Down brings the notification area down on top of the popup without closing it**
+  (`PopupNavigation.openNotifications`, set by the main screen), as a swipe down does on the main screen.
 - **A control that drags (a slider) takes its own drag first.**
 - **The close button, and 12 s without a touch, close it.** A popup also closes when remote control of its entity is
   withdrawn, and applying a layout closes every popup. When Home Assistant disconnects (`haConnected == false`), every HA

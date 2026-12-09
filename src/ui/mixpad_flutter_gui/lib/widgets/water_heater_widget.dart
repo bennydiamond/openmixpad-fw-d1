@@ -8,6 +8,7 @@ import 'marquee_text.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'popup_swipe.dart';
 import 'water_heater_control.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -413,12 +414,9 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('water_heater_details_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) < -250) _close();
-        },
+        onClose: _close,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(

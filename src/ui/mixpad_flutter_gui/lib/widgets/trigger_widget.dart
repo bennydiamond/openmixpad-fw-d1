@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'minute_ticker.dart';
+import 'popup_swipe.dart';
 import 'svg_icon.dart';
 import 'timestamp_format.dart';
 import '../l10n/strings.dart';
@@ -341,11 +342,9 @@ class _TriggerDetailsPopupState extends State<TriggerDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('trigger_details_popup'),
-        onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) < -250) Navigator.of(context).maybePop();
-        },
+        onClose: () => Navigator.of(context).maybePop(),
         child: Material(
           color: Colors.black.withValues(alpha: 0.86),
           child: SafeArea(

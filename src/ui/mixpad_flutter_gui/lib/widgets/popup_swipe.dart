@@ -12,9 +12,15 @@ import '../services/popup_navigation.dart';
 /// A control inside the popup that drags (a slider) takes its own drag first, as it does anywhere.
 class PopupSwipe extends StatelessWidget {
   final VoidCallback onClose;
+  final bool horizontalPages;
   final Widget child;
 
-  const PopupSwipe({super.key, required this.onClose, required this.child});
+  const PopupSwipe({
+    super.key,
+    required this.onClose,
+    this.horizontalPages = true,
+    required this.child,
+  });
 
   static const double _minVelocity = 250;
 
@@ -31,14 +37,16 @@ class PopupSwipe extends StatelessWidget {
           PopupNavigation.openNotifications?.call();
         }
       },
-      onHorizontalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        if (v < -_minVelocity) {
-          PopupNavigation.handleStep(1);
-        } else if (v > _minVelocity) {
-          PopupNavigation.handleStep(-1);
-        }
-      },
+      onHorizontalDragEnd: horizontalPages
+          ? (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v < -_minVelocity) {
+                PopupNavigation.handleStep(1);
+              } else if (v > _minVelocity) {
+                PopupNavigation.handleStep(-1);
+              }
+            }
+          : null,
       child: child,
     );
   }

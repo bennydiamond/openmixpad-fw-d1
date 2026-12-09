@@ -7,6 +7,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart' show TileSlotPage;
 import 'card_backdrop.dart';
+import 'popup_swipe.dart';
 import '../l10n/strings.dart';
 
 /// The colour the widget's colour rule gives [state] (the PM2.5 reading, which is an air quality entity's state), or null
@@ -445,12 +446,9 @@ class _AirQualityDetailsPopupState extends State<AirQualityDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('air_quality_details_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) < -250) _close();
-        },
+        onClose: _close,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(

@@ -1222,8 +1222,13 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
     _hasSoundModePage = ctrl != null && _caps.canSelectSoundMode && _stringList(attrs['sound_mode_list']).isNotEmpty;
 
     if (_hasPlaybackPage) {
+      final count = (_hasVolumePage ? 1 : 0) +
+          1 +
+          (_hasOtherPage ? 1 : 0) +
+          (_hasSourcePage ? 1 : 0) +
+          (_hasSoundModePage ? 1 : 0);
       _pageIndex = _hasVolumePage ? 1 : 0;
-      _pageController = PageController(initialPage: _pageIndex);
+      _pageController = LoopingPageView.newController(initialPage: _pageIndex, pageCount: count);
     }
     _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
@@ -1240,12 +1245,7 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
   bool _handleRemotePageStep(int delta) {
     if (!mounted) return false;
     _resetInactivityTimer();
-    final next = PopupNavigation.cyclePageController(
-      _pageController,
-      currentPage: _pageIndex,
-      pageCount: _pageCount,
-      delta: delta,
-    );
+    final next = PopupNavigation.stepLooping(_pageController, pageCount: _pageCount, delta: delta);
     if (next != _pageIndex) {
       setState(() => _pageIndex = next);
     }
@@ -1958,9 +1958,9 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
                           return Column(
                             children: [
                               Expanded(
-                                child: PageView(
+                                child: LoopingPageView(
                                   key: const Key('media_popup_pageview'),
-                                  controller: _pageController,
+                                  controller: _pageController!,
                                   onPageChanged: (idx) {
                                     _resetInactivityTimer();
                                     setState(() => _pageIndex = idx);

@@ -6,6 +6,7 @@ import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import 'popup_swipe.dart';
 import '../l10n/ha_words.dart';
 import 'moment_format.dart' show dayParts;
 import '../l10n/strings.dart';
@@ -850,7 +851,7 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
     super.initState();
     _pageCount = _totalPages;
     _pageIndex = widget.initialPage.clamp(0, _totalPages - 1);
-    _pageController = PageController(initialPage: _pageIndex);
+    _pageController = LoopingPageView.newController(initialPage: _pageIndex, pageCount: _totalPages);
     _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
@@ -866,12 +867,7 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
   bool _handleRemotePageStep(int delta) {
     if (!mounted) return false;
     _resetInactivityTimer();
-    final next = PopupNavigation.cyclePageController(
-      _pageController,
-      currentPage: _pageIndex,
-      pageCount: _pageCount,
-      delta: delta,
-    );
+    final next = PopupNavigation.stepLooping(_pageController, pageCount: _pageCount, delta: delta);
     if (next != _pageIndex) {
       setState(() => _pageIndex = next);
     }
@@ -939,22 +935,17 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('weather_forecast_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) < -250) {
-            _close();
-          }
-        },
+        onClose: _close,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-              child: Column(
-                children: [
-                  Row(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                  child: Row(
                     children: [
                       Expanded(
                         child: MarqueeText(
@@ -970,20 +961,12 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.chevron_left,
-                              size: 14,
-                              color: _pageIndex > 0 ? Colors.white70 : Colors.white12,
-                            ),
+                            const Icon(Icons.chevron_left, size: 14, color: Colors.white70),
                             Text(
                               '${_pageIndex + 1}/$totalPages',
                               style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
                             ),
-                            Icon(
-                              Icons.chevron_right,
-                              size: 14,
-                              color: _pageIndex < totalPages - 1 ? Colors.white70 : Colors.white12,
-                            ),
+                            const Icon(Icons.chevron_right, size: 14, color: Colors.white70),
                           ],
                         ),
                       ],
@@ -1002,25 +985,30 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: PageView.builder(
-                      controller: _pageController,
-                      itemCount: totalPages,
-                      onPageChanged: (idx) {
-                        setState(() => _pageIndex = idx);
-                        _resetInactivityTimer();
-                      },
-                      itemBuilder: (context, idx) {
-                        if (idx == 0) {
-                          return _buildCurrentDayPage(currentEntity, attrs, unitSuffix);
-                        }
-                        return _buildForecastDayPage(currentEntity, forecastList[idx - 1], attrs, unitSuffix);
-                      },
-                    ),
+                ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: LoopingPageView(
+                    key: const Key('weather_popup_pages'),
+                    controller: _pageController,
+                    onPageChanged: (idx) {
+                      setState(() => _pageIndex = idx);
+                      _resetInactivityTimer();
+                    },
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                        child: _buildCurrentDayPage(currentEntity, attrs, unitSuffix),
+                      ),
+                      for (final f in forecastList)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                          child: _buildForecastDayPage(currentEntity, f, attrs, unitSuffix),
+                        ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

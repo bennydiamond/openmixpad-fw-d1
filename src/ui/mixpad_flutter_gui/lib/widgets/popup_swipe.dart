@@ -64,7 +64,13 @@ class LoopingPageView extends StatelessWidget {
 
   const LoopingPageView({super.key, required this.controller, required this.children, required this.onPageChanged});
 
-  static PageController newController() => PageController(initialPage: PopupNavigation.loopStart);
+  static PageController newController({int initialPage = 0, int pageCount = 1}) {
+    if (pageCount <= 1 || initialPage == 0) {
+      return PageController(initialPage: PopupNavigation.loopStart + initialPage);
+    }
+    final base = (PopupNavigation.loopStart ~/ pageCount) * pageCount;
+    return PageController(initialPage: base + (initialPage % pageCount));
+  }
 
   @override
   Widget build(BuildContext context) {

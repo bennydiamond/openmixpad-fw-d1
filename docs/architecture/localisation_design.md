@@ -128,7 +128,17 @@ first:
    `translation_key` (an enum sensor);
 2. `component.<domain>.entity_component.<device_class>.state.<state>` (a door, a motion sensor);
 3. `component.<domain>.entity_component._.state.<state>`;
-4. for an attribute, `component.<domain>.entity_component._.state_attributes.<attribute>.state.<value>`.
+4. for an attribute, `component.<domain>.entity_component._.state_attributes.<attribute>.state.<value>` (or the
+   entity's own `component.<platform>.entity.<domain>.<translation_key>.state_attributes.<attribute>.state.<value>`
+   first).
+
+For multi-value lists that belong to one entity payload, `widget_sync.py` also sends lookup maps in `attributes` using
+the same resolution rules:
+
+- **`vacuum.*` → `attributes["fan_speed_labels"]`** (`StateWords.attribute_words_for`): translations for `fan_speed` and
+  `fan_speed_list` entries.
+- **`weather.*` (with `forecast`) → `attributes["condition_labels"]`** (`StateWords.state_words_for`): translations for
+  each forecast day's `condition`.
 
 A word is used **as Home Assistant writes it**, so the device's words match Home Assistant's own interface exactly. If
 the language has no translation for a key, Home Assistant's own fallback (English) applies, which is the copy's text.

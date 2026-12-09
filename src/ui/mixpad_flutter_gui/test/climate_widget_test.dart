@@ -63,6 +63,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.byKey(const Key('climate_card')), findsOneWidget);
+      if (size == WidgetSize.small) {
+        expect(tester.widget<ClimateStatusIcon>(find.byType(ClimateStatusIcon)).animate, isTrue);
+      }
       expect(find.text('20.5°C'), findsOneWidget);
       expect(find.textContaining(haWord('climate', 'heating', attribute: 'hvac_action')), findsWidgets);
       expect(tester.takeException(), isNull);

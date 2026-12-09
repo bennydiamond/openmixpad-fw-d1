@@ -66,6 +66,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.byKey(const Key('weather_card')), findsOneWidget);
+      if (size == WidgetSize.small) {
+        expect(tester.widget<WeatherAnimatedIcon>(find.byType(WeatherAnimatedIcon)).animate, isTrue);
+      }
       expect(find.text('18.5°C'), findsOneWidget);
       expect(find.text(haWord('weather', 'partlycloudy')), findsOneWidget);
       expect(find.text('H:22°  L:9°'), findsOneWidget);

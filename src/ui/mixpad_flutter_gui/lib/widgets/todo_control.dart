@@ -249,10 +249,8 @@ class _TodoControlPopupState extends State<TodoControlPopup> {
                     ),
                   ),
                   if (dueText.isNotEmpty)
-                    Text(
-                      dueText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    MarqueeText(
+                      text: dueText,
                       style: TextStyle(color: todoDueColor(status), fontSize: 10, fontWeight: FontWeight.w600),
                     ),
                 ],

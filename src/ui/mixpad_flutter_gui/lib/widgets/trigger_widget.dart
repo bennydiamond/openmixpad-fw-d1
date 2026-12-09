@@ -391,9 +391,11 @@ class _TriggerDetailsPopupState extends State<TriggerDetailsPopup> {
                       ),
                       const SizedBox(height: 2),
                       if (running)
-                        Text(
-                          t('script.running'),
+                        MarqueeText(
                           key: const Key('trigger_popup_running'),
+                          text: t('script.running'),
+                          textAlign: TextAlign.center,
+                          maxShrinkFactor: 0.8,
                           style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                         )
                       else

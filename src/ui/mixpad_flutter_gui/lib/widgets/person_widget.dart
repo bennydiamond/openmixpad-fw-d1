@@ -507,9 +507,10 @@ class _PersonDetailsPopupState extends State<PersonDetailsPopup> {
                               size: 128,
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              personStatusLabel(ent.state, ent.labels),
+                            MarqueeText(
+                              text: personStatusLabel(ent.state, ent.labels),
                               textAlign: TextAlign.center,
+                              maxShrinkFactor: 0.8,
                               style: TextStyle(color: statusColor, fontSize: 20, fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 12),

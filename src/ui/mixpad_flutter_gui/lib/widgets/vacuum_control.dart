@@ -109,8 +109,14 @@ List<({String id, String name})> vacuumCleaningAreas(Map<String, dynamic> attrs)
   return out;
 }
 
-/// A fan speed as it is shown: `high` is `High`, `auto_clean` is `Auto clean`.
-String vacuumFanSpeedLabel(String raw) {
+/// A fan speed as it is shown: uses Home Assistant's localized word from `attrs['fan_speed_labels']` when
+/// available, otherwise formats the raw key (`high` is `High`, `auto_clean` is `Auto clean`).
+String vacuumFanSpeedLabel(String raw, [Map<String, dynamic>? attrs]) {
+  final labels = attrs?['fan_speed_labels'];
+  if (labels is Map) {
+    final word = labels[raw];
+    if (word is String && word.trim().isNotEmpty) return word.trim();
+  }
   final p = raw.trim().replaceAll('_', ' ');
   if (p.isEmpty) return p;
   return p == p.toLowerCase() ? p[0].toUpperCase() + p.substring(1) : p;
@@ -287,11 +293,10 @@ class _VacuumControlPopupState extends State<VacuumControlPopup> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    vacuumStatusLabel(state, ent.labels),
+                  MarqueeText(
                     key: const Key('vacuum_popup_state'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    text: vacuumStatusLabel(state, ent.labels),
+                    maxShrinkFactor: 0.8,
                     style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   if (lines.isNotEmpty)
@@ -405,7 +410,7 @@ class _VacuumControlPopupState extends State<VacuumControlPopup> {
                 ChoiceCell(
                   key: Key('vacuum_popup_fan_$i'),
                   scrollLabel: true,
-                  label: vacuumFanSpeedLabel(list[i]),
+                  label: vacuumFanSpeedLabel(list[i], attrs),
                   icon: Icons.air,
                   lit: list[i] == active,
                   color: color,

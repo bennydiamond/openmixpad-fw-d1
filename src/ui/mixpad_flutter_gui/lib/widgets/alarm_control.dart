@@ -4,6 +4,7 @@ import '../l10n/strings.dart';
 import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import 'alarm_widget.dart';
+import 'marquee_text.dart';
 import 'popup_controls.dart';
 import 'svg_icon.dart';
 
@@ -289,11 +290,10 @@ class _AlarmControlPopupState extends State<AlarmControlPopup> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    alarmStatusLabel(state, ent.labels),
+                  MarqueeText(
                     key: const Key('alarm_popup_state'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    text: alarmStatusLabel(state, ent.labels),
+                    maxShrinkFactor: 0.8,
                     style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   if (changedBy.isNotEmpty)
@@ -331,10 +331,9 @@ class _AlarmControlPopupState extends State<AlarmControlPopup> {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(
-                alarmStatusLabel(ent.state, ent.labels),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: MarqueeText(
+                text: alarmStatusLabel(ent.state, ent.labels),
+                maxShrinkFactor: 0.8,
                 style: TextStyle(color: alarmStatusColor(ent.state), fontSize: 18, fontWeight: FontWeight.w700),
               ),
             ),

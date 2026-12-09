@@ -539,6 +539,7 @@ class ClimateCard extends StatelessWidget {
               MarqueeText(
                 text: statusLabel,
                 textAlign: TextAlign.center,
+                maxShrinkFactor: 0.8,
                 style: TextStyle(color: statusColor, fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 2),
@@ -826,8 +827,10 @@ class _ClimateDetailsPopupState extends State<ClimateDetailsPopup> {
                                     ),
                                   ),
                                   const SizedBox(height: 2),
-                                  Text(
-                                    climateActionLabel(hvacAction, hvacMode, currentEntity.labels),
+                                  MarqueeText(
+                                    text: climateActionLabel(hvacAction, hvacMode, currentEntity.labels),
+                                    textAlign: TextAlign.center,
+                                    maxShrinkFactor: 0.8,
                                     style: TextStyle(color: statusColor, fontSize: 15, fontWeight: FontWeight.w600),
                                   ),
                                 ],

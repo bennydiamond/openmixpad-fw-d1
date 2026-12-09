@@ -3,11 +3,17 @@ import 'package:flutter/rendering.dart';
 
 /// Scrolls [text] forward across its available width and resets to the initial
 /// position when [active] is true and [text] overflows horizontally.
+///
+/// When [maxShrinkFactor] < 1.0 (e.g. `0.8` for large display headlines), tries
+/// scaling the font size down by up to that factor so the string fits on a
+/// single line without wrapping; if even [maxShrinkFactor] overflows, keeps
+/// the base font size and scrolls.
 class MarqueeText extends StatefulWidget {
   final String text;
   final TextStyle style;
   final bool active;
   final TextAlign textAlign;
+  final double maxShrinkFactor;
 
   const MarqueeText({
     super.key,
@@ -15,7 +21,8 @@ class MarqueeText extends StatefulWidget {
     required this.style,
     this.active = true,
     this.textAlign = TextAlign.start,
-  });
+    this.maxShrinkFactor = 1.0,
+  }) : assert(maxShrinkFactor > 0.0 && maxShrinkFactor <= 1.0);
 
   /// Only for tests: gives the `TextPainter` that decides whether the text overflows the font the test draws with. A test
   /// engine has no default font of the device's, so without this the decision would be made with another font than the one
@@ -28,13 +35,29 @@ class MarqueeText extends StatefulWidget {
 }
 
 class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStateMixin {
+  static const int _startPauseMs = 1000;
+  static const int _endPauseMs = 1000;
+  static const double _scrollPxPerSec = 36.0;
+
   AnimationController? _ctrl;
   double _overflow = 0;
+  int _scrollMs = 400;
+  int _totalMs = _startPauseMs + 400 + _endPauseMs;
   // How much wider the text really is than the space it is drawn in, read from the drawn paragraph. The measure above is of
   // a bare style; the drawn text also takes the theme's font, which can be wider, and a label measured as fitting was then
   // cut off with an ellipsis and never scrolled.
   double _renderedOverflow = 0;
   final GlobalKey _textKey = GlobalKey();
+
+  @override
+  void didUpdateWidget(covariant MarqueeText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        oldWidget.maxShrinkFactor != widget.maxShrinkFactor) {
+      _renderedOverflow = 0;
+    }
+  }
 
   @override
   void dispose() {
@@ -52,8 +75,11 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
       _overflow = 0;
       return;
     }
-    final int targetMs = (2400 + overflow * 28).round().clamp(2600, 7500);
+    final int scrollMs = (overflow / _scrollPxPerSec * 1000).round().clamp(400, 600000);
+    final int targetMs = _startPauseMs + scrollMs + _endPauseMs;
     _overflow = overflow;
+    _scrollMs = scrollMs;
+    _totalMs = targetMs;
     _ctrl ??= AnimationController(vsync: this, duration: Duration(milliseconds: targetMs));
     if (_ctrl!.duration?.inMilliseconds != targetMs) {
       _ctrl!.duration = Duration(milliseconds: targetMs);
@@ -81,11 +107,51 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
   }
 
   double _offsetProgress(double t) {
-    // 0.00..0.18: pause at start; 0.18..0.82: scroll forward; 0.82..0.98: pause at end; 0.98..1.00: reset to 0.
-    if (t < 0.18) return 0.0;
-    if (t < 0.82) return (t - 0.18) / (0.82 - 0.18);
-    if (t < 0.98) return 1.0;
-    return 0.0;
+    final double ms = t * _totalMs;
+    if (ms < _startPauseMs) return 0.0;
+    final double scrolled = ms - _startPauseMs;
+    if (scrolled < _scrollMs) return scrolled / _scrollMs;
+    return 1.0;
+  }
+
+  TextPainter _measure(BuildContext context, TextStyle style, TextScaler scaler) {
+    final base = widget.maxShrinkFactor < 1.0 ? DefaultTextStyle.of(context).style.merge(style) : style;
+    return TextPainter(
+      text: TextSpan(text: widget.text, style: MarqueeText.measureStyleHook?.call(base) ?? base),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    )..layout();
+  }
+
+  ({TextStyle style, TextPainter painter, double rawOverflow}) _fitOrMeasure(
+      BuildContext context, double maxWidth, TextScaler scaler) {
+    final baseTp = _measure(context, widget.style, scaler);
+    final baseOverflow = baseTp.width - maxWidth;
+    final baseFontSize = widget.style.fontSize;
+    if (baseOverflow <= 1.0 || widget.maxShrinkFactor >= 1.0 || baseFontSize == null || baseFontSize <= 0) {
+      return (style: widget.style, painter: baseTp, rawOverflow: baseOverflow);
+    }
+    final minSize = baseFontSize * widget.maxShrinkFactor;
+    final minTp = _measure(context, widget.style.copyWith(fontSize: minSize), scaler);
+    if (minTp.width > maxWidth) {
+      // Needs more than maxShrinkFactor reduction: keep base size and scroll.
+      return (style: widget.style, painter: baseTp, rawOverflow: baseOverflow);
+    }
+    double lo = minSize;
+    double hi = baseFontSize;
+    for (int i = 0; i < 8; i++) {
+      final mid = (lo + hi) * 0.5;
+      final midTp = _measure(context, widget.style.copyWith(fontSize: mid), scaler);
+      if (midTp.width <= maxWidth) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    final fittedStyle = widget.style.copyWith(fontSize: lo);
+    final fittedTp = _measure(context, fittedStyle, scaler);
+    return (style: fittedStyle, painter: fittedTp, rawOverflow: 0.0);
   }
 
   @override
@@ -101,13 +167,8 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
             overflow: TextOverflow.ellipsis,
           );
         }
-        final tp = TextPainter(
-          text: TextSpan(text: widget.text, style: MarqueeText.measureStyleHook?.call(widget.style) ?? widget.style),
-          maxLines: 1,
-          textDirection: TextDirection.ltr,
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout();
-        final rawOverflow = tp.width - constraints.maxWidth;
+        final fit = _fitOrMeasure(context, constraints.maxWidth, MediaQuery.textScalerOf(context));
+        final rawOverflow = fit.rawOverflow;
         final measured = rawOverflow > 1.0 ? (rawOverflow + 12.0) : 0.0;
         final overflow = measured > 0 ? measured : (_renderedOverflow > 1.0 ? _renderedOverflow + 12.0 : 0.0);
         _syncAnimation(overflow);
@@ -119,7 +180,7 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
             child: Text(
               widget.text,
               key: _textKey,
-              style: widget.style,
+              style: fit.style,
               textAlign: widget.textAlign,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -131,7 +192,7 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
           clipBehavior: Clip.hardEdge,
           child: SizedBox(
             width: constraints.maxWidth,
-            height: tp.height,
+            height: fit.painter.height,
             child: OverflowBox(
               minWidth: 0,
               maxWidth: double.infinity,
@@ -146,7 +207,7 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
                 },
                 child: Text(
                   widget.text,
-                  style: widget.style,
+                  style: fit.style,
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.visible,

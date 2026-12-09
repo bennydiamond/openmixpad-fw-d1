@@ -77,6 +77,11 @@ void main() {
 
     expect(find.byKey(const Key('vacuum_details_popup')), findsOneWidget);
     expect(find.byKey(const Key('vacuum_popup_fan')), findsOneWidget);
+    expect(find.byIcon(Icons.air), findsNothing);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('vacuum_popup_fan'))).dy,
+      lessThan(tester.getTopLeft(find.text(t('vacuum.cleaned_area'))).dy),
+    );
     expect(find.text('Quiet'), findsOneWidget);
     expect(find.text('Stuck on rug'), findsOneWidget);
     expect(find.text(t('vacuum.cleaned_area')), findsOneWidget);

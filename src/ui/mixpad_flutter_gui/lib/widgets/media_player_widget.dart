@@ -1090,6 +1090,7 @@ class MediaPlayerCard extends StatelessWidget {
         MarqueeText(
           text: title,
           textAlign: TextAlign.center,
+          maxShrinkFactor: 0.8,
           style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
@@ -1318,8 +1319,10 @@ class _MediaPlayerDetailsPopupState extends State<MediaPlayerDetailsPopup> {
               size: hasPicture ? plan.art : (plan.art < 56 ? plan.art : 56),
             ),
             const SizedBox(height: 10),
-            Text(
-              mediaPlayerStatusLabel(ent.state, ent.labels),
+            MarqueeText(
+              text: mediaPlayerStatusLabel(ent.state, ent.labels),
+              textAlign: TextAlign.center,
+              maxShrinkFactor: 0.8,
               style: TextStyle(color: statusColor, fontSize: 18, fontWeight: FontWeight.w700),
             ),
             if (mediaTitle.isNotEmpty) ...[

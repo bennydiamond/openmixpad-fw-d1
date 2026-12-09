@@ -453,7 +453,7 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                         borderRadius: BorderRadius.circular(14.0),
                         border: Border.all(color: color.withValues(alpha: 0.45)),
                       ),
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
                       // Short and fixed, but the safety net keeps it on the page whatever the device reports.
                       child: LayoutBuilder(
                         builder: (context, box) => FittedBox(
@@ -471,9 +471,11 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                                   fallbackIcon: waterHeaterFallbackIcon(state),
                                 ),
                                 const SizedBox(height: 6),
-                                Text(
-                                  waterHeaterModeLabel(state, attrs, ent.labels),
+                                MarqueeText(
                                   key: const Key('water_heater_popup_mode'),
+                                  text: waterHeaterModeLabel(state, attrs, ent.labels),
+                                  textAlign: TextAlign.center,
+                                  maxShrinkFactor: 0.8,
                                   style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700),
                                 ),
                                 if (now.isNotEmpty) ...[

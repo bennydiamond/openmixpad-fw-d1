@@ -732,6 +732,7 @@ class WeatherCard extends StatelessWidget {
               MarqueeText(
                 text: condLabel,
                 textAlign: TextAlign.center,
+                maxShrinkFactor: 0.8,
                 style: TextStyle(color: condColor, fontSize: 15, fontWeight: FontWeight.w600),
               ),
               if (hiLoText.isNotEmpty) ...[
@@ -964,22 +965,28 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                           style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
-                      if (totalPages > 1)
+                      if (totalPages > 1) ...[
+                        const SizedBox(width: 4),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (int i = 0; i < totalPages; i++)
-                              Container(
-                                width: i == _pageIndex ? 10 : 5,
-                                height: 5,
-                                margin: const EdgeInsets.symmetric(horizontal: 2),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(3),
-                                  color: i == _pageIndex ? Colors.white : Colors.white24,
-                                ),
-                              ),
+                            Icon(
+                              Icons.chevron_left,
+                              size: 14,
+                              color: _pageIndex > 0 ? Colors.white70 : Colors.white12,
+                            ),
+                            Text(
+                              '${_pageIndex + 1}/$totalPages',
+                              style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                            Icon(
+                              Icons.chevron_right,
+                              size: 14,
+                              color: _pageIndex < totalPages - 1 ? Colors.white70 : Colors.white12,
+                            ),
                           ],
                         ),
+                      ],
                       const SizedBox(width: 6),
                       GestureDetector(
                         key: const Key('weather_popup_close'),
@@ -1100,11 +1107,24 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
       metrics.add(_WeatherMetric(Icons.air, wUnit.isNotEmpty ? '$wind$wUnit' : wind));
     }
 
+    final rawCondLabels = currentAttrs['condition_labels'];
+    final condKey = condition.trim().toLowerCase();
+    String? forecastWord;
+    if (rawCondLabels is Map) {
+      final v = rawCondLabels[condition] ?? rawCondLabels[condKey];
+      if (v != null && v.toString().trim().isNotEmpty) {
+        forecastWord = v.toString().trim();
+      }
+    }
+    final dayLabels = forecastWord != null
+        ? {'state': forecastWord}
+        : (condKey == currentEntity.state.trim().toLowerCase() ? currentEntity.labels : const <String, String>{});
+
     return _buildDayCardShell(
       condColor: condColor,
       condition: condition,
       primaryText: primaryText,
-      condLabel: weatherConditionLabel(condition, currentEntity.labels),
+      condLabel: weatherConditionLabel(condition, dayLabels),
       subText: subText,
       metrics: metrics,
     );
@@ -1153,14 +1173,14 @@ class _WeatherForecastPopupState extends State<WeatherForecastPopup> {
                 MarqueeText(
                   text: condLabel,
                   textAlign: TextAlign.center,
+                  maxShrinkFactor: 0.8,
                   style: TextStyle(color: condColor, fontSize: 15, fontWeight: FontWeight.w600),
                 ),
                 if (subText.isNotEmpty) ...[
                   const SizedBox(height: 2),
-                  Text(
-                    subText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  MarqueeText(
+                    text: subText,
+                    textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
                   ),
                 ],

@@ -286,6 +286,7 @@ class HumidifierCard extends StatelessWidget {
                 MarqueeText(
                   text: name,
                   textAlign: TextAlign.center,
+                  maxShrinkFactor: 0.8,
                   style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
@@ -445,7 +446,7 @@ class _HumidifierDetailsPopupState extends State<HumidifierDetailsPopup> {
                         borderRadius: BorderRadius.circular(14.0),
                         border: Border.all(color: color.withValues(alpha: 0.45)),
                       ),
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
                       // Short and fixed, but the safety net keeps it on the page whatever the device reports.
                       child: LayoutBuilder(
                         builder: (context, box) => FittedBox(
@@ -463,9 +464,11 @@ class _HumidifierDetailsPopupState extends State<HumidifierDetailsPopup> {
                                   fallbackIcon: humidifierFallbackIcon(state),
                                 ),
                                 const SizedBox(height: 6),
-                                Text(
-                                  humidifierActionLabel(state, attrs, ent.labels),
+                                MarqueeText(
                                   key: const Key('humidifier_popup_action'),
+                                  text: humidifierActionLabel(state, attrs, ent.labels),
+                                  textAlign: TextAlign.center,
+                                  maxShrinkFactor: 0.8,
                                   style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700),
                                 ),
                                 if (current != null) ...[

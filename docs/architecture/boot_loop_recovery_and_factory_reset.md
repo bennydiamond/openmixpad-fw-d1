@@ -477,6 +477,10 @@ screen and turns the backlight on):
   on screens the owner could not see. After the release, the result is shown for one second.
 - **Release confirms the reset**, rather than the end of the countdown. A button that is jammed or wedged
   against the wall plate never releases, so it never erases the device.
+- **Last-resort blank state:** unlike the web and recovery dialogs, the boot-time button reset never
+  passes `--keep-wifi` (`keep_wifi=0` always). As the last-resort recovery path, it must always return
+  the device to a completely blank factory state (Wi-Fi credentials included, so it comes up in the setup
+  hotspot / BLE Improv).
 - The first phase gives a way into Recovery Mode on demand, without waiting for five failed boots: the
   owner who pressed the button "like crazy" on 2026-11-29 would have had a deliberate way in.
 - How to use it: hold the button while the device starts and keep holding until the screen asks. "Starts"

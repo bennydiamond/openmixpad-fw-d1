@@ -7,6 +7,7 @@ import '../services/ui_ipc_service.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
 import 'marquee_text.dart';
+import 'popup_swipe.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
@@ -494,7 +495,7 @@ class _CoverDetailsPopupState extends State<CoverDetailsPopup> {
   void initState() {
     super.initState();
     _caps = widget.controls.capabilities;
-    _pageController = PageController();
+    _pageController = LoopingPageView.newController();
     _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
@@ -512,12 +513,7 @@ class _CoverDetailsPopupState extends State<CoverDetailsPopup> {
   bool _handleRemotePageStep(int delta) {
     if (!mounted) return false;
     _resetInactivityTimer();
-    final next = PopupNavigation.cyclePageController(
-      _pageController,
-      currentPage: _pageIndex,
-      pageCount: _pageCount,
-      delta: delta,
-    );
+    final next = PopupNavigation.stepLooping(_pageController, pageCount: _pageCount, delta: delta);
     if (next != _pageIndex) {
       setState(() => _pageIndex = next);
     }
@@ -808,13 +804,9 @@ class _CoverDetailsPopupState extends State<CoverDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('cover_details_popup'),
-        onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) < -250) {
-            Navigator.of(context).maybePop();
-          }
-        },
+        onClose: () => Navigator.of(context).maybePop(),
         child: Material(
           color: Colors.black.withValues(alpha: 0.86),
           child: SafeArea(
@@ -846,7 +838,7 @@ class _CoverDetailsPopupState extends State<CoverDetailsPopup> {
                 Expanded(
                   child: pages.isEmpty
                       ? const SizedBox.shrink()
-                      : PageView(
+                      : LoopingPageView(
                           key: const Key('cover_popup_pageview'),
                           controller: _pageController,
                           onPageChanged: (idx) {

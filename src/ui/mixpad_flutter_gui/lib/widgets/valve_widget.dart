@@ -9,6 +9,7 @@ import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
+import 'popup_swipe.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -644,13 +645,10 @@ class _ValveDetailsPopupState extends State<ValveDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('valve_details_popup'),
-        onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) < -250) {
-            Navigator.of(context).maybePop();
-          }
-        },
+        onClose: () => Navigator.of(context).maybePop(),
+        horizontalPages: false,
         child: Material(
           color: Colors.black.withValues(alpha: 0.86),
           child: SafeArea(

@@ -7,6 +7,7 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'moment_format.dart';
 import 'card_backdrop.dart';
+import 'popup_swipe.dart';
 import '../l10n/strings.dart';
 
 
@@ -496,7 +497,7 @@ class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
     final events = calendarEvents(widget.entity.attributes);
     _pageCount = events.length;
     _page = calendarInitialIndex(events, widget.clock());
-    _pageController = PageController(initialPage: _page);
+    _pageController = LoopingPageView.newController(initialPage: _page, pageCount: _pageCount);
     _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
@@ -512,12 +513,7 @@ class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
   bool _handleRemotePageStep(int delta) {
     if (!mounted) return false;
     _resetInactivityTimer();
-    final next = PopupNavigation.cyclePageController(
-      _pageController,
-      currentPage: _page,
-      pageCount: _pageCount,
-      delta: delta,
-    );
+    final next = PopupNavigation.stepLooping(_pageController, pageCount: _pageCount, delta: delta);
     if (next != _page) {
       setState(() => _page = next);
     }
@@ -555,20 +551,17 @@ class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('calendar_details_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) < -250) _close();
-        },
+        onClose: _close,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-              child: Column(
-                children: [
-                  Row(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                  child: Row(
                     children: [
                       Expanded(
                         child: MarqueeText(
@@ -592,30 +585,39 @@ class _CalendarDetailsPopupState extends State<CalendarDetailsPopup> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: total == 0
-                        ? Center(
-                            child: Text(t('calendar.no_events'), style: TextStyle(color: Colors.white54, fontSize: 14)),
-                          )
-                        : Column(
-                            children: [
-                              Expanded(
-                                child: PageView.builder(
-                                  key: const Key('calendar_popup_pages'),
-                                  controller: _pageController,
-                                  itemCount: total,
-                                  onPageChanged: (i) => setState(() => _page = i),
-                                  itemBuilder: (context, i) => _EventPage(event: events[i], now: now),
-                                ),
+                ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: total == 0
+                      ? Center(
+                          child: Text(t('calendar.no_events'), style: TextStyle(color: Colors.white54, fontSize: 14)),
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: LoopingPageView(
+                                key: const Key('calendar_popup_pages'),
+                                controller: _pageController,
+                                onPageChanged: (i) {
+                                  _resetInactivityTimer();
+                                  setState(() => _page = i);
+                                },
+                                children: [
+                                  for (final e in events)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      child: _EventPage(event: e, now: now),
+                                    ),
+                                ],
                               ),
-                              const SizedBox(height: 6),
-                              _PageIndicator(index: page, total: total),
-                            ],
-                          ),
-                  ),
-                ],
-              ),
+                            ),
+                            const SizedBox(height: 6),
+                            _PageIndicator(index: page, total: total),
+                          ],
+                        ),
+                ),
+                const SizedBox(height: 10),
+              ],
             ),
           ),
         ),

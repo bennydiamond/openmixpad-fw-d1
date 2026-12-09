@@ -8,6 +8,7 @@ import 'moment_format.dart' show dayLabel;
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'popup_swipe.dart';
 import 'todo_control.dart';
 import '../l10n/strings.dart';
 
@@ -421,7 +422,7 @@ class TodoDetailsPopup extends StatefulWidget {
 }
 
 class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
-  final PageController _pageController = PageController();
+  late final PageController _pageController;
   VoidCallback? _unregisterPopupNav;
   int _page = 0;
   int _pageCount = 1;
@@ -430,6 +431,10 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
   @override
   void initState() {
     super.initState();
+    final items = todoItems(widget.entity.attributes) ?? const <TodoItem>[];
+    final hasDone = items.any((i) => i.done);
+    _pageCount = hasDone ? 2 : 1;
+    _pageController = LoopingPageView.newController();
     _unregisterPopupNav = PopupNavigation.register(_handleRemotePageStep);
     _resetInactivityTimer();
   }
@@ -445,12 +450,7 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
   bool _handleRemotePageStep(int delta) {
     if (!mounted) return false;
     _resetInactivityTimer();
-    final next = PopupNavigation.cyclePageController(
-      _pageController,
-      currentPage: _page,
-      pageCount: _pageCount,
-      delta: delta,
-    );
+    final next = PopupNavigation.stepLooping(_pageController, pageCount: _pageCount, delta: delta);
     if (next != _page) {
       setState(() => _page = next);
     }
@@ -509,20 +509,17 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetInactivityTimer(),
-      child: GestureDetector(
+      child: PopupSwipe(
         key: const Key('todo_details_popup'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) < -250) _close();
-        },
+        onClose: _close,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-              child: Column(
-                children: [
-                  Row(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                  child: Row(
                     children: [
                       Expanded(
                         child: MarqueeText(
@@ -546,38 +543,44 @@ class _TodoDetailsPopupState extends State<TodoDetailsPopup> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: PageView(
-                      key: const Key('todo_popup_pages'),
-                      controller: _pageController,
-                      onPageChanged: (i) => setState(() => _page = i),
-                      children: pages,
-                    ),
+                ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: LoopingPageView(
+                    key: const Key('todo_popup_pages'),
+                    controller: _pageController,
+                    onPageChanged: (i) {
+                      _resetInactivityTimer();
+                      setState(() => _page = i);
+                    },
+                    children: [
+                      for (final p in pages)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: p,
+                        ),
+                    ],
                   ),
-                  if (pages.length > 1) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      key: const Key('todo_popup_indicator'),
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.chevron_left, size: 16, color: page > 0 ? Colors.white70 : Colors.white12),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${page + 1} / ${pages.length}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.chevron_right,
-                          size: 16,
-                          color: page < pages.length - 1 ? Colors.white70 : Colors.white12,
-                        ),
-                      ],
-                    ),
-                  ],
+                ),
+                if (pages.length > 1) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    key: const Key('todo_popup_indicator'),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.chevron_left, size: 16, color: Colors.white70),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${page + 1} / ${pages.length}',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.chevron_right, size: 16, color: Colors.white70),
+                    ],
+                  ),
                 ],
-              ),
+                const SizedBox(height: 10),
+              ],
             ),
           ),
         ),

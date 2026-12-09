@@ -3,22 +3,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/services/popup_navigation.dart';
 import 'package:mixpad_flutter_gui/widgets/air_quality_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/calendar_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/camera_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_control.dart';
 import 'package:mixpad_flutter_gui/widgets/climate_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/cover_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/fan_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/humidifier_control.dart';
 import 'package:mixpad_flutter_gui/widgets/humidifier_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/lawn_mower_control.dart';
 import 'package:mixpad_flutter_gui/widgets/lawn_mower_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/light_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/media_player_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/person_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/switch_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/todo_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/trigger_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/vacuum_control.dart';
 import 'package:mixpad_flutter_gui/widgets/vacuum_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/valve_widget.dart';
 import 'package:mixpad_flutter_gui/widgets/water_heater_control.dart';
 import 'package:mixpad_flutter_gui/widgets/water_heater_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/weather_widget.dart';
 
 /// The swipes a multi-page popup answers from anywhere on the screen: sideways between its pages (from the edge, from the
 /// backdrop, from the title), up to close, down to bring the notification area on top without closing the popup.
@@ -185,6 +191,69 @@ void main() {
       'climate_popup_pages',
       'climate_popup_target_plus',
       'climate_popup_fan_0',
+    ),
+    'remote_light': (
+      (e) => RemoteLightDetailsPopup(
+            title: 'Lamp',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: RemoteLightControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      const HaEntityState(
+        entityId: 'light.l',
+        name: 'Lamp',
+        state: 'on',
+        controllable: true,
+        capabilities: {'turn_on', 'turn_off', 'brightness', 'color_temp'},
+        attributes: {'brightness': 128, 'color_temp_kelvin': 3500, 'min_color_temp_kelvin': 2000, 'max_color_temp_kelvin': 6500},
+      ),
+      'remote_light_details_popup',
+      'light_popup_pageview',
+      'light_popup_brightness_page',
+      'light_popup_color_temp_page',
+    ),
+    'cover': (
+      (e) => CoverDetailsPopup(
+            title: 'Blind',
+            entity: e,
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: CoverControls.forHaEntity(e, dispatch: (_, __) {}),
+          ),
+      const HaEntityState(
+        entityId: 'cover.c',
+        name: 'Blind',
+        state: 'open',
+        controllable: true,
+        capabilities: {'open', 'close', 'set_position', 'set_tilt_position'},
+        attributes: {'current_position': 50, 'current_tilt_position': 50},
+      ),
+      'cover_details_popup',
+      'cover_popup_pageview',
+      'cover_popup_main_page',
+      'cover_popup_tilt_page',
+    ),
+    'todo': (
+      (e) => TodoDetailsPopup(
+            title: 'Tasks',
+            entity: e,
+          ),
+      const HaEntityState(
+        entityId: 'todo.t',
+        name: 'Tasks',
+        state: '1',
+        attributes: {
+          'items': [
+            {'uid': '1', 'summary': 'Buy milk', 'done': false},
+            {'uid': '2', 'summary': 'Walk dog', 'done': true},
+          ],
+        },
+      ),
+      'todo_details_popup',
+      'todo_popup_pages',
+      'todo_page_open',
+      'todo_page_done',
     ),
   };
 
@@ -416,6 +485,19 @@ void main() {
           ),
       'water_heater_details_popup',
     ),
+    'valve': (
+      () => ValveDetailsPopup(
+            title: 'Valve',
+            entity: const HaEntityState(entityId: 'valve.v', name: 'Valve', state: 'open', controllable: true),
+            accentColor: Colors.white,
+            hasCustomAccent: false,
+            controls: ValveControls.forHaEntity(
+              const HaEntityState(entityId: 'valve.v', name: 'Valve', state: 'open', controllable: true),
+              dispatch: (_, __) {},
+            ),
+          ),
+      'valve_details_popup',
+    ),
   };
 
   for (final entry in singlePagePopups.entries) {
@@ -441,4 +523,124 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('calendar: edge-to-edge looping pages, swipe up closes, swipe down brings notifications', (tester) async {
+    var notifications = 0;
+    PopupNavigation.openNotifications = () => notifications++;
+    addTearDown(() => PopupNavigation.openNotifications = null);
+
+    final cal = HaEntityState(
+      entityId: 'calendar.c',
+      name: 'Cal',
+      state: 'on',
+      attributes: const {
+        'events': [
+          {'summary': 'Standup', 'start': '2026-12-09T09:00:00', 'end': '2026-12-09T09:30:00'},
+          {'summary': 'Lunch', 'start': '2026-12-09T12:00:00', 'end': '2026-12-09T13:00:00'},
+        ],
+      },
+    );
+    Widget build() => CalendarDetailsPopup(title: 'Cal', entity: cal, clock: () => DateTime(2026, 12, 9, 8));
+
+    final screen = await open(tester, build());
+    final pages = tester.getRect(find.byKey(const Key('calendar_popup_pages')));
+    expect(pages.left, screen.left);
+    expect(pages.right, screen.right);
+    expect(find.text('Standup'), findsOneWidget);
+
+    await tester.flingFrom(Offset(screen.left + 2, screen.center.dy), const Offset(120, 0), 1200);
+    await settle(tester);
+    expect(find.text('Lunch'), findsOneWidget, reason: 'looped back to last event');
+
+    await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('calendar_details_popup')), findsOneWidget);
+    expect(notifications, 1);
+
+    await tester.flingFrom(Offset(screen.center.dx, screen.bottom - 30), const Offset(0, -150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('calendar_details_popup')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('weather: edge-to-edge looping pages, swipe up closes, swipe down brings notifications', (tester) async {
+    var notifications = 0;
+    PopupNavigation.openNotifications = () => notifications++;
+    addTearDown(() => PopupNavigation.openNotifications = null);
+
+    const w = HaEntityState(entityId: 'weather.w', name: 'Home', state: 'sunny', unit: '°C', attributes: {'temperature': 21});
+    final fc = [
+      {'datetime': '2026-12-10T12:00:00', 'condition': 'rainy', 'temperature': 15},
+    ];
+    Widget build() => WeatherForecastPopup(entity: w, forecast: fc, initialPage: 0, accentColor: Colors.white, hasCustomAccent: false);
+
+    final screen = await open(tester, build());
+    final pages = tester.getRect(find.byKey(const Key('weather_popup_pages')));
+    expect(pages.left, screen.left);
+    expect(pages.right, screen.right);
+    expect(find.text('1/2'), findsOneWidget);
+
+    await tester.flingFrom(Offset(screen.left + 2, screen.center.dy), const Offset(120, 0), 1200);
+    await settle(tester);
+    expect(find.text('2/2'), findsOneWidget, reason: 'looped back from first to last');
+
+    await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('weather_forecast_popup')), findsOneWidget);
+    expect(notifications, 1);
+
+    await tester.flingFrom(Offset(screen.center.dx, screen.bottom - 30), const Offset(0, -150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('weather_forecast_popup')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('media_player: edge-to-edge looping pages, swipe up closes, swipe down brings notifications', (tester) async {
+    var notifications = 0;
+    PopupNavigation.openNotifications = () => notifications++;
+    addTearDown(() => PopupNavigation.openNotifications = null);
+
+    const mp = HaEntityState(
+      entityId: 'media_player.m',
+      name: 'Speaker',
+      state: 'playing',
+      controllable: true,
+      capabilities: {'play', 'pause', 'stop', 'volume_set'},
+      attributes: {'volume_level': 0.5, 'media_title': 'Song'},
+    );
+    Widget build() => MediaPlayerDetailsPopup(
+          title: 'Speaker',
+          entity: mp,
+          accentColor: Colors.white,
+          hasCustomAccent: false,
+          controls: MediaPlayerControls.forHaEntity(mp, dispatch: (_, __) {}),
+        );
+
+    final screen = await open(tester, build());
+    final pages = tester.getRect(find.byKey(const Key('media_popup_pageview')));
+    expect(pages.left, screen.left);
+    expect(pages.right, screen.right);
+    expect(find.byKey(const Key('media_popup_playback_page')), findsOneWidget);
+
+    // Next -> other -> volume -> playback (full loop).
+    expect(PopupNavigation.handleStep(1), isTrue);
+    await settle(tester);
+    expect(find.byKey(const Key('media_popup_other_page')), findsOneWidget);
+    expect(PopupNavigation.handleStep(1), isTrue);
+    await settle(tester);
+    expect(find.byKey(const Key('media_popup_volume_page')), findsOneWidget);
+    expect(PopupNavigation.handleStep(1), isTrue);
+    await settle(tester);
+    expect(find.byKey(const Key('media_popup_playback_page')), findsOneWidget);
+
+    await tester.flingFrom(Offset(screen.right - 2, screen.top + 40), const Offset(0, 150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('media_player_details_popup')), findsOneWidget);
+    expect(notifications, 1);
+
+    await tester.flingFrom(Offset(screen.center.dx, screen.bottom - 30), const Offset(0, -150), 1200);
+    await settle(tester);
+    expect(find.byKey(const Key('media_player_details_popup')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

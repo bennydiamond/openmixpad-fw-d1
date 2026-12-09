@@ -376,7 +376,7 @@ class ClimateCard extends StatelessWidget {
                   hvacMode: hvacMode,
                   color: statusColor,
                   size: 30,
-                  animate: false,
+                  animate: true,
                 ),
                 const SizedBox(width: 8),
                 Expanded(

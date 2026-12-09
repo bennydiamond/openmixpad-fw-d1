@@ -577,7 +577,7 @@ class WeatherCard extends StatelessWidget {
           Expanded(
             child: Row(
               children: [
-                WeatherAnimatedIcon(condition: condition, size: 36, animate: false),
+                WeatherAnimatedIcon(condition: condition, size: 36, animate: true),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(

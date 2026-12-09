@@ -46,6 +46,14 @@ void main() {
   runApp(const MixPadApp());
 }
 
+class _TopDrawerBus extends ChangeNotifier {
+  List<Widget> Function(BuildContext)? buildDrawers;
+  bool hasHost = false;
+  void notify() => notifyListeners();
+}
+
+final _TopDrawerBus _topDrawerBus = _TopDrawerBus();
+
 class MixPadApp extends StatelessWidget {
   const MixPadApp({Key? key}) : super(key: key);
 
@@ -58,6 +66,18 @@ class MixPadApp extends StatelessWidget {
         scaffoldBackgroundColor: Colors.black,
         primaryColor: const Color(0xFFFF9500),
       ),
+      builder: (context, child) {
+        _topDrawerBus.hasHost = true;
+        return ListenableBuilder(
+          listenable: _topDrawerBus,
+          builder: (context, _) => Stack(
+            children: [
+              if (child != null) child,
+              if (_topDrawerBus.buildDrawers != null) ..._topDrawerBus.buildDrawers!(context),
+            ],
+          ),
+        );
+      },
       home: const MixPadHomeScreen(),
     );
   }
@@ -105,7 +125,6 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Drawer / Overlay States
   bool _showSettings = false;
   bool _showNotifications = false;
-  final OverlayPortalController _notificationPortal = OverlayPortalController();
   bool _showBacklightPopup = false;
   bool _showVolumePopup = false;
   bool _showDimmerPopup = false;
@@ -198,7 +217,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   void initState() {
     super.initState();
     PopupNavigation.openNotifications = _openNotificationsFromPopup;
-    _notificationPortal.show();
+    _topDrawerBus.buildDrawers = _buildTopDrawers;
     _layout = UiLayout.defaultLayout();
     _mainPage = UiLayout.defaultMainPage();
     _loadInitialConfig();
@@ -817,7 +836,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _topDrawerBus.notify();
+  }
+
+  @override
   void dispose() {
+    if (_topDrawerBus.buildDrawers == _buildTopDrawers) _topDrawerBus.buildDrawers = null;
     if (PopupNavigation.openNotifications == _openNotificationsFromPopup) PopupNavigation.openNotifications = null;
     _wakeAbsorbTimer?.cancel();
     _autoHomeTimer?.cancel();
@@ -1271,33 +1297,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ),
             ),
 
-          // Top Notification Shade (Animates Down, overlays popups too)
-          OverlayPortal(
-            controller: _notificationPortal,
-            overlayChildBuilder: (_) => AnimatedPositioned(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              top: _showNotifications ? 0 : -320,
-              left: 0,
-              right: 0,
-              height: 320,
-              child: Material(
-                type: MaterialType.transparency,
-                child: _buildNotificationShade(),
-              ),
-            ),
-          ),
-
-          // Bottom Quick Settings Overlay (Animates Up)
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            bottom: _showSettings ? 0 : -320,
-            left: 0,
-            right: 0,
-            height: 320,
-            child: _buildQuickSettingsSheet(),
-          ),
+          if (!_topDrawerBus.hasHost) ..._buildTopDrawers(context),
 
           // Full-screen 3u Dimmer Popup (when 1u/2u dimmer tile is tapped)
           if (_showDimmerPopup)
@@ -2219,6 +2219,44 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         ),
       ],
     );
+  }
+
+  /// Top-layer drawers rendered above the Navigator so they overlay popups too; mutually exclusive.
+  List<Widget> _buildTopDrawers(BuildContext context) {
+    final bool showNotif = _showNotifications && !_showSettings;
+    final bool showSettings = _showSettings && !_showNotifications;
+    return [
+      AnimatedPositioned(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        top: showNotif ? 0 : -320,
+        left: 0,
+        right: 0,
+        height: 320,
+        child: IgnorePointer(
+          ignoring: !showNotif,
+          child: Material(
+            type: MaterialType.transparency,
+            child: _buildNotificationShade(),
+          ),
+        ),
+      ),
+      AnimatedPositioned(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        bottom: showSettings ? 0 : -320,
+        left: 0,
+        right: 0,
+        height: 320,
+        child: IgnorePointer(
+          ignoring: !showSettings,
+          child: Material(
+            type: MaterialType.transparency,
+            child: _buildQuickSettingsSheet(),
+          ),
+        ),
+      ),
+    ];
   }
 
   /// A popup was swiped down: the notification area comes down on top of it without closing the popup.

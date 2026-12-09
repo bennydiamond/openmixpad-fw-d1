@@ -40,19 +40,22 @@ void main() {
     await tester.pumpWidget(host(makeMower(attributes: {'mowed_area': 12.5, 'status': 'Edge cutting'})));
     await tester.pump();
     await tester.tap(find.byKey(const Key('lawn_mower_card')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const Key('lawn_mower_details_popup')), findsOneWidget);
     expect(find.text(t('lawn_mower.mowed_area')), findsOneWidget);
     expect(find.text('12.5'), findsOneWidget);
     expect(find.text('Edge cutting'), findsOneWidget);
     await tester.tap(find.byKey(const Key('lawn_mower_popup_close')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const Key('lawn_mower_details_popup')), findsNothing);
 
     await tester.pumpWidget(host(makeMower()));
     await tester.pump();
     await tester.tap(find.byKey(const Key('lawn_mower_card')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const Key('lawn_mower_details_popup')), findsNothing);
   });
 

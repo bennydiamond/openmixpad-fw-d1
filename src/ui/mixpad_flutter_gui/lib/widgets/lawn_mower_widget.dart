@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'lawn_mower_control.dart';
@@ -19,6 +20,18 @@ String lawnMowerStatusLabel(String state, [Map<String, String> labels = const {}
   switch (state.trim().toLowerCase()) {
     default:
       return rawStateWord(state);
+  }
+}
+
+IconMotion? lawnMowerIconMotion(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'mowing':
+    case 'returning':
+      return IconMotion.sway;
+    case 'error':
+      return IconMotion.alert;
+    default:
+      return null;
   }
 }
 
@@ -234,7 +247,10 @@ class LawnMowerCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
+          StatusIconAnimator(
+            motion: lawnMowerIconMotion(entity!.state),
+            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -267,7 +283,10 @@ class LawnMowerCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+        StatusIconAnimator(
+          motion: lawnMowerIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
+        ),
         const SizedBox(height: 6),
         Text(
           title,
@@ -406,11 +425,14 @@ class _LawnMowerDetailsPopupState extends State<LawnMowerDetailsPopup> {
                       child: SingleChildScrollView(
                         child: Column(
                           children: [
-                            LightIcon(
-                              iconSvgPath: ent.iconSvg,
-                              fallbackIcon: lawnMowerStatusIcon(ent.state),
-                              color: statusColor,
-                              size: 56,
+                            StatusIconAnimator(
+                              motion: lawnMowerIconMotion(ent.state),
+                              child: LightIcon(
+                                iconSvgPath: ent.iconSvg,
+                                fallbackIcon: lawnMowerStatusIcon(ent.state),
+                                color: statusColor,
+                                size: 56,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             MarqueeText(

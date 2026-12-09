@@ -6,6 +6,7 @@ import '../services/ui_ipc_service.dart';
 import 'alarm_widget.dart';
 import 'marquee_text.dart';
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 
 /// What a remote Home Assistant `alarm_control_panel` entity can do without a keypad,
@@ -278,12 +279,15 @@ class _AlarmControlPopupState extends State<AlarmControlPopup> {
       children: [
         Row(
           children: [
-            LightIcon(
-              key: const Key('alarm_popup_icon'),
-              iconSvgPath: ent.iconSvg,
-              fallbackIcon: alarmStatusIcon(state),
-              color: color,
-              size: 34,
+            StatusIconAnimator(
+              motion: alarmIconMotion(state),
+              child: LightIcon(
+                key: const Key('alarm_popup_icon'),
+                iconSvgPath: ent.iconSvg,
+                fallbackIcon: alarmStatusIcon(state),
+                color: color,
+                size: 34,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -323,11 +327,14 @@ class _AlarmControlPopupState extends State<AlarmControlPopup> {
       children: [
         Row(
           children: [
-            LightIcon(
-              iconSvgPath: ent.iconSvg,
-              fallbackIcon: alarmStatusIcon(ent.state),
-              color: alarmStatusColor(ent.state),
-              size: 34,
+            StatusIconAnimator(
+              motion: alarmIconMotion(ent.state),
+              child: LightIcon(
+                iconSvgPath: ent.iconSvg,
+                fallbackIcon: alarmStatusIcon(ent.state),
+                color: alarmStatusColor(ent.state),
+                size: 34,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(

@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
@@ -35,6 +36,17 @@ String valveStatusLabel(String state, [Map<String, String> labels = const {}]) {
       return t('state.no_value');
     default:
       return state.trim();
+  }
+}
+
+IconMotion? valveIconMotion(String state) {
+  switch (_norm(state)) {
+    case 'opening':
+      return IconMotion.rise;
+    case 'closing':
+      return IconMotion.fall;
+    default:
+      return null;
   }
 }
 
@@ -320,12 +332,15 @@ class ValveCard extends StatelessWidget {
     required Color valueColor,
     required Color iconColor,
   }) {
-    final icon = LightIcon(
-      key: const Key('valve_icon'),
-      iconSvgPath: entity!.iconSvg,
-      color: iconColor,
-      size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
-      fallbackIcon: valveFallbackIcon(state, dc),
+    final icon = StatusIconAnimator(
+      motion: valveIconMotion(state),
+      child: LightIcon(
+        key: const Key('valve_icon'),
+        iconSvgPath: entity!.iconSvg,
+        color: iconColor,
+        size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
+        fallbackIcon: valveFallbackIcon(state, dc),
+      ),
     );
     if (slot.size == WidgetSize.small) {
       final pos = valvePosition(state, attrs);

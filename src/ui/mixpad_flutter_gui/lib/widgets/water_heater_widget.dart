@@ -5,6 +5,7 @@ import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'climate_widget.dart' show ClimateCard;
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'water_heater_control.dart';
@@ -47,6 +48,12 @@ String waterHeaterModeLabel(String state, Map<String, dynamic> attrs, [Map<Strin
   if (mode.isEmpty) mode = state.trim();
   mode = mode.replaceAll('_', ' ');
   return mode[0].toUpperCase() + mode.substring(1);
+}
+
+IconMotion? waterHeaterIconMotion(String state, Map<String, dynamic> attrs) {
+  final s = state.trim().toLowerCase();
+  const inactive = {'', 'off', 'eco', 'away', 'idle', 'unavailable', 'unknown'};
+  return inactive.contains(s) ? null : IconMotion.pulse;
 }
 
 Color waterHeaterColor(String state, Map<String, dynamic> attrs) {
@@ -240,12 +247,15 @@ class WaterHeaterCard extends StatelessWidget {
     required Color color,
   }) {
     final unit = waterHeaterUnit(entity!);
-    final icon = LightIcon(
-      key: const Key('water_heater_icon'),
-      iconSvgPath: entity!.iconSvg,
-      color: color,
-      size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
-      fallbackIcon: waterHeaterFallbackIcon(state),
+    final icon = StatusIconAnimator(
+      motion: waterHeaterIconMotion(state, attrs),
+      child: LightIcon(
+        key: const Key('water_heater_icon'),
+        iconSvgPath: entity!.iconSvg,
+        color: color,
+        size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
+        fallbackIcon: waterHeaterFallbackIcon(state),
+      ),
     );
     if (slot.size == WidgetSize.small) {
       return Row(
@@ -463,12 +473,15 @@ class _WaterHeaterDetailsPopupState extends State<WaterHeaterDetailsPopup> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                LightIcon(
-                                  key: const Key('water_heater_popup_icon'),
-                                  iconSvgPath: ent.iconSvg,
-                                  color: color,
-                                  size: 56,
-                                  fallbackIcon: waterHeaterFallbackIcon(state),
+                                StatusIconAnimator(
+                                  motion: waterHeaterIconMotion(state, attrs),
+                                  child: LightIcon(
+                                    key: const Key('water_heater_popup_icon'),
+                                    iconSvgPath: ent.iconSvg,
+                                    color: color,
+                                    size: 56,
+                                    fallbackIcon: waterHeaterFallbackIcon(state),
+                                  ),
                                 ),
                                 const SizedBox(height: 6),
                                 MarqueeText(

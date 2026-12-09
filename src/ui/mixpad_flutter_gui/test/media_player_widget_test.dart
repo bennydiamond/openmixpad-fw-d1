@@ -690,7 +690,9 @@ void main() {
       ),
     ));
     await tester.tap(find.byKey(const Key('media_player_card')));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.byKey(const Key('media_popup_playback_page')), findsOneWidget);
     expect(find.byKey(const Key('media_popup_play_pause')), findsOneWidget);
     expect(find.byKey(const Key('media_popup_prev')), findsNothing);
@@ -739,11 +741,15 @@ void main() {
       ),
     ));
     await tester.tap(find.byKey(const Key('media_player_card')));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     // Swipe left to Volume page (index 0).
     await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(120, 0), 800);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.text('-18 dB'), findsOneWidget);
     await tester.tap(find.byKey(const Key('media_popup_vol_up')));
     expect(dispatched.last.$1, 'volume_up');
@@ -764,18 +770,26 @@ void main() {
 
     // Swipe to Source and Sound Mode pages.
     await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.byKey(const Key('media_popup_source_page')), findsOneWidget);
     await tester.tap(find.text('Spotify'));
     expect(dispatched.last.$1, 'select_source');
     expect(dispatched.last.$2, {'source': 'Spotify'});
 
     await tester.fling(find.byKey(const Key('media_popup_pageview')), const Offset(-120, 0), 800);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.byKey(const Key('media_popup_sound_mode_page')), findsOneWidget);
     await tester.tap(find.text('Music'));
     expect(dispatched.last.$1, 'select_sound_mode');
@@ -802,7 +816,9 @@ void main() {
       ),
     ));
     await tester.tap(find.byKey(const Key('media_player_card')));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.byKey(const Key('media_popup_pageview')), findsNothing);
     await tester.pump(const Duration(seconds: 13));
   });

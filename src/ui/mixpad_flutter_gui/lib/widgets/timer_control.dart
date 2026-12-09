@@ -7,7 +7,9 @@ import '../l10n/strings.dart';
 import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
+import 'timer_widget.dart' show timerIconMotion;
 
 /// Parses a Home Assistant timer duration string (`H:MM:SS` or `HH:MM:SS`) or integer seconds.
 Duration? parseTimerDuration(dynamic raw) {
@@ -342,11 +344,14 @@ class _TimerControlPopupState extends State<TimerControlPopup> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            LightIcon(
-                              iconSvgPath: ent.iconSvg,
-                              color: color,
-                              size: 28,
-                              fallbackIcon: timerStatusIcon(state),
+                            StatusIconAnimator(
+                              motion: timerIconMotion(state),
+                              child: LightIcon(
+                                iconSvgPath: ent.iconSvg,
+                                color: color,
+                                size: 28,
+                                fallbackIcon: timerStatusIcon(state),
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(

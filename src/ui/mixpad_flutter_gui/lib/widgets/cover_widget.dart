@@ -7,6 +7,7 @@ import '../services/ui_ipc_service.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -20,6 +21,17 @@ String coverStatusLabel(String state, [Map<String, String> labels = const {}]) {
   switch (state.trim().toLowerCase()) {
     default:
       return rawStateWord(state);
+  }
+}
+
+IconMotion? coverIconMotion(String state) {
+  switch (state.trim().toLowerCase()) {
+    case 'opening':
+      return IconMotion.rise;
+    case 'closing':
+      return IconMotion.fall;
+    default:
+      return null;
   }
 }
 
@@ -340,7 +352,10 @@ class CoverCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       return Row(
         children: [
-          LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: 26),
+          StatusIconAnimator(
+            motion: coverIconMotion(entity!.state),
+            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: 26),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -371,7 +386,10 @@ class CoverCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: iconSize),
+        StatusIconAnimator(
+          motion: coverIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: iconSize),
+        ),
         const SizedBox(height: 6),
         Text(
           title,

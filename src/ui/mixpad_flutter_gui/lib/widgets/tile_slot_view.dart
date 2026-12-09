@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'weather_widget.dart';
 import 'climate_widget.dart';
@@ -803,6 +804,13 @@ class TileSlotPage extends StatelessWidget {
     // With a colour setting the card is tinted only when the setting says so (not by the built-in alert tint).
     final bool alertTint = (pres.isActiveAlert && !valueColored) || isUnlisted;
     final bool isSwitchCard = !isUnlisted && entity != null && entity.entityId.startsWith('switch.');
+    final IconMotion? iconMotion = !isUnlisted && entity != null
+        ? (entity.entityId.startsWith('siren.') && entity.state.trim().toLowerCase() == 'on'
+            ? IconMotion.alert
+            : (entity.entityId.startsWith('update.') && entity.attributes['in_progress'] == true
+                ? IconMotion.spin
+                : null))
+        : null;
     final String valueText = pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue;
     final Color valueColor = hasCustomAccent || pres.isActiveAlert || valueColored ? accentColor : Colors.white;
 
@@ -827,11 +835,14 @@ class TileSlotPage extends StatelessWidget {
                   const SizedBox(height: 2),
                   Row(
                     children: [
-                      LightIcon(
-                        iconSvgPath: svgPath,
-                        color: accentColor,
-                        size: 36,
-                        fallbackIcon: fallbackIcon,
+                      StatusIconAnimator(
+                        motion: iconMotion,
+                        child: LightIcon(
+                          iconSvgPath: svgPath,
+                          color: accentColor,
+                          size: 36,
+                          fallbackIcon: fallbackIcon,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -850,11 +861,14 @@ class TileSlotPage extends StatelessWidget {
               : [
                   Row(
                     children: [
-                      LightIcon(
-                        iconSvgPath: svgPath,
-                        color: accentColor,
-                        size: 16,
-                        fallbackIcon: fallbackIcon,
+                      StatusIconAnimator(
+                        motion: iconMotion,
+                        child: LightIcon(
+                          iconSvgPath: svgPath,
+                          color: accentColor,
+                          size: 16,
+                          fallbackIcon: fallbackIcon,
+                        ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -911,11 +925,14 @@ class TileSlotPage extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          LightIcon(
-            iconSvgPath: svgPath,
-            color: accentColor,
-            size: iconSize,
-            fallbackIcon: fallbackIcon,
+          StatusIconAnimator(
+            motion: iconMotion,
+            child: LightIcon(
+              iconSvgPath: svgPath,
+              color: accentColor,
+              size: iconSize,
+              fallbackIcon: fallbackIcon,
+            ),
           ),
           SizedBox(height: isLarge ? 8 : 5),
           MarqueeText(

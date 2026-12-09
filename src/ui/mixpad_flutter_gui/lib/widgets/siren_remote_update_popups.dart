@@ -6,6 +6,7 @@ import '../models/layout_config.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'popup_controls.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 
 // ---------------------------------------------------------------------------
@@ -134,11 +135,14 @@ class _SirenControlPopupState extends State<SirenControlPopup> {
           children: [
             Row(
               children: [
-                LightIcon(
-                  iconSvgPath: ent.iconSvg,
-                  color: color,
-                  size: 32,
-                  fallbackIcon: isOn ? Icons.campaign : Icons.notifications_off_outlined,
+                StatusIconAnimator(
+                  motion: isOn ? IconMotion.alert : null,
+                  child: LightIcon(
+                    iconSvgPath: ent.iconSvg,
+                    color: color,
+                    size: 32,
+                    fallbackIcon: isOn ? Icons.campaign : Icons.notifications_off_outlined,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -734,11 +738,16 @@ class _UpdateControlPopupState extends State<UpdateControlPopup> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      LightIcon(
-                        iconSvgPath: ent.iconSvg,
-                        color: color,
-                        size: 32,
-                        fallbackIcon: inProgress ? Icons.downloading : (isOn ? Icons.system_update : Icons.check_circle_outline),
+                      StatusIconAnimator(
+                        motion: inProgress ? IconMotion.spin : null,
+                        child: LightIcon(
+                          iconSvgPath: ent.iconSvg,
+                          color: color,
+                          size: 32,
+                          fallbackIcon: inProgress
+                              ? Icons.downloading
+                              : (isOn ? Icons.system_update : Icons.check_circle_outline),
+                        ),
                       ),
                       const SizedBox(height: 6),
                       if (subTitle.isNotEmpty)

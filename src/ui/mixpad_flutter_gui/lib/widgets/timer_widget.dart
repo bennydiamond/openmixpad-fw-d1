@@ -8,9 +8,13 @@ import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'card_backdrop.dart';
 import 'marquee_text.dart';
+import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart';
 import 'timer_control.dart';
+
+IconMotion? timerIconMotion(String state) =>
+    state.trim().toLowerCase() == 'active' ? IconMotion.pulse : null;
 
 /// 1u/2u/3u card for Home Assistant `timer.*` entities.
 ///
@@ -161,11 +165,14 @@ class _TimerCardState extends State<TimerCard> {
                   children: [
                     Row(
                       children: [
-                        LightIcon(
-                          iconSvgPath: svgPath,
-                          color: statusColor,
-                          size: 16,
-                          fallbackIcon: fallbackIcon,
+                        StatusIconAnimator(
+                          motion: timerIconMotion(state),
+                          child: LightIcon(
+                            iconSvgPath: svgPath,
+                            color: statusColor,
+                            size: 16,
+                            fallbackIcon: fallbackIcon,
+                          ),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -207,11 +214,14 @@ class _TimerCardState extends State<TimerCard> {
               return Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  LightIcon(
-                    iconSvgPath: svgPath,
-                    color: statusColor,
-                    size: isLarge ? 64 : 44,
-                    fallbackIcon: fallbackIcon,
+                  StatusIconAnimator(
+                    motion: timerIconMotion(state),
+                    child: LightIcon(
+                      iconSvgPath: svgPath,
+                      color: statusColor,
+                      size: isLarge ? 64 : 44,
+                      fallbackIcon: fallbackIcon,
+                    ),
                   ),
                   SizedBox(height: isLarge ? 10 : 6),
                   MarqueeText(

@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'models/ble_proxy_status.dart';
+import 'models/ha_notification.dart';
 import 'models/layout_config.dart';
 import 'models/wifi_setup.dart';
 import 'services/hardware_service.dart';
@@ -13,6 +14,7 @@ import 'services/popup_navigation.dart';
 import 'services/ui_ipc_service.dart';
 import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
+import 'widgets/ha_notification_popup.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
@@ -125,6 +127,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Drawer / Overlay States
   bool _showSettings = false;
   bool _showNotifications = false;
+  List<HaNotification> _haNotifications = const [];
+  String? _activeNotificationId;
   bool _showBacklightPopup = false;
   bool _showVolumePopup = false;
   bool _showDimmerPopup = false;
@@ -727,6 +731,25 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           if (rawMp is Map<String, dynamic>) {
             setState(() => _mainPage = PageConfig.fromJson(rawMp));
           }
+          return;
+        }
+        if (target == 'ha_notifications' || cmd == 'ha_notifications') {
+          final rawList = params['notifications'];
+          final parsed = <HaNotification>[
+            if (rawList is List)
+              for (final item in rawList)
+                if (item is Map<String, dynamic>) HaNotification.fromJson(item),
+          ];
+          final openId = params['open_id']?.toString() ?? '';
+          setState(() {
+            _haNotifications = parsed;
+            if (openId.isNotEmpty) {
+              _activeNotificationId = openId;
+            } else if (_activeNotificationId != null) {
+              final stillOpen = parsed.any((n) => n.id == _activeNotificationId && !n.minimized);
+              if (!stillOpen) _activeNotificationId = null;
+            }
+          });
           return;
         }
         if (target == 'ha_entity_states' || cmd == 'ha_entity_states') {
@@ -2221,11 +2244,53 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     );
   }
 
+  HaNotification? _activeNotification() {
+    final id = _activeNotificationId;
+    if (id == null) return null;
+    for (final n in _haNotifications) {
+      if (n.id == id) return n;
+    }
+    return null;
+  }
+
+  void _minimizeActiveNotification() {
+    final id = _activeNotificationId;
+    if (id == null) return;
+    setState(() => _activeNotificationId = null);
+    UiIpcService.instance.sendNotifyMinimize(id);
+  }
+
+  void _dismissNotification(String id) {
+    setState(() {
+      _haNotifications = _haNotifications.where((n) => n.id != id).toList();
+      if (_activeNotificationId == id) _activeNotificationId = null;
+    });
+    UiIpcService.instance.sendNotifyDismiss(id);
+  }
+
+  void _openNotificationFromDrawer(String id) {
+    setState(() {
+      _showNotifications = false;
+      _activeNotificationId = id;
+    });
+    _reportUiState();
+    UiIpcService.instance.sendNotifyOpen(id);
+  }
+
   /// Top-layer drawers rendered above the Navigator so they overlay popups too; mutually exclusive.
   List<Widget> _buildTopDrawers(BuildContext context) {
     final bool showNotif = _showNotifications && !_showSettings;
     final bool showSettings = _showSettings && !_showNotifications;
+    final activeNotif = _activeNotification();
     return [
+      if (activeNotif != null)
+        Positioned.fill(
+          child: HaNotificationPopup(
+            notification: activeNotif,
+            onMinimize: _minimizeActiveNotification,
+            onDismiss: () => _dismissNotification(activeNotif.id),
+          ),
+        ),
       AnimatedPositioned(
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
@@ -2403,34 +2468,71 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ],
             ),
             const Divider(color: Colors.white24, height: 16),
-            if (_mediaPlaybackState == 'playing' || _mediaPlaybackState == 'paused') ...[
-              _buildNotificationMediaButton(),
-              const SizedBox(height: 8),
-            ],
             Expanded(
-              // A Wi-Fi problem is an alert: its row takes the place of "No new alerts" (and scrolls, with its confirmation,
-              // rather than overflow the drawer).
-              child: _wifiSetup.page
-                  ? SingleChildScrollView(
-                      child: WifiSetupShadeRow(
-                        setup: _wifiSetup,
-                        receivedAt: _wifiSetupAt,
-                        onSetUpFull: UiIpcService.instance.sendWifiSetupFull,
-                        onTryNow: _tryWifiNow,
-                        onOpenPage: _openWifiPage,
-                      ),
-                    )
-                  : Center(
-                      child: Text(
-                        t('main.no_alerts'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white38, fontSize: 12),
-                      ),
-                    ),
+              child: _buildNotificationDrawerBody(),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildNotificationDrawerBody() {
+    final tiers = HaNotificationTiers.fromList(_haNotifications);
+    final hasMedia = _mediaPlaybackState == 'playing' || _mediaPlaybackState == 'paused';
+    final hasCommandCenter = _wifiSetup.page || hasMedia;
+    if (tiers.isEmpty && !hasCommandCenter) {
+      return Center(
+        child: Text(
+          t('main.no_alerts'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white38, fontSize: 12),
+        ),
+      );
+    }
+
+    final rows = <Widget>[
+      // 1. Unacknowledged / non-acknowledgeable critical notifications
+      for (final n in tiers.unackCritical)
+        HaNotificationDrawerRow(notification: n, onTap: () => _openNotificationFromDrawer(n.id)),
+      // 2. Command Center (Wi-Fi setup/recovery first, then Now Playing)
+      if (_wifiSetup.page) ...[
+        WifiSetupShadeRow(
+          setup: _wifiSetup,
+          receivedAt: _wifiSetupAt,
+          onSetUpFull: UiIpcService.instance.sendWifiSetupFull,
+          onTryNow: _tryWifiNow,
+          onOpenPage: _openWifiPage,
+        ),
+        const SizedBox(height: 8),
+      ],
+      if (hasMedia) ...[
+        _buildNotificationMediaButton(),
+        const SizedBox(height: 8),
+      ],
+      // 3. Acknowledged critical notifications
+      for (final n in tiers.ackCritical)
+        HaNotificationDrawerRow(notification: n, onTap: () => _openNotificationFromDrawer(n.id)),
+      // 4. Normal notifications
+      for (final n in tiers.normal)
+        HaNotificationDrawerRow(
+          notification: n,
+          onTap: () => _openNotificationFromDrawer(n.id),
+          onDismiss: () => _dismissNotification(n.id),
+        ),
+      // 5. Silent notifications
+      for (final n in tiers.silent)
+        HaNotificationDrawerRow(
+          notification: n,
+          onTap: () => _openNotificationFromDrawer(n.id),
+          onDismiss: () => _dismissNotification(n.id),
+        ),
+    ];
+
+    return ListView(
+      key: const Key('notif_drawer_list'),
+      padding: EdgeInsets.zero,
+      children: rows,
     );
   }
 

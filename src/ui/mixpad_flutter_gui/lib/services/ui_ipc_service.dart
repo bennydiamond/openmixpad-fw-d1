@@ -292,6 +292,30 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendNotifyMinimize(String id) {
+    try {
+      _socket?.write(jsonEncode({'cmd': 'notify_minimize', 'id': id}) + '\n');
+    } catch (_) {}
+  }
+
+  void sendNotifyOpen(String id) {
+    try {
+      _socket?.write(jsonEncode({'cmd': 'notify_open', 'id': id}) + '\n');
+    } catch (_) {}
+  }
+
+  void sendNotifyDismiss(String id) {
+    try {
+      _socket?.write(jsonEncode({'cmd': 'notify_dismiss', 'id': id}) + '\n');
+    } catch (_) {}
+  }
+
+  void sendNotifyClearAll() {
+    try {
+      _socket?.write(jsonEncode({'cmd': 'notify_clear_all'}) + '\n');
+    } catch (_) {}
+  }
+
   void _connect(Function(String cmd, Map<String, dynamic> params) onCommand) async {
     if (!_running) return;
 

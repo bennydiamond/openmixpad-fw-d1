@@ -396,6 +396,35 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 			s.dev.SendHAActionResult(cmd.ReqID, cmd.OK, cmd.StreamError)
 		}
 		return map[string]any{"ok": true}, nil
+
+	case "ha.notify":
+		if s.haToken() != "" && !ws.haAuthed {
+			return nil, errors.New("unauthorized Home Assistant token")
+		}
+		msg := strings.TrimSpace(cmd.Message)
+		if msg == "" {
+			return nil, errors.New("ha.notify requires a non-empty message")
+		}
+		sev := strings.ToLower(strings.TrimSpace(cmd.Severity))
+		if sev != "critical" && sev != "normal" && sev != "background" && sev != "silent" {
+			sev = "normal"
+		}
+		notifyMap := map[string]any{
+			"title":    strings.TrimSpace(cmd.Title),
+			"message":  msg,
+			"severity": sev,
+		}
+		if color := strings.TrimSpace(cmd.Color); color != "" {
+			notifyMap["color"] = color
+		}
+		payload, err := json.Marshal(notifyMap)
+		if err != nil {
+			return nil, err
+		}
+		if s.dev != nil {
+			s.dev.SendHANotify(string(payload))
+		}
+		return map[string]any{"ok": true}, nil
 	}
 	return nil, fmt.Errorf("unknown command %q", cmd.Cmd)
 }

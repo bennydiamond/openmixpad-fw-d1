@@ -261,8 +261,8 @@ type wsCommand struct {
 	OK               bool              `json:"ok,omitempty"`            // ha.action_result: whether action succeeded
 	Title            string            `json:"title,omitempty"`         // ha.notify: notification title
 	Message          string            `json:"message,omitempty"`       // ha.notify: notification body
-	Severity         string            `json:"severity,omitempty"`      // ha.notify: critical | normal | silent
-	ShowPopup        *bool             `json:"show_popup,omitempty"`    // ha.notify: whether to pop up on arrival
+	Severity         string            `json:"severity,omitempty"`      // ha.notify: critical | normal | background | silent
+	Color            string            `json:"color,omitempty"`         // ha.notify: optional #RRGGBB accent color
 	VolumeLevel      *float64          `json:"volume_level,omitempty"`
 	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`
 	MediaContentID   string            `json:"media_content_id,omitempty"`

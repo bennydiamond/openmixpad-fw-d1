@@ -406,22 +406,18 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 			return nil, errors.New("ha.notify requires a non-empty message")
 		}
 		sev := strings.ToLower(strings.TrimSpace(cmd.Severity))
-		if sev != "critical" && sev != "normal" && sev != "silent" {
+		if sev != "critical" && sev != "normal" && sev != "background" && sev != "silent" {
 			sev = "normal"
 		}
-		showPopup := true
-		if cmd.ShowPopup != nil {
-			showPopup = *cmd.ShowPopup
+		notifyMap := map[string]any{
+			"title":    strings.TrimSpace(cmd.Title),
+			"message":  msg,
+			"severity": sev,
 		}
-		if sev == "critical" {
-			showPopup = true
+		if color := strings.TrimSpace(cmd.Color); color != "" {
+			notifyMap["color"] = color
 		}
-		payload, err := json.Marshal(map[string]any{
-			"title":      strings.TrimSpace(cmd.Title),
-			"message":    msg,
-			"severity":   sev,
-			"show_popup": showPopup,
-		})
+		payload, err := json.Marshal(notifyMap)
 		if err != nil {
 			return nil, err
 		}

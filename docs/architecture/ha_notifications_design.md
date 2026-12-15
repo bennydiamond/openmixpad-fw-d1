@@ -19,11 +19,12 @@
 
 ### 2.1 Severity Levels
 
-| Severity | Arrival Popup (`show_popup`) | Acknowledgeable? | Night-Mode Sound Rule |
+| Severity | Arrival Popup | Acknowledgeable? | Night-Mode Sound Rule |
 | :--- | :--- | :--- | :--- |
-| **`critical`** | **Always forced** (`true`) | Optional (`acknowledgeable: true \| false`) | **Overrides night mode**; plays at HA-specified `volume` |
-| **`normal`** *(default)* | Optional (`show_popup: true \| false`) | Optional (or swipe/button dismiss) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
-| **`silent`** | Optional (`show_popup: true \| false`) | **Never** (`false` enforced) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
+| **`critical`** | **Popup** (`true`) | Optional (`acknowledgeable: true \| false`) | **Overrides night mode**; plays at HA-specified `volume` |
+| **`normal`** *(default)* | **Popup** (`true`) | Optional (or swipe/button dismiss) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
+| **`background`** | **Drawer-only** (no popup) | Optional (or swipe/button dismiss) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
+| **`silent`** | **Drawer-only** (no popup) | **Never** (`false` enforced) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
 
 ### 2.2 Notification Drawer Layout & Priority Order
 
@@ -39,7 +40,7 @@ The top notification drawer ([`main.dart`](../../src/ui/mixpad_flutter_gui/lib/m
       - `WifiSetupShadeRow` (when `_wifiSetup.page` is active; pinned ahead of Now Playing within Command Center)
       - Local media *Now Playing* button (when local media is `playing` or `paused`)
    3. **Acknowledged `critical` notifications** — lower priority than Command Center, but always above `normal` and `silent`.
-   4. **`normal` notifications** (newest first) — always below all `critical` notifications, even acknowledged ones.
+   4. **`normal` / `background` notifications** (newest first) — always below all `critical` notifications, even acknowledged ones.
    5. **`silent` notifications** (newest first) — always lowest priority.
 
 When no Command Center item is active and no notifications are queued, the drawer shows `No new alerts`.
@@ -51,16 +52,18 @@ When no Command Center item is active and no notifications are queued, the drawe
 The overlaid popup window is the single interaction surface for acknowledging, dismissing, or choosing actions on a notification.
 
 - **Opening:**
-  - Opens automatically on arrival when `show_popup: true` (always forced for `critical`).
-  - Opens when the user taps any notification row in the drawer (including minimized popups and actionable `normal`/`silent` notifications that arrived drawer-only).
+  - Opens automatically on arrival for `critical` and `normal` severities (`background` and `silent` arrive drawer-only).
+  - Opens when the user taps any notification row in the drawer (including minimized popups and `background`/`silent` notifications that arrived drawer-only).
   - If a transient widget popup (control or sensor) is open when an arrival popup triggers, the notification popup presents above it so alerts are never hidden.
 - **Minimizing vs. Dismissing:**
   - Every notification popup has a **Minimize** action (and top/bottom swipe-minimize when `PopupSwipe` is used) that closes the foreground popup while **keeping the notification in the drawer** (unacknowledged if it wasn't acknowledged yet).
   - **Dismissing / Acknowledging:**
-    - `normal` / `silent` notifications can be dismissed from the popup (or optionally via swipe if `dismiss_on_swipe` is enabled; `normal` without `acknowledgeable` can also clear on dismiss).
+    - Non-critical, non-actionable notifications (`normal` / `background` / `silent` without action buttons) can be swiped away left or right directly in the drawer, or dismissed from the popup.
+    - **Drawer quick-actions (Phase 3, 1–2 actions max):** On non-critical notifications with 1–2 actions, swiping left-to-right reveals a confirm button for **action 1**, and swiping right-to-left reveals a confirm button for **action 2** (if present) — Gmail-style — while tapping the row still opens the full popup. Notifications with 3+ actions (or `critical` notifications) require opening the popup.
     - `critical` notifications with `acknowledgeable: true` show an explicit **Acknowledge** button: acknowledging moves the notification from tier (1) to tier (3) (below Command Center), stops any repeating chime, and emits an HA event, while keeping it in the drawer until explicitly dismissed/cleared.
     - `critical` notifications with `acknowledgeable: false` (or `require_dismiss: true`) require an explicit **OK / Dismiss** (or action) button to clear.
 - **No 12 s auto-close:** Unlike widget control popups, notification popups do **not** auto-close after 12 s of inactivity; they stay open until minimized, dismissed, or expired by `ttl`.
+- **Accent colour (no severity pill):** The popup header gives full width to the title (no severity tag pill); both the popup and its drawer row are tinted with the notification's `color` (if specified) or the default severity accent (`critical` / `normal` / `silent`).
 
 ---
 
@@ -86,9 +89,9 @@ The overlaid popup window is the single interaction surface for acknowledging, d
 
 - **`openmixpad.notify`** (targeting one or more MixPad devices, or an area):
   - `title`, `message`
-  - `severity`: `critical` | `normal` | `silent`
+  - `severity`: `critical` | `normal` | `background` | `silent`
   - `tag`: optional string for in-place replacement of an existing notification
-  - `show_popup`: boolean (forced `true` for `critical`)
+  - `color`: optional RGB accent color (`color_rgb` picker in HA, normalized to `#rrggbb`) overriding the default severity accent on the popup and drawer row
   - `acknowledgeable`: boolean (`false` forced for `silent`)
   - `ttl`: optional seconds until auto-expiry
   - `wake_screen`: boolean, `keep_awake`: boolean
@@ -121,6 +124,6 @@ Home Assistant's `services.yaml` `entity` selector cannot dynamically filter its
 Tracked in [`docs/TODO.md`](../TODO.md):
 - **Phase 1:** Core volatile RAM queue, `openmixpad.notify`, basic overlaid popup, minimize/reopen, and 5-tier drawer priority order.
 - **Phase 2:** Severity rules (`critical` / `normal` / `silent`), `acknowledgeable`, `tag` replace & `clear`, `ttl` + queue cap, HA state reporting, and `openmixpad_notification_action` events.
-- **Phase 3:** Custom action buttons + local-allowlist-checked `entity_id` deep links.
+- **Phase 3:** Custom action buttons (including Gmail-style drawer swipe left/right confirm buttons for 1–2 action non-critical items) + local-allowlist-checked `entity_id` deep links.
 - **Phase 4:** Bundled chimes (`once` / `interval` / `pause`), night-mode override & `volume` for `critical`, `wake_screen`, and `keep_awake`.
 - **Phase 5:** Rich media (`image` / HA-proxied camera snapshot preview inside the popup).

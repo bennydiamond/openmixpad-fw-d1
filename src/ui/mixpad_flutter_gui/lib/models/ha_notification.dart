@@ -1,4 +1,4 @@
-enum HaNotificationSeverity { critical, normal, silent }
+enum HaNotificationSeverity { critical, normal, background, silent }
 
 /// A volatile (RAM-only) Home Assistant notification queued by `mixpad_uid`.
 class HaNotification {
@@ -6,6 +6,7 @@ class HaNotification {
   final String title;
   final String message;
   final HaNotificationSeverity severity;
+  final String? colorHex;
   final bool showPopup;
   final bool minimized;
   final bool acknowledged;
@@ -16,6 +17,7 @@ class HaNotification {
     required this.title,
     required this.message,
     this.severity = HaNotificationSeverity.normal,
+    this.colorHex,
     this.showPopup = true,
     this.minimized = false,
     this.acknowledged = false,
@@ -26,6 +28,8 @@ class HaNotification {
     switch ((raw ?? '').trim().toLowerCase()) {
       case 'critical':
         return HaNotificationSeverity.critical;
+      case 'background':
+        return HaNotificationSeverity.background;
       case 'silent':
         return HaNotificationSeverity.silent;
       default:
@@ -39,11 +43,20 @@ class HaNotification {
       title: (json['title'] ?? '').toString(),
       message: (json['message'] ?? '').toString(),
       severity: parseSeverity(json['severity']?.toString()),
+      colorHex: _parseColorHex(json['color']?.toString()),
       showPopup: json['show_popup'] != false,
       minimized: json['minimized'] == true,
       acknowledged: json['acknowledged'] == true,
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  static String? _parseColorHex(String? raw) {
+    final s = (raw ?? '').trim().toLowerCase();
+    if (s.length == 7 && s.startsWith('#') && RegExp(r'^#[0-9a-f]{6}$').hasMatch(s)) {
+      return s;
+    }
+    return null;
   }
 }
 
@@ -77,6 +90,7 @@ class HaNotificationTiers {
             unackCrit.add(n);
           }
         case HaNotificationSeverity.normal:
+        case HaNotificationSeverity.background:
           norm.add(n);
         case HaNotificationSeverity.silent:
           sil.add(n);

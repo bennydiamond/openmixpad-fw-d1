@@ -194,6 +194,7 @@
   "name.valve": "Vanne",
   "name.water_heater": "Chauffe-eau",
   "name.weather": "Météo",
+  "notify.background": "Arrière-plan",
   "notify.critical": "Critique",
   "notify.dismiss": "Fermer",
   "notify.minimize": "Réduire",

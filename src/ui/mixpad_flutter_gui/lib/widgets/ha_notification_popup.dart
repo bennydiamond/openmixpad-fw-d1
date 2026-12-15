@@ -9,6 +9,7 @@ Color notificationSeverityColor(HaNotificationSeverity severity) {
     case HaNotificationSeverity.critical:
       return const Color(0xFFFB7185);
     case HaNotificationSeverity.normal:
+    case HaNotificationSeverity.background:
       return const Color(0xFF38BDF8);
     case HaNotificationSeverity.silent:
       return const Color(0xFF94A3B8);
@@ -21,27 +22,42 @@ String notificationSeverityLabel(HaNotificationSeverity severity) {
       return t('notify.critical');
     case HaNotificationSeverity.normal:
       return t('notify.normal');
+    case HaNotificationSeverity.background:
+      return t('notify.background');
     case HaNotificationSeverity.silent:
       return t('notify.silent');
   }
+}
+
+Color notificationAccentColor(HaNotification notification) {
+  final hex = notification.colorHex;
+  if (hex != null && hex.length == 7 && hex.startsWith('#')) {
+    final value = int.tryParse(hex.substring(1), radix: 16);
+    if (value != null) {
+      return Color(0xFF000000 | value);
+    }
+  }
+  return notificationSeverityColor(notification.severity);
 }
 
 /// Drawer row for a queued HA notification (48+ px touch target).
 class HaNotificationDrawerRow extends StatelessWidget {
   final HaNotification notification;
   final VoidCallback onTap;
+  final VoidCallback? onDismiss;
 
   const HaNotificationDrawerRow({
     super.key,
     required this.notification,
     required this.onTap,
+    this.onDismiss,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = notificationSeverityColor(notification.severity);
+    final color = notificationAccentColor(notification);
     final hasTitle = notification.title.trim().isNotEmpty;
-    return GestureDetector(
+    final row = GestureDetector(
       key: Key('notif_row_${notification.id}'),
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -89,6 +105,16 @@ class HaNotificationDrawerRow extends StatelessWidget {
         ),
       ),
     );
+    final dismiss = onDismiss;
+    if (dismiss == null || notification.severity == HaNotificationSeverity.critical) {
+      return row;
+    }
+    return Dismissible(
+      key: Key('notif_dismiss_${notification.id}'),
+      direction: DismissDirection.horizontal,
+      onDismissed: (_) => dismiss(),
+      child: row,
+    );
   }
 }
 
@@ -107,7 +133,7 @@ class HaNotificationPopup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = notificationSeverityColor(notification.severity);
+    final color = notificationAccentColor(notification);
     final title = notification.title.trim().isNotEmpty
         ? notification.title.trim()
         : notificationSeverityLabel(notification.severity);
@@ -126,19 +152,6 @@ class HaNotificationPopup extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: color.withValues(alpha: 0.6)),
-                      ),
-                      child: Text(
-                        notificationSeverityLabel(notification.severity),
-                        style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
                     Expanded(
                       child: MarqueeText(
                         key: const Key('ha_notification_popup_title'),

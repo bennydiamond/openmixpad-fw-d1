@@ -659,8 +659,9 @@ type HANotification struct {
 	ID           string `json:"id"`
 	Title        string `json:"title"`
 	Message      string `json:"message"`
-	Severity     string `json:"severity"` // "critical" | "normal" | "silent"
+	Severity     string `json:"severity"` // "critical" | "normal" | "background" | "silent"
 	ShowPopup    bool   `json:"show_popup"`
+	Color        string `json:"color,omitempty"`
 	Minimized    bool   `json:"minimized"`
 	Acknowledged bool   `json:"acknowledged"`
 	CreatedAt    int64  `json:"created_at"`
@@ -670,11 +671,27 @@ func normalizeNotificationSeverity(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "critical":
 		return "critical"
+	case "background":
+		return "background"
 	case "silent":
 		return "silent"
 	default:
 		return "normal"
 	}
+}
+
+func normalizeNotificationColor(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if len(s) != 7 || s[0] != '#' {
+		return ""
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return ""
+		}
+	}
+	return s
 }
 
 func (d *Daemon) notificationsPayloadLocked(openID string) map[string]any {
@@ -693,10 +710,10 @@ func (d *Daemon) notificationsPayloadLocked(openID string) map[string]any {
 // HandleHANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
 func (d *Daemon) HandleHANotify(payloadJSON string) {
 	var raw struct {
-		Title     string `json:"title"`
-		Message   string `json:"message"`
-		Severity  string `json:"severity"`
-		ShowPopup *bool  `json:"show_popup"`
+		Title    string `json:"title"`
+		Message  string `json:"message"`
+		Severity string `json:"severity"`
+		Color    string `json:"color"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil {
 		return
@@ -706,13 +723,7 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		return
 	}
 	sev := normalizeNotificationSeverity(raw.Severity)
-	showPopup := true
-	if raw.ShowPopup != nil {
-		showPopup = *raw.ShowPopup
-	}
-	if sev == "critical" {
-		showPopup = true
-	}
+	showPopup := sev == "critical" || sev == "normal"
 
 	d.mu.Lock()
 	d.nextNotifySeq++
@@ -723,6 +734,7 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		Message:   msgText,
 		Severity:  sev,
 		ShowPopup: showPopup,
+		Color:     normalizeNotificationColor(raw.Color),
 		Minimized: !showPopup,
 		CreatedAt: time.Now().UnixMilli(),
 	}

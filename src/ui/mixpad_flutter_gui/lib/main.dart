@@ -2515,10 +2515,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         HaNotificationDrawerRow(notification: n, onTap: () => _openNotificationFromDrawer(n.id)),
       // 4. Normal notifications
       for (final n in tiers.normal)
-        HaNotificationDrawerRow(notification: n, onTap: () => _openNotificationFromDrawer(n.id)),
+        HaNotificationDrawerRow(
+          notification: n,
+          onTap: () => _openNotificationFromDrawer(n.id),
+          onDismiss: () => _dismissNotification(n.id),
+        ),
       // 5. Silent notifications
       for (final n in tiers.silent)
-        HaNotificationDrawerRow(notification: n, onTap: () => _openNotificationFromDrawer(n.id)),
+        HaNotificationDrawerRow(
+          notification: n,
+          onTap: () => _openNotificationFromDrawer(n.id),
+          onDismiss: () => _dismissNotification(n.id),
+        ),
     ];
 
     return ListView(

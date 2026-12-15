@@ -196,6 +196,7 @@ const Map<String, String> kStringsEn = {
   'name.valve': 'Valve',
   'name.water_heater': 'Water heater',
   'name.weather': 'Weather',
+  'notify.background': 'Background',
   'notify.critical': 'Critical',
   'notify.dismiss': 'Dismiss',
   'notify.minimize': 'Minimize',

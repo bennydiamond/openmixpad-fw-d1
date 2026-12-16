@@ -186,4 +186,144 @@ void main() {
     expect(firedAction, 'lock');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('HaNotificationDrawerRow swipes left/right for 1-2 non-critical actions', (tester) async {
+    tester.view.physicalSize = const Size(240, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final fired = <String>[];
+    int tapped = 0;
+    int dismissed = 0;
+    final openQuickActionId = ValueNotifier<String?>(null);
+    addTearDown(openQuickActionId.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              HaNotificationDrawerRow(
+                notification: const HaNotification(
+                  id: 'n_two',
+                  title: 'Door',
+                  message: 'Unlocked',
+                  severity: HaNotificationSeverity.normal,
+                  actions: [
+                    HaNotificationAction(id: 'lock', title: 'Lock'),
+                    HaNotificationAction(id: 'ignore', title: 'Ignore'),
+                  ],
+                ),
+                onTap: () => tapped++,
+                onDismiss: () => dismissed++,
+                onAction: (id) => fired.add(id),
+                openQuickActionId: openQuickActionId,
+              ),
+              HaNotificationDrawerRow(
+                notification: const HaNotification(
+                  id: 'n_one',
+                  title: 'Laundry',
+                  message: 'Done',
+                  severity: HaNotificationSeverity.silent,
+                  actions: [HaNotificationAction(id: 'ack', title: 'OK')],
+                ),
+                onTap: () {},
+                onDismiss: () => dismissed++,
+                onAction: (id) => fired.add(id),
+                openQuickActionId: openQuickActionId,
+              ),
+              HaNotificationDrawerRow(
+                notification: const HaNotification(
+                  id: 'n_three',
+                  title: 'Garage',
+                  message: 'Open',
+                  severity: HaNotificationSeverity.normal,
+                  actions: [
+                    HaNotificationAction(id: 'a1', title: 'A1'),
+                    HaNotificationAction(id: 'a2', title: 'A2'),
+                    HaNotificationAction(id: 'a3', title: 'A3'),
+                  ],
+                ),
+                onTap: () {},
+                onDismiss: () => dismissed++,
+                onAction: (id) => fired.add(id),
+                openQuickActionId: openQuickActionId,
+              ),
+              HaNotificationDrawerRow(
+                notification: const HaNotification(
+                  id: 'n_crit_act',
+                  title: 'Leak',
+                  message: 'Sink',
+                  severity: HaNotificationSeverity.critical,
+                  actions: [HaNotificationAction(id: 'shutoff', title: 'Shut off')],
+                ),
+                onTap: () {},
+                onDismiss: () => dismissed++,
+                onAction: (id) => fired.add(id),
+                openQuickActionId: openQuickActionId,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Tapping closed row opens popup.
+    await tester.tap(find.byKey(const Key('notif_row_n_two')));
+    expect(tapped, 1);
+
+    // Swipe left-to-right reveals action 1 ('lock') and tapping confirm fires it.
+    await tester.drag(find.byKey(const Key('notif_row_n_two')), const Offset(90, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notif_quick_action_0_n_two')));
+    expect(fired, ['lock']);
+
+    // Swipe right-to-left reveals action 2 ('ignore') and tapping confirm fires it.
+    await tester.drag(find.byKey(const Key('notif_row_n_two')), const Offset(-180, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_1_n_two')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notif_quick_action_1_n_two')));
+    expect(fired, ['lock', 'ignore']);
+
+    // Re-open n_two right side, then swipe n_one right-to-left:
+    // n_two resets, and 1-action n_one reveals Dismiss on the right.
+    await tester.drag(find.byKey(const Key('notif_row_n_two')), const Offset(90, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsOneWidget);
+
+    await tester.drag(find.byKey(const Key('notif_row_n_one')), const Offset(-90, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsNothing);
+    expect(find.byKey(const Key('notif_quick_dismiss_n_one')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notif_quick_dismiss_n_one')));
+    expect(dismissed, 1);
+
+    // 3-action row and critical row: neither swipe-dismiss nor quick-actions.
+    await tester.drag(find.byKey(const Key('notif_row_n_three')), const Offset(120, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_three')), findsNothing);
+
+    await tester.drag(find.byKey(const Key('notif_row_n_crit_act')), const Offset(120, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_crit_act')), findsNothing);
+    expect(dismissed, 1);
+
+    // Quick-action row auto-resets after 15 s of inactivity.
+    await tester.drag(find.byKey(const Key('notif_row_n_two')), const Offset(90, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 15));
+    expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsNothing);
+
+    // Opening any popup notification (clearing openQuickActionId) resets any open row.
+    await tester.drag(find.byKey(const Key('notif_row_n_two')), const Offset(90, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsOneWidget);
+    openQuickActionId.value = null;
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

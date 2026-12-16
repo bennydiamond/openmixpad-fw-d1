@@ -1,5 +1,20 @@
 enum HaNotificationSeverity { critical, normal, background, silent }
 
+/// A custom action button attached to a Home Assistant notification.
+class HaNotificationAction {
+  final String id;
+  final String title;
+
+  const HaNotificationAction({required this.id, required this.title});
+
+  factory HaNotificationAction.fromJson(Map<String, dynamic> json) {
+    return HaNotificationAction(
+      id: (json['id'] ?? '').toString().trim(),
+      title: (json['title'] ?? '').toString().trim(),
+    );
+  }
+}
+
 /// A volatile (RAM-only) Home Assistant notification queued by `mixpad_uid`.
 class HaNotification {
   final String id;
@@ -8,6 +23,7 @@ class HaNotification {
   final String message;
   final HaNotificationSeverity severity;
   final String? colorHex;
+  final List<HaNotificationAction> actions;
   final bool showPopup;
   final bool minimized;
   final bool acknowledged;
@@ -21,6 +37,7 @@ class HaNotification {
     required this.message,
     this.severity = HaNotificationSeverity.normal,
     this.colorHex,
+    this.actions = const [],
     this.showPopup = true,
     this.minimized = false,
     this.acknowledged = false,
@@ -49,12 +66,27 @@ class HaNotification {
       message: (json['message'] ?? '').toString(),
       severity: parseSeverity(json['severity']?.toString()),
       colorHex: _parseColorHex(json['color']?.toString()),
+      actions: _parseActions(json['actions']),
       showPopup: json['show_popup'] != false,
       minimized: json['minimized'] == true,
       acknowledged: json['acknowledged'] == true,
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
       expiresAt: (json['expires_at'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  static List<HaNotificationAction> _parseActions(dynamic raw) {
+    if (raw is! List) return const [];
+    final out = <HaNotificationAction>[];
+    for (final item in raw) {
+      if (item is Map<String, dynamic>) {
+        final act = HaNotificationAction.fromJson(item);
+        if (act.id.isNotEmpty && act.title.isNotEmpty) {
+          out.add(act);
+        }
+      }
+    }
+    return out;
   }
 
   static String? _parseColorHex(String? raw) {

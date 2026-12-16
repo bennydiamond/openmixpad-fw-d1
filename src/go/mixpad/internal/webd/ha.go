@@ -423,6 +423,19 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		if color := strings.TrimSpace(cmd.Color); color != "" {
 			notifyMap["color"] = color
 		}
+		if len(cmd.Actions) > 0 {
+			var actions []haNotifyAction
+			for _, a := range cmd.Actions {
+				id := strings.TrimSpace(a.ID)
+				title := strings.TrimSpace(a.Title)
+				if id != "" && title != "" {
+					actions = append(actions, haNotifyAction{ID: id, Title: title})
+				}
+			}
+			if len(actions) > 0 {
+				notifyMap["actions"] = actions
+			}
+		}
 		payload, err := json.Marshal(notifyMap)
 		if err != nil {
 			return nil, err

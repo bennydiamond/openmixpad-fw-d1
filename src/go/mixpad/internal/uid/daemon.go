@@ -657,19 +657,26 @@ func (d *Daemon) requestHAAction(reqID, entityID, service, dataJSON string) {
 	}
 }
 
+// HANotifyAction is a custom action button attached to a Home Assistant notification.
+type HANotifyAction struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 // HANotification is a volatile RAM-only notification item owned by mixpad_uid.
 type HANotification struct {
-	ID           string `json:"id"`
-	Tag          string `json:"tag,omitempty"`
-	Title        string `json:"title"`
-	Message      string `json:"message"`
-	Severity     string `json:"severity"` // "critical" | "normal" | "background" | "silent"
-	ShowPopup    bool   `json:"show_popup"`
-	Color        string `json:"color,omitempty"`
-	Minimized    bool   `json:"minimized"`
-	Acknowledged bool   `json:"acknowledged"`
-	CreatedAt    int64  `json:"created_at"`
-	ExpiresAt    int64  `json:"expires_at,omitempty"`
+	ID           string           `json:"id"`
+	Tag          string           `json:"tag,omitempty"`
+	Title        string           `json:"title"`
+	Message      string           `json:"message"`
+	Severity     string           `json:"severity"` // "critical" | "normal" | "background" | "silent"
+	ShowPopup    bool             `json:"show_popup"`
+	Color        string           `json:"color,omitempty"`
+	Actions      []HANotifyAction `json:"actions,omitempty"`
+	Minimized    bool             `json:"minimized"`
+	Acknowledged bool             `json:"acknowledged"`
+	CreatedAt    int64            `json:"created_at"`
+	ExpiresAt    int64            `json:"expires_at,omitempty"`
 }
 
 func normalizeNotificationSeverity(s string) string {
@@ -765,12 +772,13 @@ func (d *Daemon) emitNotifyEvent(tag, action, severity string) {
 // HandleHANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
 func (d *Daemon) HandleHANotify(payloadJSON string) {
 	var raw struct {
-		Tag      string `json:"tag"`
-		Title    string `json:"title"`
-		Message  string `json:"message"`
-		Severity string `json:"severity"`
-		Color    string `json:"color"`
-		TTL      int    `json:"ttl"`
+		Tag      string           `json:"tag"`
+		Title    string           `json:"title"`
+		Message  string           `json:"message"`
+		Severity string           `json:"severity"`
+		Color    string           `json:"color"`
+		TTL      int              `json:"ttl"`
+		Actions  []HANotifyAction `json:"actions"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil {
 		return
@@ -811,6 +819,14 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 			}
 		}
 	}
+	var actions []HANotifyAction
+	for _, a := range raw.Actions {
+		aid := strings.TrimSpace(a.ID)
+		atitle := strings.TrimSpace(a.Title)
+		if aid != "" && atitle != "" {
+			actions = append(actions, HANotifyAction{ID: aid, Title: atitle})
+		}
+	}
 	d.nextNotifySeq++
 	id := fmt.Sprintf("n_%d", d.nextNotifySeq)
 	item := HANotification{
@@ -821,6 +837,7 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		Severity:  sev,
 		ShowPopup: showPopup,
 		Color:     normalizeNotificationColor(raw.Color),
+		Actions:   actions,
 		Minimized: !showPopup,
 		CreatedAt: now,
 		ExpiresAt: expiresAt,
@@ -912,8 +929,9 @@ func (d *Daemon) sweepExpiredNotifications(nowMs int64) {
 	d.emitNotifyState(active, critical)
 }
 
-func (d *Daemon) handleNotifyUIAction(cmd, id string) {
+func (d *Daemon) handleNotifyUIAction(cmd, id, actionID string) {
 	id = strings.TrimSpace(id)
+	actionID = strings.TrimSpace(actionID)
 	d.mu.Lock()
 	changed := false
 	openID := ""
@@ -936,6 +954,21 @@ func (d *Daemon) handleNotifyUIAction(cmd, id string) {
 				d.notifications[i].Minimized = true
 				changed = true
 			}
+		}
+	case "notify_action":
+		if actionID != "" {
+			kept := d.notifications[:0]
+			for _, n := range d.notifications {
+				if n.ID == id {
+					evTag = n.Tag
+					evAction = actionID
+					evSeverity = n.Severity
+					changed = true
+					continue
+				}
+				kept = append(kept, n)
+			}
+			d.notifications = kept
 		}
 	case "notify_dismiss":
 		kept := d.notifications[:0]
@@ -1542,6 +1575,7 @@ func (d *Daemon) handleClient(conn net.Conn) {
 				Repeat        string          `json:"repeat"`
 				ReqID         string          `json:"req_id"`
 				ID            string          `json:"id"`
+				Action        string          `json:"action"`
 				Service       string          `json:"service"`
 				Data          json.RawMessage `json:"data"`
 			}
@@ -1645,8 +1679,8 @@ func (d *Daemon) handleClient(conn net.Conn) {
 					go d.requestCameraStream(strings.TrimSpace(msg.EntityID))
 					continue
 				}
-				if cmd == "notify_minimize" || cmd == "notify_open" || cmd == "notify_dismiss" || cmd == "notify_clear_all" {
-					d.handleNotifyUIAction(cmd, msg.ID)
+				if cmd == "notify_minimize" || cmd == "notify_open" || cmd == "notify_action" || cmd == "notify_dismiss" || cmd == "notify_clear_all" {
+					d.handleNotifyUIAction(cmd, msg.ID, msg.Action)
 					continue
 				}
 				if cmd == "ha_action" && strings.TrimSpace(msg.EntityID) != "" && strings.TrimSpace(msg.Service) != "" {

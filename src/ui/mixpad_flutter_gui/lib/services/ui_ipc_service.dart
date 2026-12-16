@@ -304,6 +304,12 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendNotifyAction(String id, String actionId) {
+    try {
+      _socket?.write(jsonEncode({'cmd': 'notify_action', 'id': id, 'action': actionId}) + '\n');
+    } catch (_) {}
+  }
+
   void sendNotifyDismiss(String id) {
     try {
       _socket?.write(jsonEncode({'cmd': 'notify_dismiss', 'id': id}) + '\n');

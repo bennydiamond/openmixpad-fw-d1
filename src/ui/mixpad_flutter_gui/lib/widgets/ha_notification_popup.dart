@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../models/ha_notification.dart';
@@ -41,72 +42,299 @@ Color notificationAccentColor(HaNotification notification) {
 }
 
 /// Drawer row for a queued HA notification (48+ px touch target).
-class HaNotificationDrawerRow extends StatelessWidget {
+class HaNotificationDrawerRow extends StatefulWidget {
   final HaNotification notification;
   final VoidCallback onTap;
   final VoidCallback? onDismiss;
+  final void Function(String actionId)? onAction;
+  final ValueNotifier<String?>? openQuickActionId;
 
   const HaNotificationDrawerRow({
     super.key,
     required this.notification,
     required this.onTap,
     this.onDismiss,
+    this.onAction,
+    this.openQuickActionId,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final color = notificationAccentColor(notification);
-    final hasTitle = notification.title.trim().isNotEmpty;
-    final row = GestureDetector(
-      key: Key('notif_row_${notification.id}'),
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: notification.severity == HaNotificationSeverity.critical ? 0.16 : 0.10),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withValues(alpha: 0.45)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  State<HaNotificationDrawerRow> createState() => _HaNotificationDrawerRowState();
+}
+
+class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
+  static const double _actionRevealWidth = 88.0;
+  static const Duration _quickActionAutoReset = Duration(seconds: 15);
+  double _offsetX = 0.0;
+  Timer? _autoResetTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.openQuickActionId?.addListener(_onOpenQuickActionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant HaNotificationDrawerRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.openQuickActionId != widget.openQuickActionId) {
+      oldWidget.openQuickActionId?.removeListener(_onOpenQuickActionChanged);
+      widget.openQuickActionId?.addListener(_onOpenQuickActionChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoResetTimer?.cancel();
+    widget.openQuickActionId?.removeListener(_onOpenQuickActionChanged);
+    super.dispose();
+  }
+
+  void _resetQuickAction() {
+    _autoResetTimer?.cancel();
+    if (widget.openQuickActionId?.value == widget.notification.id) {
+      widget.openQuickActionId!.value = null;
+    }
+    if (_offsetX != 0.0 && mounted) {
+      setState(() => _offsetX = 0.0);
+    }
+  }
+
+  void _onOpenQuickActionChanged() {
+    if (widget.openQuickActionId?.value != widget.notification.id && _offsetX != 0.0 && mounted) {
+      _autoResetTimer?.cancel();
+      setState(() => _offsetX = 0.0);
+    }
+  }
+
+  bool get _hasQuickActions {
+    final actions = widget.notification.actions;
+    return widget.onAction != null &&
+        widget.notification.severity != HaNotificationSeverity.critical &&
+        (actions.length == 1 || actions.length == 2);
+  }
+
+  bool get _hasRightAction => widget.notification.actions.length == 2 || widget.onDismiss != null;
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    _autoResetTimer?.cancel();
+    final minOffset = _hasRightAction ? -_actionRevealWidth : 0.0;
+    final tracker = widget.openQuickActionId;
+    if (tracker != null && tracker.value != widget.notification.id) {
+      tracker.value = widget.notification.id;
+    }
+    setState(() {
+      _offsetX = (_offsetX + details.delta.dx).clamp(minOffset, _actionRevealWidth);
+    });
+  }
+
+  void _handleDragEnd(DragEndDetails details) {
+    _autoResetTimer?.cancel();
+    final vx = details.velocity.pixelsPerSecond.dx;
+    double target = 0.0;
+    if (vx > 200 || _offsetX > _actionRevealWidth * 0.45) {
+      target = _actionRevealWidth;
+    } else if (_hasRightAction && (vx < -200 || _offsetX < -_actionRevealWidth * 0.45)) {
+      target = -_actionRevealWidth;
+    }
+    final tracker = widget.openQuickActionId;
+    if (tracker != null) {
+      if (target != 0.0) {
+        tracker.value = widget.notification.id;
+      } else if (tracker.value == widget.notification.id) {
+        tracker.value = null;
+      }
+    }
+    if (target != 0.0) {
+      _autoResetTimer = Timer(_quickActionAutoReset, _resetQuickAction);
+    }
+    setState(() {
+      _offsetX = target;
+    });
+  }
+
+  Widget _buildQuickActionButton({
+    required Key key,
+    required String label,
+    required Color color,
+    required Alignment alignment,
+    required VoidCallback onPressed,
+  }) {
+    return Align(
+      alignment: alignment,
+      child: SizedBox(
+        width: _actionRevealWidth,
+        height: double.infinity,
+        child: GestureDetector(
+          key: key,
+          behavior: HitTestBehavior.opaque,
+          onTap: onPressed,
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.34),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: color.withValues(alpha: 0.8)),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (hasTitle)
-                    MarqueeText(
-                      text: notification.title,
-                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                  MarqueeText(
-                    text: notification.message,
-                    style: TextStyle(
-                      color: hasTitle ? Colors.white70 : Colors.white,
-                      fontSize: hasTitle ? 11 : 12,
-                      fontWeight: hasTitle ? FontWeight.w400 : FontWeight.w600,
-                    ),
-                  ),
-                ],
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right, color: Colors.white54, size: 16),
-          ],
+          ),
         ),
       ),
     );
-    final dismiss = onDismiss;
-    if (dismiss == null || notification.severity == HaNotificationSeverity.critical) {
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notification = widget.notification;
+    final color = notificationAccentColor(notification);
+    final hasTitle = notification.title.trim().isNotEmpty;
+    final quickActions = _hasQuickActions;
+
+    final card = Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          color.withValues(alpha: notification.severity == HaNotificationSeverity.critical ? 0.16 : 0.10),
+          const Color(0xFF141418),
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasTitle)
+                  MarqueeText(
+                    text: notification.title,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                MarqueeText(
+                  text: notification.message,
+                  style: TextStyle(
+                    color: hasTitle ? Colors.white70 : Colors.white,
+                    fontSize: hasTitle ? 11 : 12,
+                    fontWeight: hasTitle ? FontWeight.w400 : FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 4),
+          const Icon(Icons.chevron_right, color: Colors.white54, size: 16),
+        ],
+      ),
+    );
+
+    if (quickActions) {
+      final actions = notification.actions;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Stack(
+                  children: [
+                    if (_offsetX > 0)
+                      _buildQuickActionButton(
+                        key: Key('notif_quick_action_0_${notification.id}'),
+                        label: actions[0].title,
+                        color: color,
+                        alignment: Alignment.centerLeft,
+                        onPressed: () {
+                          if (widget.openQuickActionId?.value == notification.id) {
+                            widget.openQuickActionId!.value = null;
+                          }
+                          widget.onAction?.call(actions[0].id);
+                        },
+                      ),
+                    if (_offsetX < 0 && actions.length == 2)
+                      _buildQuickActionButton(
+                        key: Key('notif_quick_action_1_${notification.id}'),
+                        label: actions[1].title,
+                        color: color,
+                        alignment: Alignment.centerRight,
+                        onPressed: () {
+                          if (widget.openQuickActionId?.value == notification.id) {
+                            widget.openQuickActionId!.value = null;
+                          }
+                          widget.onAction?.call(actions[1].id);
+                        },
+                      )
+                    else if (_offsetX < 0 && actions.length == 1 && widget.onDismiss != null)
+                      _buildQuickActionButton(
+                        key: Key('notif_quick_dismiss_${notification.id}'),
+                        label: t('notify.dismiss'),
+                        color: color,
+                        alignment: Alignment.centerRight,
+                        onPressed: () {
+                          if (widget.openQuickActionId?.value == notification.id) {
+                            widget.openQuickActionId!.value = null;
+                          }
+                          widget.onDismiss?.call();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              Transform.translate(
+                offset: Offset(_offsetX, 0),
+                child: GestureDetector(
+                  key: Key('notif_row_${notification.id}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (_offsetX != 0) {
+                      if (widget.openQuickActionId?.value == notification.id) {
+                        widget.openQuickActionId!.value = null;
+                      }
+                      setState(() => _offsetX = 0.0);
+                    } else {
+                      widget.openQuickActionId?.value = null;
+                      widget.onTap();
+                    }
+                  },
+                  onHorizontalDragUpdate: _handleDragUpdate,
+                  onHorizontalDragEnd: _handleDragEnd,
+                  child: card,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final row = Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: GestureDetector(
+        key: Key('notif_row_${notification.id}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: card,
+      ),
+    );
+    final dismiss = widget.onDismiss;
+    if (dismiss == null || notification.severity == HaNotificationSeverity.critical || notification.actions.isNotEmpty) {
       return row;
     }
     return Dismissible(

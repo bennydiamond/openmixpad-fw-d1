@@ -129,6 +129,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _showNotifications = false;
   List<HaNotification> _haNotifications = const [];
   String? _activeNotificationId;
+  final ValueNotifier<String?> _openDrawerQuickActionId = ValueNotifier<String?>(null);
   bool _showBacklightPopup = false;
   bool _showVolumePopup = false;
   bool _showDimmerPopup = false;
@@ -745,6 +746,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             _haNotifications = parsed;
             if (openId.isNotEmpty) {
               _activeNotificationId = openId;
+              _openDrawerQuickActionId.value = null;
             } else if (_activeNotificationId != null) {
               final stillOpen = parsed.any((n) => n.id == _activeNotificationId && !n.minimized);
               if (!stillOpen) _activeNotificationId = null;
@@ -877,6 +879,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _videoUnzoomDoubleTapTimer?.cancel();
     _videoFramePoll?.cancel();
     _previewPending = null;
+    _openDrawerQuickActionId.dispose();
     _pageController.dispose();
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
@@ -2283,6 +2286,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _openNotificationFromDrawer(String id) {
+    _openDrawerQuickActionId.value = null;
     setState(() {
       _activeNotificationId = id;
     });
@@ -2536,6 +2540,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           notification: n,
           onTap: () => _openNotificationFromDrawer(n.id),
           onDismiss: () => _dismissNotification(n.id),
+          onAction: (actionId) => _triggerNotificationAction(n.id, actionId),
+          openQuickActionId: _openDrawerQuickActionId,
         ),
       // 5. Silent notifications
       for (final n in tiers.silent)
@@ -2543,6 +2549,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           notification: n,
           onTap: () => _openNotificationFromDrawer(n.id),
           onDismiss: () => _dismissNotification(n.id),
+          onAction: (actionId) => _triggerNotificationAction(n.id, actionId),
+          openQuickActionId: _openDrawerQuickActionId,
         ),
     ];
 

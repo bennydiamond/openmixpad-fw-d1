@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -494,14 +495,11 @@ func collectSystemMetrics() map[string]any {
 		}
 	}
 
-	var load1, load5 float64
+	var load1, load5, load15 float64
 	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
-		fields := strings.Fields(string(b))
-		if len(fields) >= 2 {
-			load1, _ = strconv.ParseFloat(fields[0], 64)
-			load5, _ = strconv.ParseFloat(fields[1], 64)
-		}
+		load1, load5, load15 = parseLoadAvg(string(b))
 	}
+	cpuUsagePct := sampleCPUUsage()
 
 	var memTotal, memAvail int64
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
@@ -558,6 +556,8 @@ func collectSystemMetrics() map[string]any {
 		"ntp_running":          systime.IsNTPRunning(),
 		"load_avg_1m":          roundFloat(load1, 2),
 		"load_avg_5m":          roundFloat(load5, 2),
+		"load_avg_15m":         roundFloat(load15, 2),
+		"cpu_usage_pct":        cpuUsagePct,
 		"mem_total_mb":         memTotalMB,
 		"mem_avail_mb":         memAvailMB,
 		"mem_used_pct":         memUsedPct,
@@ -790,4 +790,91 @@ func toFloat64(val any) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// parseLoadAvg extracts 1m, 5m, and 15m load averages from /proc/loadavg.
+func parseLoadAvg(raw string) (load1, load5, load15 float64) {
+	fields := strings.Fields(raw)
+	if len(fields) >= 3 {
+		load1, _ = strconv.ParseFloat(fields[0], 64)
+		load5, _ = strconv.ParseFloat(fields[1], 64)
+		load15, _ = strconv.ParseFloat(fields[2], 64)
+	}
+	return load1, load5, load15
+}
+
+// parseCPUStat parses the aggregate "cpu " line from /proc/stat into total and idle jiffies.
+func parseCPUStat(raw string) (total, idle uint64, ok bool) {
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || fields[0] != "cpu" {
+			continue
+		}
+		for i, f := range fields[1:] {
+			v, err := strconv.ParseUint(f, 10, 64)
+			if err != nil {
+				return 0, 0, false
+			}
+			total += v
+			if i == 3 || i == 4 { // idle + iowait
+				idle += v
+			}
+		}
+		return total, idle, total > 0
+	}
+	return 0, 0, false
+}
+
+type cpuUsageTracker struct {
+	mu          sync.Mutex
+	initialized bool
+	prevTotal   uint64
+	prevIdle    uint64
+	lastPct     float64
+}
+
+func (t *cpuUsageTracker) update(total, idle uint64) float64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if total == 0 {
+		return t.lastPct
+	}
+	if !t.initialized {
+		t.initialized = true
+		t.prevTotal = total
+		t.prevIdle = idle
+		if idle <= total {
+			t.lastPct = roundFloat(float64(total-idle)*100.0/float64(total), 1)
+		}
+		return t.lastPct
+	}
+	if total <= t.prevTotal {
+		return t.lastPct
+	}
+	deltaTotal := total - t.prevTotal
+	var deltaIdle uint64
+	if idle >= t.prevIdle {
+		deltaIdle = idle - t.prevIdle
+	}
+	if deltaIdle > deltaTotal {
+		deltaIdle = deltaTotal
+	}
+	t.prevTotal = total
+	t.prevIdle = idle
+	t.lastPct = roundFloat(float64(deltaTotal-deltaIdle)*100.0/float64(deltaTotal), 1)
+	return t.lastPct
+}
+
+var globalCPUTracker cpuUsageTracker
+
+func sampleCPUUsage() float64 {
+	b, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0
+	}
+	total, idle, ok := parseCPUStat(string(b))
+	if !ok {
+		return 0
+	}
+	return globalCPUTracker.update(total, idle)
 }

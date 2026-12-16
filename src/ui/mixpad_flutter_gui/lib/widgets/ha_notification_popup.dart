@@ -48,6 +48,7 @@ class HaNotificationDrawerRow extends StatefulWidget {
   final VoidCallback? onDismiss;
   final void Function(String actionId)? onAction;
   final ValueNotifier<String?>? openQuickActionId;
+  final Map<String, Object?> haEntities;
 
   const HaNotificationDrawerRow({
     super.key,
@@ -56,6 +57,7 @@ class HaNotificationDrawerRow extends StatefulWidget {
     this.onDismiss,
     this.onAction,
     this.openQuickActionId,
+    this.haEntities = const {},
   });
 
   @override
@@ -107,14 +109,17 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
     }
   }
 
+  List<HaNotificationAction> get _visibleActions =>
+      visibleNotificationActions(widget.notification.actions, widget.haEntities);
+
   bool get _hasQuickActions {
-    final actions = widget.notification.actions;
+    final actions = _visibleActions;
     return widget.onAction != null &&
         widget.notification.severity != HaNotificationSeverity.critical &&
         (actions.length == 1 || actions.length == 2);
   }
 
-  bool get _hasRightAction => widget.notification.actions.length == 2 || widget.onDismiss != null;
+  bool get _hasRightAction => _visibleActions.length == 2 || widget.onDismiss != null;
 
   void _handleDragUpdate(DragUpdateDetails details) {
     _autoResetTimer?.cancel();
@@ -245,7 +250,7 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
     );
 
     if (quickActions) {
-      final actions = notification.actions;
+      final actions = _visibleActions;
       return Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: ClipRRect(
@@ -334,7 +339,7 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
       ),
     );
     final dismiss = widget.onDismiss;
-    if (dismiss == null || notification.severity == HaNotificationSeverity.critical || notification.actions.isNotEmpty) {
+    if (dismiss == null || notification.severity == HaNotificationSeverity.critical || _visibleActions.isNotEmpty) {
       return row;
     }
     return Dismissible(
@@ -352,6 +357,7 @@ class HaNotificationPopup extends StatelessWidget {
   final VoidCallback onMinimize;
   final VoidCallback onDismiss;
   final void Function(String actionId)? onAction;
+  final Map<String, Object?> haEntities;
 
   const HaNotificationPopup({
     super.key,
@@ -359,6 +365,7 @@ class HaNotificationPopup extends StatelessWidget {
     required this.onMinimize,
     required this.onDismiss,
     this.onAction,
+    this.haEntities = const {},
   });
 
   @override
@@ -368,6 +375,7 @@ class HaNotificationPopup extends StatelessWidget {
         ? notification.title.trim()
         : notificationSeverityLabel(notification.severity);
 
+    final visibleActions = visibleNotificationActions(notification.actions, haEntities);
     return PopupSwipe(
       key: const Key('ha_notification_popup'),
       onClose: onMinimize,
@@ -427,19 +435,19 @@ class HaNotificationPopup extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (notification.actions.isNotEmpty) ...[
+                if (visibleActions.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (int i = 0; i < notification.actions.length; i++) ...[
+                      for (int i = 0; i < visibleActions.length; i++) ...[
                         if (i > 0) const SizedBox(height: 6),
                         SizedBox(
                           height: 40,
                           child: GestureDetector(
-                            key: Key('ha_notification_action_btn_${notification.actions[i].id}'),
+                            key: Key('ha_notification_action_btn_${visibleActions[i].id}'),
                             behavior: HitTestBehavior.opaque,
-                            onTap: () => onAction?.call(notification.actions[i].id),
+                            onTap: () => onAction?.call(visibleActions[i].id),
                             child: Container(
                               alignment: Alignment.center,
                               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -451,7 +459,7 @@ class HaNotificationPopup extends StatelessWidget {
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
-                                  notification.actions[i].title,
+                                  visibleActions[i].title,
                                   maxLines: 1,
                                   style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                                 ),

@@ -659,8 +659,9 @@ func (d *Daemon) requestHAAction(reqID, entityID, service, dataJSON string) {
 
 // HANotifyAction is a custom action button attached to a Home Assistant notification.
 type HANotifyAction struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	EntityID string `json:"entity_id,omitempty"`
 }
 
 // HANotification is a volatile RAM-only notification item owned by mixpad_uid.
@@ -824,7 +825,11 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		aid := strings.TrimSpace(a.ID)
 		atitle := strings.TrimSpace(a.Title)
 		if aid != "" && atitle != "" {
-			actions = append(actions, HANotifyAction{ID: aid, Title: atitle})
+			actions = append(actions, HANotifyAction{
+				ID:       aid,
+				Title:    atitle,
+				EntityID: strings.TrimSpace(a.EntityID),
+			})
 		}
 	}
 	d.nextNotifySeq++

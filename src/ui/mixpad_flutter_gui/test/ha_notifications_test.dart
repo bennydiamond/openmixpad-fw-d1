@@ -326,4 +326,40 @@ void main() {
     expect(find.byKey(const Key('notif_quick_action_0_n_two')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Phase 3c filters deep-link actions against local haEntities allowlist', (tester) async {
+    tester.view.physicalSize = const Size(240, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const notif = HaNotification(
+      id: 'n_link',
+      title: 'Motion',
+      message: 'Front door',
+      actions: [
+        HaNotificationAction(id: 'cam', title: 'Camera', entityId: 'camera.front_door'),
+        HaNotificationAction(id: 'hidden', title: 'Secret', entityId: 'camera.backyard'),
+        HaNotificationAction(id: 'ack', title: 'OK'),
+      ],
+    );
+
+    const allowed = {'camera.front_door': Object()};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HaNotificationPopup(
+          notification: notif,
+          onMinimize: () {},
+          onDismiss: () {},
+          onAction: (_) {},
+          haEntities: allowed,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('ha_notification_action_btn_cam')), findsOneWidget);
+    expect(find.byKey(const Key('ha_notification_action_btn_hidden')), findsNothing);
+    expect(find.byKey(const Key('ha_notification_action_btn_ack')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

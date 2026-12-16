@@ -517,6 +517,15 @@ func (m *Manager) SendHANotify(payloadJSON string) {
 	_ = obj.Call(uid.Iface+".HANotify", 0, payloadJSON).Err
 }
 
+// SendHANotifyClear forwards a notification clear request (by tag, or all when empty) to org.mixpad.UI.
+func (m *Manager) SendHANotifyClear(tag string) {
+	if m.conn == nil {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".HANotifyClear", 0, tag).Err
+}
+
 // SetMediaState forwards the speaker volume/mute/video state to org.mixpad.UI.
 func (m *Manager) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if m.conn == nil {

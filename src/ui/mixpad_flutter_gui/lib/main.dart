@@ -2261,19 +2261,22 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _dismissNotification(String id) {
+    final remaining = _haNotifications.where((n) => n.id != id).toList();
+    final hasNonSilent = remaining.any((n) => n.severity != HaNotificationSeverity.silent);
+    final closedDrawer = _showNotifications && !hasNonSilent;
     setState(() {
-      _haNotifications = _haNotifications.where((n) => n.id != id).toList();
+      _haNotifications = remaining;
       if (_activeNotificationId == id) _activeNotificationId = null;
+      if (closedDrawer) _showNotifications = false;
     });
+    if (closedDrawer) _reportUiState();
     UiIpcService.instance.sendNotifyDismiss(id);
   }
 
   void _openNotificationFromDrawer(String id) {
     setState(() {
-      _showNotifications = false;
       _activeNotificationId = id;
     });
-    _reportUiState();
     UiIpcService.instance.sendNotifyOpen(id);
   }
 
@@ -2283,14 +2286,6 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     final bool showSettings = _showSettings && !_showNotifications;
     final activeNotif = _activeNotification();
     return [
-      if (activeNotif != null)
-        Positioned.fill(
-          child: HaNotificationPopup(
-            notification: activeNotif,
-            onMinimize: _minimizeActiveNotification,
-            onDismiss: () => _dismissNotification(activeNotif.id),
-          ),
-        ),
       AnimatedPositioned(
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
@@ -2306,6 +2301,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           ),
         ),
       ),
+      if (activeNotif != null)
+        Positioned.fill(
+          child: HaNotificationPopup(
+            notification: activeNotif,
+            onMinimize: _minimizeActiveNotification,
+            onDismiss: () => _dismissNotification(activeNotif.id),
+          ),
+        ),
       AnimatedPositioned(
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
@@ -2326,7 +2329,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   /// A popup was swiped down: the notification area comes down on top of it without closing the popup.
   void _openNotificationsFromPopup() {
-    if (!mounted || _showNotifications) return;
+    if (!mounted) return;
+    if (_activeNotificationId != null) {
+      _minimizeActiveNotification();
+    }
+    if (_showNotifications) return;
     setState(() {
       _showNotifications = true;
       _showSettings = false;

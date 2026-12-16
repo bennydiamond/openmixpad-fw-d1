@@ -71,6 +71,9 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="HANotify">
 		<arg name="payload" type="s" direction="in"/>
 	</method>
+	<method name="HANotifyClear">
+		<arg name="tag" type="s" direction="in"/>
+	</method>
 	<signal name="Navigated">
 		<arg name="command" type="s"/>
 	</signal>
@@ -94,6 +97,15 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	</signal>
 	<signal name="MediaStateChanged">
 		<arg name="status_json" type="s"/>
+	</signal>
+	<signal name="HANotificationEvent">
+		<arg name="tag" type="s"/>
+		<arg name="action" type="s"/>
+		<arg name="severity" type="s"/>
+	</signal>
+	<signal name="HANotificationStateChanged">
+		<arg name="active" type="i"/>
+		<arg name="critical" type="i"/>
 	</signal>
 	<property name="CurrentPage" type="u" access="readwrite"/>
 	<property name="NotificationsOpen" type="b" access="read"/>
@@ -192,6 +204,12 @@ func (a *API) HAActionResult(reqID string, ok bool, errMsg string) *dbus.Error {
 // HANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
 func (a *API) HANotify(payload string) *dbus.Error {
 	a.d.HandleHANotify(payload)
+	return nil
+}
+
+// HANotifyClear clears volatile notifications matching tag (or all when tag is empty).
+func (a *API) HANotifyClear(tag string) *dbus.Error {
+	a.d.HandleHANotifyClear(tag)
 	return nil
 }
 

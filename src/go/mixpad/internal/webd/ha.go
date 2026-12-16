@@ -414,6 +414,12 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 			"message":  msg,
 			"severity": sev,
 		}
+		if tag := strings.TrimSpace(cmd.Tag); tag != "" {
+			notifyMap["tag"] = tag
+		}
+		if cmd.TTL != nil && *cmd.TTL > 0 {
+			notifyMap["ttl"] = *cmd.TTL
+		}
 		if color := strings.TrimSpace(cmd.Color); color != "" {
 			notifyMap["color"] = color
 		}
@@ -423,6 +429,11 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		}
 		if s.dev != nil {
 			s.dev.SendHANotify(string(payload))
+		}
+		return map[string]any{"ok": true}, nil
+	case "ha.notify_clear":
+		if s.dev != nil {
+			s.dev.SendHANotifyClear(strings.TrimSpace(cmd.Tag))
 		}
 		return map[string]any{"ok": true}, nil
 	}
@@ -470,6 +481,29 @@ func (s *Server) dispatchHAAction(reqID, entityID, service, dataJSON string) {
 			"entity_id": entityID,
 			"service":   service,
 			"data":      data,
+		},
+	}
+	for _, c := range conns {
+		_ = c.writeJSON(frame)
+	}
+}
+
+// dispatchHANotifyEvent forwards a notification lifecycle event (ack/dismiss) to the associated Home Assistant.
+func (s *Server) dispatchHANotifyEvent(tag, action, severity string) {
+	if action == "" {
+		return
+	}
+	link, _ := s.haLink()
+	conns := s.ha.connectionsOf(link)
+	if link == "" || len(conns) == 0 {
+		return
+	}
+	frame := map[string]any{
+		"type": "ha_notification_action",
+		"data": map[string]any{
+			"tag":      tag,
+			"action":   action,
+			"severity": severity,
 		},
 	}
 	for _, c := range conns {

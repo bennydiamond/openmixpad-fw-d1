@@ -3,6 +3,7 @@ enum HaNotificationSeverity { critical, normal, background, silent }
 /// A volatile (RAM-only) Home Assistant notification queued by `mixpad_uid`.
 class HaNotification {
   final String id;
+  final String tag;
   final String title;
   final String message;
   final HaNotificationSeverity severity;
@@ -11,9 +12,11 @@ class HaNotification {
   final bool minimized;
   final bool acknowledged;
   final int createdAt;
+  final int expiresAt;
 
   const HaNotification({
     required this.id,
+    this.tag = '',
     required this.title,
     required this.message,
     this.severity = HaNotificationSeverity.normal,
@@ -22,6 +25,7 @@ class HaNotification {
     this.minimized = false,
     this.acknowledged = false,
     this.createdAt = 0,
+    this.expiresAt = 0,
   });
 
   static HaNotificationSeverity parseSeverity(String? raw) {
@@ -40,6 +44,7 @@ class HaNotification {
   factory HaNotification.fromJson(Map<String, dynamic> json) {
     return HaNotification(
       id: (json['id'] ?? '').toString(),
+      tag: (json['tag'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
       message: (json['message'] ?? '').toString(),
       severity: parseSeverity(json['severity']?.toString()),
@@ -48,6 +53,7 @@ class HaNotification {
       minimized: json['minimized'] == true,
       acknowledged: json['acknowledged'] == true,
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
+      expiresAt: (json['expires_at'] as num?)?.toInt() ?? 0,
     );
   }
 

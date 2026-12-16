@@ -201,6 +201,7 @@ class HaNotificationPopup extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
+                      flex: 2,
                       child: SizedBox(
                         height: 44,
                         child: GestureDetector(
@@ -209,14 +210,19 @@ class HaNotificationPopup extends StatelessWidget {
                           onTap: onMinimize,
                           child: Container(
                             alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.10),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: Colors.white24),
                             ),
-                            child: Text(
-                              t('notify.minimize'),
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                t('notify.minimize'),
+                                maxLines: 1,
+                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
                             ),
                           ),
                         ),
@@ -224,6 +230,7 @@ class HaNotificationPopup extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
+                      flex: 3,
                       child: SizedBox(
                         height: 44,
                         child: GestureDetector(
@@ -232,14 +239,19 @@ class HaNotificationPopup extends StatelessWidget {
                           onTap: onDismiss,
                           child: Container(
                             alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
                             decoration: BoxDecoration(
                               color: color.withValues(alpha: 0.22),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: color.withValues(alpha: 0.7)),
                             ),
-                            child: Text(
-                              t('notify.dismiss'),
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                t('notify.dismiss'),
+                                maxLines: 1,
+                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                              ),
                             ),
                           ),
                         ),

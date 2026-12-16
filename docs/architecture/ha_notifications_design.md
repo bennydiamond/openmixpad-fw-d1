@@ -19,12 +19,12 @@
 
 ### 2.1 Severity Levels
 
-| Severity | Arrival Popup | Acknowledgeable? | Night-Mode Sound Rule |
-| :--- | :--- | :--- | :--- |
-| **`critical`** | **Popup** (`true`) | Optional (`acknowledgeable: true \| false`) | **Overrides night mode**; plays at HA-specified `volume` |
-| **`normal`** *(default)* | **Popup** (`true`) | Optional (or swipe/button dismiss) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
-| **`background`** | **Drawer-only** (no popup) | Optional (or swipe/button dismiss) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
-| **`silent`** | **Drawer-only** (no popup) | **Never** (`false` enforced) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
+| Severity | Arrival Popup | Night-Mode Sound Rule |
+| :--- | :--- | :--- |
+| **`critical`** | **Popup** (`true`) | **Overrides night mode**; plays at HA-specified `volume` |
+| **`normal`** *(default)* | **Popup** (`true`) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
+| **`background`** | **Drawer-only** (no popup) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
+| **`silent`** | **Drawer-only** (no popup) | **Follows night mode** (suppressed when LCD is dimmed/off at night) |
 
 ### 2.2 Notification Drawer Layout & Priority Order
 
@@ -51,17 +51,18 @@ When no Command Center item is active and no notifications are queued, the drawe
 
 The overlaid popup window is the single interaction surface for acknowledging, dismissing, or choosing actions on a notification.
 
-- **Opening:**
+- **Opening & drawer persistence:**
   - Opens automatically on arrival for `critical` and `normal` severities (`background` and `silent` arrive drawer-only).
-  - Opens when the user taps any notification row in the drawer (including minimized popups and `background`/`silent` notifications that arrived drawer-only).
+  - Opens when the user taps any notification row in the drawer (including minimized popups and `background`/`silent` notifications that arrived drawer-only), **keeping the drawer open underneath** so users can review multiple notifications in sequence without re-pulling the drawer after each minimize or dismiss.
+  - Dismissing the **last non-silent** notification (leaving zero notifications or only `silent` items) automatically closes the drawer.
   - If a transient widget popup (control or sensor) is open when an arrival popup triggers, the notification popup presents above it so alerts are never hidden.
+  - **Popup superseding by priority:** An incoming popup supersedes an existing open popup only if its severity tier is **equal or higher** (`critical` > `normal`/`background` > `silent`); lower-priority arrivals stay queued in the drawer without interrupting the higher-priority popup. Updating an already-open notification in-place by `tag` keeps its popup open with the updated content (even for `background`/`silent`).
 - **Minimizing vs. Dismissing:**
   - Every notification popup has a **Minimize** action (and top/bottom swipe-minimize when `PopupSwipe` is used) that closes the foreground popup while **keeping the notification in the drawer** (unacknowledged if it wasn't acknowledged yet).
   - **Dismissing / Acknowledging:**
-    - Non-critical, non-actionable notifications (`normal` / `background` / `silent` without action buttons) can be swiped away left or right directly in the drawer, or dismissed from the popup.
+    - Non-critical, non-actionable notifications (`normal` / `background` / `silent` without action buttons) can be swiped away left or right directly in the drawer, or dismissed from the popup in one tap.
     - **Drawer quick-actions (Phase 3, 1–2 actions max):** On non-critical notifications with 1–2 actions, swiping left-to-right reveals a confirm button for **action 1**, and swiping right-to-left reveals a confirm button for **action 2** (if present) — Gmail-style — while tapping the row still opens the full popup. Notifications with 3+ actions (or `critical` notifications) require opening the popup.
-    - `critical` notifications with `acknowledgeable: true` show an explicit **Acknowledge** button: acknowledging moves the notification from tier (1) to tier (3) (below Command Center), stops any repeating chime, and emits an HA event, while keeping it in the drawer until explicitly dismissed/cleared.
-    - `critical` notifications with `acknowledgeable: false` (or `require_dismiss: true`) require an explicit **OK / Dismiss** (or action) button to clear.
+    - `critical` notifications are dismissed from the popup in one tap (closing the popup, removing from the drawer, stopping any repeating chime, and emitting a `dismiss` event to HA). *(Sticky notifications with `acknowledgeable` / Tier 3 persistence until dismissed, plus an HA action toggle requiring press-and-hold to ack/dismiss, are planned for a later phase.)*
 - **No 12 s auto-close:** Unlike widget control popups, notification popups do **not** auto-close after 12 s of inactivity; they stay open until minimized, dismissed, or expired by `ttl`.
 - **Accent colour (no severity pill):** The popup header gives full width to the title (no severity tag pill); both the popup and its drawer row are tinted with the notification's `color` (if specified) or the default severity accent (`critical` / `normal` / `silent`).
 
@@ -92,7 +93,6 @@ The overlaid popup window is the single interaction surface for acknowledging, d
   - `severity`: `critical` | `normal` | `background` | `silent`
   - `tag`: optional string for in-place replacement of an existing notification
   - `color`: optional RGB accent color (`color_rgb` picker in HA, normalized to `#rrggbb`) overriding the default severity accent on the popup and drawer row
-  - `acknowledgeable`: boolean (`false` forced for `silent`)
   - `ttl`: optional seconds until auto-expiry
   - `wake_screen`: boolean, `keep_awake`: boolean
   - `sound` / `chime`, `sound_mode` (`once` | `interval` | `pause`), `sound_interval`, `volume`
@@ -127,3 +127,4 @@ Tracked in [`docs/TODO.md`](../TODO.md):
 - **Phase 3:** Custom action buttons (including Gmail-style drawer swipe left/right confirm buttons for 1–2 action non-critical items) + local-allowlist-checked `entity_id` deep links.
 - **Phase 4:** Bundled chimes (`once` / `interval` / `pause`), night-mode override & `volume` for `critical`, `wake_screen`, and `keep_awake`.
 - **Phase 5:** Rich media (`image` / HA-proxied camera snapshot preview inside the popup).
+- **Later:** Sticky notifications (persisting in Tier 3 of the drawer after ack until dismissed) + optional HA action toggle requiring press-and-hold to ack/dismiss.

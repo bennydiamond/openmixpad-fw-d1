@@ -231,8 +231,9 @@ func (c *wsConn) readMessage() (byte, []byte, error) {
 
 // wsCommand represents an incoming JSON RPC command over /api/ws.
 type haNotifyAction struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	EntityID string `json:"entity_id,omitempty"`
 }
 
 type wsCommand struct {

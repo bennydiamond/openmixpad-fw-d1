@@ -8,6 +8,7 @@ import 'models/ble_proxy_status.dart';
 import 'models/ha_notification.dart';
 import 'models/layout_config.dart';
 import 'models/wifi_setup.dart';
+import 'services/ha_entity_popup.dart';
 import 'services/hardware_service.dart';
 import 'services/offscreen_render.dart';
 import 'services/popup_navigation.dart';
@@ -2281,8 +2282,31 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _triggerNotificationAction(String id, String actionId) {
+    HaNotificationAction? matched;
+    for (final n in _haNotifications) {
+      if (n.id == id) {
+        for (final a in n.actions) {
+          if (a.id == actionId) {
+            matched = a;
+            break;
+          }
+        }
+        break;
+      }
+    }
     _removeNotificationLocally(id);
     UiIpcService.instance.sendNotifyAction(id, actionId);
+    final targetId = matched?.entityId;
+    if (targetId != null) {
+      final targetEntity = _haEntities[targetId];
+      if (targetEntity != null) {
+        if (_showNotifications) {
+          setState(() => _showNotifications = false);
+          _reportUiState();
+        }
+        openHaEntityPopup(context, entity: targetEntity, entityListenable: _haEntitiesNotifier);
+      }
+    }
   }
 
   void _openNotificationFromDrawer(String id) {
@@ -2321,6 +2345,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             onMinimize: _minimizeActiveNotification,
             onDismiss: () => _dismissNotification(activeNotif.id),
             onAction: (actionId) => _triggerNotificationAction(activeNotif.id, actionId),
+            haEntities: _haEntities,
           ),
         ),
       AnimatedPositioned(
@@ -2515,7 +2540,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     final rows = <Widget>[
       // 1. Unacknowledged / non-acknowledgeable critical notifications
       for (final n in tiers.unackCritical)
-        HaNotificationDrawerRow(notification: n, onTap: () => _openNotificationFromDrawer(n.id)),
+        HaNotificationDrawerRow(
+          notification: n,
+          onTap: () => _openNotificationFromDrawer(n.id),
+          haEntities: _haEntities,
+        ),
       // 2. Command Center (Wi-Fi setup/recovery first, then Now Playing)
       if (_wifiSetup.page) ...[
         WifiSetupShadeRow(
@@ -2533,7 +2562,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       ],
       // 3. Acknowledged critical notifications
       for (final n in tiers.ackCritical)
-        HaNotificationDrawerRow(notification: n, onTap: () => _openNotificationFromDrawer(n.id)),
+        HaNotificationDrawerRow(
+          notification: n,
+          onTap: () => _openNotificationFromDrawer(n.id),
+          haEntities: _haEntities,
+        ),
       // 4. Normal notifications
       for (final n in tiers.normal)
         HaNotificationDrawerRow(
@@ -2542,6 +2575,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           onDismiss: () => _dismissNotification(n.id),
           onAction: (actionId) => _triggerNotificationAction(n.id, actionId),
           openQuickActionId: _openDrawerQuickActionId,
+          haEntities: _haEntities,
         ),
       // 5. Silent notifications
       for (final n in tiers.silent)
@@ -2551,6 +2585,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           onDismiss: () => _dismissNotification(n.id),
           onAction: (actionId) => _triggerNotificationAction(n.id, actionId),
           openQuickActionId: _openDrawerQuickActionId,
+          haEntities: _haEntities,
         ),
     ];
 

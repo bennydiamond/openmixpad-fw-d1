@@ -429,7 +429,11 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 				id := strings.TrimSpace(a.ID)
 				title := strings.TrimSpace(a.Title)
 				if id != "" && title != "" {
-					actions = append(actions, haNotifyAction{ID: id, Title: title})
+					actions = append(actions, haNotifyAction{
+						ID:       id,
+						Title:    title,
+						EntityID: strings.TrimSpace(a.EntityID),
+					})
 				}
 			}
 			if len(actions) > 0 {
@@ -731,14 +735,19 @@ func (s *Server) forwardSubscribedEntitiesToUI() {
 	}
 	referenced := s.uiReferencedEntities()
 	s.haEntitiesMu.RLock()
-	out := make(map[string]HAEntityInfo, len(referenced))
-	for id := range referenced {
-		if e, ok := s.haEntities[id]; ok {
-			out[id] = e
+	tileEntities := make(map[string]HAEntityInfo, len(referenced))
+	allEntities := make(map[string]HAEntityInfo, len(s.haEntities))
+	for id, e := range s.haEntities {
+		allEntities[id] = e
+		if _, ok := referenced[id]; ok {
+			tileEntities[id] = e
 		}
 	}
 	s.haEntitiesMu.RUnlock()
-	if b, err := json.Marshal(s.withPictures(out)); err == nil {
+	for id, e := range s.withPictures(tileEntities) {
+		allEntities[id] = e
+	}
+	if b, err := json.Marshal(allEntities); err == nil {
 		s.dev.SetHAEntityStates(string(b))
 	}
 }

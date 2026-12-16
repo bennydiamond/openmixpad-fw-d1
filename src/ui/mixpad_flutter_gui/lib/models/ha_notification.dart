@@ -4,15 +4,28 @@ enum HaNotificationSeverity { critical, normal, background, silent }
 class HaNotificationAction {
   final String id;
   final String title;
+  final String? entityId;
 
-  const HaNotificationAction({required this.id, required this.title});
+  const HaNotificationAction({required this.id, required this.title, this.entityId});
 
   factory HaNotificationAction.fromJson(Map<String, dynamic> json) {
+    final eid = (json['entity_id'] ?? '').toString().trim();
     return HaNotificationAction(
       id: (json['id'] ?? '').toString().trim(),
       title: (json['title'] ?? '').toString().trim(),
+      entityId: eid.isEmpty ? null : eid,
     );
   }
+}
+
+/// Filters [actions] against the local [haEntities] allowlist: actions without an
+/// `entity_id` are always kept; deep-link actions are kept only if their target
+/// `entity_id` is exposed to this MixPad.
+List<HaNotificationAction> visibleNotificationActions(
+  List<HaNotificationAction> actions,
+  Map<String, Object?> haEntities,
+) {
+  return actions.where((a) => a.entityId == null || haEntities.containsKey(a.entityId)).toList();
 }
 
 /// A volatile (RAM-only) Home Assistant notification queued by `mixpad_uid`.

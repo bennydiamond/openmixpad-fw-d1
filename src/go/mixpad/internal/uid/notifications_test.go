@@ -175,11 +175,11 @@ func TestNotificationsPhase2Lifecycle(t *testing.T) {
 	}
 	d.mu.RUnlock()
 
-	// 6. Phase 3a: custom actions parsed & notify_action emits custom action id and clears.
-	d.HandleHANotify(`{"tag":"lock_1","title":"Front Door","message":"Left unlocked","severity":"normal","actions":[{"id":"lock","title":"Lock"},{"id":"ignore","title":"Ignore"}]}`)
+	// 6. Phase 3a & 3c: custom actions (with optional entity_id) parsed & notify_action emits custom action id and clears.
+	d.HandleHANotify(`{"tag":"lock_1","title":"Front Door","message":"Left unlocked","severity":"normal","actions":[{"id":"lock","title":"Lock","entity_id":"lock.front_door"},{"id":"ignore","title":"Ignore"}]}`)
 	d.mu.RLock()
-	if len(d.notifications[0].Actions) != 2 || d.notifications[0].Actions[0].ID != "lock" {
-		t.Fatalf("expected 2 actions, got %+v", d.notifications[0].Actions)
+	if len(d.notifications[0].Actions) != 2 || d.notifications[0].Actions[0].ID != "lock" || d.notifications[0].Actions[0].EntityID != "lock.front_door" {
+		t.Fatalf("expected 2 actions with entity_id, got %+v", d.notifications[0].Actions)
 	}
 	lockNotifID := d.notifications[0].ID
 	d.mu.RUnlock()

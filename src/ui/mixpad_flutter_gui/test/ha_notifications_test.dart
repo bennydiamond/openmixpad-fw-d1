@@ -153,4 +153,37 @@ void main() {
     expect(dismissed, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('HaNotificationPopup renders custom action buttons and fires onAction', (tester) async {
+    tester.view.physicalSize = const Size(170, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    String? firedAction;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HaNotificationPopup(
+          notification: const HaNotification(
+            id: 'n_act',
+            title: 'Front Door',
+            message: 'Left unlocked',
+            actions: [
+              HaNotificationAction(id: 'lock', title: 'Lock'),
+              HaNotificationAction(id: 'ignore', title: 'Ignore'),
+            ],
+          ),
+          onMinimize: () {},
+          onDismiss: () {},
+          onAction: (id) => firedAction = id,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('ha_notification_action_btn_lock')), findsOneWidget);
+    expect(find.byKey(const Key('ha_notification_action_btn_ignore')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ha_notification_action_btn_lock')));
+    expect(firedAction, 'lock');
+    expect(tester.takeException(), isNull);
+  });
 }

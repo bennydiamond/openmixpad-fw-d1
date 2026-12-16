@@ -35,28 +35,28 @@ func TestVolatileNotificationsQueue(t *testing.T) {
 
 	// Minimize, reopen, dismiss, clear all.
 	critID := got[0].ID
-	d.handleNotifyUIAction("notify_minimize", critID)
+	d.handleNotifyUIAction("notify_minimize", critID, "")
 	d.mu.RLock()
 	if !d.notifications[0].Minimized {
 		t.Fatalf("expected minimize to set Minimized=true")
 	}
 	d.mu.RUnlock()
 
-	d.handleNotifyUIAction("notify_open", critID)
+	d.handleNotifyUIAction("notify_open", critID, "")
 	d.mu.RLock()
 	if d.notifications[0].Minimized {
 		t.Fatalf("expected open to set Minimized=false")
 	}
 	d.mu.RUnlock()
 
-	d.handleNotifyUIAction("notify_dismiss", critID)
+	d.handleNotifyUIAction("notify_dismiss", critID, "")
 	d.mu.RLock()
 	if len(d.notifications) != 3 {
 		t.Fatalf("expected 3 notifications after dismiss, got %d", len(d.notifications))
 	}
 	d.mu.RUnlock()
 
-	d.handleNotifyUIAction("notify_clear_all", "")
+	d.handleNotifyUIAction("notify_clear_all", "", "")
 	d.mu.RLock()
 	if len(d.notifications) != 0 {
 		t.Fatalf("expected 0 notifications after clear_all, got %d", len(d.notifications))
@@ -107,7 +107,7 @@ func TestNotificationsPhase2Lifecycle(t *testing.T) {
 	d.mu.RUnlock()
 
 	// 2. Dismiss critical -> clears in one tap + emits dismiss event.
-	d.handleNotifyUIAction("notify_dismiss", crit.ID)
+	d.handleNotifyUIAction("notify_dismiss", crit.ID, "")
 	d.mu.RLock()
 	if len(d.notifications) != 2 {
 		t.Fatalf("expected dismiss to clear notification, got %d", len(d.notifications))
@@ -167,11 +167,25 @@ func TestNotificationsPhase2Lifecycle(t *testing.T) {
 	d.mu.RLock()
 	sID := d.notifications[0].ID
 	d.mu.RUnlock()
-	d.handleNotifyUIAction("notify_open", sID)
+	d.handleNotifyUIAction("notify_open", sID, "")
 	d.HandleHANotify(`{"tag":"s1","title":"Silent","message":"v2","severity":"silent"}`)
 	d.mu.RLock()
 	if d.notifications[0].Tag != "s1" || d.notifications[0].Message != "v2" || d.notifications[0].Minimized {
 		t.Fatalf("expected open silent popup updated by tag to stay open, got %+v", d.notifications[0])
 	}
 	d.mu.RUnlock()
+
+	// 6. Phase 3a: custom actions parsed & notify_action emits custom action id and clears.
+	d.HandleHANotify(`{"tag":"lock_1","title":"Front Door","message":"Left unlocked","severity":"normal","actions":[{"id":"lock","title":"Lock"},{"id":"ignore","title":"Ignore"}]}`)
+	d.mu.RLock()
+	if len(d.notifications[0].Actions) != 2 || d.notifications[0].Actions[0].ID != "lock" {
+		t.Fatalf("expected 2 actions, got %+v", d.notifications[0].Actions)
+	}
+	lockNotifID := d.notifications[0].ID
+	d.mu.RUnlock()
+	events = nil
+	d.handleNotifyUIAction("notify_action", lockNotifID, "lock")
+	if len(events) != 1 || events[0] != "lock_1:lock:normal" {
+		t.Fatalf("expected lock_1:lock:normal event, got %v", events)
+	}
 }

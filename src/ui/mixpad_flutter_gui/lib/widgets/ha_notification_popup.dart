@@ -123,12 +123,14 @@ class HaNotificationPopup extends StatelessWidget {
   final HaNotification notification;
   final VoidCallback onMinimize;
   final VoidCallback onDismiss;
+  final void Function(String actionId)? onAction;
 
   const HaNotificationPopup({
     super.key,
     required this.notification,
     required this.onMinimize,
     required this.onDismiss,
+    this.onAction,
   });
 
   @override
@@ -197,6 +199,42 @@ class HaNotificationPopup extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (notification.actions.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (int i = 0; i < notification.actions.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 6),
+                        SizedBox(
+                          height: 40,
+                          child: GestureDetector(
+                            key: Key('ha_notification_action_btn_${notification.actions[i].id}'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onAction?.call(notification.actions[i].id),
+                            child: Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.20),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: color.withValues(alpha: 0.65)),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  notification.actions[i].title,
+                                  maxLines: 1,
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Row(
                   children: [

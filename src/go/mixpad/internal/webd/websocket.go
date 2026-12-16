@@ -230,6 +230,11 @@ func (c *wsConn) readMessage() (byte, []byte, error) {
 }
 
 // wsCommand represents an incoming JSON RPC command over /api/ws.
+type haNotifyAction struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 type wsCommand struct {
 	ID               any               `json:"id,omitempty"`
 	Cmd              string            `json:"cmd"`                      // e.g. "dimmer", "display", "config.set", "config.reset", "screen", "get_state", "get_sensors", "ping"
@@ -265,6 +270,7 @@ type wsCommand struct {
 	Severity         string            `json:"severity,omitempty"`      // ha.notify: critical | normal | background | silent
 	Color            string            `json:"color,omitempty"`         // ha.notify: optional #RRGGBB accent color
 	TTL              *int              `json:"ttl,omitempty"`           // ha.notify: auto-expiry seconds
+	Actions          []haNotifyAction  `json:"actions,omitempty"`       // ha.notify: optional custom action buttons
 	VolumeLevel      *float64          `json:"volume_level,omitempty"`
 	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`
 	MediaContentID   string            `json:"media_content_id,omitempty"`

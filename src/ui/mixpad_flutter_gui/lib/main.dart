@@ -2260,7 +2260,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     UiIpcService.instance.sendNotifyMinimize(id);
   }
 
-  void _dismissNotification(String id) {
+  void _removeNotificationLocally(String id) {
     final remaining = _haNotifications.where((n) => n.id != id).toList();
     final hasNonSilent = remaining.any((n) => n.severity != HaNotificationSeverity.silent);
     final closedDrawer = _showNotifications && !hasNonSilent;
@@ -2270,7 +2270,16 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (closedDrawer) _showNotifications = false;
     });
     if (closedDrawer) _reportUiState();
+  }
+
+  void _dismissNotification(String id) {
+    _removeNotificationLocally(id);
     UiIpcService.instance.sendNotifyDismiss(id);
+  }
+
+  void _triggerNotificationAction(String id, String actionId) {
+    _removeNotificationLocally(id);
+    UiIpcService.instance.sendNotifyAction(id, actionId);
   }
 
   void _openNotificationFromDrawer(String id) {
@@ -2307,6 +2316,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             notification: activeNotif,
             onMinimize: _minimizeActiveNotification,
             onDismiss: () => _dismissNotification(activeNotif.id),
+            onAction: (actionId) => _triggerNotificationAction(activeNotif.id, actionId),
           ),
         ),
       AnimatedPositioned(

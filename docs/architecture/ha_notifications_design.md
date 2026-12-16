@@ -99,7 +99,9 @@ The overlaid popup window is the single interaction surface for acknowledging, d
   - `image`: optional image / HA-proxied camera snapshot URL
   - `actions`: optional list of buttons (`{id, title, entity_id?}`)
 - **`openmixpad.clear_notification`**: clears by `tag` (or clears all) on target MixPad(s).
-- **HA Event (`openmixpad_notification_action`):** Fired back to Home Assistant with `{device_id, tag, action}` whenever the user taps an action button, acknowledges, or dismisses a notification.
+- **HA Event (`openmixpad_notification_action`) & `EventEntity` (`event.<device>_notification`):**
+  - Bus event `openmixpad_notification_action` fires with `{device_id, tag, action, severity}` whenever the user taps an action button or dismisses a notification (ideal for matching `tag` + `action` in automations/scripts).
+  - Complemented by `event.<device>_notification` (`event_types: ["action", "dismiss"]` with `{tag, action, severity}` attributes) for UI automation triggers, Logbook history, and per-device `wait_for_trigger`.
 - **HA State Reporting:** Expose active/critical notification count (e.g. `sensor` / attribute on the MixPad device) so HA automations know whether a notification is currently displayed or queued.
 
 ### 5.2 Multi-Device `entity_id` Deep Links
@@ -124,7 +126,10 @@ Home Assistant's `services.yaml` `entity` selector cannot dynamically filter its
 Tracked in [`docs/TODO.md`](../TODO.md):
 - **Phase 1:** Core volatile RAM queue, `openmixpad.notify`, basic overlaid popup, minimize/reopen, and 5-tier drawer priority order.
 - **Phase 2:** Severity rules (`critical` / `normal` / `silent`), `acknowledgeable`, `tag` replace & `clear`, `ttl` + queue cap, HA state reporting, and `openmixpad_notification_action` events.
-- **Phase 3:** Custom action buttons (including Gmail-style drawer swipe left/right confirm buttons for 1–2 action non-critical items) + local-allowlist-checked `entity_id` deep links.
+- **Phase 3:** Actionable buttons & entity deep links (3 sub-phases):
+  - **3a:** Custom action buttons (`{id, title}`) in the popup firing `openmixpad_notification_action`.
+  - **3b:** Gmail-style drawer swipe left/right confirm buttons for non-critical 1–2 action items.
+  - **3c:** Optional `entity_id` deep links checked against each MixPad's local `haEntities` allowlist.
 - **Phase 4:** Bundled chimes (`once` / `interval` / `pause`), night-mode override & `volume` for `critical`, `wake_screen`, and `keep_awake`.
 - **Phase 5:** Rich media (`image` / HA-proxied camera snapshot preview inside the popup).
 - **Later:** Sticky notifications (persisting in Tier 3 of the drawer after ack until dismissed) + optional HA action toggle requiring press-and-hold to ack/dismiss.

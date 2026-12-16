@@ -134,6 +134,8 @@ func (m *Manager) subscribeSignals(ctx context.Context) error {
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='MediaStateChanged'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='CameraStreamRequested'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='HAActionRequested'",
+		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='HANotificationEvent'",
+		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='HANotificationStateChanged'",
 		"type='signal',sender='" + uid.BusName + "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
 	}
 
@@ -244,6 +246,30 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 					},
 				})
 			}
+		} else if sig.Name == uid.Iface+".HANotificationEvent" && len(sig.Body) >= 3 {
+			tag, _ := sig.Body[0].(string)
+			action, _ := sig.Body[1].(string)
+			severity, _ := sig.Body[2].(string)
+			if action != "" {
+				m.broadcast(Event{
+					Type: "ui_ha_notify_event",
+					Data: map[string]any{
+						"tag":      tag,
+						"action":   action,
+						"severity": severity,
+					},
+				})
+			}
+		} else if sig.Name == uid.Iface+".HANotificationStateChanged" && len(sig.Body) >= 2 {
+			active, _ := sig.Body[0].(int32)
+			critical, _ := sig.Body[1].(int32)
+			m.broadcast(Event{
+				Type: "ui_ha_notify_state",
+				Data: map[string]any{
+					"active":   int(active),
+					"critical": int(critical),
+				},
+			})
 		} else if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
 			if changed, ok := sig.Body[1].(map[string]dbus.Variant); ok {
 				if v, ok := changed["CurrentPage"]; ok {

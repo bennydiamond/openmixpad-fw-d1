@@ -57,11 +57,13 @@ type Options struct {
 	OnClicked    func(x, y int32)
 	// OnCameraStream is told when the screen asks to play a camera's stream; the daemon also emits the D-Bus signal
 	// CameraStreamRequested for mixpad_webd, which asks Home Assistant for the stream address.
-	OnCameraStream func(entityID string)
-	OnHAAction     func(reqID, entityID, service, dataJSON string)
-	RebootFn       func() error
-	MediaStatePath string
-	MediaBackend   media.Backend
+	OnCameraStream  func(entityID string)
+	OnHAAction      func(reqID, entityID, service, dataJSON string)
+	OnHANotifyEvent func(tag, action, severity string)
+	OnHANotifyState func(active, critical int)
+	RebootFn        func() error
+	MediaStatePath  string
+	MediaBackend    media.Backend
 	// The Wi-Fi supervisor's state file and its two triggers (wifi_setup.go); empty for the defaults in /tmp.
 	WiFiStatePath    string
 	WiFiForceAPPath  string
@@ -461,6 +463,7 @@ func (d *Daemon) SetHAStatus(associated, connected bool) {
 	d.broadcast(map[string]any{"cmd": "ha_status", "associated": associated, "connected": connected})
 	if notifyPayload != nil {
 		d.broadcast(notifyPayload)
+		d.emitNotifyState(0, 0)
 	}
 }
 
@@ -657,6 +660,7 @@ func (d *Daemon) requestHAAction(reqID, entityID, service, dataJSON string) {
 // HANotification is a volatile RAM-only notification item owned by mixpad_uid.
 type HANotification struct {
 	ID           string `json:"id"`
+	Tag          string `json:"tag,omitempty"`
 	Title        string `json:"title"`
 	Message      string `json:"message"`
 	Severity     string `json:"severity"` // "critical" | "normal" | "background" | "silent"
@@ -665,6 +669,7 @@ type HANotification struct {
 	Minimized    bool   `json:"minimized"`
 	Acknowledged bool   `json:"acknowledged"`
 	CreatedAt    int64  `json:"created_at"`
+	ExpiresAt    int64  `json:"expires_at,omitempty"`
 }
 
 func normalizeNotificationSeverity(s string) string {
@@ -677,6 +682,19 @@ func normalizeNotificationSeverity(s string) string {
 		return "silent"
 	default:
 		return "normal"
+	}
+}
+
+func notificationPriority(sev string) int {
+	switch sev {
+	case "critical":
+		return 3
+	case "normal", "background":
+		return 2
+	case "silent":
+		return 1
+	default:
+		return 2
 	}
 }
 
@@ -707,13 +725,52 @@ func (d *Daemon) notificationsPayloadLocked(openID string) map[string]any {
 	return msg
 }
 
+func (d *Daemon) notificationCountsLocked() (active, critical int) {
+	active = len(d.notifications)
+	for _, n := range d.notifications {
+		if n.Severity == "critical" && !n.Acknowledged {
+			critical++
+		}
+	}
+	return active, critical
+}
+
+func (d *Daemon) emitNotifyState(active, critical int) {
+	if d.o.OnHANotifyState != nil {
+		d.o.OnHANotifyState(active, critical)
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn != nil {
+		_ = conn.Emit(Path, Iface+".HANotificationStateChanged", int32(active), int32(critical))
+	}
+}
+
+func (d *Daemon) emitNotifyEvent(tag, action, severity string) {
+	if action == "" {
+		return
+	}
+	if d.o.OnHANotifyEvent != nil {
+		d.o.OnHANotifyEvent(tag, action, severity)
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn != nil {
+		_ = conn.Emit(Path, Iface+".HANotificationEvent", tag, action, severity)
+	}
+}
+
 // HandleHANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
 func (d *Daemon) HandleHANotify(payloadJSON string) {
 	var raw struct {
+		Tag      string `json:"tag"`
 		Title    string `json:"title"`
 		Message  string `json:"message"`
 		Severity string `json:"severity"`
 		Color    string `json:"color"`
+		TTL      int    `json:"ttl"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil {
 		return
@@ -724,19 +781,59 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 	}
 	sev := normalizeNotificationSeverity(raw.Severity)
 	showPopup := sev == "critical" || sev == "normal"
+	now := time.Now().UnixMilli()
+	var expiresAt int64
+	if raw.TTL > 0 {
+		expiresAt = now + int64(raw.TTL)*1000
+	}
+	tag := strings.TrimSpace(raw.Tag)
 
 	d.mu.Lock()
+	if tag != "" {
+		for _, n := range d.notifications {
+			if n.Tag == tag && !n.Minimized {
+				showPopup = true
+				break
+			}
+		}
+	}
+	incomingPrio := notificationPriority(sev)
+	for _, n := range d.notifications {
+		if !n.Minimized && (tag == "" || n.Tag != tag) && incomingPrio < notificationPriority(n.Severity) {
+			showPopup = false
+			break
+		}
+	}
+	if showPopup {
+		for i := range d.notifications {
+			if !d.notifications[i].Minimized {
+				d.notifications[i].Minimized = true
+			}
+		}
+	}
 	d.nextNotifySeq++
 	id := fmt.Sprintf("n_%d", d.nextNotifySeq)
 	item := HANotification{
 		ID:        id,
+		Tag:       tag,
 		Title:     strings.TrimSpace(raw.Title),
 		Message:   msgText,
 		Severity:  sev,
 		ShowPopup: showPopup,
 		Color:     normalizeNotificationColor(raw.Color),
 		Minimized: !showPopup,
-		CreatedAt: time.Now().UnixMilli(),
+		CreatedAt: now,
+		ExpiresAt: expiresAt,
+	}
+	if tag != "" {
+		kept := d.notifications[:0]
+		for _, n := range d.notifications {
+			if n.Tag == tag {
+				continue
+			}
+			kept = append(kept, n)
+		}
+		d.notifications = kept
 	}
 	// Prepend newest first.
 	d.notifications = append([]HANotification{item}, d.notifications...)
@@ -748,8 +845,71 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		openID = id
 	}
 	payload := d.notificationsPayloadLocked(openID)
+	active, critical := d.notificationCountsLocked()
 	d.mu.Unlock()
 	d.broadcast(payload)
+	d.emitNotifyState(active, critical)
+}
+
+// HandleHANotifyClear removes notifications matching tag (or all when tag is empty).
+func (d *Daemon) HandleHANotifyClear(tag string) {
+	tag = strings.TrimSpace(tag)
+	d.mu.Lock()
+	changed := false
+	if tag == "" {
+		if len(d.notifications) > 0 {
+			d.notifications = nil
+			changed = true
+		}
+	} else {
+		kept := d.notifications[:0]
+		for _, n := range d.notifications {
+			if n.Tag == tag {
+				changed = true
+				continue
+			}
+			kept = append(kept, n)
+		}
+		d.notifications = kept
+	}
+	var payload map[string]any
+	var active, critical int
+	if changed {
+		payload = d.notificationsPayloadLocked("")
+		active, critical = d.notificationCountsLocked()
+	}
+	d.mu.Unlock()
+	if payload != nil {
+		d.broadcast(payload)
+		d.emitNotifyState(active, critical)
+	}
+}
+
+func (d *Daemon) sweepExpiredNotifications(nowMs int64) {
+	d.mu.Lock()
+	if len(d.notifications) == 0 {
+		d.mu.Unlock()
+		return
+	}
+	changed := false
+	kept := d.notifications[:0]
+	for _, n := range d.notifications {
+		if n.ExpiresAt > 0 && nowMs >= n.ExpiresAt {
+			changed = true
+			continue
+		}
+		kept = append(kept, n)
+	}
+	if !changed {
+		d.mu.Unlock()
+		return
+	}
+	d.notifications = kept
+	payload := d.notificationsPayloadLocked("")
+	active, critical := d.notificationCountsLocked()
+	d.mu.Unlock()
+	d.broadcast(payload)
+	d.emitNotifyState(active, critical)
 }
 
 func (d *Daemon) handleNotifyUIAction(cmd, id string) {
@@ -757,6 +917,7 @@ func (d *Daemon) handleNotifyUIAction(cmd, id string) {
 	d.mu.Lock()
 	changed := false
 	openID := ""
+	var evTag, evAction, evSeverity string
 	switch cmd {
 	case "notify_minimize":
 		for i := range d.notifications {
@@ -771,12 +932,18 @@ func (d *Daemon) handleNotifyUIAction(cmd, id string) {
 				d.notifications[i].Minimized = false
 				openID = id
 				changed = true
+			} else if !d.notifications[i].Minimized {
+				d.notifications[i].Minimized = true
+				changed = true
 			}
 		}
 	case "notify_dismiss":
 		kept := d.notifications[:0]
 		for _, n := range d.notifications {
 			if n.ID == id {
+				evTag = n.Tag
+				evAction = "dismiss"
+				evSeverity = n.Severity
 				changed = true
 				continue
 			}
@@ -790,12 +957,18 @@ func (d *Daemon) handleNotifyUIAction(cmd, id string) {
 		}
 	}
 	var payload map[string]any
+	var active, critical int
 	if changed {
 		payload = d.notificationsPayloadLocked(openID)
+		active, critical = d.notificationCountsLocked()
 	}
 	d.mu.Unlock()
 	if payload != nil {
 		d.broadcast(payload)
+		d.emitNotifyState(active, critical)
+	}
+	if evAction != "" {
+		d.emitNotifyEvent(evTag, evAction, evSeverity)
 	}
 }
 
@@ -1180,6 +1353,19 @@ func (d *Daemon) Run(ctx context.Context) {
 			defer tcpListener.Close()
 		}
 	}
+
+	ttlTicker := time.NewTicker(1 * time.Second)
+	defer ttlTicker.Stop()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ttlTicker.C:
+				d.sweepExpiredNotifications(now.UnixMilli())
+			}
+		}
+	}()
 
 	<-ctx.Done()
 	if d.media != nil {

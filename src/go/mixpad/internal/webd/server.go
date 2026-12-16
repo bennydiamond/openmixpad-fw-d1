@@ -105,15 +105,18 @@ type Server struct {
 	checkedRelease *updatepkg.ReleaseMetadata
 	updateRunning  bool
 
-	ha           haTracker // the Home Assistant integration's connections (ha.go)
-	haEntitiesMu sync.RWMutex
-	haEntities   map[string]HAEntityInfo
-	haLocaleMu   sync.RWMutex
-	haLocale     HALocale      // the instance's locale, as the integration last reported it (ha.locale)
-	pictures     pictureStore  // scaled avatars of person entities (picture.go)
-	picBase      haPictureBase // where Home Assistant serves them from
-	media        *media.Manager
-	camView      cameraView // what decides whether camera snapshots are refreshed (camera_refresh.go)
+	ha             haTracker // the Home Assistant integration's connections (ha.go)
+	haEntitiesMu   sync.RWMutex
+	haEntities     map[string]HAEntityInfo
+	haLocaleMu     sync.RWMutex
+	haLocale       HALocale // the instance's locale, as the integration last reported it (ha.locale)
+	haNotifyMu     sync.Mutex
+	haNotifyActive int
+	haNotifyCrit   int
+	pictures       pictureStore  // scaled avatars of person entities (picture.go)
+	picBase        haPictureBase // where Home Assistant serves them from
+	media          *media.Manager
+	camView        cameraView // what decides whether camera snapshots are refreshed (camera_refresh.go)
 
 	reqTotal  atomic.Uint64
 	reqErrors atomic.Uint64
@@ -293,6 +296,30 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 						svc, _ := m["service"].(string)
 						dataJSON, _ := m["data_json"].(string)
 						s.dispatchHAAction(reqID, id, svc, dataJSON)
+					}
+					continue
+				}
+				if ev.Type == "ui_ha_notify_event" {
+					if m, ok := ev.Data.(map[string]any); ok {
+						tag, _ := m["tag"].(string)
+						action, _ := m["action"].(string)
+						severity, _ := m["severity"].(string)
+						s.dispatchHANotifyEvent(tag, action, severity)
+					}
+					continue
+				}
+				if ev.Type == "ui_ha_notify_state" {
+					if m, ok := ev.Data.(map[string]any); ok {
+						active, _ := m["active"].(int)
+						critical, _ := m["critical"].(int)
+						s.haNotifyMu.Lock()
+						s.haNotifyActive = active
+						s.haNotifyCrit = critical
+						s.haNotifyMu.Unlock()
+						s.broadcast("notifications", map[string]any{
+							"active":   active,
+							"critical": critical,
+						})
 					}
 					continue
 				}
@@ -790,6 +817,12 @@ func (s *Server) collectState() map[string]any {
 	st := s.dev.GetState()
 	if st != nil {
 		st["ha"] = s.haStatus()
+		s.haNotifyMu.Lock()
+		st["notifications"] = map[string]any{
+			"active":   s.haNotifyActive,
+			"critical": s.haNotifyCrit,
+		}
+		s.haNotifyMu.Unlock()
 		if s.dev != nil {
 			if stMap, err := s.dev.GetMediaStatus(); err == nil {
 				st["media"] = stMap

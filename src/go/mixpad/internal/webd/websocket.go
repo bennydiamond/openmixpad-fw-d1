@@ -259,10 +259,12 @@ type wsCommand struct {
 	StreamError      string            `json:"error,omitempty"`         // ha.stream / ha.action_result: error message
 	ReqID            string            `json:"req_id,omitempty"`        // ha.action_result: correlation id
 	OK               bool              `json:"ok,omitempty"`            // ha.action_result: whether action succeeded
+	Tag              string            `json:"tag,omitempty"`           // ha.notify / ha.notify_clear: replacement/clear tag
 	Title            string            `json:"title,omitempty"`         // ha.notify: notification title
 	Message          string            `json:"message,omitempty"`       // ha.notify: notification body
 	Severity         string            `json:"severity,omitempty"`      // ha.notify: critical | normal | background | silent
 	Color            string            `json:"color,omitempty"`         // ha.notify: optional #RRGGBB accent color
+	TTL              *int              `json:"ttl,omitempty"`           // ha.notify: auto-expiry seconds
 	VolumeLevel      *float64          `json:"volume_level,omitempty"`
 	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`
 	MediaContentID   string            `json:"media_content_id,omitempty"`

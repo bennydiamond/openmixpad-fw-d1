@@ -362,4 +362,33 @@ void main() {
     expect(find.byKey(const Key('ha_notification_action_btn_ack')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Phase 5 parses image_file and renders image preview in popup', (tester) async {
+    tester.view.physicalSize = const Size(240, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final notif = HaNotification.fromJson({
+      'id': 'n_img',
+      'title': 'Front Door',
+      'message': 'Snapshot',
+      'severity': 'normal',
+      'image_file': '/tmp/nonexistent_notify_preview.jpg',
+    });
+    expect(notif.imageFile, '/tmp/nonexistent_notify_preview.jpg');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HaNotificationPopup(
+          notification: notif,
+          onMinimize: () {},
+          onDismiss: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('ha_notification_popup_image')), findsOneWidget);
+    expect(find.byKey(const Key('ha_notification_popup_message')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

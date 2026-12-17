@@ -36,6 +36,7 @@ class HaNotification {
   final String message;
   final HaNotificationSeverity severity;
   final String? colorHex;
+  final String? imageFile;
   final List<HaNotificationAction> actions;
   final bool showPopup;
   final bool minimized;
@@ -50,6 +51,7 @@ class HaNotification {
     required this.message,
     this.severity = HaNotificationSeverity.normal,
     this.colorHex,
+    this.imageFile,
     this.actions = const [],
     this.showPopup = true,
     this.minimized = false,
@@ -72,6 +74,7 @@ class HaNotification {
   }
 
   factory HaNotification.fromJson(Map<String, dynamic> json) {
+    final rawImage = (json['image_file'] ?? '').toString().trim();
     return HaNotification(
       id: (json['id'] ?? '').toString(),
       tag: (json['tag'] ?? '').toString(),
@@ -79,6 +82,7 @@ class HaNotification {
       message: (json['message'] ?? '').toString(),
       severity: parseSeverity(json['severity']?.toString()),
       colorHex: _parseColorHex(json['color']?.toString()),
+      imageFile: rawImage.isEmpty ? null : rawImage,
       actions: _parseActions(json['actions']),
       showPopup: json['show_popup'] != false,
       minimized: json['minimized'] == true,

@@ -458,6 +458,13 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		if cmd.KeepAwake != nil && *cmd.KeepAwake {
 			notifyMap["keep_awake"] = true
 		}
+		if img := strings.TrimSpace(cmd.Image); img != "" {
+			fetchCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			if path := s.fetchNotifyPicture(fetchCtx, img); path != "" {
+				notifyMap["image_file"] = path
+			}
+			cancel()
+		}
 		payload, err := json.Marshal(notifyMap)
 		if err != nil {
 			return nil, err

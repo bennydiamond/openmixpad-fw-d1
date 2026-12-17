@@ -113,6 +113,10 @@ func TestNotificationsPhase2Lifecycle(t *testing.T) {
 		},
 	})
 
+	d.mu.Lock()
+	d.haConnected = true
+	d.mu.Unlock()
+
 	// 1. Tag replacement + TTL.
 	d.HandleHANotify(`{"tag":"door","title":"Door","message":"v1","severity":"critical"}`)
 	d.HandleHANotify(`{"tag":"door","title":"Door","message":"v2","severity":"critical"}`)
@@ -253,8 +257,8 @@ func TestHANotificationsPhase4ChimeAndWake(t *testing.T) {
 		t.Fatalf("expected wake_screen to trigger WakeDisplayFn once, got %d", wc)
 	}
 
-	// 2. Critical overrides night mode and plays at explicit volume, repeating until dismissed.
-	d.HandleHANotify(`{"tag":"c1","message":"Leak!","severity":"critical","sound":"alarm","sound_mode":"pause","sound_interval":1,"volume":90,"keep_awake":true}`)
+	// 2. Critical overrides night mode and plays once at explicit volume, keeping display awake until minimized/dismissed.
+	d.HandleHANotify(`{"tag":"c1","message":"Leak!","severity":"critical","sound":"alarm","volume":90,"keep_awake":true}`)
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for time.Now().Before(deadline) && player.count() == 0 {
 		time.Sleep(10 * time.Millisecond)
@@ -269,18 +273,76 @@ func TestHANotificationsPhase4ChimeAndWake(t *testing.T) {
 		t.Fatalf("expected volume 90, got %d", gotVol)
 	}
 
-	// Dismissing stops repeating chime and releases keep_awake.
+	// Dismissing releases keep_awake.
 	d.mu.RLock()
 	critID := d.notifications[0].ID
 	d.mu.RUnlock()
 	d.handleNotifyUIAction("notify_dismiss", critID, "")
 	d.mu.RLock()
-	hasChimes := len(d.notifyChimes)
 	hasKeepAwake := d.keepAwakeCancel != nil
 	d.mu.RUnlock()
-	if hasChimes != 0 || hasKeepAwake {
-		t.Fatalf("expected chimes (%d) and keepAwake (%v) to stop on dismiss", hasChimes, hasKeepAwake)
+	if hasKeepAwake {
+		t.Fatalf("expected keepAwake to stop on dismiss")
 	}
+}
+
+func TestHANotificationsSticky(t *testing.T) {
+	var events []string
+	d := New(Options{
+		OnHANotifyEvent: func(tag, action, severity string) {
+			events = append(events, tag+":"+action+":"+severity)
+		},
+	})
+	d.mu.Lock()
+	d.haConnected = true
+	d.mu.Unlock()
+	d.HandleHANotify(`{"tag":"door_open","title":"Garage","message":"Open","severity":"normal","sticky":true,"actions":[{"id":"close","title":"Close"}]}`)
+	d.mu.RLock()
+	if len(d.notifications) != 1 || !d.notifications[0].Sticky {
+		t.Fatalf("expected sticky notification, got %+v", d.notifications)
+	}
+	sid := d.notifications[0].ID
+	d.mu.RUnlock()
+
+	// Dismiss on device is ignored for sticky notifications.
+	d.handleNotifyUIAction("notify_dismiss", sid, "")
+	d.mu.RLock()
+	if len(d.notifications) != 1 {
+		t.Fatalf("sticky notification must not be dismissed on device")
+	}
+	d.mu.RUnlock()
+
+	// Custom action fires event and minimizes sticky notification without removing it.
+	d.handleNotifyUIAction("notify_action", sid, "close")
+	d.mu.RLock()
+	if len(d.notifications) != 1 || !d.notifications[0].Minimized {
+		t.Fatalf("expected sticky notification to stay minimized after action, got %+v", d.notifications)
+	}
+	d.mu.RUnlock()
+	if len(events) != 1 || events[0] != "door_open:close:normal" {
+		t.Fatalf("expected door_open:close:normal event, got %v", events)
+	}
+
+	// Only clear_notification removes sticky notification while HA is connected.
+	d.HandleHANotifyClear("door_open")
+	d.mu.RLock()
+	if len(d.notifications) != 0 {
+		t.Fatalf("expected clear_notification to remove sticky notification")
+	}
+	d.mu.RUnlock()
+
+	// When HA link is severed, sticky notifications become dismissable on device.
+	d.HandleHANotify(`{"tag":"door_open_2","title":"Garage","message":"Open","severity":"normal","sticky":true}`)
+	d.mu.Lock()
+	d.haConnected = false
+	sid2 := d.notifications[0].ID
+	d.mu.Unlock()
+	d.handleNotifyUIAction("notify_dismiss", sid2, "")
+	d.mu.RLock()
+	if len(d.notifications) != 0 {
+		t.Fatalf("expected severed HA link to allow dismissing sticky notification")
+	}
+	d.mu.RUnlock()
 }
 
 func TestHANotificationsPhase5ImageFile(t *testing.T) {

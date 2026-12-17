@@ -391,4 +391,92 @@ void main() {
     expect(find.byKey(const Key('ha_notification_popup_message')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Sticky notifications hide Dismiss in popup and disable swipe-dismiss in drawer', (tester) async {
+    tester.view.physicalSize = const Size(240, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    int dismissed = 0;
+    const stickyZero = HaNotification(
+      id: 'n_s0',
+      title: 'Garage',
+      message: 'Still open',
+      severity: HaNotificationSeverity.normal,
+      sticky: true,
+    );
+    const stickyOne = HaNotification(
+      id: 'n_s1',
+      title: 'Washer',
+      message: 'Running',
+      severity: HaNotificationSeverity.normal,
+      sticky: true,
+      actions: [HaNotificationAction(id: 'pause', title: 'Pause')],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HaNotificationPopup(
+          notification: stickyZero,
+          onMinimize: () {},
+          onDismiss: () => dismissed++,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('ha_notification_minimize_btn')), findsOneWidget);
+    expect(find.byKey(const Key('ha_notification_dismiss_btn')), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              HaNotificationDrawerRow(
+                notification: stickyZero,
+                onTap: () {},
+                onDismiss: () => dismissed++,
+              ),
+              HaNotificationDrawerRow(
+                notification: stickyOne,
+                onTap: () {},
+                onDismiss: () => dismissed++,
+                onAction: (_) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.fling(find.byKey(const Key('notif_row_n_s0')), const Offset(-200, 0), 1000);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(dismissed, 0);
+
+    await tester.drag(find.byKey(const Key('notif_row_n_s1')), const Offset(-90, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('notif_quick_dismiss_n_s1')), findsNothing);
+
+    // When HA link is severed, sticky becomes dismissable and actions are disabled.
+    int actionFired = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HaNotificationPopup(
+          notification: stickyOne,
+          onMinimize: () {},
+          onDismiss: () => dismissed++,
+          onAction: (_) => actionFired++,
+          haConnected: false,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('ha_notification_dismiss_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ha_notification_action_btn_pause')));
+    expect(actionFired, 0);
+    await tester.tap(find.byKey(const Key('ha_notification_dismiss_btn')));
+    expect(dismissed, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

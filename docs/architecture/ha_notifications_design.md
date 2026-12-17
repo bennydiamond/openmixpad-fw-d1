@@ -62,7 +62,9 @@ The overlaid popup window is the single interaction surface for acknowledging, d
   - **Dismissing / Acknowledging:**
     - Non-critical, non-actionable notifications (`normal` / `background` / `silent` without action buttons) can be swiped away left or right directly in the drawer, or dismissed from the popup in one tap.
     - **Drawer quick-actions (Phase 3, 1–2 actions max):** On non-critical notifications with 1–2 actions, swiping left-to-right reveals a confirm button for **action 1**, and swiping right-to-left reveals a confirm button for **action 2** (if 2 actions) or **Dismiss** (if 1 action) — Gmail-style — while tapping the row still opens the full popup. Only one drawer row may have a quick-action revealed at a time (swiping another row resets the first), and an idle revealed row auto-resets after 15 s. Notifications with 3+ actions (or `critical` notifications) require opening the popup.
-    - `critical` notifications are dismissed from the popup in one tap (closing the popup, removing from the drawer, stopping any repeating chime, and emitting a `dismiss` event to HA). *(Sticky notifications with `acknowledgeable` / Tier 3 persistence until dismissed, plus an HA action toggle requiring press-and-hold to ack/dismiss, are planned for a later phase.)*
+    - `critical` notifications are dismissed from the popup in one tap (closing the popup, removing from the drawer, and emitting a `dismiss` event to HA).
+    - **Sticky notifications (`sticky: true`):** Hide **Dismiss** in the popup and disable swipe-to-dismiss in the drawer while Home Assistant is connected; **Minimize** remains available (including on `critical` + `sticky`, keeping it in Tier 1 of the drawer without blocking the screen). Tapping a custom action button on a sticky notification fires `openmixpad_notification_action` and minimizes instead of removing it. Sticky notifications are cleared via `openmixpad.clear_notification`, `ttl` expiry, or replacing the same `tag` with a non-sticky notification (`sticky: false`).
+    - **HA link severed (`!haConnected`):** Sticky notifications become dismissable on the device (both popup **Dismiss** and drawer swipe-to-dismiss), and custom action buttons (in the popup and drawer quick-actions) are greyed out and disabled so nothing gets stuck or sends dead actions. *(Optional press-and-hold on **Dismiss** via `hold_to_confirm` is tracked for a later phase.)*
 - **No 12 s auto-close:** Unlike widget control popups, notification popups do **not** auto-close after 12 s of inactivity; they stay open until minimized, dismissed, or expired by `ttl`.
 - **Accent colour (no severity pill):** The popup header gives full width to the title (no severity tag pill); both the popup and its drawer row are tinted with the notification's `color` (if specified) or the default severity accent (`critical` / `normal` / `silent`).
 
@@ -70,10 +72,7 @@ The overlaid popup window is the single interaction surface for acknowledging, d
 
 ## 4. Audio, Night Mode & Screen Wake
 
-- **Bundled sound / chime:** Any notification regardless of severity may carry a `sound` identifier (`chime`, `doorbell`, `alert`, `alarm`, `ping`, or a local file path / HTTP URL), played on the independent ALSA `system` PCM (`-D system` / `System` mixer, so it mixes cleanly without altering `Media` playback), with optional `sound_mode` (leave omitted/unchecked to play once):
-  - `interval` (repeat every N seconds from playback start)
-  - `pause` (wait N seconds after playback finishes before repeating)
-  - Repeating chimes stop immediately when the notification is **acknowledged**, **acted on**, **dismissed**, **cleared**, or **expired** (minimizing does *not* silence an unacknowledged critical alert unless acknowledged/dismissed).
+- **Bundled sound / chime:** Any notification regardless of severity may carry a `sound` identifier (`chime`, `doorbell`, `alert`, `alarm`, `ping`, or a local file path / HTTP URL), played once on arrival on the independent ALSA `system` PCM (`-D system` / `System` mixer, so it mixes cleanly without altering `Media` playback). Recurring notifications or repeating chimes are driven by Home Assistant itself (`alert` entities, timers, or automation `repeat` loops using `tag` replacement and `clear_notification`) so nothing can get stuck if the HA link drops.
 - **Night mode:**
   - `normal` and `silent` notifications suppress audio when night mode is active (LCD dimmed/off at night).
   - `critical` notifications override night mode and play at the explicit `volume` (`0..100%`) specified in the HA action.
@@ -94,7 +93,8 @@ The overlaid popup window is the single interaction surface for acknowledging, d
   - `color`: optional RGB accent color (`color_rgb` picker in HA, normalized to `#rrggbb`) overriding the default severity accent on the popup and drawer row
   - `ttl`: optional seconds until auto-expiry
   - `wake_screen`: boolean, `keep_awake`: boolean
-  - `sound` / `chime`, `sound_mode` (`once` | `interval` | `pause`), `sound_interval`, `volume`
+  - `sound` / `chime`, `volume` (`0..100%`)
+  - `sticky`: boolean (cannot be dismissed on device while HA is connected; Minimize-only, cleared via `clear_notification`, `tag` replace, or `ttl`; custom actions emit `openmixpad_notification_action` and minimize. If the HA link is severed, sticky notifications become dismissable and action buttons are greyed out/disabled.)
   - `image`: optional image / HA-proxied camera snapshot URL
   - `actions`: optional list of buttons (`{id, title, entity_id?}`)
 - **`openmixpad.clear_notification`**: clears by `tag` (or clears all) on target MixPad(s).
@@ -129,6 +129,7 @@ Tracked in [`docs/TODO.md`](../TODO.md):
   - **3a:** Custom action buttons (`{id, title}`) in the popup firing `openmixpad_notification_action`.
   - **3b:** Gmail-style drawer swipe left/right confirm buttons for non-critical 1–2 action items.
   - **3c:** Optional `entity_id` deep links checked against each MixPad's local `haEntities` allowlist.
-- **Phase 4:** Bundled chimes (`once` / `interval` / `pause`), night-mode override & `volume` for `critical`, `wake_screen`, and `keep_awake`.
-- **Phase 5:** Rich media (`image` / HA-proxied camera snapshot preview inside the popup).
-- **Later:** Sticky notifications (persisting in Tier 3 of the drawer after ack until dismissed) + optional HA action toggle requiring press-and-hold to ack/dismiss.
+- **Phase 4:** Bundled chimes played once on arrival (recurring alerts driven by HA automations/`alert` entities), night-mode override & `volume` for `critical`, `wake_screen`, and `keep_awake`.
+- **Phase 5:** Rich media (`image` / HA-proxied camera snapshot preview inside the popup) + French HA service/selector translations.
+- **Sticky alerts:** `sticky: true` (Minimize-only while HA is connected, cleared by `clear_notification` / `tag` replace / `ttl`), plus HA-disconnected fallback (sticky becomes dismissable and action buttons are greyed out/disabled).
+- **Later:** Optional HA action toggle (`hold_to_confirm`) requiring press-and-hold on **Dismiss** to clear.

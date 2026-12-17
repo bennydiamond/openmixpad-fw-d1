@@ -2283,8 +2283,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   void _triggerNotificationAction(String id, String actionId) {
     HaNotificationAction? matched;
+    bool isSticky = false;
     for (final n in _haNotifications) {
       if (n.id == id) {
+        isSticky = n.sticky;
         for (final a in n.actions) {
           if (a.id == actionId) {
             matched = a;
@@ -2294,7 +2296,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         break;
       }
     }
-    _removeNotificationLocally(id);
+    if (isSticky) {
+      if (_activeNotificationId == id) {
+        setState(() => _activeNotificationId = null);
+      }
+    } else {
+      _removeNotificationLocally(id);
+    }
     UiIpcService.instance.sendNotifyAction(id, actionId);
     final targetId = matched?.entityId;
     if (targetId != null) {
@@ -2346,6 +2354,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             onDismiss: () => _dismissNotification(activeNotif.id),
             onAction: (actionId) => _triggerNotificationAction(activeNotif.id, actionId),
             haEntities: _haEntities,
+            haConnected: _haConnected,
           ),
         ),
       AnimatedPositioned(
@@ -2544,6 +2553,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           notification: n,
           onTap: () => _openNotificationFromDrawer(n.id),
           haEntities: _haEntities,
+          haConnected: _haConnected,
         ),
       // 2. Command Center (Wi-Fi setup/recovery first, then Now Playing)
       if (_wifiSetup.page) ...[
@@ -2566,6 +2576,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           notification: n,
           onTap: () => _openNotificationFromDrawer(n.id),
           haEntities: _haEntities,
+          haConnected: _haConnected,
         ),
       // 4. Normal notifications
       for (final n in tiers.normal)
@@ -2576,6 +2587,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           onAction: (actionId) => _triggerNotificationAction(n.id, actionId),
           openQuickActionId: _openDrawerQuickActionId,
           haEntities: _haEntities,
+          haConnected: _haConnected,
         ),
       // 5. Silent notifications
       for (final n in tiers.silent)
@@ -2586,6 +2598,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           onAction: (actionId) => _triggerNotificationAction(n.id, actionId),
           openQuickActionId: _openDrawerQuickActionId,
           haEntities: _haEntities,
+          haConnected: _haConnected,
         ),
     ];
 

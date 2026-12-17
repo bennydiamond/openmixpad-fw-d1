@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
 )
 
 // ChimePlayer plays a notification sound or chime once, respecting context cancellation.
@@ -129,47 +128,4 @@ func synthesizeChimePCM(name string) []byte {
 		offset += gapSamples * 4
 	}
 	return buf
-}
-
-func runChimeLoop(ctx context.Context, player ChimePlayer, sound, mode string, intervalSec int, volume *int) {
-	if player == nil || strings.TrimSpace(sound) == "" {
-		return
-	}
-	if intervalSec <= 0 {
-		intervalSec = 5
-	}
-	interval := time.Duration(intervalSec) * time.Second
-
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "interval":
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			_ = player.Play(ctx, sound, volume)
-			if ctx.Err() != nil {
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	case "pause":
-		for {
-			_ = player.Play(ctx, sound, volume)
-			if ctx.Err() != nil {
-				return
-			}
-			timer := time.NewTimer(interval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
-		}
-	default: // "once"
-		_ = player.Play(ctx, sound, volume)
-	}
 }

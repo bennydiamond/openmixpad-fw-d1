@@ -41,6 +41,7 @@ class HaNotification {
   final bool showPopup;
   final bool minimized;
   final bool acknowledged;
+  final bool sticky;
   final int createdAt;
   final int expiresAt;
 
@@ -56,6 +57,7 @@ class HaNotification {
     this.showPopup = true,
     this.minimized = false,
     this.acknowledged = false,
+    this.sticky = false,
     this.createdAt = 0,
     this.expiresAt = 0,
   });
@@ -87,6 +89,7 @@ class HaNotification {
       showPopup: json['show_popup'] != false,
       minimized: json['minimized'] == true,
       acknowledged: json['acknowledged'] == true,
+      sticky: json['sticky'] == true,
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
       expiresAt: (json['expires_at'] as num?)?.toInt() ?? 0,
     );

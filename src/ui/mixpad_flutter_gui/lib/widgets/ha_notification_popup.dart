@@ -50,6 +50,7 @@ class HaNotificationDrawerRow extends StatefulWidget {
   final void Function(String actionId)? onAction;
   final ValueNotifier<String?>? openQuickActionId;
   final Map<String, Object?> haEntities;
+  final bool haConnected;
 
   const HaNotificationDrawerRow({
     super.key,
@@ -59,6 +60,7 @@ class HaNotificationDrawerRow extends StatefulWidget {
     this.onAction,
     this.openQuickActionId,
     this.haEntities = const {},
+    this.haConnected = true,
   });
 
   @override
@@ -120,7 +122,10 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
         (actions.length == 1 || actions.length == 2);
   }
 
-  bool get _hasRightAction => _visibleActions.length == 2 || widget.onDismiss != null;
+  bool get _effectiveSticky => widget.notification.sticky && widget.haConnected;
+
+  bool get _hasRightAction =>
+      _visibleActions.length == 2 || (!_effectiveSticky && widget.onDismiss != null);
 
   void _handleDragUpdate(DragUpdateDetails details) {
     _autoResetTimer?.cancel();
@@ -164,7 +169,8 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
     required String label,
     required Color color,
     required Alignment alignment,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
+    bool enabled = true,
   }) {
     return Align(
       alignment: alignment,
@@ -174,21 +180,25 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
         child: GestureDetector(
           key: key,
           behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
+          onTap: enabled ? onPressed : null,
           child: Container(
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 6),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.34),
+              color: enabled ? color.withValues(alpha: 0.34) : Colors.white.withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: color.withValues(alpha: 0.8)),
+              border: Border.all(color: enabled ? color.withValues(alpha: 0.8) : Colors.white24),
             ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 label,
                 maxLines: 1,
-                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: enabled ? Colors.white : Colors.white38,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -267,6 +277,7 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
                         label: actions[0].title,
                         color: color,
                         alignment: Alignment.centerLeft,
+                        enabled: widget.haConnected,
                         onPressed: () {
                           if (widget.openQuickActionId?.value == notification.id) {
                             widget.openQuickActionId!.value = null;
@@ -280,6 +291,7 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
                         label: actions[1].title,
                         color: color,
                         alignment: Alignment.centerRight,
+                        enabled: widget.haConnected,
                         onPressed: () {
                           if (widget.openQuickActionId?.value == notification.id) {
                             widget.openQuickActionId!.value = null;
@@ -287,7 +299,10 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
                           widget.onAction?.call(actions[1].id);
                         },
                       )
-                    else if (_offsetX < 0 && actions.length == 1 && widget.onDismiss != null)
+                    else if (_offsetX < 0 &&
+                        actions.length == 1 &&
+                        !_effectiveSticky &&
+                        widget.onDismiss != null)
                       _buildQuickActionButton(
                         key: Key('notif_quick_dismiss_${notification.id}'),
                         label: t('notify.dismiss'),
@@ -340,7 +355,10 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
       ),
     );
     final dismiss = widget.onDismiss;
-    if (dismiss == null || notification.severity == HaNotificationSeverity.critical || _visibleActions.isNotEmpty) {
+    if (dismiss == null ||
+        _effectiveSticky ||
+        notification.severity == HaNotificationSeverity.critical ||
+        _visibleActions.isNotEmpty) {
       return row;
     }
     return Dismissible(
@@ -359,6 +377,7 @@ class HaNotificationPopup extends StatelessWidget {
   final VoidCallback onDismiss;
   final void Function(String actionId)? onAction;
   final Map<String, Object?> haEntities;
+  final bool haConnected;
 
   const HaNotificationPopup({
     super.key,
@@ -367,6 +386,7 @@ class HaNotificationPopup extends StatelessWidget {
     required this.onDismiss,
     this.onAction,
     this.haEntities = const {},
+    this.haConnected = true,
   });
 
   @override
@@ -470,21 +490,27 @@ class HaNotificationPopup extends StatelessWidget {
                           child: GestureDetector(
                             key: Key('ha_notification_action_btn_${visibleActions[i].id}'),
                             behavior: HitTestBehavior.opaque,
-                            onTap: () => onAction?.call(visibleActions[i].id),
+                            onTap: haConnected ? () => onAction?.call(visibleActions[i].id) : null,
                             child: Container(
                               alignment: Alignment.center,
                               padding: const EdgeInsets.symmetric(horizontal: 8),
                               decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.20),
+                                color: haConnected ? color.withValues(alpha: 0.20) : Colors.white.withValues(alpha: 0.05),
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: color.withValues(alpha: 0.65)),
+                                border: Border.all(
+                                  color: haConnected ? color.withValues(alpha: 0.65) : Colors.white24,
+                                ),
                               ),
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
                                   visibleActions[i].title,
                                   maxLines: 1,
-                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                  style: TextStyle(
+                                    color: haConnected ? Colors.white : Colors.white38,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ),
@@ -525,35 +551,37 @@ class HaNotificationPopup extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 3,
-                      child: SizedBox(
-                        height: 44,
-                        child: GestureDetector(
-                          key: const Key('ha_notification_dismiss_btn'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onDismiss,
-                          child: Container(
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.22),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: color.withValues(alpha: 0.7)),
-                            ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                t('notify.dismiss'),
-                                maxLines: 1,
-                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                    if (!(notification.sticky && haConnected)) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: SizedBox(
+                          height: 44,
+                          child: GestureDetector(
+                            key: const Key('ha_notification_dismiss_btn'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: onDismiss,
+                            child: Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.22),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: color.withValues(alpha: 0.7)),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  t('notify.dismiss'),
+                                  maxLines: 1,
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ],

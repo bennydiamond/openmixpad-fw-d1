@@ -442,12 +442,6 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		}
 		if sound := strings.TrimSpace(cmd.Sound); sound != "" {
 			notifyMap["sound"] = sound
-			if mode := strings.TrimSpace(cmd.SoundMode); mode != "" {
-				notifyMap["sound_mode"] = mode
-			}
-			if cmd.SoundInterval != nil && *cmd.SoundInterval > 0 {
-				notifyMap["sound_interval"] = *cmd.SoundInterval
-			}
 		}
 		if cmd.Volume != nil && *cmd.Volume >= 0 && *cmd.Volume <= 100 {
 			notifyMap["volume"] = *cmd.Volume
@@ -457,6 +451,9 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		}
 		if cmd.KeepAwake != nil && *cmd.KeepAwake {
 			notifyMap["keep_awake"] = true
+		}
+		if cmd.Sticky != nil && *cmd.Sticky {
+			notifyMap["sticky"] = true
 		}
 		if img := strings.TrimSpace(cmd.Image); img != "" {
 			fetchCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)

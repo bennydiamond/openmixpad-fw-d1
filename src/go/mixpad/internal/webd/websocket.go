@@ -254,31 +254,30 @@ type wsCommand struct {
 	Command          string            `json:"command,omitempty"` // Screen orchestrator command
 	AutoBrightness   *bool             `json:"auto_brightness,omitempty"`
 	NightModeEnabled *bool             `json:"night_mode_enabled,omitempty"`
-	InstanceID       string            `json:"instance_id,omitempty"`    // ha.hello, ha.associate: the Home Assistant instance
-	InstanceName     string            `json:"instance_name,omitempty"`  // ha.associate
-	HAPort           int               `json:"ha_port,omitempty"`        // ha.hello: where Home Assistant serves its web pages
-	HASSL            bool              `json:"ha_ssl,omitempty"`         // ha.hello: whether that is https
-	Entities         []HAEntityInfo    `json:"entities,omitempty"`       // ha.entities, ha.entity_states
-	Locale           *HALocale         `json:"locale,omitempty"`         // ha.locale: the instance's language, country, time zone
-	EntityID         string            `json:"entity_id,omitempty"`      // ha.stream: the camera
-	StreamURL        string            `json:"url,omitempty"`            // ha.stream: where its stream can be played from
-	StreamError      string            `json:"error,omitempty"`          // ha.stream / ha.action_result: error message
-	ReqID            string            `json:"req_id,omitempty"`         // ha.action_result: correlation id
-	OK               bool              `json:"ok,omitempty"`             // ha.action_result: whether action succeeded
-	Tag              string            `json:"tag,omitempty"`            // ha.notify / ha.notify_clear: replacement/clear tag
-	Title            string            `json:"title,omitempty"`          // ha.notify: notification title
-	Message          string            `json:"message,omitempty"`        // ha.notify: notification body
-	Severity         string            `json:"severity,omitempty"`       // ha.notify: critical | normal | background | silent
-	Color            string            `json:"color,omitempty"`          // ha.notify: optional #RRGGBB accent color
-	TTL              *int              `json:"ttl,omitempty"`            // ha.notify: auto-expiry seconds
-	Actions          []haNotifyAction  `json:"actions,omitempty"`        // ha.notify: optional custom action buttons
-	Sound            string            `json:"sound,omitempty"`          // ha.notify: optional chime/sound name, path, or URL
-	SoundMode        string            `json:"sound_mode,omitempty"`     // ha.notify: once | interval | pause
-	SoundInterval    *int              `json:"sound_interval,omitempty"` // ha.notify: repeat interval/pause in seconds
-	Volume           *int              `json:"volume,omitempty"`         // ha.notify: optional chime volume (0..100)
-	WakeScreen       *bool             `json:"wake_screen,omitempty"`    // ha.notify: wake LCD on arrival
-	KeepAwake        *bool             `json:"keep_awake,omitempty"`     // ha.notify: keep LCD awake while in foreground
-	Image            string            `json:"image,omitempty"`          // ha.notify: optional HA image path / snapshot URL
+	InstanceID       string            `json:"instance_id,omitempty"`   // ha.hello, ha.associate: the Home Assistant instance
+	InstanceName     string            `json:"instance_name,omitempty"` // ha.associate
+	HAPort           int               `json:"ha_port,omitempty"`       // ha.hello: where Home Assistant serves its web pages
+	HASSL            bool              `json:"ha_ssl,omitempty"`        // ha.hello: whether that is https
+	Entities         []HAEntityInfo    `json:"entities,omitempty"`      // ha.entities, ha.entity_states
+	Locale           *HALocale         `json:"locale,omitempty"`        // ha.locale: the instance's language, country, time zone
+	EntityID         string            `json:"entity_id,omitempty"`     // ha.stream: the camera
+	StreamURL        string            `json:"url,omitempty"`           // ha.stream: where its stream can be played from
+	StreamError      string            `json:"error,omitempty"`         // ha.stream / ha.action_result: error message
+	ReqID            string            `json:"req_id,omitempty"`        // ha.action_result: correlation id
+	OK               bool              `json:"ok,omitempty"`            // ha.action_result: whether action succeeded
+	Tag              string            `json:"tag,omitempty"`           // ha.notify / ha.notify_clear: replacement/clear tag
+	Title            string            `json:"title,omitempty"`         // ha.notify: notification title
+	Message          string            `json:"message,omitempty"`       // ha.notify: notification body
+	Severity         string            `json:"severity,omitempty"`      // ha.notify: critical | normal | background | silent
+	Color            string            `json:"color,omitempty"`         // ha.notify: optional #RRGGBB accent color
+	TTL              *int              `json:"ttl,omitempty"`           // ha.notify: auto-expiry seconds
+	Actions          []haNotifyAction  `json:"actions,omitempty"`       // ha.notify: optional custom action buttons
+	Sound            string            `json:"sound,omitempty"`         // ha.notify: optional chime/sound name, path, or URL
+	Volume           *int              `json:"volume,omitempty"`        // ha.notify: optional chime volume (0..100)
+	WakeScreen       *bool             `json:"wake_screen,omitempty"`   // ha.notify: wake LCD on arrival
+	KeepAwake        *bool             `json:"keep_awake,omitempty"`    // ha.notify: keep LCD awake while in foreground
+	Sticky           *bool             `json:"sticky,omitempty"`        // ha.notify: cannot be dismissed on device; requires clear_notification
+	Image            string            `json:"image,omitempty"`         // ha.notify: optional HA image path / snapshot URL
 	VolumeLevel      *float64          `json:"volume_level,omitempty"`
 	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`
 	MediaContentID   string            `json:"media_content_id,omitempty"`

@@ -674,21 +674,22 @@ type HANotifyAction struct {
 
 // HANotification is a volatile RAM-only notification item owned by mixpad_uid.
 type HANotification struct {
-	ID           string           `json:"id"`
-	Tag          string           `json:"tag,omitempty"`
-	Title        string           `json:"title"`
-	Message      string           `json:"message"`
-	Severity     string           `json:"severity"` // "critical" | "normal" | "background" | "silent"
-	ShowPopup    bool             `json:"show_popup"`
-	Color        string           `json:"color,omitempty"`
-	ImageFile    string           `json:"image_file,omitempty"`
-	Actions      []HANotifyAction `json:"actions,omitempty"`
-	Minimized    bool             `json:"minimized"`
-	Acknowledged bool             `json:"acknowledged"`
-	KeepAwake    bool             `json:"keep_awake,omitempty"`
-	Sticky       bool             `json:"sticky,omitempty"`
-	CreatedAt    int64            `json:"created_at"`
-	ExpiresAt    int64            `json:"expires_at,omitempty"`
+	ID            string           `json:"id"`
+	Tag           string           `json:"tag,omitempty"`
+	Title         string           `json:"title"`
+	Message       string           `json:"message"`
+	Severity      string           `json:"severity"` // "critical" | "normal" | "background" | "silent"
+	ShowPopup     bool             `json:"show_popup"`
+	Color         string           `json:"color,omitempty"`
+	ImageFile     string           `json:"image_file,omitempty"`
+	Actions       []HANotifyAction `json:"actions,omitempty"`
+	Minimized     bool             `json:"minimized"`
+	Acknowledged  bool             `json:"acknowledged"`
+	KeepAwake     bool             `json:"keep_awake,omitempty"`
+	Sticky        bool             `json:"sticky,omitempty"`
+	HoldToConfirm bool             `json:"hold_to_confirm,omitempty"`
+	CreatedAt     int64            `json:"created_at"`
+	ExpiresAt     int64            `json:"expires_at,omitempty"`
 }
 
 func normalizeNotificationSeverity(s string) string {
@@ -861,19 +862,20 @@ func (d *Daemon) syncKeepAwakeLocked() {
 // HandleHANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
 func (d *Daemon) HandleHANotify(payloadJSON string) {
 	var raw struct {
-		Tag        string           `json:"tag"`
-		Title      string           `json:"title"`
-		Message    string           `json:"message"`
-		Severity   string           `json:"severity"`
-		Color      string           `json:"color"`
-		TTL        int              `json:"ttl"`
-		Actions    []HANotifyAction `json:"actions"`
-		Sound      string           `json:"sound"`
-		Volume     *int             `json:"volume"`
-		WakeScreen bool             `json:"wake_screen"`
-		KeepAwake  bool             `json:"keep_awake"`
-		Sticky     bool             `json:"sticky"`
-		ImageFile  string           `json:"image_file"`
+		Tag           string           `json:"tag"`
+		Title         string           `json:"title"`
+		Message       string           `json:"message"`
+		Severity      string           `json:"severity"`
+		Color         string           `json:"color"`
+		TTL           int              `json:"ttl"`
+		Actions       []HANotifyAction `json:"actions"`
+		Sound         string           `json:"sound"`
+		Volume        *int             `json:"volume"`
+		WakeScreen    bool             `json:"wake_screen"`
+		KeepAwake     bool             `json:"keep_awake"`
+		Sticky        bool             `json:"sticky"`
+		HoldToConfirm bool             `json:"hold_to_confirm"`
+		ImageFile     string           `json:"image_file"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil {
 		return
@@ -929,20 +931,21 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 	d.nextNotifySeq++
 	id := fmt.Sprintf("n_%d", d.nextNotifySeq)
 	item := HANotification{
-		ID:        id,
-		Tag:       tag,
-		Title:     strings.TrimSpace(raw.Title),
-		Message:   msgText,
-		Severity:  sev,
-		ShowPopup: showPopup,
-		Color:     normalizeNotificationColor(raw.Color),
-		ImageFile: strings.TrimSpace(raw.ImageFile),
-		Actions:   actions,
-		Minimized: !showPopup,
-		KeepAwake: raw.KeepAwake,
-		Sticky:    raw.Sticky,
-		CreatedAt: now,
-		ExpiresAt: expiresAt,
+		ID:            id,
+		Tag:           tag,
+		Title:         strings.TrimSpace(raw.Title),
+		Message:       msgText,
+		Severity:      sev,
+		ShowPopup:     showPopup,
+		Color:         normalizeNotificationColor(raw.Color),
+		ImageFile:     strings.TrimSpace(raw.ImageFile),
+		Actions:       actions,
+		Minimized:     !showPopup,
+		KeepAwake:     raw.KeepAwake,
+		Sticky:        raw.Sticky,
+		HoldToConfirm: raw.HoldToConfirm,
+		CreatedAt:     now,
+		ExpiresAt:     expiresAt,
 	}
 	var removedImages []string
 	if tag != "" {

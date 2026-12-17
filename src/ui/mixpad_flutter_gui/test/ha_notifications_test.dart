@@ -479,4 +479,58 @@ void main() {
     expect(dismissed, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('holdToConfirm requires press-and-hold on Dismiss and blocks drawer swipe', (tester) async {
+    int dismissed = 0;
+    const holdNotif = HaNotification(
+      id: 'n_hold',
+      title: 'Alarm',
+      message: 'Hold to clear',
+      holdToConfirm: true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HaNotificationPopup(
+          notification: holdNotif,
+          onMinimize: () {},
+          onDismiss: () => dismissed++,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Quick tap does not dismiss.
+    await tester.tap(find.byKey(const Key('ha_notification_dismiss_btn')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(dismissed, 0);
+
+    // Press-and-hold for >800ms after long-press recognition triggers dismiss.
+    final center = tester.getCenter(find.byKey(const Key('ha_notification_dismiss_btn')));
+    final gesture = await tester.startGesture(center);
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(dismissed, 0);
+    await tester.pump(const Duration(milliseconds: 850));
+    await gesture.up();
+    await tester.pump();
+    expect(dismissed, 1);
+
+    // 0-action drawer row disables horizontal swipe-to-dismiss when holdToConfirm is set.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HaNotificationDrawerRow(
+            notification: holdNotif,
+            onTap: () {},
+            onDismiss: () => dismissed++,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.fling(find.byKey(const Key('notif_row_n_hold')), const Offset(-200, 0), 1000);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(dismissed, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

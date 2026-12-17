@@ -199,6 +199,7 @@ const Map<String, String> kStringsEn = {
   'notify.background': 'Background',
   'notify.critical': 'Critical',
   'notify.dismiss': 'Dismiss',
+  'notify.hold_to_dismiss': 'Hold to dismiss',
   'notify.minimize': 'Minimize',
   'notify.normal': 'Alert',
   'notify.silent': 'Silent',

@@ -303,18 +303,38 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
                         actions.length == 1 &&
                         !_effectiveSticky &&
                         widget.onDismiss != null)
-                      _buildQuickActionButton(
-                        key: Key('notif_quick_dismiss_${notification.id}'),
-                        label: t('notify.dismiss'),
-                        color: color,
-                        alignment: Alignment.centerRight,
-                        onPressed: () {
-                          if (widget.openQuickActionId?.value == notification.id) {
-                            widget.openQuickActionId!.value = null;
-                          }
-                          widget.onDismiss?.call();
-                        },
-                      ),
+                      notification.holdToConfirm
+                          ? Align(
+                              alignment: Alignment.centerRight,
+                              child: SizedBox(
+                                width: _actionRevealWidth,
+                                height: double.infinity,
+                                child: _HoldDismissButton(
+                                  key: Key('notif_quick_dismiss_${notification.id}'),
+                                  label: t('notify.hold_to_dismiss'),
+                                  color: color,
+                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                  onConfirm: () {
+                                    if (widget.openQuickActionId?.value == notification.id) {
+                                      widget.openQuickActionId!.value = null;
+                                    }
+                                    widget.onDismiss?.call();
+                                  },
+                                ),
+                              ),
+                            )
+                          : _buildQuickActionButton(
+                              key: Key('notif_quick_dismiss_${notification.id}'),
+                              label: t('notify.dismiss'),
+                              color: color,
+                              alignment: Alignment.centerRight,
+                              onPressed: () {
+                                if (widget.openQuickActionId?.value == notification.id) {
+                                  widget.openQuickActionId!.value = null;
+                                }
+                                widget.onDismiss?.call();
+                              },
+                            ),
                   ],
                 ),
               ),
@@ -357,6 +377,7 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
     final dismiss = widget.onDismiss;
     if (dismiss == null ||
         _effectiveSticky ||
+        notification.holdToConfirm ||
         notification.severity == HaNotificationSeverity.critical ||
         _visibleActions.isNotEmpty) {
       return row;
@@ -557,34 +578,157 @@ class HaNotificationPopup extends StatelessWidget {
                         flex: 3,
                         child: SizedBox(
                           height: 44,
-                          child: GestureDetector(
-                            key: const Key('ha_notification_dismiss_btn'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: onDismiss,
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.22),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: color.withValues(alpha: 0.7)),
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  t('notify.dismiss'),
-                                  maxLines: 1,
-                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                          child: notification.holdToConfirm
+                              ? _HoldDismissButton(
+                                  key: const Key('ha_notification_dismiss_btn'),
+                                  label: t('notify.hold_to_dismiss'),
+                                  color: color,
+                                  onConfirm: onDismiss,
+                                )
+                              : GestureDetector(
+                                  key: const Key('ha_notification_dismiss_btn'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: onDismiss,
+                                  child: Container(
+                                    alignment: Alignment.center,
+                                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                                    decoration: BoxDecoration(
+                                      color: color.withValues(alpha: 0.22),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: color.withValues(alpha: 0.7)),
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        t('notify.dismiss'),
+                                        maxLines: 1,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
                         ),
                       ),
                     ],
                   ],
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HoldDismissButton extends StatefulWidget {
+  final String label;
+  final Color color;
+  final VoidCallback onConfirm;
+  final EdgeInsetsGeometry padding;
+
+  const _HoldDismissButton({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.onConfirm,
+    this.padding = const EdgeInsets.symmetric(horizontal: 6),
+  });
+
+  @override
+  State<_HoldDismissButton> createState() => _HoldDismissButtonState();
+}
+
+class _HoldDismissButtonState extends State<_HoldDismissButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _hold = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+  );
+  bool _holding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hold.addStatusListener((status) {
+      if (status == AnimationStatus.completed && _holding) {
+        _holding = false;
+        _hold.reset();
+        widget.onConfirm();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _hold.dispose();
+    super.dispose();
+  }
+
+  void _start() {
+    setState(() => _holding = true);
+    _hold.forward(from: 0);
+  }
+
+  void _cancel() {
+    if (!_holding && _hold.value == 0) return;
+    setState(() => _holding = false);
+    _hold.reset();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: (_) => _start(),
+      onLongPressEnd: (_) => _cancel(),
+      onLongPressCancel: _cancel,
+      child: AnimatedBuilder(
+        animation: _hold,
+        builder: (context, child) {
+          return Container(
+            decoration: BoxDecoration(
+              color: widget.color.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: widget.color.withValues(alpha: _holding ? 0.95 : 0.7),
+                width: _holding ? 2 : 1,
+              ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_hold.value > 0)
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: _hold.value,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: widget.color.withValues(alpha: 0.48),
+                        borderRadius: BorderRadius.horizontal(
+                          left: const Radius.circular(9),
+                          right: Radius.circular(_hold.value >= 0.98 ? 9 : 0),
+                        ),
+                      ),
+                    ),
+                  ),
+                child!,
+              ],
+            ),
+          );
+        },
+        child: Container(
+          alignment: Alignment.center,
+          padding: widget.padding,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
             ),
           ),
         ),

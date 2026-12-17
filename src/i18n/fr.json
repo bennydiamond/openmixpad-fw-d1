@@ -197,6 +197,7 @@
   "notify.background": "Arrière-plan",
   "notify.critical": "Critique",
   "notify.dismiss": "Fermer",
+  "notify.hold_to_dismiss": "Maintenir pour fermer",
   "notify.minimize": "Réduire",
   "notify.normal": "Alerte",
   "notify.silent": "Silencieux",

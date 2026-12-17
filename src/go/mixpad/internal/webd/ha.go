@@ -455,6 +455,9 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		if cmd.Sticky != nil && *cmd.Sticky {
 			notifyMap["sticky"] = true
 		}
+		if cmd.HoldToConfirm != nil && *cmd.HoldToConfirm {
+			notifyMap["hold_to_confirm"] = true
+		}
 		if img := strings.TrimSpace(cmd.Image); img != "" {
 			fetchCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			if path := s.fetchNotifyPicture(fetchCtx, img); path != "" {

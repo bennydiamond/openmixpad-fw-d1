@@ -332,8 +332,12 @@ func TestHANotificationsSticky(t *testing.T) {
 	d.mu.RUnlock()
 
 	// When HA link is severed, sticky notifications become dismissable on device.
-	d.HandleHANotify(`{"tag":"door_open_2","title":"Garage","message":"Open","severity":"normal","sticky":true}`)
+	d.HandleHANotify(`{"tag":"door_open_2","title":"Garage","message":"Open","severity":"normal","sticky":true,"hold_to_confirm":true}`)
 	d.mu.Lock()
+	if !d.notifications[0].HoldToConfirm {
+		d.mu.Unlock()
+		t.Fatalf("expected hold_to_confirm to be preserved, got %+v", d.notifications[0])
+	}
 	d.haConnected = false
 	sid2 := d.notifications[0].ID
 	d.mu.Unlock()

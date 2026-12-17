@@ -42,6 +42,7 @@ class HaNotification {
   final bool minimized;
   final bool acknowledged;
   final bool sticky;
+  final bool holdToConfirm;
   final int createdAt;
   final int expiresAt;
 
@@ -58,6 +59,7 @@ class HaNotification {
     this.minimized = false,
     this.acknowledged = false,
     this.sticky = false,
+    this.holdToConfirm = false,
     this.createdAt = 0,
     this.expiresAt = 0,
   });
@@ -90,6 +92,7 @@ class HaNotification {
       minimized: json['minimized'] == true,
       acknowledged: json['acknowledged'] == true,
       sticky: json['sticky'] == true,
+      holdToConfirm: json['hold_to_confirm'] == true,
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
       expiresAt: (json['expires_at'] as num?)?.toInt() ?? 0,
     );

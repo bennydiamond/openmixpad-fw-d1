@@ -440,6 +440,24 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 				notifyMap["actions"] = actions
 			}
 		}
+		if sound := strings.TrimSpace(cmd.Sound); sound != "" {
+			notifyMap["sound"] = sound
+			if mode := strings.TrimSpace(cmd.SoundMode); mode != "" {
+				notifyMap["sound_mode"] = mode
+			}
+			if cmd.SoundInterval != nil && *cmd.SoundInterval > 0 {
+				notifyMap["sound_interval"] = *cmd.SoundInterval
+			}
+		}
+		if cmd.Volume != nil && *cmd.Volume >= 0 && *cmd.Volume <= 100 {
+			notifyMap["volume"] = *cmd.Volume
+		}
+		if cmd.WakeScreen != nil && *cmd.WakeScreen {
+			notifyMap["wake_screen"] = true
+		}
+		if cmd.KeepAwake != nil && *cmd.KeepAwake {
+			notifyMap["keep_awake"] = true
+		}
 		payload, err := json.Marshal(notifyMap)
 		if err != nil {
 			return nil, err

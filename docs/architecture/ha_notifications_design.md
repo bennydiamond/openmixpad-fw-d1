@@ -70,11 +70,10 @@ The overlaid popup window is the single interaction surface for acknowledging, d
 
 ## 4. Audio, Night Mode & Screen Wake
 
-- **Bundled sound / chime:** Any notification regardless of severity may carry a sound/chime identifier (played through the existing local media / chime pipeline), with playback mode:
-  - `once` (default)
-  - `interval` (repeat every N seconds)
+- **Bundled sound / chime:** Any notification regardless of severity may carry a `sound` identifier (`chime`, `doorbell`, `alert`, `alarm`, `ping`, or a local file path / HTTP URL), played on the independent ALSA `system` PCM (`-D system` / `System` mixer, so it mixes cleanly without altering `Media` playback), with optional `sound_mode` (leave omitted/unchecked to play once):
+  - `interval` (repeat every N seconds from playback start)
   - `pause` (wait N seconds after playback finishes before repeating)
-  - Repeating chimes stop immediately when the notification is **acknowledged** or **dismissed** (minimizing does *not* silence an unacknowledged critical alert unless acknowledged/dismissed).
+  - Repeating chimes stop immediately when the notification is **acknowledged**, **acted on**, **dismissed**, **cleared**, or **expired** (minimizing does *not* silence an unacknowledged critical alert unless acknowledged/dismissed).
 - **Night mode:**
   - `normal` and `silent` notifications suppress audio when night mode is active (LCD dimmed/off at night).
   - `critical` notifications override night mode and play at the explicit `volume` (`0..100%`) specified in the HA action.

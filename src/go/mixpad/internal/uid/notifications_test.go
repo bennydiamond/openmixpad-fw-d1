@@ -1,8 +1,35 @@
 package uid
 
 import (
+	"context"
+	"sync"
 	"testing"
+	"time"
 )
+
+type fakeChimePlayer struct {
+	mu    sync.Mutex
+	calls []string
+	vols  []int
+}
+
+func (f *fakeChimePlayer) Play(ctx context.Context, sound string, volume *int) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, sound)
+	if volume != nil {
+		f.vols = append(f.vols, *volume)
+	} else {
+		f.vols = append(f.vols, -1)
+	}
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeChimePlayer) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
 
 func TestVolatileNotificationsQueue(t *testing.T) {
 	d := New(Options{})
@@ -187,5 +214,71 @@ func TestNotificationsPhase2Lifecycle(t *testing.T) {
 	d.handleNotifyUIAction("notify_action", lockNotifID, "lock")
 	if len(events) != 1 || events[0] != "lock_1:lock:normal" {
 		t.Fatalf("expected lock_1:lock:normal event, got %v", events)
+	}
+}
+
+func TestHANotificationsPhase4ChimeAndWake(t *testing.T) {
+	for _, name := range []string{"chime", "doorbell", "alert", "alarm", "ping"} {
+		if pcm := synthesizeChimePCM(name); len(pcm) < 40000 {
+			t.Fatalf("expected synthesized PCM for %s, got %d bytes", name, len(pcm))
+		}
+	}
+
+	nightActive := true
+	wakeCount := 0
+	var wakeMu sync.Mutex
+	player := &fakeChimePlayer{}
+
+	d := New(Options{
+		ChimePlayer:      player,
+		NightModeChecker: func() bool { return nightActive },
+		WakeDisplayFn: func() error {
+			wakeMu.Lock()
+			wakeCount++
+			wakeMu.Unlock()
+			return nil
+		},
+	})
+
+	// 1. Night mode suppresses non-critical sound, but wake_screen still wakes display.
+	d.HandleHANotify(`{"tag":"n1","message":"Front door","severity":"normal","sound":"doorbell","wake_screen":true}`)
+	time.Sleep(50 * time.Millisecond)
+	if player.count() != 0 {
+		t.Fatalf("expected night mode to suppress non-critical chime, got %d plays", player.count())
+	}
+	wakeMu.Lock()
+	wc := wakeCount
+	wakeMu.Unlock()
+	if wc != 1 {
+		t.Fatalf("expected wake_screen to trigger WakeDisplayFn once, got %d", wc)
+	}
+
+	// 2. Critical overrides night mode and plays at explicit volume, repeating until dismissed.
+	d.HandleHANotify(`{"tag":"c1","message":"Leak!","severity":"critical","sound":"alarm","sound_mode":"pause","sound_interval":1,"volume":90,"keep_awake":true}`)
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) && player.count() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if player.count() == 0 {
+		t.Fatalf("expected critical notification to override night mode and play chime")
+	}
+	player.mu.Lock()
+	gotVol := player.vols[0]
+	player.mu.Unlock()
+	if gotVol != 90 {
+		t.Fatalf("expected volume 90, got %d", gotVol)
+	}
+
+	// Dismissing stops repeating chime and releases keep_awake.
+	d.mu.RLock()
+	critID := d.notifications[0].ID
+	d.mu.RUnlock()
+	d.handleNotifyUIAction("notify_dismiss", critID, "")
+	d.mu.RLock()
+	hasChimes := len(d.notifyChimes)
+	hasKeepAwake := d.keepAwakeCancel != nil
+	d.mu.RUnlock()
+	if hasChimes != 0 || hasKeepAwake {
+		t.Fatalf("expected chimes (%d) and keepAwake (%v) to stop on dismiss", hasChimes, hasKeepAwake)
 	}
 }

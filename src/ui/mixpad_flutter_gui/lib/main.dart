@@ -186,6 +186,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // What wifi_failover.sh is doing (the wifi_setup message): the Wi-Fi page, the icon on page 0 and the drawer row.
   WifiSetup _wifiSetup = WifiSetup.unknown;
   DateTime _wifiSetupAt = DateTime.now();
+  bool _improvIdentifyActive = false;
+  Timer? _improvIdentifyTimer;
   bool _wifiConnected = false;
   String _wifiSsid = '';
   int _wifiRssi = -100;
@@ -624,6 +626,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         return;
       }
 
+      if (target == 'ble_improv_identify' || cmd == 'ble_improv_identify') {
+        final ms = ((params['duration_ms'] as num?)?.toInt() ?? 5000).clamp(1000, 30000);
+        _improvIdentifyTimer?.cancel();
+        if (mounted) {
+          setState(() => _improvIdentifyActive = true);
+        }
+        _improvIdentifyTimer = Timer(Duration(milliseconds: ms), () {
+          if (mounted) setState(() => _improvIdentifyActive = false);
+        });
+        return;
+      }
+
       if (target == 'system_status' || cmd == 'system_status') {
         final wConn = params['wifi_connected'] == true;
         final wSsid = params['wifi_ssid']?.toString() ?? '';
@@ -878,6 +892,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _volumePopupTimer?.cancel();
     _videoZoomInGuardTimer?.cancel();
     _videoUnzoomDoubleTapTimer?.cancel();
+    _improvIdentifyTimer?.cancel();
     _videoFramePoll?.cancel();
     _previewPending = null;
     _openDrawerQuickActionId.dispose();
@@ -1044,6 +1059,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   void _applyVideoZoomState(bool nextZoom) {
     _videoZoomInGuardTimer?.cancel();
     _videoUnzoomDoubleTapTimer?.cancel();
+    _improvIdentifyTimer?.cancel();
     _videoPendingUnzoomTap = false;
     if (nextZoom) {
       _videoJustZoomedIn = true;
@@ -2372,6 +2388,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           ),
         ),
       ),
+      if (_improvIdentifyActive)
+        Positioned.fill(
+          child: BleImprovIdentifyOverlay(
+            onDismiss: () {
+              _improvIdentifyTimer?.cancel();
+              if (mounted) setState(() => _improvIdentifyActive = false);
+            },
+          ),
+        ),
     ];
   }
 

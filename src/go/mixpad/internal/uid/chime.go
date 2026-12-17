@@ -37,6 +37,9 @@ func (p *systemChimePlayer) Play(ctx context.Context, sound string, volume *int)
 	p.mu.Unlock()
 
 	s := strings.TrimSpace(sound)
+	if strings.HasPrefix(s, "/") && strings.HasSuffix(strings.ToLower(s), ".wav") {
+		return exec.CommandContext(ctx, "aplay", "-q", "-D", "system", s).Run()
+	}
 	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
 		cmd := exec.CommandContext(
 			ctx,

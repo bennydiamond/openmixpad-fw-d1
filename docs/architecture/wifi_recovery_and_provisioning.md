@@ -29,7 +29,7 @@ The daemon [`mixpad_ble_improv`](../../src/daemons/mixpad_ble_improv/mixpad_ble_
 | :--- | :--- | :---: | :--- |
 | **Current State** | `...-8001` | Read, Notify | `0x02` (Authorized / Ready to provision)<br/>`0x03` (Provisioning / Connecting)<br/>`0x04` (Provisioned / Successfully Connected) |
 | **Error State** | `...-8002` | Read, Notify | `0x00` (No Error)<br/>`0x01` (Invalid RPC)<br/>`0x03` (Unable to Connect / Bad Password) |
-| **RPC Command** | `...-8003` | Write | Receives `0x01` (Send Wi-Fi credentials) or `0x02` (Identify / Play chime) |
+| **RPC Command** | `...-8003` | Write | Receives `0x01` (Send Wi-Fi credentials) or `0x02` (Identify: wakes LCD, shows pulsating star + loud 5 s chime via `org.mixpad.UI.BLEImprovIdentify`, with local `aplay` fallback) |
 | **RPC Result** | `...-8004` | Read, Notify | Length-prefixed URL array (`http://<device_ip>`) once connected |
 | **Capabilities** | `...-8005` | Read | Returns `0x01` (Identify capability supported) |
 

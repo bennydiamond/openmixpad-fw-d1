@@ -358,3 +358,37 @@ func TestHANotificationsPhase5ImageFile(t *testing.T) {
 	}
 	d.mu.RUnlock()
 }
+
+func TestBLEImprovIdentify(t *testing.T) {
+	chimes := &fakeChimePlayer{}
+	woken := make(chan struct{}, 4)
+	d := New(Options{
+		ChimePlayer: chimes,
+		WakeDisplayFn: func() error {
+			woken <- struct{}{}
+			return nil
+		},
+	})
+	d.BLEImprovIdentify(120)
+	select {
+	case <-woken:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("expected WakeDisplayFn to be called")
+	}
+	time.Sleep(180 * time.Millisecond)
+	chimes.mu.Lock()
+	calls := len(chimes.calls)
+	var firstSound string
+	var firstVol int
+	if calls > 0 {
+		firstSound = chimes.calls[0]
+		firstVol = chimes.vols[0]
+	}
+	chimes.mu.Unlock()
+	if calls == 0 || firstSound != "/oem/audio/improv_identify.wav" || firstVol != 95 {
+		t.Fatalf("expected loud identify wav (vol 95), got calls=%d sound=%q vol=%d", calls, firstSound, firstVol)
+	}
+	// Calling a second time restarts cleanly.
+	d.BLEImprovIdentify(80)
+	time.Sleep(120 * time.Millisecond)
+}

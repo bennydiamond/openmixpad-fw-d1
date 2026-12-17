@@ -74,6 +74,10 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="HANotifyClear">
 		<arg name="tag" type="s" direction="in"/>
 	</method>
+	<method name="BLEImprovIdentify">
+		<arg name="duration_ms" type="u" direction="in"/>
+		<arg name="ok" type="b" direction="out"/>
+	</method>
 	<signal name="Navigated">
 		<arg name="command" type="s"/>
 	</signal>
@@ -211,6 +215,12 @@ func (a *API) HANotify(payload string) *dbus.Error {
 func (a *API) HANotifyClear(tag string) *dbus.Error {
 	a.d.HandleHANotifyClear(tag)
 	return nil
+}
+
+// BLEImprovIdentify wakes the display, plays a loud identify chime, and shows the identify cue for duration_ms.
+func (a *API) BLEImprovIdentify(durationMs uint32) (bool, *dbus.Error) {
+	a.d.BLEImprovIdentify(durationMs)
+	return true, nil
 }
 
 // NewService builds the busutil.Service for org.mixpad.UI.

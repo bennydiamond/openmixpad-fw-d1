@@ -314,5 +314,17 @@ void main() {
       await tester.tap(find.byKey(const Key('wifi_setup_badge')));
       expect(taps, 1);
     });
+
+    testWidgets('BleImprovIdentifyOverlay shows star, label, and dismisses on tap', (tester) async {
+      var dismissed = 0;
+      await tester.pumpWidget(host(BleImprovIdentifyOverlay(onDismiss: () => dismissed++)));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(const Key('ble_improv_identify_overlay')), findsOneWidget);
+      expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+      expect(find.text('MixPad-D1-Improv'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ble_improv_identify_overlay')));
+      expect(dismissed, 1);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

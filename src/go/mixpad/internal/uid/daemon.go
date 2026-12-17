@@ -102,6 +102,7 @@ type Daemon struct {
 	notifications         []HANotification // volatile RAM-only notification queue
 	nextNotifySeq         uint64
 	keepAwakeCancel       context.CancelFunc
+	improvIdentifyCancel  context.CancelFunc
 	dimmerCurve           int
 	dimmerMinStep         uint32
 	dimmerMaxStep         uint32
@@ -995,6 +996,40 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 			}
 			_ = d.o.ChimePlayer.Play(context.Background(), s, vol)
 		}(sound, raw.Volume, sev)
+	}
+}
+
+// BLEImprovIdentify wakes the LCD, broadcasts a visual cue to UI clients, and plays a loud
+// repetitive chime for durationMs (default 5000 ms). Calling it again restarts the timer.
+func (d *Daemon) BLEImprovIdentify(durationMs uint32) {
+	if durationMs == 0 {
+		durationMs = 5000
+	} else if durationMs > 30000 {
+		durationMs = 30000
+	}
+	d.mu.Lock()
+	if d.improvIdentifyCancel != nil {
+		d.improvIdentifyCancel()
+		d.improvIdentifyCancel = nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(durationMs)*time.Millisecond)
+	d.improvIdentifyCancel = cancel
+	d.mu.Unlock()
+
+	go d.triggerWakeDisplay()
+	if payload, err := json.Marshal(map[string]any{
+		"cmd":         "ble_improv_identify",
+		"duration_ms": durationMs,
+	}); err == nil {
+		d.broadcast(payload)
+	}
+
+	if d.o.ChimePlayer != nil {
+		go func() {
+			defer cancel()
+			vol := 95
+			_ = d.o.ChimePlayer.Play(ctx, "/oem/audio/improv_identify.wav", &vol)
+		}()
 	}
 }
 

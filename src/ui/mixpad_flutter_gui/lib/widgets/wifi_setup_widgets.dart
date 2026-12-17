@@ -433,3 +433,90 @@ class _WifiSetupShadeRowState extends State<WifiSetupShadeRow> {
     );
   }
 }
+
+/// Full-screen pulsating star overlay shown during BLE Improv `Identify` (5 s).
+class BleImprovIdentifyOverlay extends StatefulWidget {
+  final VoidCallback? onDismiss;
+
+  const BleImprovIdentifyOverlay({super.key, this.onDismiss});
+
+  @override
+  State<BleImprovIdentifyOverlay> createState() => _BleImprovIdentifyOverlayState();
+}
+
+class _BleImprovIdentifyOverlayState extends State<BleImprovIdentifyOverlay> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 650),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: const Key('ble_improv_identify_overlay'),
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onDismiss,
+      child: Container(
+        color: const Color(0xE00B0E14),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedBuilder(
+                animation: _pulse,
+                builder: (context, child) {
+                  final scale = 0.88 + 0.24 * Curves.easeInOut.transform(_pulse.value);
+                  return Transform.scale(
+                    scale: scale,
+                    child: child,
+                  );
+                },
+                child: Container(
+                  width: 112,
+                  height: 112,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _amber.withValues(alpha: 0.16),
+                    border: Border.all(color: _amber.withValues(alpha: 0.75), width: 2),
+                  ),
+                  child: const Icon(
+                    Icons.star_rounded,
+                    color: _amber,
+                    size: 72,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                t('wifi.identifying'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                kImprovName,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

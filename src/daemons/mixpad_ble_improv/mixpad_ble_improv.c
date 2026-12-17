@@ -124,7 +124,9 @@ static void log_kmsg(const char *msg) {
 }
 
 static void play_audio_chime(void) {
-    if (access("/oem/config/tts/volume_control_sound.wav", R_OK) == 0) {
+    if (access("/oem/audio/improv_identify.wav", R_OK) == 0) {
+        system("aplay -q -D system /oem/audio/improv_identify.wav 2>/dev/null &");
+    } else if (access("/oem/config/tts/volume_control_sound.wav", R_OK) == 0) {
         system("aplay -D default /oem/config/tts/volume_control_sound.wav 2>/dev/null &");
     } else if (access("/userdata/audio/chime_up.wav", R_OK) == 0) {
         system("aplay -D default /userdata/audio/chime_up.wav 2>/dev/null &");
@@ -519,8 +521,32 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
 
     uint8_t cmd = data[0];
     if (cmd == CMD_IDENTIFY) {
-        log_kmsg("RPC: Identify requested! Playing chime...");
-        play_audio_chime();
+        log_kmsg("RPC: Identify requested (5s)!");
+        gboolean ui_handled = FALSE;
+        if (g_daemon.conn) {
+            GError *err = NULL;
+            GVariant *res = g_dbus_connection_call_sync(
+                g_daemon.conn,
+                "org.mixpad.UI",
+                "/org/mixpad/UI",
+                "org.mixpad.UI",
+                "BLEImprovIdentify",
+                g_variant_new("(u)", (guint32)5000),
+                G_VARIANT_TYPE("(b)"),
+                G_DBUS_CALL_FLAGS_NONE,
+                1000,
+                NULL,
+                &err);
+            if (res) {
+                g_variant_get(res, "(b)", &ui_handled);
+                g_variant_unref(res);
+            } else if (err) {
+                g_error_free(err);
+            }
+        }
+        if (!ui_handled) {
+            play_audio_chime();
+        }
         return;
     }
 

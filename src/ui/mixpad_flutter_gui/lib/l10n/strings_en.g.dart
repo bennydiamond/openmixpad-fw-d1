@@ -343,6 +343,7 @@ const Map<String, String> kStringsEn = {
   'wifi.drawer_trying': 'Trying Wi-Fi…',
   'wifi.hotspot_in': 'The setup hotspot opens by itself in {time}',
   'wifi.hotspot_open': 'Setup hotspot open',
+  'wifi.identifying': 'Identifying…',
   'wifi.join_network': 'Join the network {ssid}',
   'wifi.new_device': 'This device has no Wi-Fi yet',
   'wifi.next_try': 'Next try of {network} in {time}',

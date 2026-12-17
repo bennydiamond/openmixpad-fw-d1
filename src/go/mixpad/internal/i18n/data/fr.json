@@ -341,6 +341,7 @@
   "wifi.drawer_trying": "Essai du Wi-Fi…",
   "wifi.hotspot_in": "Le point d’accès de configuration s’ouvre seul dans {time}",
   "wifi.hotspot_open": "Point d’accès de configuration ouvert",
+  "wifi.identifying": "Identification…",
   "wifi.join_network": "Rejoignez le réseau {ssid}",
   "wifi.new_device": "Cet appareil n’a pas encore de Wi-Fi",
   "wifi.next_try": "Prochain essai de {network} dans {time}",

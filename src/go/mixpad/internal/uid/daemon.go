@@ -57,13 +57,16 @@ type Options struct {
 	OnClicked    func(x, y int32)
 	// OnCameraStream is told when the screen asks to play a camera's stream; the daemon also emits the D-Bus signal
 	// CameraStreamRequested for mixpad_webd, which asks Home Assistant for the stream address.
-	OnCameraStream  func(entityID string)
-	OnHAAction      func(reqID, entityID, service, dataJSON string)
-	OnHANotifyEvent func(tag, action, severity string)
-	OnHANotifyState func(active, critical int)
-	RebootFn        func() error
-	MediaStatePath  string
-	MediaBackend    media.Backend
+	OnCameraStream   func(entityID string)
+	OnHAAction       func(reqID, entityID, service, dataJSON string)
+	OnHANotifyEvent  func(tag, action, severity string)
+	OnHANotifyState  func(active, critical int)
+	ChimePlayer      ChimePlayer
+	NightModeChecker func() bool
+	WakeDisplayFn    func() error
+	RebootFn         func() error
+	MediaStatePath   string
+	MediaBackend     media.Backend
 	// The Wi-Fi supervisor's state file and its two triggers (wifi_setup.go); empty for the defaults in /tmp.
 	WiFiStatePath    string
 	WiFiForceAPPath  string
@@ -97,6 +100,8 @@ type Daemon struct {
 	haEntityStates        string
 	notifications         []HANotification // volatile RAM-only notification queue
 	nextNotifySeq         uint64
+	notifyChimes          map[string]context.CancelFunc
+	keepAwakeCancel       context.CancelFunc
 	dimmerCurve           int
 	dimmerMinStep         uint32
 	dimmerMaxStep         uint32
@@ -137,6 +142,9 @@ func New(opts Options) *Daemon {
 	if opts.Log == nil {
 		opts.Log = log.New(io.Discard, "", 0)
 	}
+	if opts.ChimePlayer == nil {
+		opts.ChimePlayer = &systemChimePlayer{}
+	}
 	d := &Daemon{
 		o: opts,
 		st: State{
@@ -148,6 +156,7 @@ func New(opts Options) *Daemon {
 			EntityName:        "Living Room",
 		},
 		clients:               make(map[net.Conn]*clientConn),
+		notifyChimes:          make(map[string]context.CancelFunc),
 		dimmerCurve:           1,
 		dimmerMinStep:         1,
 		dimmerMaxStep:         1024,
@@ -676,6 +685,7 @@ type HANotification struct {
 	Actions      []HANotifyAction `json:"actions,omitempty"`
 	Minimized    bool             `json:"minimized"`
 	Acknowledged bool             `json:"acknowledged"`
+	KeepAwake    bool             `json:"keep_awake,omitempty"`
 	CreatedAt    int64            `json:"created_at"`
 	ExpiresAt    int64            `json:"expires_at,omitempty"`
 }
@@ -770,16 +780,97 @@ func (d *Daemon) emitNotifyEvent(tag, action, severity string) {
 	}
 }
 
+func (d *Daemon) isNightModeActive() bool {
+	if d.o.NightModeChecker != nil {
+		return d.o.NightModeChecker()
+	}
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return false
+	}
+	var asleep bool
+	var pct uint32
+	var nightActive bool
+	if err := conn.Object("org.mixpad.Config", "/org/mixpad/Config").Call("org.mixpad.Config.GetDisplayPowerState", 0).Store(&asleep, &pct, &nightActive); err != nil {
+		return false
+	}
+	return nightActive
+}
+
+func (d *Daemon) triggerWakeDisplay() {
+	if d.o.WakeDisplayFn != nil {
+		_ = d.o.WakeDisplayFn()
+		return
+	}
+	_ = d.WakeDisplay()
+}
+
+func (d *Daemon) stopNotificationChimeLocked(id string) {
+	if cancel, ok := d.notifyChimes[id]; ok {
+		cancel()
+		delete(d.notifyChimes, id)
+	}
+}
+
+func (d *Daemon) stopAllNotificationChimesLocked() {
+	for id, cancel := range d.notifyChimes {
+		cancel()
+		delete(d.notifyChimes, id)
+	}
+}
+
+func (d *Daemon) syncKeepAwakeLocked() {
+	want := false
+	for _, n := range d.notifications {
+		if !n.Minimized && n.KeepAwake {
+			want = true
+			break
+		}
+	}
+	if !want {
+		if d.keepAwakeCancel != nil {
+			d.keepAwakeCancel()
+			d.keepAwakeCancel = nil
+		}
+		return
+	}
+	if d.keepAwakeCancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	d.keepAwakeCancel = cancel
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				d.triggerWakeDisplay()
+			}
+		}
+	}()
+}
+
 // HandleHANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
 func (d *Daemon) HandleHANotify(payloadJSON string) {
 	var raw struct {
-		Tag      string           `json:"tag"`
-		Title    string           `json:"title"`
-		Message  string           `json:"message"`
-		Severity string           `json:"severity"`
-		Color    string           `json:"color"`
-		TTL      int              `json:"ttl"`
-		Actions  []HANotifyAction `json:"actions"`
+		Tag           string           `json:"tag"`
+		Title         string           `json:"title"`
+		Message       string           `json:"message"`
+		Severity      string           `json:"severity"`
+		Color         string           `json:"color"`
+		TTL           int              `json:"ttl"`
+		Actions       []HANotifyAction `json:"actions"`
+		Sound         string           `json:"sound"`
+		SoundMode     string           `json:"sound_mode"`
+		SoundInterval int              `json:"sound_interval"`
+		Volume        *int             `json:"volume"`
+		WakeScreen    bool             `json:"wake_screen"`
+		KeepAwake     bool             `json:"keep_awake"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil {
 		return
@@ -844,6 +935,7 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		Color:     normalizeNotificationColor(raw.Color),
 		Actions:   actions,
 		Minimized: !showPopup,
+		KeepAwake: raw.KeepAwake,
 		CreatedAt: now,
 		ExpiresAt: expiresAt,
 	}
@@ -851,6 +943,7 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		kept := d.notifications[:0]
 		for _, n := range d.notifications {
 			if n.Tag == tag {
+				d.stopNotificationChimeLocked(n.ID)
 				continue
 			}
 			kept = append(kept, n)
@@ -860,8 +953,24 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 	// Prepend newest first.
 	d.notifications = append([]HANotification{item}, d.notifications...)
 	if len(d.notifications) > 20 {
+		for _, dropped := range d.notifications[20:] {
+			d.stopNotificationChimeLocked(dropped.ID)
+		}
 		d.notifications = d.notifications[:20]
 	}
+	sound := strings.TrimSpace(raw.Sound)
+	var chimeCtx context.Context
+	if sound != "" {
+		// Check night mode outside the lock? Wait: we only start the goroutine if allowed,
+		// so reserve a cancel func now and check night mode below or check before lock.
+		var cancel context.CancelFunc
+		chimeCtx, cancel = context.WithCancel(context.Background())
+		if d.notifyChimes == nil {
+			d.notifyChimes = make(map[string]context.CancelFunc)
+		}
+		d.notifyChimes[id] = cancel
+	}
+	d.syncKeepAwakeLocked()
 	openID := ""
 	if showPopup {
 		openID = id
@@ -871,6 +980,20 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 	d.mu.Unlock()
 	d.broadcast(payload)
 	d.emitNotifyState(active, critical)
+	if raw.WakeScreen || (raw.KeepAwake && showPopup) {
+		go d.triggerWakeDisplay()
+	}
+	if chimeCtx != nil {
+		go func(ctx context.Context, notifID, s, mode string, interval int, vol *int, severity string) {
+			if severity != "critical" && d.isNightModeActive() {
+				d.mu.Lock()
+				d.stopNotificationChimeLocked(notifID)
+				d.mu.Unlock()
+				return
+			}
+			runChimeLoop(ctx, d.o.ChimePlayer, s, mode, interval, vol)
+		}(chimeCtx, id, sound, raw.SoundMode, raw.SoundInterval, raw.Volume, sev)
+	}
 }
 
 // HandleHANotifyClear removes notifications matching tag (or all when tag is empty).
@@ -880,6 +1003,7 @@ func (d *Daemon) HandleHANotifyClear(tag string) {
 	changed := false
 	if tag == "" {
 		if len(d.notifications) > 0 {
+			d.stopAllNotificationChimesLocked()
 			d.notifications = nil
 			changed = true
 		}
@@ -887,6 +1011,7 @@ func (d *Daemon) HandleHANotifyClear(tag string) {
 		kept := d.notifications[:0]
 		for _, n := range d.notifications {
 			if n.Tag == tag {
+				d.stopNotificationChimeLocked(n.ID)
 				changed = true
 				continue
 			}
@@ -897,6 +1022,7 @@ func (d *Daemon) HandleHANotifyClear(tag string) {
 	var payload map[string]any
 	var active, critical int
 	if changed {
+		d.syncKeepAwakeLocked()
 		payload = d.notificationsPayloadLocked("")
 		active, critical = d.notificationCountsLocked()
 	}
@@ -917,6 +1043,7 @@ func (d *Daemon) sweepExpiredNotifications(nowMs int64) {
 	kept := d.notifications[:0]
 	for _, n := range d.notifications {
 		if n.ExpiresAt > 0 && nowMs >= n.ExpiresAt {
+			d.stopNotificationChimeLocked(n.ID)
 			changed = true
 			continue
 		}
@@ -927,6 +1054,7 @@ func (d *Daemon) sweepExpiredNotifications(nowMs int64) {
 		return
 	}
 	d.notifications = kept
+	d.syncKeepAwakeLocked()
 	payload := d.notificationsPayloadLocked("")
 	active, critical := d.notificationCountsLocked()
 	d.mu.Unlock()
@@ -965,6 +1093,7 @@ func (d *Daemon) handleNotifyUIAction(cmd, id, actionID string) {
 			kept := d.notifications[:0]
 			for _, n := range d.notifications {
 				if n.ID == id {
+					d.stopNotificationChimeLocked(n.ID)
 					evTag = n.Tag
 					evAction = actionID
 					evSeverity = n.Severity
@@ -979,6 +1108,7 @@ func (d *Daemon) handleNotifyUIAction(cmd, id, actionID string) {
 		kept := d.notifications[:0]
 		for _, n := range d.notifications {
 			if n.ID == id {
+				d.stopNotificationChimeLocked(n.ID)
 				evTag = n.Tag
 				evAction = "dismiss"
 				evSeverity = n.Severity
@@ -990,6 +1120,7 @@ func (d *Daemon) handleNotifyUIAction(cmd, id, actionID string) {
 		d.notifications = kept
 	case "notify_clear_all":
 		if len(d.notifications) > 0 {
+			d.stopAllNotificationChimesLocked()
 			d.notifications = nil
 			changed = true
 		}
@@ -997,6 +1128,7 @@ func (d *Daemon) handleNotifyUIAction(cmd, id, actionID string) {
 	var payload map[string]any
 	var active, critical int
 	if changed {
+		d.syncKeepAwakeLocked()
 		payload = d.notificationsPayloadLocked(openID)
 		active, critical = d.notificationCountsLocked()
 	}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../models/ha_notification.dart';
@@ -427,10 +428,32 @@ class HaNotificationPopup extends StatelessWidget {
                       border: Border.all(color: color.withValues(alpha: 0.45)),
                     ),
                     child: SingleChildScrollView(
-                      child: Text(
-                        notification.message,
-                        key: const Key('ha_notification_popup_message'),
-                        style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.35),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if ((notification.imageFile ?? '').isNotEmpty) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxHeight: 112),
+                                child: Image.file(
+                                  File(notification.imageFile!),
+                                  key: const Key('ha_notification_popup_image'),
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Text(
+                            notification.message,
+                            key: const Key('ha_notification_popup_message'),
+                            style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.35),
+                          ),
+                        ],
                       ),
                     ),
                   ),

@@ -465,3 +465,41 @@ func redactQuery(raw string) string {
 	}
 	return raw
 }
+
+// fetchNotifyPicture resolves rawImage against the associated Home Assistant host, scales it to fit,
+// and writes a temporary JPEG under s.pictures.directory() (returning "" on failure).
+func (s *Server) fetchNotifyPicture(ctx context.Context, rawImage string) string {
+	u := s.picBase.resolve(rawImage)
+	if u == "" {
+		return ""
+	}
+	jpg, _, err := fetchPictureAs(ctx, pictureClient(), u, true)
+	if err != nil || len(jpg) == 0 {
+		return ""
+	}
+	dir := s.pictures.directory()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(jpg)
+	final := filepath.Join(dir, fmt.Sprintf("notify-%x.jpg", sum[:6]))
+	tmp, err := os.CreateTemp(dir, ".tmp-notify-*.jpg")
+	if err != nil {
+		return ""
+	}
+	_, werr := tmp.Write(jpg)
+	cerr := tmp.Close()
+	if werr != nil || cerr != nil {
+		os.Remove(tmp.Name())
+		return ""
+	}
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+		os.Remove(tmp.Name())
+		return ""
+	}
+	if err := os.Rename(tmp.Name(), final); err != nil {
+		os.Remove(tmp.Name())
+		return ""
+	}
+	return final
+}

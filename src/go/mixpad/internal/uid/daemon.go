@@ -13,6 +13,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -682,6 +683,7 @@ type HANotification struct {
 	Severity     string           `json:"severity"` // "critical" | "normal" | "background" | "silent"
 	ShowPopup    bool             `json:"show_popup"`
 	Color        string           `json:"color,omitempty"`
+	ImageFile    string           `json:"image_file,omitempty"`
 	Actions      []HANotifyAction `json:"actions,omitempty"`
 	Minimized    bool             `json:"minimized"`
 	Acknowledged bool             `json:"acknowledged"`
@@ -821,6 +823,22 @@ func (d *Daemon) stopAllNotificationChimesLocked() {
 	}
 }
 
+func (d *Daemon) removeUnusedNotifyImageLocked(path string) {
+	if path == "" {
+		return
+	}
+	base := filepath.Base(path)
+	if !strings.HasPrefix(base, "notify-") || filepath.Dir(path) != "/tmp/mixpad_pictures" {
+		return
+	}
+	for _, n := range d.notifications {
+		if n.ImageFile == path {
+			return
+		}
+	}
+	_ = os.Remove(path)
+}
+
 func (d *Daemon) syncKeepAwakeLocked() {
 	want := false
 	for _, n := range d.notifications {
@@ -871,6 +889,7 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		Volume        *int             `json:"volume"`
 		WakeScreen    bool             `json:"wake_screen"`
 		KeepAwake     bool             `json:"keep_awake"`
+		ImageFile     string           `json:"image_file"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &raw); err != nil {
 		return
@@ -933,17 +952,22 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		Severity:  sev,
 		ShowPopup: showPopup,
 		Color:     normalizeNotificationColor(raw.Color),
+		ImageFile: strings.TrimSpace(raw.ImageFile),
 		Actions:   actions,
 		Minimized: !showPopup,
 		KeepAwake: raw.KeepAwake,
 		CreatedAt: now,
 		ExpiresAt: expiresAt,
 	}
+	var removedImages []string
 	if tag != "" {
 		kept := d.notifications[:0]
 		for _, n := range d.notifications {
 			if n.Tag == tag {
 				d.stopNotificationChimeLocked(n.ID)
+				if n.ImageFile != "" {
+					removedImages = append(removedImages, n.ImageFile)
+				}
 				continue
 			}
 			kept = append(kept, n)
@@ -955,8 +979,14 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 	if len(d.notifications) > 20 {
 		for _, dropped := range d.notifications[20:] {
 			d.stopNotificationChimeLocked(dropped.ID)
+			if dropped.ImageFile != "" {
+				removedImages = append(removedImages, dropped.ImageFile)
+			}
 		}
 		d.notifications = d.notifications[:20]
+	}
+	for _, img := range removedImages {
+		d.removeUnusedNotifyImageLocked(img)
 	}
 	sound := strings.TrimSpace(raw.Sound)
 	var chimeCtx context.Context

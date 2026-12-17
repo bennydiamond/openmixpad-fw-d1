@@ -278,6 +278,7 @@ type wsCommand struct {
 	Volume           *int              `json:"volume,omitempty"`         // ha.notify: optional chime volume (0..100)
 	WakeScreen       *bool             `json:"wake_screen,omitempty"`    // ha.notify: wake LCD on arrival
 	KeepAwake        *bool             `json:"keep_awake,omitempty"`     // ha.notify: keep LCD awake while in foreground
+	Image            string            `json:"image,omitempty"`          // ha.notify: optional HA image path / snapshot URL
 	VolumeLevel      *float64          `json:"volume_level,omitempty"`
 	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`
 	MediaContentID   string            `json:"media_content_id,omitempty"`

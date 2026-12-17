@@ -282,3 +282,13 @@ func TestHANotificationsPhase4ChimeAndWake(t *testing.T) {
 		t.Fatalf("expected chimes (%d) and keepAwake (%v) to stop on dismiss", hasChimes, hasKeepAwake)
 	}
 }
+
+func TestHANotificationsPhase5ImageFile(t *testing.T) {
+	d := New(Options{})
+	d.HandleHANotify(`{"tag":"img_1","title":"Cam","message":"Motion","image_file":"/tmp/mixpad_pictures/notify-abc123.jpg"}`)
+	d.mu.RLock()
+	if len(d.notifications) != 1 || d.notifications[0].ImageFile != "/tmp/mixpad_pictures/notify-abc123.jpg" {
+		t.Fatalf("expected image_file preserved, got %+v", d.notifications)
+	}
+	d.mu.RUnlock()
+}

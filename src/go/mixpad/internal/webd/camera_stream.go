@@ -3,6 +3,7 @@ package webd
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -25,6 +26,65 @@ func (s *Server) knownCamera(id string) (name string, ok bool) {
 		return "", false
 	}
 	return strings.TrimSpace(e.Name), true
+}
+
+var cameraEntityPattern = regexp.MustCompile(`(?i)\b(camera\.[a-z0-9_]+)\b`)
+
+// matchMediaEntityID infers an allowlisted camera or media_player entity_id from a play_media
+// URL/media_content_id or unambiguous media_title when the caller did not supply media_entity_id.
+func (s *Server) matchMediaEntityID(mediaContentID, mediaTitle string) string {
+	s.haEntitiesMu.RLock()
+	defer s.haEntitiesMu.RUnlock()
+	if len(s.haEntities) == 0 {
+		return ""
+	}
+
+	content := strings.TrimSpace(mediaContentID)
+	if content != "" {
+		lower := strings.ToLower(content)
+		const msPrefix = "media-source://camera/"
+		if idx := strings.Index(lower, msPrefix); idx >= 0 {
+			rest := lower[idx+len(msPrefix):]
+			if end := strings.IndexAny(rest, "?#/"); end >= 0 {
+				rest = rest[:end]
+			}
+			if rest != "" {
+				cand := rest
+				if !strings.HasPrefix(cand, "camera.") {
+					cand = "camera." + cand
+				}
+				if _, ok := s.haEntities[cand]; ok && isCameraEntity(cand) {
+					return cand
+				}
+			}
+		}
+		for _, m := range cameraEntityPattern.FindAllStringSubmatch(lower, -1) {
+			if len(m) > 1 {
+				cand := m[1]
+				if _, ok := s.haEntities[cand]; ok && isCameraEntity(cand) {
+					return cand
+				}
+			}
+		}
+	}
+
+	title := strings.TrimSpace(mediaTitle)
+	if title == "" {
+		return ""
+	}
+	var matched string
+	for id, e := range s.haEntities {
+		if !isCameraEntity(id) && !strings.HasPrefix(id, "media_player.") {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(e.Name), title) {
+			if matched != "" {
+				return "" // ambiguous friendly name
+			}
+			matched = id
+		}
+	}
+	return matched
 }
 
 // requestCameraStream asks the connected Home Assistant integration for the stream address of a camera.

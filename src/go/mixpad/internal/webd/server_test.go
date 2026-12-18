@@ -1229,3 +1229,65 @@ func TestMediaEndpoints(t *testing.T) {
 		t.Fatalf("POST /api/media previous_track = %d %s", rr.Code, rr.Body.String())
 	}
 }
+
+func TestMatchMediaEntityID(t *testing.T) {
+	srv := newTestServer(t, Options{})
+	srv.haEntitiesMu.Lock()
+	srv.haEntities = map[string]HAEntityInfo{
+		"camera.front_door":        {EntityID: "camera.front_door", Name: "Front Door"},
+		"camera.garage":            {EntityID: "camera.garage", Name: "Garage"},
+		"camera.dup_a":             {EntityID: "camera.dup_a", Name: "Duplicate"},
+		"camera.dup_b":             {EntityID: "camera.dup_b", Name: "Duplicate"},
+		"media_player.living_room": {EntityID: "media_player.living_room", Name: "Living Room TV"},
+	}
+	srv.haEntitiesMu.Unlock()
+
+	cases := []struct {
+		name    string
+		content string
+		title   string
+		want    string
+	}{
+		{"url camera_proxy_stream", "http://ha:8123/api/camera_proxy_stream/camera.front_door?token=abc", "", "camera.front_door"},
+		{"media-source with prefix", "media-source://camera/camera.garage", "", "camera.garage"},
+		{"media-source without prefix", "media-source://camera/front_door", "", "camera.front_door"},
+		{"unallowlisted camera in url", "http://ha:8123/api/camera_proxy_stream/camera.unknown", "", ""},
+		{"unambiguous camera title", "http://ha:8123/api/hls/tok/master_playlist.m3u8", "front door", "camera.front_door"},
+		{"unambiguous media_player title", "http://ha:8123/stream.mp4", "Living Room TV", "media_player.living_room"},
+		{"ambiguous title", "http://ha:8123/stream.mp4", "Duplicate", ""},
+		{"no match", "http://ha:8123/tts.mp3", "Unknown", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := srv.matchMediaEntityID(tc.content, tc.title); got != tc.want {
+				t.Fatalf("matchMediaEntityID(%q, %q) = %q, want %q", tc.content, tc.title, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExecuteMediaCommandRewritesHAHLSURL(t *testing.T) {
+	srv := newTestServer(t, Options{LoopbackAddr: "127.0.0.1:8080"})
+	srv.picBase.set(&net.TCPAddr{IP: net.ParseIP("192.168.0.22"), Port: 51234}, 8123, false)
+
+	res, err := srv.executeMediaCommand(wsCommand{
+		Action:           "play_media",
+		MediaContentID:   "http://192.168.0.22:8123/api/hls/tok123/master_playlist.m3u8?authSig=abc",
+		MediaContentType: "application/vnd.apple.mpegurl",
+		MediaEntityID:    "camera.front_door",
+	})
+	if err != nil {
+		t.Fatalf("executeMediaCommand error: %v", err)
+	}
+	st, ok := res.(media.Status)
+	if !ok {
+		t.Fatalf("unexpected result type %T", res)
+	}
+	want := "http://127.0.0.1:8080/api/hls/tok123/master_playlist.m3u8?authSig=abc"
+	if st.MediaContentID != want {
+		t.Fatalf("MediaContentID = %q, want %q", st.MediaContentID, want)
+	}
+	if st.MediaEntityID != "camera.front_door" {
+		t.Fatalf("MediaEntityID = %q, want camera.front_door", st.MediaEntityID)
+	}
+}

@@ -1051,6 +1051,16 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
+	if strings.EqualFold(strings.TrimSpace(cmd.Action), "play_media") {
+		if strings.TrimSpace(cmd.MediaEntityID) == "" {
+			cmd.MediaEntityID = s.matchMediaEntityID(cmd.MediaContentID, cmd.MediaTitle)
+		}
+		if resolved := s.picBase.resolve(cmd.MediaContentID); resolved != "" {
+			if local, err := s.localHLSURL(resolved); err == nil {
+				cmd.MediaContentID = local
+			}
+		}
+	}
 	if s.dev != nil {
 		b, _ := json.Marshal(map[string]any{
 			"action":             cmd.Action,

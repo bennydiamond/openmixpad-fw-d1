@@ -35,6 +35,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Home Assistant notifications on the LCD (design): the volatile queue, the popup, severities, the notification drawer's priority order | [`ha_notifications_design.md`](../../docs/architecture/ha_notifications_design.md) |
 | Home Assistant voice satellite (design): wake word, Wyoming, the microphone and speaker arbiter, voice-reactive screens | [`ha_voice_satellite_design.md`](../../docs/architecture/ha_voice_satellite_design.md) |
 | Camera video on the LCD: FFmpeg 4.1 limits, the HLS proxy, delay, evaluating a newer FFmpeg, the go2rtc and two-way audio plan | [`camera_video_and_two_way_audio.md`](../../docs/architecture/camera_video_and_two_way_audio.md) |
+| Stream viewer, zoom/pan, shm double buffer, startup race avoidance, 1:2 overlay-aware framing, and camera entity overlays | [`stream_viewer_and_overlays.md`](../../docs/architecture/stream_viewer_and_overlays.md) |
 | The build container, the simulator, published images | [`docker/README.md`](../../docker/README.md) |
 | Libraries the build links against, and their licenses | [`sysroot/README.md`](../../sysroot/README.md) |
 

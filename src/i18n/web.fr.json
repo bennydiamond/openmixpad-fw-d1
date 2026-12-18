@@ -991,5 +991,19 @@
   "💡 UI Layout & Visual Verification": "💡 Mise en page de l’interface et vérification visuelle",
   "🔔 Notifications": "🔔 Notifications",
   "🖱 Click LCD mirror to tap · Hold ≥0.5s for long press · ◀ Prev / Next ▶ also cycle open popup pages": "🖱 Cliquer pour toucher · Maintenir ≥0,5s pour appui long · ◀ Préc. / Suiv. ▶ changent aussi les pages d'une fenêtre",
-  "🛡️ 3-minute failover: fallback AP <code>MixPad-D1-Recovery</code> (10.201.126.1)": "🛡️ Basculement en 3 minutes : point d’accès de secours <code>MixPad-D1-Recovery</code> (10.201.126.1)"
+  "🛡️ 3-minute failover: fallback AP <code>MixPad-D1-Recovery</code> (10.201.126.1)": "🛡️ Basculement en 3 minutes : point d’accès de secours <code>MixPad-D1-Recovery</code> (10.201.126.1)",
+  "Bundle 1 or 2 allowlisted controls or sensors (lights, locks, covers, scripts, motion sensors) onto the bottom third of a camera or media feed.": "Associer 1 ou 2 commandes ou capteurs autorisés (lumières, serrures, volets, scripts, capteurs de mouvement) dans le tiers inférieur d'un flux caméra ou média.",
+  "Camera & Media Overlays": "Superpositions caméra et média",
+  "Failed to remove camera overlay": "Échec de la suppression de la superposition caméra",
+  "Failed to save camera overlay": "Échec de l'enregistrement de la superposition caméra",
+  "No allowlisted camera or media_player entities yet. Add one in Home Assistant and click Sync HA.": "Aucune entité camera ou media_player autorisée pour l'instant. Ajoutez-en une dans Home Assistant et cliquez sur Sync HA.",
+  "Remove": "Supprimer",
+  "Removed orphaned camera overlay": "Superposition caméra orpheline supprimée",
+  "Saved camera overlay": "Superposition caméra enregistrée",
+  "Show on 3u camera widget": "Afficher sur le widget caméra 3u",
+  "Slot 1 label": "Libellé emplacement 1",
+  "Slot 2 label": "Libellé emplacement 2",
+  "{0} (removed from allowlist)": "{0} (retirée de la liste autorisée)",
+  "{1} (removed from allowlist)": "{1} (retirée de la liste autorisée)",
+  "— None —": "— Aucun —"
 }

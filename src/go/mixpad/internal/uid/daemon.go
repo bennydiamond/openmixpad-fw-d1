@@ -92,6 +92,7 @@ type Daemon struct {
 	doublePressBrightness int    // target brightness % (1..100) for double-press ON on 1u/2u main dimmer tile
 	layoutPages           string // JSON array of custom pages from configd ui.pages
 	mainPage              string // JSON object of Page 0 (switch mode) from configd ui.main_page
+	cameraBundles         string // JSON object of camera/video overlay bundles from configd ui.camera_bundles
 	langSetting           string // configd locale.language_lcd: "auto" or a language code
 	langInstance          string // the Home Assistant instance's language (configd ha_link.instance_language), "" when not associated
 	langStrings           []byte // the set_strings message for the language in use (nil until a language other than English is needed)
@@ -121,6 +122,7 @@ type Daemon struct {
 	mediaPosition         float64
 	mediaContentType      string
 	mediaContentID        string
+	mediaEntityID         string
 	mediaKnown            bool
 	media                 *media.Manager
 	sysKnown              bool
@@ -183,6 +185,7 @@ func New(opts Options) *Daemon {
 	d.mediaRepeat = initSt.Repeat
 	d.mediaContentType = initSt.MediaContentType
 	d.mediaContentID = initSt.MediaContentID
+	d.mediaEntityID = initSt.MediaEntityID
 	return d
 }
 
@@ -391,6 +394,23 @@ func (d *Daemon) SetLayoutPages(pagesJSON string) {
 	d.broadcast(map[string]any{"cmd": "set_layout", "pages": json.RawMessage(pagesJSON)})
 }
 
+// SetCameraBundles updates the camera/video overlay bundles JSON and broadcasts it to all UI clients.
+func (d *Daemon) SetCameraBundles(bundlesJSON string) {
+	bundlesJSON = strings.TrimSpace(bundlesJSON)
+	if bundlesJSON == "" || !json.Valid([]byte(bundlesJSON)) {
+		return
+	}
+	d.mu.Lock()
+	if d.cameraBundles == bundlesJSON {
+		d.mu.Unlock()
+		return
+	}
+	d.cameraBundles = bundlesJSON
+	d.mu.Unlock()
+
+	d.broadcast(map[string]any{"cmd": "set_camera_bundles", "camera_bundles": json.RawMessage(bundlesJSON)})
+}
+
 // SetLanguageSetting records configd's locale.language_lcd and, if the language the LCD speaks changes, sends it to the UI.
 func (d *Daemon) SetLanguageSetting(setting string) {
 	d.mu.Lock()
@@ -526,6 +546,9 @@ func (d *Daemon) mediaStatePayloadLocked() map[string]any {
 	if d.mediaContentID != "" {
 		payload["media_content_id"] = d.mediaContentID
 	}
+	if d.mediaEntityID != "" {
+		payload["media_entity_id"] = d.mediaEntityID
+	}
 	if d.mediaDuration > 0 {
 		payload["media_duration"] = d.mediaDuration
 	}
@@ -577,6 +600,7 @@ func (d *Daemon) updateMediaStatus(st media.Status) {
 		d.mediaRepeat == st.Repeat &&
 		d.mediaContentType == st.MediaContentType &&
 		d.mediaContentID == st.MediaContentID &&
+		d.mediaEntityID == st.MediaEntityID &&
 		d.mediaDuration == st.MediaDuration &&
 		d.mediaPosition == st.MediaPosition {
 		d.mu.Unlock()
@@ -593,6 +617,7 @@ func (d *Daemon) updateMediaStatus(st media.Status) {
 	d.mediaRepeat = st.Repeat
 	d.mediaContentType = st.MediaContentType
 	d.mediaContentID = st.MediaContentID
+	d.mediaEntityID = st.MediaEntityID
 	d.mediaDuration = st.MediaDuration
 	d.mediaPosition = st.MediaPosition
 	d.mediaKnown = true
@@ -1255,6 +1280,7 @@ type MediaControlRequest struct {
 	IsVolumeMuted    *bool    `json:"is_volume_muted,omitempty"`
 	MediaContentID   string   `json:"media_content_id,omitempty"`
 	MediaContentType string   `json:"media_content_type,omitempty"`
+	MediaEntityID    string   `json:"media_entity_id,omitempty"`
 	MediaTitle       string   `json:"media_title,omitempty"`
 	MediaArtist      string   `json:"media_artist,omitempty"`
 	MediaAlbumName   string   `json:"media_album_name,omitempty"`
@@ -1278,7 +1304,7 @@ func (d *Daemon) MediaControlJSON(cmdJSON string) (string, error) {
 	)
 	switch action {
 	case "play_media":
-		st, err = d.media.PlayMediaWithMeta(req.MediaContentID, req.MediaContentType, req.MediaTitle, req.MediaArtist, req.MediaAlbumName)
+		st, err = d.media.PlayMediaWithEntity(req.MediaContentID, req.MediaContentType, req.MediaTitle, req.MediaArtist, req.MediaAlbumName, req.MediaEntityID)
 	case "stop":
 		st = d.media.Stop()
 	case "pause":
@@ -1646,6 +1672,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		currDoublePress := d.doublePressBrightness
 		currLayout := d.layoutPages
 		currMainPage := d.mainPage
+		currCameraBundles := d.cameraBundles
 		currStrings := d.langStrings
 		currLang := d.lang
 		currHAAssoc := d.haAssociated
@@ -1678,6 +1705,9 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		if currMainPage != "" {
 			_ = client.enc.Encode(map[string]any{"cmd": "set_main_page", "main_page": json.RawMessage(currMainPage)})
+		}
+		if currCameraBundles != "" {
+			_ = client.enc.Encode(map[string]any{"cmd": "set_camera_bundles", "camera_bundles": json.RawMessage(currCameraBundles)})
 		}
 		if len(currStrings) > 0 && currLang != "" && currLang != i18n.Default {
 			_ = client.enc.Encode(json.RawMessage(currStrings))

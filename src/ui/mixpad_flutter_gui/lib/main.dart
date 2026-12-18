@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'models/ble_proxy_status.dart';
+import 'models/camera_overlay_bundle.dart';
 import 'models/ha_notification.dart';
 import 'models/layout_config.dart';
 import 'models/wifi_setup.dart';
@@ -15,6 +16,7 @@ import 'services/popup_navigation.dart';
 import 'services/ui_ipc_service.dart';
 import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
+import 'widgets/camera_video_overlay_bar.dart';
 import 'widgets/ha_notification_popup.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
@@ -152,6 +154,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   String _mediaRepeat = 'off';
   String _mediaContentType = '';
   String _mediaContentId = '';
+  String _mediaEntityId = '';
+  Map<String, CameraOverlayBundle> _cameraBundles = const {};
   double _mediaDurationSec = 0.0;
   double _mediaPositionSec = 0.0;
   DateTime _mediaPositionUpdatedAt = DateTime.now().toUtc();
@@ -529,6 +533,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             hasFullMedia ? (params['media_content_type'] as String? ?? '') : (params['media_content_type'] as String?);
         final mediaContentId =
             hasFullMedia ? (params['media_content_id'] as String? ?? '') : (params['media_content_id'] as String?);
+        final mediaEntityId =
+            hasFullMedia ? (params['media_entity_id'] as String? ?? '') : (params['media_entity_id'] as String?);
         final mediaDuration = (params['media_duration'] as num?)?.toDouble() ?? (hasFullMedia ? 0.0 : null);
         final mediaPosition = (params['media_position'] as num?)?.toDouble() ?? (hasFullMedia ? 0.0 : null);
         if ((pct != null && pct != _mediaVolumePct) ||
@@ -542,6 +548,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             (mediaRepeat != null && mediaRepeat.isNotEmpty && mediaRepeat != _mediaRepeat) ||
             (mediaContentType != null && mediaContentType != _mediaContentType) ||
             (mediaContentId != null && mediaContentId != _mediaContentId) ||
+            (mediaEntityId != null && mediaEntityId != _mediaEntityId) ||
             (mediaDuration != null && mediaDuration != _mediaDurationSec) ||
             (mediaPosition != null && mediaPosition != _mediaPositionSec)) {
           setState(() {
@@ -555,6 +562,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             if (mediaRepeat != null && mediaRepeat.isNotEmpty) _mediaRepeat = mediaRepeat;
             if (mediaContentType != null) _mediaContentType = mediaContentType;
             if (mediaContentId != null) _mediaContentId = mediaContentId;
+            if (mediaEntityId != null) _mediaEntityId = mediaEntityId;
             if (mediaDuration != null) _mediaDurationSec = mediaDuration;
             if (mediaPosition != null) {
               _mediaPositionSec = mediaPosition;
@@ -732,6 +740,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               setUiLocale(language);
               setWordLanguage(language);
             });
+          }
+          return;
+        }
+        if (target == 'set_camera_bundles' || cmd == 'set_camera_bundles') {
+          final parsed = parseCameraOverlayBundles(params['camera_bundles']);
+          setState(() => _cameraBundles = parsed);
+          if (_videoActive) {
+            _setVideoZoom(_videoZoomed, panX: _videoPanX);
           }
           return;
         }
@@ -999,6 +1015,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _videoFramePoll = null;
     try {
       await _videoChannel.invokeMethod<bool>('resetVideo');
+      await _setVideoZoom(_videoZoomed, panX: _videoPanX);
     } catch (_) {}
   }
 
@@ -1009,6 +1026,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _videoFramePoll = null;
     try {
       await _videoChannel.invokeMethod<bool>('resetVideo');
+      await _setVideoZoom(_videoZoomed, panX: _videoPanX);
     } catch (_) {}
     if (!mounted || !_videoActive) return;
     _videoFramePoll = Timer.periodic(const Duration(milliseconds: 100), (t) async {
@@ -1022,9 +1040,19 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       }
       if (frames > 0) {
         t.cancel();
+        _setVideoZoom(_videoZoomed, panX: _videoPanX);
         setState(() => _videoHasFrame = true);
       }
     });
+  }
+
+  int _videoOverlayBottomPx() {
+    if (_mediaEntityId.isEmpty) return 0;
+    final bundle = _cameraBundles[_mediaEntityId];
+    if (bundle == null) return 0;
+    final count = bundle.slots.where((s) => _haEntities.containsKey(s.entityId)).length;
+    if (count == 0) return 0;
+    return count > 1 ? 128 : 72;
   }
 
   Future<void> _setVideoZoom(bool zoomed, {double panX = 0.0}) async {
@@ -1042,6 +1070,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         await _videoChannel.invokeMethod<bool>('setZoom', <String, dynamic>{
           'zoomed': curZoomed,
           'pan_x': panPermille,
+          'overlay_bottom_px': _videoOverlayBottomPx(),
         });
         final nextZoomed = _videoPendingZoomed;
         if (nextZoomed == null) break;
@@ -1244,6 +1273,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       haEntities: _haEntities,
                       haConnected: _haConnected,
                       haEntitiesListenable: _haEntitiesNotifier,
+                      cameraBundles: _cameraBundles,
                     );
               // Pages 1..N: return home (page 0) on swipe up
               return GestureDetector(
@@ -1589,6 +1619,28 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                           ),
                         ),
                       ),
+                      if (_mediaEntityId.isNotEmpty &&
+                          _cameraBundles[_mediaEntityId] != null)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: CameraVideoOverlayBar(
+                            bundle: _cameraBundles[_mediaEntityId]!,
+                            haEntities: _haEntities,
+                            haConnected: _haConnected,
+                            onAction: (entityId, service) {
+                              final dot = entityId.indexOf('.');
+                              if (dot <= 0) return;
+                              UiIpcService.instance.sendHaAction(
+                                entityId,
+                                entityId.substring(0, dot),
+                                service,
+                                const {},
+                              );
+                            },
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -1798,6 +1850,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       haEntities: _haEntities,
       haConnected: _haConnected,
       haEntitiesListenable: _haEntitiesNotifier,
+      cameraBundles: _cameraBundles,
     );
   }
 

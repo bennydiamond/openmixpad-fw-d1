@@ -41,6 +41,7 @@ type Status struct {
 	VideoActive      bool          `json:"video_active,omitempty"`
 	MediaContentID   string        `json:"media_content_id,omitempty"`
 	MediaContentType string        `json:"media_content_type,omitempty"`
+	MediaEntityID    string        `json:"media_entity_id,omitempty"`
 	MediaTitle       string        `json:"media_title,omitempty"`
 	MediaArtist      string        `json:"media_artist,omitempty"`
 	MediaAlbumName   string        `json:"media_album_name,omitempty"`
@@ -221,6 +222,7 @@ type persistedPrefs struct {
 type historyItem struct {
 	url           string
 	contentType   string
+	entityID      string
 	title         string
 	artist        string
 	album         string
@@ -398,17 +400,24 @@ func (m *Manager) PlayMedia(url, contentType, title string) (Status, error) {
 // PlayMediaWithMeta starts playing url with optional caller-supplied metadata. If any caller metadata field is
 // non-empty, embedded stream tags are ignored (all-or-nothing fallback).
 func (m *Manager) PlayMediaWithMeta(url, contentType, title, artist, album string) (Status, error) {
+	return m.PlayMediaWithEntity(url, contentType, title, artist, album, "")
+}
+
+// PlayMediaWithEntity starts playing url with optional caller-supplied metadata and associated HA entity_id.
+func (m *Manager) PlayMediaWithEntity(url, contentType, title, artist, album, entityID string) (Status, error) {
 	if url == "" {
 		return Status{}, fmt.Errorf("media_content_id is required")
 	}
 	title = strings.TrimSpace(title)
 	artist = strings.TrimSpace(artist)
 	album = strings.TrimSpace(album)
+	entityID = strings.TrimSpace(entityID)
 	hasCallerMeta := title != "" || artist != "" || album != ""
 
 	item := historyItem{
 		url:           url,
 		contentType:   contentType,
+		entityID:      entityID,
 		title:         title,
 		artist:        artist,
 		album:         album,
@@ -610,6 +619,7 @@ func (m *Manager) startItemLocked(item historyItem) (Status, error) {
 	m.st.VideoActive = isVideo
 	m.st.MediaContentID = item.url
 	m.st.MediaContentType = item.contentType
+	m.st.MediaEntityID = item.entityID
 	m.st.MediaTitle = item.title
 	m.st.MediaArtist = item.artist
 	m.st.MediaAlbumName = item.album
@@ -647,6 +657,7 @@ func (m *Manager) startItemLocked(item historyItem) (Status, error) {
 			m.stopFn = nil
 			m.st.State = StateIdle
 			m.st.VideoActive = false
+			m.st.MediaEntityID = ""
 			st := m.st
 			cb := m.o.OnChange
 			m.mu.Unlock()
@@ -778,6 +789,7 @@ func (m *Manager) stopPlaybackLocked() {
 	m.cancelPauseTimerLocked()
 	m.playSeq++
 	m.st.VideoActive = false
+	m.st.MediaEntityID = ""
 	if m.stopFn != nil {
 		m.stopFn()
 	}

@@ -95,6 +95,7 @@ void FlutterWindow::InitVideoTexture() {
           } else if (call.method_name() == "setZoom") {
             bool zoomed = false;
             int32_t pan_x = 0;
+            uint32_t overlay_bottom_px = 0;
             if (const auto* b =
                     std::get_if<bool>(call.arguments())) {
               zoomed = *b;
@@ -114,10 +115,24 @@ void FlutterWindow::InitVideoTexture() {
                   pan_x = static_cast<int32_t>(*pl);
                 }
               }
+              auto o_it = m->find(flutter::EncodableValue("overlay_bottom_px"));
+              if (o_it != m->end()) {
+                int32_t ov = 0;
+                if (const auto* oi = std::get_if<int32_t>(&o_it->second)) {
+                  ov = *oi;
+                } else if (const auto* ol = std::get_if<int64_t>(&o_it->second)) {
+                  ov = static_cast<int32_t>(*ol);
+                }
+                if (ov > 0) {
+                  overlay_bottom_px = static_cast<uint32_t>(ov > 200 ? 200 : ov);
+                }
+              }
             }
             if (pan_x < -1000) pan_x = -1000;
             if (pan_x > 1000) pan_x = 1000;
             if (video_shm_) {
+              __atomic_store_n(&video_shm_->overlay_bottom_px,
+                               overlay_bottom_px, __ATOMIC_RELEASE);
               __atomic_store_n(&video_shm_->pan_x_permille,
                                zoomed ? pan_x : 0, __ATOMIC_RELEASE);
               __atomic_store_n(&video_shm_->zoom_mode, zoomed ? 1u : 0u,
@@ -132,6 +147,8 @@ void FlutterWindow::InitVideoTexture() {
               std::memset(video_shm_->slots, 0, sizeof(video_shm_->slots));
               __atomic_store_n(&video_shm_->zoom_mode, 0u, __ATOMIC_RELEASE);
               __atomic_store_n(&video_shm_->pan_x_permille, 0, __ATOMIC_RELEASE);
+              __atomic_store_n(&video_shm_->overlay_bottom_px, 0u,
+                               __ATOMIC_RELEASE);
               __atomic_store_n(&video_shm_->playing, 0u, __ATOMIC_RELEASE);
               __atomic_store_n(&video_shm_->frames_presented, 0u,
                                __ATOMIC_RELEASE);

@@ -213,12 +213,13 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"ui": {
 		File: "ui.json",
-		Keys: []string{"pages", "main_page", "color_presets"},
+		Keys: []string{"pages", "main_page", "color_presets", "camera_bundles"},
 		Defaults: func() map[string]string {
 			return map[string]string{
-				"pages":         defaultUIPagesJSON,
-				"main_page":     defaultMainPageJSON,
-				"color_presets": defaultUIColorPresetsJSON,
+				"pages":          defaultUIPagesJSON,
+				"main_page":      defaultMainPageJSON,
+				"color_presets":  defaultUIColorPresetsJSON,
+				"camera_bundles": defaultUICameraBundlesJSON,
 			}
 		},
 		Validate: validateUI,
@@ -235,6 +236,17 @@ const defaultUIPagesJSON = `[]`
 const defaultMainPageJSON = `{"id":"page_0","title":"","layout":"widgets","justify":"center","slots":[{"entity_id":"openmixpad.light","widget_type":"local_control","size":"large","title":"","icon":""}]}`
 
 const defaultUIColorPresetsJSON = `[{"id":"amber","name":"Amber","color":"#ff9500"},{"id":"sky","name":"Sky","color":"#38bdf8"},{"id":"emerald","name":"Emerald","color":"#34d399"},{"id":"rose","name":"Rose","color":"#fb7185"},{"id":"violet","name":"Violet","color":"#a78bfa"},{"id":"cyan","name":"Cyan","color":"#22d3ee"}]`
+const defaultUICameraBundlesJSON = `{}`
+
+type uiCameraBundleSlot struct {
+	EntityID string `json:"entity_id"`
+	Label    string `json:"label,omitempty"`
+}
+
+type uiCameraBundle struct {
+	ShowOn3u bool                 `json:"show_on_3u,omitempty"`
+	Slots    []uiCameraBundleSlot `json:"slots"`
+}
 
 type uiColorPreset struct {
 	ID    string `json:"id"`
@@ -530,6 +542,33 @@ func validateUI(m map[string]string) error {
 			}
 			if !isValidHexColor(strings.TrimSpace(p.Color)) {
 				return invalid("ui.color_presets[%d].color %q must be #RRGGBB", i, p.Color)
+			}
+		}
+	}
+	if cbRaw := strings.TrimSpace(m["camera_bundles"]); cbRaw != "" {
+		if len(cbRaw) > 16384 {
+			return invalid("ui.camera_bundles must be at most 16384 bytes")
+		}
+		var bundles map[string]uiCameraBundle
+		if err := json.Unmarshal([]byte(cbRaw), &bundles); err != nil {
+			return invalid("ui.camera_bundles must be a valid JSON object: %v", err)
+		}
+		for feedID, b := range bundles {
+			fid := strings.TrimSpace(feedID)
+			if !strings.Contains(fid, ".") {
+				return invalid("ui.camera_bundles key %q must be an entity_id", feedID)
+			}
+			if len(b.Slots) > 2 {
+				return invalid("ui.camera_bundles[%s] must have at most 2 slots", fid)
+			}
+			for i, slot := range b.Slots {
+				eid := strings.TrimSpace(slot.EntityID)
+				if !strings.Contains(eid, ".") {
+					return invalid("ui.camera_bundles[%s].slots[%d].entity_id must be an entity_id", fid, i)
+				}
+				if utf8.RuneCountInString(strings.TrimSpace(slot.Label)) > 40 {
+					return invalid("ui.camera_bundles[%s].slots[%d].label must be at most 40 characters", fid, i)
+				}
 			}
 		}
 	}

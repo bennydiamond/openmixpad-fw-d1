@@ -283,6 +283,7 @@ type wsCommand struct {
 	IsVolumeMuted    *bool             `json:"is_volume_muted,omitempty"`
 	MediaContentID   string            `json:"media_content_id,omitempty"`
 	MediaContentType string            `json:"media_content_type,omitempty"`
+	MediaEntityID    string            `json:"media_entity_id,omitempty"`
 	MediaTitle       string            `json:"media_title,omitempty"`
 	MediaArtist      string            `json:"media_artist,omitempty"`
 	MediaAlbumName   string            `json:"media_album_name,omitempty"`

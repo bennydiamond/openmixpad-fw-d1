@@ -294,6 +294,9 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 					if mp, ok := values["main_page"]; ok && mp != "" {
 						d.SetMainPage(mp)
 					}
+					if cb, ok := values["camera_bundles"]; ok && cb != "" {
+						d.SetCameraBundles(cb)
+					}
 				})
 			}()
 

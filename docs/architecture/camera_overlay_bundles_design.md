@@ -12,7 +12,7 @@ When viewing a live camera feed on the MixPad D1's 240×320 portrait LCD (for ex
 - **Controls:** Toggle a porch/flood light (`light.*`, `switch.*`), lock/unlock a door (`lock.*`), open/close a garage door (`cover.*`), or trigger a user-defined `button.*` / `script.*` / `scene.*` (for example, a custom HA script that temporarily unlocks a door and re-locks it).
 - **Sensors:** Glanceable status pills such as motion, person, or door/window state (`binary_sensor.*`, `sensor.*`).
 
-This document defines how **Camera & Video Overlay Bundles** are configured, stored, matched to both device-initiated and Home Assistant-initiated video feeds, rendered in the **bottom third of the LCD**, and optionally surfaced on **3u camera widgets**.
+This document defines how **Camera & Video Overlay Bundles** are configured, stored, matched to both device-initiated and Home Assistant-initiated video feeds, rendered in the **bottom two-fifths of the LCD**, and optionally surfaced on **3u camera widgets**.
 
 ---
 
@@ -22,10 +22,10 @@ This document defines how **Camera & Video Overlay Bundles** are configured, sto
 
 During fullscreen video playback (`_videoActive` in `main.dart`):
 
-- **Top two-thirds (~214 px):** Unobstructed video viewport (`Texture(_videoTextureId)`), keeping the existing **Zoom (`2×`)** button at top-left and **Close (`×`)** button at top-right.
-- **Bottom third (~106 px):** Semi-transparent dark overlay bar (`Color(0xBF0B0E14)` with subtle top hairline `Colors.white12`) anchored to the bottom of the screen when the playing feed has 1 or 2 valid bundled entities:
-  - **1 bundled entity:** Spans the full width (`224 px` inside `8 px` horizontal padding), height ~`82–88 px`.
-  - **2 bundled entities:** Two equal side-by-side cards (`Expanded`, `8 px` gap), each ~`108 × 84 px`.
+- **Top three-fifths (~192 px):** Unobstructed video viewport (`Texture(_videoTextureId)`), keeping the existing **Zoom (`2×`)** button at top-left and **Close (`×`)** button at top-right.
+- **Bottom two-fifths (~128 px):** Semi-transparent dark overlay bar (`Color(0xC80B0E14)` with subtle top hairline `Colors.white12`) anchored to the bottom of the screen when the playing feed has 1 or 2 valid bundled entities, **stacked vertically** (one button above the other) for full-width labels on the narrow portrait LCD:
+  - **1 bundled entity:** Single full-width button (`72 px` bar height).
+  - **2 bundled entities:** Two stacked full-width buttons (`128 px` bar height, `6 px` vertical gap).
   - **0 bundled entities (or all filtered/removed):** The bottom-third bar is not rendered; the video uses the full 240×320 frame unchanged.
 - **Zoomed (`2×`) mode:** When the user taps Zoom to pan around the image, the bottom-third bar collapses (or hides while zoomed) so it never blocks pan/zoom gestures, returning when zoomed back out.
 - **Coexistence with future Two-Way Intercom:** When Push-to-Talk mic streaming ([`camera_video_and_two_way_audio.md`](camera_video_and_two_way_audio.md#L243)) is added later, the PTT control can sit as a compact pill just above or alongside the bottom-third bar without redesigning the bundle layout.

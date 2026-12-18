@@ -31,7 +31,8 @@ typedef struct {
     uint32_t zoom_mode;      /* 0 = 1.0x full fit, 1 = zoomed (up to MIXPAD_VIDEO_ZOOM_FACTOR) hardware source-crop zoom */
     int32_t  pan_x_permille; /* horizontal pan in zoom mode: -1000 (left) .. 0 (center) .. +1000 (right) */
     uint32_t frames_presented; /* frames shown since this player started; 0 until the first one (the UI waits on it) */
-    uint32_t reserved[7];    /* pad header to 64 bytes */
+    uint32_t overlay_bottom_px; /* bottom overlay height in px (0 = none, 72 = 1 btn, 128 = 2 btns) */
+    uint32_t reserved[6];       /* pad header to 64 bytes */
     uint8_t  slots[2][MIXPAD_VIDEO_SLOT_SZ];
 } mixpad_video_shm_t;
 

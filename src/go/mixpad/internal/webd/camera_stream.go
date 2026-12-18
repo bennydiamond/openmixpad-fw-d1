@@ -73,6 +73,7 @@ func (s *Server) playCameraStream(id, rawURL, failure string) (any, error) {
 		Action:           "play_media",
 		MediaContentID:   local,
 		MediaContentType: cameraStreamType,
+		MediaEntityID:    id,
 		MediaTitle:       name,
 	}); err != nil {
 		return nil, fmt.Errorf("could not start the video player: %w", err)

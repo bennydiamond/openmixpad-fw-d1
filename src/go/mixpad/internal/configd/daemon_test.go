@@ -763,6 +763,17 @@ func TestUIPagesValidation(t *testing.T) {
 	if err := d.Set("ui", map[string]string{"color_presets": `[]`}); err != nil {
 		t.Fatalf("empty color_presets array rejected: %v", err)
 	}
+
+	validBundles := `{"camera.front":{"show_on_3u":true,"slots":[{"entity_id":"light.porch","label":"Porch"},{"entity_id":"lock.front_door"}]}}`
+	if err := d.Set("ui", map[string]string{"camera_bundles": validBundles}); err != nil {
+		t.Fatalf("valid camera_bundles rejected: %v", err)
+	}
+	if err := d.Set("ui", map[string]string{"camera_bundles": `{"camera.front":{"slots":[{"entity_id":"light.a"},{"entity_id":"light.b"},{"entity_id":"light.c"}]}}`}); err == nil {
+		t.Fatal("expected >2 slots in camera_bundles to be rejected")
+	}
+	if err := d.Set("ui", map[string]string{"camera_bundles": `{"not_an_entity":{"slots":[{"entity_id":"light.a"}]}}`}); err == nil {
+		t.Fatal("expected invalid entity_id key in camera_bundles to be rejected")
+	}
 	for name, bad := range map[string]string{
 		"not json":      `{`,
 		"empty id":      `[{"id":"","name":"X","color":"#112233"}]`,

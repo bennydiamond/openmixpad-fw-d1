@@ -371,6 +371,7 @@ static void *video_thread_main(void *arg) {
 
     int last_src_w = 0, last_src_h = 0, last_src_fmt = -1;
     uint32_t last_zoom_mode = 0xFFFFFFFFu;
+    uint32_t last_overlay_h = 0xFFFFFFFFu;
     int src_x = 0, src_y = 0, src_crop_w = 0, src_crop_h = 0;
     int dst_x = 0, dst_y = 0, dst_w = MIXPAD_VIDEO_W, dst_h = MIXPAD_VIDEO_H;
     int clear_back_slots = 2;
@@ -439,21 +440,28 @@ static void *video_thread_main(void *arg) {
                 dropped_in_row = 0;
 
                 uint32_t cur_zoom = g_shm ? __atomic_load_n(&g_shm->zoom_mode, __ATOMIC_ACQUIRE) : 0u;
+                uint32_t cur_overlay_h = g_shm ? __atomic_load_n(&g_shm->overlay_bottom_px, __ATOMIC_ACQUIRE) : 0u;
+                if (cur_overlay_h > 200u) cur_overlay_h = 200u;
                 int32_t cur_pan_x = (g_shm && cur_zoom != 0u)
                                     ? __atomic_load_n(&g_shm->pan_x_permille, __ATOMIC_ACQUIRE) : 0;
                 if (cur_pan_x < -1000) cur_pan_x = -1000;
                 if (cur_pan_x > 1000) cur_pan_x = 1000;
 
-                if (frame->width != last_src_w || frame->height != last_src_h || cur_zoom != last_zoom_mode) {
+                if (frame->width != last_src_w || frame->height != last_src_h ||
+                    cur_zoom != last_zoom_mode || cur_overlay_h != last_overlay_h) {
                     last_src_w = frame->width;
                     last_src_h = frame->height;
                     last_zoom_mode = cur_zoom;
+                    last_overlay_h = cur_overlay_h;
 
                     /* Reserve top 44 px (y = 0..43) so the top-left zoom and top-right close buttons
                      * are never overlaid on top of the active video viewport, and cap zoom up to
-                     * MIXPAD_VIDEO_ZOOM_FACTOR without ever clipping the image vertically. */
+                     * MIXPAD_VIDEO_ZOOM_FACTOR. When bottom overlay buttons are active, shift the
+                     * viewport up into the free space above overlay_top (320 - cur_overlay_h); if
+                     * zoomed height exceeds overlay_top, crop top vs bottom-under-overlay in a 1:2 ratio. */
                     const int top_safe_y = 44;
                     const int max_video_h = (MIXPAD_VIDEO_H - top_safe_y) & ~1; /* 276 px */
+                    const int overlay_top = MIXPAD_VIDEO_H - (int)cur_overlay_h;
 
                     float scale_w = (float)MIXPAD_VIDEO_W / (float)last_src_w;
                     float scale_h = (float)max_video_h / (float)last_src_h;
@@ -467,27 +475,45 @@ static void *video_thread_main(void *arg) {
                     float virt_w = (float)last_src_w * scale;
                     float virt_h = (float)last_src_h * scale;
                     dst_w = ((int)(virt_w > (float)MIXPAD_VIDEO_W ? (float)MIXPAD_VIDEO_W : virt_w)) & ~1;
-                    dst_h = ((int)(virt_h > (float)max_video_h ? (float)max_video_h : virt_h)) & ~1;
+                    dst_h = ((int)(virt_h > (float)MIXPAD_VIDEO_H ? (float)MIXPAD_VIDEO_H : virt_h)) & ~1;
                     if (dst_w < 2) dst_w = 2;
                     if (dst_h < 2) dst_h = 2;
                     dst_x = ((MIXPAD_VIDEO_W - dst_w) / 2) & ~1;
-                    dst_y = ((MIXPAD_VIDEO_H - dst_h) / 2) & ~1;
-                    if (dst_y < top_safe_y) {
-                        dst_y = (top_safe_y + ((max_video_h - dst_h) / 2)) & ~1;
-                    }
-                    if (dst_y + dst_h > MIXPAD_VIDEO_H) {
-                        dst_y = (MIXPAD_VIDEO_H - dst_h) & ~1;
-                    }
 
                     int even_src_w = last_src_w & ~1;
                     int even_src_h = last_src_h & ~1;
                     src_crop_w = ((int)roundf((float)dst_w / scale)) & ~1;
                     if (src_crop_w > even_src_w) src_crop_w = even_src_w;
                     if (src_crop_w < 2) src_crop_w = 2;
-                    /* Never clip vertically: always preserve the full source height */
                     src_crop_h = even_src_h;
-                    if (src_crop_h < 2) src_crop_h = 2;
                     src_y = 0;
+
+                    if (cur_overlay_h == 0u) {
+                        if (dst_h > max_video_h) dst_h = max_video_h;
+                        dst_y = ((MIXPAD_VIDEO_H - dst_h) / 2) & ~1;
+                        if (dst_y < top_safe_y) {
+                            dst_y = (top_safe_y + ((max_video_h - dst_h) / 2)) & ~1;
+                        }
+                        if (dst_y + dst_h > MIXPAD_VIDEO_H) {
+                            dst_y = (MIXPAD_VIDEO_H - dst_h) & ~1;
+                        }
+                    } else if (dst_h <= overlay_top - top_safe_y) {
+                        dst_y = (top_safe_y + ((overlay_top - top_safe_y) - dst_h) / 2) & ~1;
+                    } else if (dst_h <= overlay_top) {
+                        dst_y = ((overlay_top - dst_h) / 2) & ~1;
+                    } else {
+                        int excess = dst_h - overlay_top;
+                        int top_crop = (excess / 3) & ~1;
+                        int crop_src_y = ((int)roundf((float)top_crop / scale)) & ~1;
+                        if (crop_src_y > even_src_h - 2) crop_src_y = even_src_h - 2;
+                        if (crop_src_y < 0) crop_src_y = 0;
+                        src_y = crop_src_y;
+                        src_crop_h = (even_src_h - src_y) & ~1;
+                        dst_y = 0;
+                        dst_h = (dst_h - top_crop) & ~1;
+                        if (dst_h > MIXPAD_VIDEO_H) dst_h = MIXPAD_VIDEO_H;
+                    }
+                    if (src_crop_h < 2) src_crop_h = 2;
 
                     if (sws_ctx) {
                         sws_freeContext(sws_ctx);
@@ -601,18 +627,19 @@ static int init_video_shm(void) {
     if (map == MAP_FAILED) return -1;
 
     g_shm = (mixpad_video_shm_t *)map;
-    g_shm->magic = MIXPAD_VIDEO_MAGIC;
-    g_shm->width = MIXPAD_VIDEO_W;
-    g_shm->height = MIXPAD_VIDEO_H;
+    if (g_shm->magic != MIXPAD_VIDEO_MAGIC) {
+        memset(g_shm, 0, sizeof(mixpad_video_shm_t));
+        g_shm->magic = MIXPAD_VIDEO_MAGIC;
+        g_shm->width = MIXPAD_VIDEO_W;
+        g_shm->height = MIXPAD_VIDEO_H;
+    }
 
     /* A fresh start: the previous player is usually killed (SIGTERM, then SIGKILL 80 ms later) before it can clean
-     * up, so the buffer still holds its last frame, drawn zoomed if it was, and `playing` may still be 1. The UI shows
-     * the overlay as soon as this process is launched, which is seconds before the first frame of a network stream:
-     * without this the old zoomed frame is on screen until then. */
+     * up, so the buffer still holds its last frame and `playing` may still be 1. Clear the frame slots and
+     * playback counters here, but leave zoom/pan/overlay_bottom_px untouched: the UI owns them (via resetVideo
+     * and setZoom) and may have already written them while this process was starting. */
     memset(g_shm->slots[0], 0, MIXPAD_VIDEO_SLOT_SZ);
     memset(g_shm->slots[1], 0, MIXPAD_VIDEO_SLOT_SZ);
-    __atomic_store_n(&g_shm->zoom_mode, 0u, __ATOMIC_RELEASE);
-    __atomic_store_n(&g_shm->pan_x_permille, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_shm->playing, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_shm->frames_presented, 0u, __ATOMIC_RELEASE);
     __atomic_add_fetch(&g_shm->frame_seq, 1u, __ATOMIC_ACQ_REL);

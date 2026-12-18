@@ -2157,6 +2157,17 @@
             <div id="uiEditorList" style="display:flex; flex-direction:column; gap:8px;"></div>
           </div>
 
+          <details class="metric-card" id="cameraBundlesCard" style="padding:12px 16px;">
+            <summary style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-weight:700; font-size:13px;">Camera &amp; Media Overlays</span>
+                <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble" style="max-width:280px">Bundle 1 or 2 allowlisted controls or sensors (lights, locks, covers, scripts, motion sensors) onto the bottom third of a camera or media feed.</span></span>
+              </div>
+              <span id="cameraBundlesCount" style="font-size:12px; color:var(--text-secondary);"></span>
+            </summary>
+            <div id="cameraBundlesList" style="display:flex; flex-direction:column; gap:10px; margin-top:12px;"></div>
+          </details>
+
           <details class="metric-card" style="padding:12px 16px;">
             <summary style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none;">
               <span style="font-weight:700; font-size:13px; color:var(--text-secondary);">Screen Stream Telemetry</span>
@@ -3691,7 +3702,16 @@
       } else {
         uiColorPresets = DEFAULT_UI_COLOR_PRESETS.map(p => Object.assign({}, p));
       }
+      if (typeof cfg.ui.camera_bundles === 'string' && cfg.ui.camera_bundles.trim()) {
+        try {
+          const parsed = JSON.parse(cfg.ui.camera_bundles);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) uiCameraBundles = parsed;
+        } catch (_) {}
+      } else {
+        uiCameraBundles = {};
+      }
       renderUIEditor();
+      renderCameraBundles();
     }
     if (cfg.coordinator) {
       const listenVal = cfg.coordinator.listen_button !== 'false';
@@ -4937,6 +4957,7 @@
     });
     haEntityMap = nextMap;
     renderUIEditor();
+    renderCameraBundles();
     if (typeof wd !== 'undefined' && wd && wd.picking) wdRenderList();
   }
 
@@ -4947,6 +4968,134 @@
       const data = await res.json();
       setHAEntityCatalog(data.entities || []);
     } catch (_) {}
+  }
+
+  // ---- Camera & Media Overlays (ui.camera_bundles) ----
+  let uiCameraBundles = {};
+  const OVERLAY_SLOT_DOMAINS = new Set([
+    'light', 'switch', 'input_boolean', 'lock', 'cover', 'valve',
+    'button', 'input_button', 'script', 'scene', 'binary_sensor', 'sensor',
+  ]);
+
+  function _bundleSelectOptions(selectedId) {
+    const candidates = haEntityCatalog.filter(e => e && OVERLAY_SLOT_DOMAINS.has(uiDomainOf(e.entity_id)));
+    candidates.sort((a, b) => (a.name || a.entity_id).localeCompare(b.name || b.entity_id));
+    let html = '<option value="">— None —</option>';
+    let found = !selectedId;
+    candidates.forEach(e => {
+      const sel = e.entity_id === selectedId ? ' selected' : '';
+      if (sel) found = true;
+      const label = `${escapeHtml(e.name || e.entity_id)} (${escapeHtml(e.entity_id)})`;
+      html += `<option value="${escapeHtml(e.entity_id)}"${sel}>${label}</option>`;
+    });
+    if (selectedId && !found) {
+      html += `<option value="${escapeHtml(selectedId)}" selected>${escapeHtml(selectedId)} (removed from allowlist)</option>`;
+    }
+    return html;
+  }
+
+  function renderCameraBundles() {
+    const listEl = document.getElementById('cameraBundlesList');
+    const countEl = document.getElementById('cameraBundlesCount');
+    if (!listEl) return;
+
+    const feeds = haEntityCatalog.filter(e => {
+      const d = uiDomainOf(e && e.entity_id);
+      return d === 'camera' || d === 'media_player';
+    });
+    const feedIds = new Set(feeds.map(e => e.entity_id));
+    const orphaned = Object.keys(uiCameraBundles).filter(id => !feedIds.has(id));
+    const activeCount = Object.values(uiCameraBundles).filter(b => b && Array.isArray(b.slots) && b.slots.length > 0).length;
+    if (countEl) countEl.textContent = activeCount > 0 ? `${activeCount} configured` : `${feeds.length} feeds`;
+
+    if (feeds.length === 0 && orphaned.length === 0) {
+      listEl.innerHTML = `<div style="font-size:12px; color:var(--text-secondary);">No allowlisted camera or media_player entities yet. Add one in Home Assistant and click Sync HA.</div>`;
+      return;
+    }
+
+    let html = '';
+    feeds.forEach(feed => {
+      const fid = feed.entity_id;
+      const bundle = uiCameraBundles[fid] || { show_on_3u: false, slots: [] };
+      const slots = Array.isArray(bundle.slots) ? bundle.slots : [];
+      const s0 = slots[0] || { entity_id: '', label: '' };
+      const s1 = slots[1] || { entity_id: '', label: '' };
+      const sid = fid.replace(/[^a-zA-Z0-9_]/g, '_');
+      html += `
+        <div style="border:1px solid var(--border); border-radius:8px; padding:10px; background:var(--bg-card);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+            <div>
+              <div style="font-weight:600; font-size:13px;">${escapeHtml(feed.name || fid)}</div>
+              <div style="font-size:11px; color:var(--text-secondary);">${escapeHtml(fid)}</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveCameraBundle('${escapeHtml(fid)}')">Save</button>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 140px; gap:6px; margin-bottom:6px;">
+            <select id="cb_slot0_id_${sid}" class="form-input" style="font-size:12px; padding:4px 6px;">${_bundleSelectOptions(s0.entity_id || '')}</select>
+            <input id="cb_slot0_lbl_${sid}" class="form-input" type="text" maxlength="40" placeholder="Slot 1 label" value="${escapeHtml(s0.label || '')}" style="font-size:12px; padding:4px 6px;">
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 140px; gap:6px; margin-bottom:6px;">
+            <select id="cb_slot1_id_${sid}" class="form-input" style="font-size:12px; padding:4px 6px;">${_bundleSelectOptions(s1.entity_id || '')}</select>
+            <input id="cb_slot1_lbl_${sid}" class="form-input" type="text" maxlength="40" placeholder="Slot 2 label" value="${escapeHtml(s1.label || '')}" style="font-size:12px; padding:4px 6px;">
+          </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary); cursor:pointer;">
+            <input type="checkbox" id="cb_3u_${sid}" ${bundle.show_on_3u ? 'checked' : ''}>
+            Show on 3u camera widget
+          </label>
+        </div>`;
+    });
+
+    orphaned.forEach(fid => {
+      html += `
+        <div style="border:1px solid rgba(251,113,133,0.4); border-radius:8px; padding:10px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <div>
+            <div style="font-weight:600; font-size:12px; color:#fb7185;">${escapeHtml(fid)} (removed from allowlist)</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="removeCameraBundle('${escapeHtml(fid)}')">Remove</button>
+        </div>`;
+    });
+
+    listEl.innerHTML = html;
+  }
+
+  async function saveCameraBundle(feedId) {
+    const sid = feedId.replace(/[^a-zA-Z0-9_]/g, '_');
+    const slots = [];
+    for (let i = 0; i < 2; i++) {
+      const idEl = document.getElementById(`cb_slot${i}_id_${sid}`);
+      const lblEl = document.getElementById(`cb_slot${i}_lbl_${sid}`);
+      const eid = idEl ? idEl.value.trim() : '';
+      const lbl = lblEl ? lblEl.value.trim() : '';
+      if (eid) slots.push(lbl ? { entity_id: eid, label: lbl } : { entity_id: eid });
+    }
+    const show3u = !!document.getElementById(`cb_3u_${sid}`)?.checked;
+    const next = Object.assign({}, uiCameraBundles);
+    if (slots.length === 0 && !show3u) {
+      delete next[feedId];
+    } else {
+      next[feedId] = { show_on_3u: show3u, slots };
+    }
+    try {
+      await apiPost('/api/config/ui', { camera_bundles: JSON.stringify(next) });
+      uiCameraBundles = next;
+      renderCameraBundles();
+      showToast('Saved camera overlay');
+    } catch (e) {
+      showToast(e.message || 'Failed to save camera overlay', true);
+    }
+  }
+
+  async function removeCameraBundle(feedId) {
+    const next = Object.assign({}, uiCameraBundles);
+    delete next[feedId];
+    try {
+      await apiPost('/api/config/ui', { camera_bundles: JSON.stringify(next) });
+      uiCameraBundles = next;
+      renderCameraBundles();
+      showToast('Removed orphaned camera overlay');
+    } catch (e) {
+      showToast(e.message || 'Failed to remove camera overlay', true);
+    }
   }
 
   async function requestHAEntities() {

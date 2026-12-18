@@ -1058,6 +1058,7 @@ func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
 			"is_volume_muted":    cmd.IsVolumeMuted,
 			"media_content_id":   cmd.MediaContentID,
 			"media_content_type": cmd.MediaContentType,
+			"media_entity_id":    cmd.MediaEntityID,
 			"media_title":        cmd.MediaTitle,
 			"media_artist":       cmd.MediaArtist,
 			"media_album_name":   cmd.MediaAlbumName,
@@ -1073,7 +1074,7 @@ func (s *Server) executeMediaCommand(cmd wsCommand) (any, error) {
 	}
 	switch strings.ToLower(strings.TrimSpace(cmd.Action)) {
 	case "play_media":
-		return s.media.PlayMediaWithMeta(cmd.MediaContentID, cmd.MediaContentType, cmd.MediaTitle, cmd.MediaArtist, cmd.MediaAlbumName)
+		return s.media.PlayMediaWithEntity(cmd.MediaContentID, cmd.MediaContentType, cmd.MediaTitle, cmd.MediaArtist, cmd.MediaAlbumName, cmd.MediaEntityID)
 	case "stop":
 		return s.media.Stop(), nil
 	case "pause":

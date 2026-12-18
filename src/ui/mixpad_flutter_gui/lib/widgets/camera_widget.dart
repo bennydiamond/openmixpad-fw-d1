@@ -3,10 +3,12 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../models/camera_overlay_bundle.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import '../services/video_state.dart';
+import 'camera_video_overlay_bar.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'marquee_text.dart';
@@ -117,6 +119,10 @@ class CameraCard extends StatelessWidget {
   final bool hasCustomAccent;
   final bool isUnlisted;
   final ValueListenable<Map<String, HaEntityState>>? entityListenable;
+  final Map<String, HaEntityState> haEntities;
+  final bool haConnected;
+  final CameraOverlayBundle? overlayBundle;
+  final CameraBundleActionCallback? onOverlayAction;
   final DateTime Function() clock;
 
   const CameraCard({
@@ -127,6 +133,10 @@ class CameraCard extends StatelessWidget {
     required this.hasCustomAccent,
     required this.isUnlisted,
     this.entityListenable,
+    this.haEntities = const {},
+    this.haConnected = true,
+    this.overlayBundle,
+    this.onOverlayAction,
     this.clock = DateTime.now,
   }) : super(key: key);
 
@@ -273,6 +283,12 @@ class CameraCard extends StatelessWidget {
         ),
       ],
     );
+    final bundle = overlayBundle;
+    final entities = entityListenable?.value ?? haEntities;
+    final showBundleStrip = slot.size == WidgetSize.large &&
+        bundle != null &&
+        bundle.showOn3u &&
+        bundle.slots.any((s) => entities.containsKey(s.entityId));
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -285,16 +301,40 @@ class CameraCard extends StatelessWidget {
           left: 0,
           right: 0,
           bottom: 0,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x00000000), Color(0xCC000000)],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x00000000), Color(0xCC000000)],
+                  ),
+                ),
+                child: labels,
               ),
-            ),
-            child: labels,
+              if (showBundleStrip)
+                CameraVideoOverlayBar(
+                  bundle: bundle,
+                  haEntities: entities,
+                  haConnected: haConnected,
+                  compact: true,
+                  onAction: onOverlayAction ??
+                      (entityId, service) {
+                        final dot = entityId.indexOf('.');
+                        if (dot <= 0) return;
+                        UiIpcService.instance.sendHaAction(
+                          entityId,
+                          entityId.substring(0, dot),
+                          service,
+                          const {},
+                        );
+                      },
+                ),
+            ],
           ),
         ),
       ],
@@ -367,6 +407,9 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
       });
     }
     videoActiveNotifier.addListener(_onVideoActive);
+    if (videoActiveNotifier.value && widget.startingVideo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _close());
+    }
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../models/camera_overlay_bundle.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
@@ -51,6 +52,7 @@ class TileSlotPage extends StatelessWidget {
   final Map<String, HaEntityState> haEntities;
   final bool haConnected;
   final ValueListenable<Map<String, HaEntityState>>? haEntitiesListenable;
+  final Map<String, CameraOverlayBundle> cameraBundles;
 
   const TileSlotPage({
     Key? key,
@@ -60,6 +62,7 @@ class TileSlotPage extends StatelessWidget {
     this.haEntities = const {},
     this.haConnected = false,
     this.haEntitiesListenable,
+    this.cameraBundles = const {},
   }) : super(key: key);
 
   @override
@@ -376,6 +379,9 @@ class TileSlotPage extends StatelessWidget {
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
         entityListenable: haEntitiesListenable,
+        haEntities: haEntities,
+        haConnected: haConnected,
+        overlayBundle: cameraBundles[slot.entityId],
       );
     }
 

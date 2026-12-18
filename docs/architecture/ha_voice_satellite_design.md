@@ -60,6 +60,44 @@ When the wake word triggers (and **Voice-reactive screen** is enabled), the Flut
 ## 5. Phased Rollout
 
 Tracked in [`docs/TODO.md`](../TODO.md):
-- **Phase 1 — Audio pipeline & HA Wyoming link:** Mic capture, open-source wake-word engine, Wyoming audio stream + TTS playback, mic/speaker priority arbiter (with intercom placeholder), and HA + Web UI enable/disable toggle.
-- **Phase 2 — Web UI settings & QoL:** Wake word sensitivity, silence/VAD timeout, voice master speaker volume, follow-night-mode option, and wake chime toggle.
-- **Phase 3 — Voice-reactive foreground screens:** Amplitude IPC feed + 4 selectable `CustomPainter` visualizers (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`) and Web UI style dropdown.
+- **Phase 1 — Audio pipeline & HA Wyoming link:**
+  - `mixpad_wakeword` (C++ `tflite-micro` + `micro_frontend` running open-source Apache-2.0 `microWakeWord` `.tflite` models on 16 kHz S16_LE PCM from `mixpad_mic_stream`).
+  - `mixpad_voiced` (Go daemon): manages `mixpad_wakeword`, runs a **Wyoming Satellite TCP server** (port `10700` + mDNS `_wyoming._tcp`), streams mic PCM to Home Assistant Assist, and plays TTS audio back through ALSA (`aplay`/PCM).
+  - **Mic & speaker priority arbiter:** coordinates levels 1–5 (with `mixpad_uid` media pause/ducking and `ha.notify` critical preemption).
+  - **Config & toggle:** `voice` namespace in `mixpad_configd`, Web UI enable/disable toggle, and `switch.<device>_voice_satellite` in `integrations/home_assistant`.
+- **Phase 2 — Web UI settings & QoL:** Wake word model selector & sensitivity, silence/VAD timeout, voice master speaker volume, follow-night-mode option, and wake/done chime toggles.
+- **Phase 3 — Voice-reactive foreground screens:** Amplitude IPC feed (~20–30 Hz RMS `0.0..1.0` + state `listening`/`thinking`/`speaking`/`idle`) and 4 selectable `CustomPainter` visualizers (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`) inside `RepaintBoundary` + Web UI style dropdown.
+
+---
+
+## 6. PC Testing Harness & End-to-End Test Plan (All Phases)
+
+Every phase can be developed and verified on a PC before deploying to hardware:
+
+### 6.1 PC Test Harness Components
+1. **Unit & Integration Suites (`./scripts/test.sh`):**
+   - **Go (`mixpad/internal/voiced`, `configd`, `uid`, `webd`):** Wyoming protocol framing (`run-pipeline`, `audio-start`, `audio-chunk`, `audio-stop`, `synthesize`), arbiter priority preemption, config persistence, and Web UI API handlers.
+   - **Python (`integrations/home_assistant/tests/`):** `switch.<device>_voice_satellite` state & toggle commands.
+   - **Dart (`src/ui/mixpad_flutter_gui/test/`):** Phase 3 visualizer widget tests (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`), state transitions, and night-mode suppression.
+2. **Host-Built `mixpad_wakeword` + `mixpad_voiced`:**
+   - Both `mixpad_wakeword` (C++) and `mixpad_voiced` (Go) support host (`linux/amd64`) test builds with pluggable audio I/O:
+     - `--pcm-in <file.wav>` or `--sim-wake` (HTTP/control trigger) instead of `hw:0,1` ALSA capture.
+     - `--tts-out <dir/>` to dump received TTS WAV/PCM instead of hardware speaker playback.
+3. **Mock Wyoming Assist Peer + `ha-dev` (`./scripts/ha.sh`):**
+   - A small Python/Go mock Wyoming client (`--mock-ha`) connects to `mixpad_voiced:10700`, receives the streamed utterance WAV, and sends back a synthetic `synthesize` TTS WAV — allowing offline PC testing without cloud STT/TTS.
+   - For full HA testing, `mixpad-ha-dev-1` (`http://localhost:8123`) connects its built-in **Wyoming Protocol** integration to `<host-ip>:10700` while `openmixpad` exposes `switch.<device>_voice_satellite`.
+4. **Flutter UI Simulator (`./scripts/simulator.sh`):**
+   - Renders the Phase 3 voice-reactive screens on PC driven by simulated or live `mixpad_voiced` amplitude/state IPC events.
+
+### 6.2 Phase-by-Phase Test Plan
+
+| Phase | Test | How to Run on PC | Expected Result |
+| :--- | :--- | :--- | :--- |
+| **1** | **Wake word detection** | Feed a `16 kHz` mono WAV containing `"okay nabu"` into host `mixpad_wakeword` | Outputs wake detection JSON/event within `< 500 ms` after wake phrase; silent/noise WAV produces 0 false triggers |
+| **1** | **Wyoming stream + TTS round-trip** | Run host `mixpad_voiced` (`:10700`) with `--pcm-in sample_command.wav` and connect mock Wyoming peer (or `ha-dev` Wyoming integration) | `mixpad_voiced` sends `run-pipeline` + `audio-start` + `audio-chunk`s + `audio-stop`; receives `synthesize` TTS audio and writes valid WAV to `--tts-out` |
+| **1** | **Priority arbiter (media duck/pause & critical notify)** | Start mock media playback in `mixpad_uid`, trigger voice session, then inject a `critical` `ha.notify` | Voice session pauses/ducks media and restores it after TTS; `critical` notification preempts TTS immediately |
+| **1** | **HA + Web UI toggle** | Toggle **Voice Satellite** in Web UI and via `switch.<device>_voice_satellite` in `ha-dev` (`:8123`) | `voice.enabled` updates in `configd`, state syncs both ways, and disabling stops wake-word listener immediately |
+| **2** | **Sensitivity & VAD silence timeout** | Feed low-volume wake WAV at threshold `0.3` vs `0.9`; feed command WAV with `1.0 s` vs `2.5 s` trailing silence | Higher threshold rejects quiet wake; `audio-stop` fires according to configured VAD silence timeout |
+| **2** | **Voice master volume & wake chime** | Set `voice.volume = 40` and `voice.chime = true` via Web UI API | Wake chime plays before capture; TTS playback scales to 40% without altering music volume |
+| **2** | **Follow night mode** | Enable `voice.follow_night_mode` and simulate night-mode dimmed LCD | Audio Assist session still completes, while foreground LCD takeover is suppressed |
+| **3** | **Visualizer styles & amplitude feed** | Run `./scripts/simulator.sh` and drive `listening` → `thinking` → `speaking` → `idle` via mock amplitude (`0.0..1.0` at 25 Hz) | Each of `Soundwave`, `Pulse Orb`, `Horizon Ribbon`, and `Minimal Pill` animates smoothly with zero layout overflow on `170×320` |

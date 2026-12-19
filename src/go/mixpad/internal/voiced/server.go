@@ -1,0 +1,394 @@
+package voiced
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"sync"
+	"time"
+)
+
+// SessionState represents the Voice Satellite state machine.
+type SessionState string
+
+const (
+	StateDisabled  SessionState = "disabled"
+	StateIdle      SessionState = "idle"
+	StateListening SessionState = "listening"
+	StateThinking  SessionState = "thinking"
+	StateSpeaking  SessionState = "speaking"
+)
+
+// StatusSnapshot is exposed over D-Bus / Web UI / diagnostics.
+type StatusSnapshot struct {
+	Enabled      bool         `json:"enabled"`
+	State        SessionState `json:"state"`
+	WakeWord     string       `json:"wake_word"`
+	HAConnected  bool         `json:"ha_connected"`
+	AmplitudeRMS float64      `json:"amplitude_rms"`
+	ListenAddr   string       `json:"listen_addr"`
+}
+
+// Config configures a VoiceServer instance.
+type Config struct {
+	ListenAddr   string
+	Name         string
+	Area         string
+	WakeWord     string
+	Enabled      bool
+	Sink         TTSSink
+	Log          *log.Logger
+	OnState      func(StatusSnapshot)
+	OnPauseMedia func(paused bool)
+}
+
+// VoiceServer implements the Home Assistant Wyoming Satellite TCP server and session arbiter.
+type VoiceServer struct {
+	cfg     Config
+	arbiter *Arbiter
+	log     *log.Logger
+
+	mu          sync.Mutex
+	enabled     bool
+	state       SessionState
+	amplitude   float64
+	clientConn  net.Conn
+	clientW     io.Writer
+	pipelineRun bool
+
+	ln net.Listener
+}
+
+// NewVoiceServer creates a VoiceServer.
+func NewVoiceServer(cfg Config) *VoiceServer {
+	if cfg.ListenAddr == "" {
+		cfg.ListenAddr = ":10700"
+	}
+	if cfg.WakeWord == "" {
+		cfg.WakeWord = "okay_nabu"
+	}
+	if cfg.Sink == nil {
+		cfg.Sink = &ALSASink{}
+	}
+	l := cfg.Log
+	if l == nil {
+		l = log.Default()
+	}
+	initState := StateDisabled
+	if cfg.Enabled {
+		initState = StateIdle
+	}
+	s := &VoiceServer{
+		cfg:     cfg,
+		arbiter: NewArbiter(cfg.OnPauseMedia),
+		log:     l,
+		enabled: cfg.Enabled,
+		state:   initState,
+	}
+	return s
+}
+
+// Listen starts the Wyoming TCP listener.
+func (s *VoiceServer) Listen(ctx context.Context) error {
+	ln, err := net.Listen("tcp", s.cfg.ListenAddr)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.ln = ln
+	s.mu.Unlock()
+
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+		go s.handleConn(ctx, conn)
+	}
+}
+
+// Addr returns the bound listener address (useful when ListenAddr is ":0").
+func (s *VoiceServer) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln == nil {
+		return s.cfg.ListenAddr
+	}
+	return s.ln.Addr().String()
+}
+
+// SetEnabled enables or disables the Voice Satellite.
+func (s *VoiceServer) SetEnabled(enabled bool) {
+	s.mu.Lock()
+	s.enabled = enabled
+	if !enabled {
+		s.state = StateDisabled
+		s.amplitude = 0
+		s.pipelineRun = false
+	} else if s.state == StateDisabled {
+		s.state = StateIdle
+	}
+	snap := s.snapshotLocked()
+	s.mu.Unlock()
+
+	if !enabled {
+		s.arbiter.ReleaseMic(PriorityWakeListener)
+		s.arbiter.ReleaseMic(PriorityVoiceSession)
+		s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
+	} else {
+		s.arbiter.AcquireMic(PriorityWakeListener)
+	}
+	s.emitState(snap)
+}
+
+// Status returns the current StatusSnapshot.
+func (s *VoiceServer) Status() StatusSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshotLocked()
+}
+
+// Arbiter returns the priority arbiter so external components (e.g. critical notify, future intercom)
+// can coordinate mic and speaker ownership.
+func (s *VoiceServer) Arbiter() *Arbiter {
+	return s.arbiter
+}
+
+// StreamUtterance runs a wake-word-initiated Assist pipeline turn with the provided 16 kHz S16_LE PCM
+// chunks (e.g. from a WAV file on PC or live mic capture on the device).
+func (s *VoiceServer) StreamUtterance(pcm []byte, wakeWord string) error {
+	s.mu.Lock()
+	if !s.enabled {
+		s.mu.Unlock()
+		return errors.New("voice satellite is disabled")
+	}
+	w := s.clientW
+	if w == nil {
+		s.mu.Unlock()
+		return errors.New("no Home Assistant Wyoming client connected")
+	}
+	if wakeWord == "" {
+		wakeWord = s.cfg.WakeWord
+	}
+	s.mu.Unlock()
+
+	if !s.arbiter.AcquireMic(PriorityVoiceSession) {
+		return errors.New("microphone owned by higher priority source")
+	}
+	defer s.arbiter.ReleaseMic(PriorityVoiceSession)
+
+	s.setState(StateListening, 0)
+
+	if err := WriteEvent(w, Event{
+		Type: "detection",
+		Data: map[string]any{
+			"name": wakeWord,
+		},
+	}); err != nil {
+		s.setState(StateIdle, 0)
+		return err
+	}
+	if err := WriteEvent(w, Event{
+		Type: "run-pipeline",
+		Data: map[string]any{
+			"start_stage": "asr",
+			"end_stage":   "tts",
+		},
+	}); err != nil {
+		s.setState(StateIdle, 0)
+		return err
+	}
+	if err := WriteEvent(w, Event{
+		Type: "audio-start",
+		Data: map[string]any{
+			"rate":     16000,
+			"width":    2,
+			"channels": 1,
+		},
+	}); err != nil {
+		s.setState(StateIdle, 0)
+		return err
+	}
+
+	const chunkBytes = 1024 // 32 ms at 16 kHz mono 16-bit
+	for off := 0; off < len(pcm); off += chunkBytes {
+		end := off + chunkBytes
+		if end > len(pcm) {
+			end = len(pcm)
+		}
+		chunk := pcm[off:end]
+		s.setState(StateListening, ComputeRMS(chunk))
+		if err := WriteEvent(w, Event{
+			Type: "audio-chunk",
+			Data: map[string]any{
+				"rate":     16000,
+				"width":    2,
+				"channels": 1,
+			},
+			Payload: chunk,
+		}); err != nil {
+			s.setState(StateIdle, 0)
+			return err
+		}
+	}
+
+	if err := WriteEvent(w, Event{Type: "audio-stop"}); err != nil {
+		s.setState(StateIdle, 0)
+		return err
+	}
+	s.setState(StateThinking, 0)
+	return nil
+}
+
+func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
+	defer conn.Close()
+	s.mu.Lock()
+	if s.clientConn != nil && s.clientConn != conn {
+		_ = s.clientConn.Close()
+	}
+	s.clientConn = conn
+	s.clientW = conn
+	snap := s.snapshotLocked()
+	s.mu.Unlock()
+	s.emitState(snap)
+
+	defer func() {
+		s.mu.Lock()
+		if s.clientConn == conn {
+			s.clientConn = nil
+			s.clientW = nil
+			if s.enabled {
+				s.state = StateIdle
+			}
+			s.amplitude = 0
+		}
+		snap := s.snapshotLocked()
+		s.mu.Unlock()
+		s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
+		s.emitState(snap)
+	}()
+
+	r := bufio.NewReader(conn)
+	ttsActive := false
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		ev, err := ReadEvent(r)
+		if err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				continue
+			}
+			return
+		}
+
+		switch ev.Type {
+		case "describe":
+			_ = WriteEvent(conn, DescribeInfoEvent(s.cfg.Name, s.cfg.Area, s.cfg.WakeWord))
+		case "ping":
+			_ = WriteEvent(conn, Event{Type: "pong", Data: ev.Data})
+		case "run-pipeline":
+			s.setState(StateListening, 0)
+		case "audio-start":
+			rate := intFromAny(ev.Data["rate"], 22050)
+			width := intFromAny(ev.Data["width"], 2)
+			channels := intFromAny(ev.Data["channels"], 1)
+			if s.arbiter.AcquireSpeaker(PriorityVoiceSession) {
+				if err := s.cfg.Sink.Start(rate, width, channels); err != nil {
+					s.log.Printf("tts sink start error: %v", err)
+					s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
+				} else {
+					ttsActive = true
+					s.setState(StateSpeaking, 0)
+				}
+			}
+		case "audio-chunk":
+			if ttsActive {
+				s.setState(StateSpeaking, ComputeRMS(ev.Payload))
+				if err := s.cfg.Sink.Write(ev.Payload); err != nil {
+					s.log.Printf("tts sink write error: %v", err)
+				}
+			}
+		case "audio-stop":
+			if ttsActive {
+				_ = s.cfg.Sink.Stop()
+				ttsActive = false
+				s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
+			}
+			if s.isEnabled() {
+				s.setState(StateIdle, 0)
+			} else {
+				s.setState(StateDisabled, 0)
+			}
+		case "error":
+			msg := fmt.Sprint(ev.Data["text"])
+			s.log.Printf("wyoming error from peer: %s", msg)
+			if ttsActive {
+				_ = s.cfg.Sink.Stop()
+				ttsActive = false
+				s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
+			}
+			if s.isEnabled() {
+				s.setState(StateIdle, 0)
+			}
+		}
+	}
+}
+
+func (s *VoiceServer) isEnabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.enabled
+}
+
+func (s *VoiceServer) setState(st SessionState, amp float64) {
+	s.mu.Lock()
+	s.state = st
+	s.amplitude = amp
+	snap := s.snapshotLocked()
+	s.mu.Unlock()
+	s.emitState(snap)
+}
+
+func (s *VoiceServer) snapshotLocked() StatusSnapshot {
+	return StatusSnapshot{
+		Enabled:      s.enabled,
+		State:        s.state,
+		WakeWord:     s.cfg.WakeWord,
+		HAConnected:  s.clientConn != nil,
+		AmplitudeRMS: s.amplitude,
+		ListenAddr:   s.cfg.ListenAddr,
+	}
+}
+
+func (s *VoiceServer) emitState(snap StatusSnapshot) {
+	if s.cfg.OnState != nil {
+		s.cfg.OnState(snap)
+	}
+}
+
+func intFromAny(v any, def int) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case int64:
+		return int(n)
+	default:
+		return def
+	}
+}

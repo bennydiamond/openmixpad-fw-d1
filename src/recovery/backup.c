@@ -62,7 +62,7 @@ static const item_t ITEMS[] = {
     { "wifi",          { "/userdata/cfg/wpa_supplicant.conf", "/userdata/cfg/network.json" }, NULL },
     { "system",        { "/userdata/cfg/system.json", "/userdata/cfg/locale.json" }, NULL },
     { "homeassistant", { "/userdata/cfg/ha_link.json", "/userdata/cfg/homeassistant.json",
-                         "/userdata/cfg/btproxy.key" }, NULL },
+                         "/userdata/cfg/btproxy.key", "/userdata/cfg/voice.json" }, NULL },
     { "certificate",   { "/userdata/cfg/tls.crt", "/userdata/cfg/tls.key" }, NULL },
     { "mqtt",          { "/userdata/cfg/mqtt.json" }, NULL },
     { "logging",       { "/userdata/cfg/syslog.json" }, NULL },

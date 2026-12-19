@@ -976,3 +976,28 @@ func TestLocaleSetting(t *testing.T) {
 		t.Fatalf("a refused change altered the setting: %v", loc)
 	}
 }
+
+func TestVoiceNamespaceDefaultsAndValidation(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir()})
+	v, err := d.GetNamespace("voice")
+	if err != nil {
+		t.Fatalf("GetNamespace(voice): %v", err)
+	}
+	if v["enabled"] != "false" || v["wake_word"] != "okay_nabu" || v["visualizer"] != "soundwave" {
+		t.Fatalf("unexpected voice defaults: %v", v)
+	}
+	if err := d.Set("voice", map[string]string{"enabled": "true", "volume": "65", "visualizer": "pulse_orb"}); err != nil {
+		t.Fatalf("valid voice update failed: %v", err)
+	}
+	for _, bad := range []map[string]string{
+		{"enabled": "yes"},
+		{"sensitivity": "1.5"},
+		{"vad_silence_ms": "100"},
+		{"volume": "150"},
+		{"visualizer": "unknown"},
+	} {
+		if err := d.Set("voice", bad); err == nil {
+			t.Fatalf("expected invalid voice update %v to fail", bad)
+		}
+	}
+}

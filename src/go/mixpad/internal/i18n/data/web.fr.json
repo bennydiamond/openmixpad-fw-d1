@@ -1005,5 +1005,9 @@
   "Slot 2 label": "Libellé emplacement 2",
   "{0} (removed from allowlist)": "{0} (retirée de la liste autorisée)",
   "{1} (removed from allowlist)": "{1} (retirée de la liste autorisée)",
-  "— None —": "— Aucun —"
+  "— None —": "— Aucun —",
+  "Voice Satellite": "Satellite vocal",
+  "Voice Satellite enabled": "Satellite vocal activé",
+  "Voice Satellite disabled": "Satellite vocal désactivé",
+  "Enables the always-listening wake-word detector and Wyoming Assist satellite on port 10700. Disabling stops microphone capture immediately.": "Active le détecteur de mot d'éveil en écoute continue et le satellite Wyoming Assist sur le port 10700. La désactivation arrête immédiatement la capture du microphone."
 }

@@ -347,6 +347,19 @@ start_user_services() {
         ) >/dev/null 2>&1 &
     fi
 
+    if [ -x /oem/mixpad_voiced ]; then
+        /oem/proc_limits.sh stop mixpad_voiced
+        (
+            ulimit -c 0
+            export GOMEMLIMIT=12MiB GOGC=50
+            # shellcheck disable=SC2016 # $$ is the inner shell's, which exec keeps
+            exec sh -c '[ -f /dev/cgroup/cpu/userland/cgroup.procs ] && echo $$ > /dev/cgroup/cpu/userland/cgroup.procs
+                echo 400 > /proc/$$/oom_score_adj
+                renice 10 -p $$ >/dev/null
+                exec /oem/proc_limits.sh supervise mixpad_voiced /oem/mixpad_voiced'
+        ) >/dev/null 2>&1 &
+    fi
+
     # 8. Launch bounded crash-loop supervisor (yields automatically during active updates)
     # The pid file is written from here: inside the background subshell `$$` is still this script's pid,
     # which exits at once, so a pid file written by run_watchdog never named the watchdog and `stop`
@@ -358,6 +371,7 @@ start_user_services() {
 stop_user_services() {
     stop_watchdog
     [ -x /oem/proc_limits.sh ] && /oem/proc_limits.sh stop mixpad_btd
+    [ -x /oem/proc_limits.sh ] && /oem/proc_limits.sh stop mixpad_voiced
     killall mixpad_gui mixpad_uid mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
 }
 

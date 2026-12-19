@@ -19,7 +19,8 @@ func main() {
 	name := flag.String("name", "OpenMixPad Voice Satellite", "Satellite name")
 	area := flag.String("area", "", "Home Assistant area")
 	wakeWord := flag.String("wake-word", "okay_nabu", "Active wake word")
-	enabled := flag.Bool("enabled", true, "Enable voice satellite on start")
+	enabled := flag.Bool("enabled", false, "Enable voice satellite on start (standalone mode)")
+	standalone := flag.Bool("standalone", false, "Run without D-Bus/configd (for PC testing)")
 	pcmIn := flag.String("pcm-in", "", "PC test mode: WAV/PCM file to stream after peer connects")
 	ttsOut := flag.String("tts-out", "", "PC test mode: directory to write received TTS WAV files")
 	mockHA := flag.Bool("mock-ha", false, "PC test mode: run an in-process mock Wyoming HA Assist peer")
@@ -30,20 +31,36 @@ func main() {
 		sink = voiced.NewWAVFileSink(*ttsOut)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if !*standalone && *pcmIn == "" && *ttsOut == "" && !*mockHA {
+		d := voiced.NewDaemon(voiced.Config{
+			ListenAddr: *listen,
+			Name:       *name,
+			Area:       *area,
+			WakeWord:   *wakeWord,
+			Enabled:    *enabled,
+			Sink:       sink,
+			Log:        log.Default(),
+		}, "system", log.Default())
+		if err := d.Run(ctx); err != nil {
+			log.Fatalf("voiced daemon: %v", err)
+		}
+		return
+	}
+
 	srv := voiced.NewVoiceServer(voiced.Config{
 		ListenAddr: *listen,
 		Name:       *name,
 		Area:       *area,
 		WakeWord:   *wakeWord,
-		Enabled:    *enabled,
+		Enabled:    *enabled || *pcmIn != "",
 		Sink:       sink,
 		OnState: func(snap voiced.StatusSnapshot) {
 			log.Printf("state=%s ha=%v amp=%.3f", snap.State, snap.HAConnected, snap.AmplitudeRMS)
 		},
 	})
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	go func() {
 		if err := srv.Listen(ctx); err != nil {

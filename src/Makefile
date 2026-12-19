@@ -314,7 +314,7 @@ UPDATE_NATIVE_TARGETS = $(if $(strip $(UPDATE_COMPONENTS)),\
     $(if $(filter full,$(UPDATE_PROFILE)),$(BLE_IMPROV_TARGET) $(BTN_TARGET) $(PORTAL_TARGET) $(DRM_TARGET) $(RECOVERY)))
 
 GO_COMPONENTS = mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator mixpad_energyd \
-    mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid mixpad_btd
+    mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid mixpad_btd mixpad_voiced
 GO_TARGETS = $(addprefix go-,$(GO_COMPONENTS))
 
 # btproxy, the Bluetooth proxy: our fork in the go/btproxy submodule, which knows how to build itself
@@ -378,7 +378,7 @@ update-package: go update-tool $(UPDATE_NATIVE_TARGETS)
 		if [ "$(UPDATE_PROFILE)" = "ui" ]; then \
 			components="mixpad_webd"; \
 		else \
-			components="mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,mixpad_dimmer,mixpad_thermald,mixpad_uid,mixpad_btd,btproxy,mixpad_ble_improv,mixpad_btn_daemon,mixpad_portal,system_init,user_services,wifi_failover,mixpad_updater,mixpad_recovery_web,mixpad_recovery_lcd"; \
+			components="mixpad_configd,mixpad_dimmerd,mixpad_buttond,mixpad_dimmer_coordinator,mixpad_energyd,mixpad_webd,mixpad_dimmer,mixpad_thermald,mixpad_uid,mixpad_btd,mixpad_voiced,btproxy,mixpad_ble_improv,mixpad_btn_daemon,mixpad_portal,system_init,user_services,wifi_failover,mixpad_updater,mixpad_recovery_web,mixpad_recovery_lcd"; \
 		fi; \
 		echo "Note: FLUTTER_APP_SO not set; building $(UPDATE_PROFILE) package without mixpad_flutter_gui"; \
 	fi; \
@@ -392,7 +392,7 @@ clean:
 	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
 	rm -f drivers/*/*.o daemons/*/*.o recovery/*.o
 	rm -f $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)
-	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_btd $(GO_BUILD_DIR)/mixpad_update $(BTPROXY_TARGET)
+	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_btd $(GO_BUILD_DIR)/mixpad_voiced $(GO_BUILD_DIR)/mixpad_update $(BTPROXY_TARGET)
 	rm -f $(UPDATE_TOOL)
 	rm -rf $(FLUTTER_BUILD_DIR) $(UPDATE_BUILD_DIR)
 	rm -rf $(FLUTTER_DIR)/build $(FLUTTER_DIR)/.dart_tool $(FLUTTER_DIR)/elinux/flutter/ephemeral

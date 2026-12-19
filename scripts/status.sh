@@ -77,7 +77,7 @@ fi
 
 echo
 echo "Services"
-for n in dropbear syslogd mixpad_configd mixpad_dimmerd mixpad_dimmer_coordinator mixpad_buttond mixpad_energyd mixpad_btd mixpad_uid mixpad_gui mixpad_webd; do
+for n in dropbear syslogd mixpad_configd mixpad_dimmerd mixpad_dimmer_coordinator mixpad_buttond mixpad_energyd mixpad_btd mixpad_voiced mixpad_uid mixpad_gui mixpad_webd; do
 	if running "$n"; then printf "  %-28s running\n" "$n"
 	else printf "!! %-28s NOT RUNNING\n" "$n"; fi
 done

@@ -109,7 +109,7 @@ for arg in "$@"; do
         go)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
                      mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
-                     mixpad_btd btproxy thermal_supervisor proc_limits; do
+                     mixpad_btd mixpad_voiced btproxy thermal_supervisor proc_limits; do
                 add_comp "$c"
             done
             ;;
@@ -158,7 +158,7 @@ if [ "$DO_BUILD" -eq 1 ]; then
     for c in $EXPANDED; do
         case "$c" in
             mixpad_configd|mixpad_dimmerd|mixpad_buttond|mixpad_dimmer_coordinator|\
-            mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid|mixpad_btd|btproxy)
+            mixpad_energyd|mixpad_webd|mixpad_dimmer|mixpad_thermald|mixpad_uid|mixpad_btd|mixpad_voiced|btproxy)
                 NEED_GO=1 ;;
             mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
                 NEED_DAEMONS=1 ;;
@@ -362,6 +362,10 @@ if [ "$RESTART" -eq 1 ]; then
                 [ -x /oem/proc_limits.sh ] && /oem/proc_limits.sh stop mixpad_btd 2>/dev/null || true
                 killall mixpad_btd 2>/dev/null || true
                 ;;
+            mixpad_voiced)
+                [ -x /oem/proc_limits.sh ] && /oem/proc_limits.sh stop mixpad_voiced 2>/dev/null || true
+                killall mixpad_voiced 2>/dev/null || true
+                ;;
             mixpad_btn_daemon)
                 killall -9 btn_listener.sh evtest mixpad_btn_daemon 2>/dev/null || true
                 ;;
@@ -453,6 +457,21 @@ if [ "$RESTART" -eq 1 ]; then
                             exec /oem/proc_limits.sh supervise mixpad_btd /oem/mixpad_btd'
                     ) </dev/null >/dev/null 2>&1 &
                     echo "Launched mixpad_btd"
+                fi
+                ;;
+            mixpad_voiced)
+                case "$ITEMS" in *'user_services|'*) continue ;; esac
+                if [ -x /oem/mixpad_voiced ] && [ -x /oem/proc_limits.sh ]; then
+                    (
+                        ulimit -c 0
+                        export GOMEMLIMIT=12MiB GOGC=50
+                        # shellcheck disable=SC2016 # $$ is the inner shell's, which exec keeps
+                        exec sh -c '[ -f /dev/cgroup/cpu/userland/cgroup.procs ] && echo $$ > /dev/cgroup/cpu/userland/cgroup.procs
+                            echo 400 > /proc/$$/oom_score_adj
+                            renice 10 -p $$ >/dev/null
+                            exec /oem/proc_limits.sh supervise mixpad_voiced /oem/mixpad_voiced'
+                    ) </dev/null >/dev/null 2>&1 &
+                    echo "Launched mixpad_voiced"
                 fi
                 ;;
             mixpad_thermald)

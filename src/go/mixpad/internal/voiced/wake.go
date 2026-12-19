@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -36,6 +37,9 @@ func (d *SubprocessWakeDetector) Run(ctx context.Context, pcm io.Reader, onWake 
 	if d.ModelPath != "" {
 		args = append(args, "--model", d.ModelPath)
 	}
+	if d.Threshold > 0 {
+		args = append(args, "--threshold", fmt.Sprintf("%.3f", d.Threshold))
+	}
 	cmd := exec.CommandContext(ctx, d.Binary, args...)
 	cmd.Stdin = pcm
 	stdout, err := cmd.StdoutPipe()
@@ -55,6 +59,21 @@ func (d *SubprocessWakeDetector) Run(ctx context.Context, pcm io.Reader, onWake 
 		}
 	}
 	return cmd.Wait()
+}
+
+// SensitivityToCutoff maps user-facing sensitivity (0.0..1.0, default 0.5)
+// to a microWakeWord probability cutoff (0.995 at 0.0 -> 0.97 at 0.5 -> 0.85 at 1.0).
+func SensitivityToCutoff(sens float64) float64 {
+	if sens < 0 {
+		sens = 0
+	}
+	if sens > 1 {
+		sens = 1
+	}
+	if sens <= 0.5 {
+		return 0.995 - (sens/0.5)*0.025
+	}
+	return 0.97 - ((sens-0.5)/0.5)*0.12
 }
 
 // ResolveWakeModel resolves a wake-word name (e.g. "okay_nabu") across user-defined

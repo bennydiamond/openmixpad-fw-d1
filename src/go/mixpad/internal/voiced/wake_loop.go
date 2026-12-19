@@ -36,6 +36,15 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 	}
 	defer s.arbiter.ReleaseMic(PriorityVoiceSession)
 
+	s.mu.Lock()
+	chimeOn := s.chime
+	vol := s.volume
+	chimeFn := s.cfg.OnWakeChime
+	s.mu.Unlock()
+	if chimeOn && chimeFn != nil {
+		go chimeFn(vol)
+	}
+
 	s.setState(StateListening, 0)
 	_ = WriteEvent(w, Event{Type: "detection", Data: map[string]any{"name": wakeWord}})
 	_ = WriteEvent(w, Event{Type: "run-pipeline", Data: map[string]any{"start_stage": "asr", "end_stage": "tts"}})

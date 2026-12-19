@@ -149,3 +149,29 @@ func TestResolveWakeModelPrefersUserDir(t *testing.T) {
 		t.Fatalf("expected user override %q, got %q", userModel, got)
 	}
 }
+
+func TestSensitivityAndVolumeScaling(t *testing.T) {
+	if c := SensitivityToCutoff(0.5); c < 0.969 || c > 0.971 {
+		t.Fatalf("expected 0.97 at sensitivity 0.5, got %.4f", c)
+	}
+	if SensitivityToCutoff(1.0) >= SensitivityToCutoff(0.0) {
+		t.Fatal("higher sensitivity must produce lower cutoff")
+	}
+	pcm := []byte{0x00, 0x40, 0x00, 0xC0} // +16384, -16384
+	half := ScalePCMVolume(pcm, 50)
+	if half[0] != 0x00 || half[1] != 0x20 || half[2] != 0x00 || half[3] != 0xE0 {
+		t.Fatalf("unexpected 50%% scaled PCM: %v", half)
+	}
+	st := parseVoiceSettings(map[string]string{
+		"enabled":           "true",
+		"wake_word":         "hey_jarvis",
+		"sensitivity":       "0.8",
+		"vad_silence_ms":    "2000",
+		"volume":            "45",
+		"chime":             "false",
+		"follow_night_mode": "true",
+	})
+	if !st.Enabled || st.WakeWord != "hey_jarvis" || st.VADSilenceMs != 2000 || st.Volume != 45 || st.Chime || !st.FollowNightMode {
+		t.Fatalf("unexpected parsed settings: %+v", st)
+	}
+}

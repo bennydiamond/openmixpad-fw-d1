@@ -196,3 +196,60 @@ func ComputeRMS(pcm []byte) float64 {
 	}
 	return rms
 }
+
+// ScalePCMVolume scales 16-bit little-endian PCM by volPct (0..100).
+func ScalePCMVolume(pcm []byte, volPct int) []byte {
+	if volPct >= 100 {
+		return pcm
+	}
+	if volPct <= 0 {
+		return make([]byte, len(pcm))
+	}
+	scale := float64(volPct) / 100.0
+	out := make([]byte, len(pcm))
+	n := len(pcm) / 2
+	for i := 0; i < n; i++ {
+		s := int16(binary.LittleEndian.Uint16(pcm[i*2 : i*2+2]))
+		v := int(math.Round(float64(s) * scale))
+		if v > 32767 {
+			v = 32767
+		} else if v < -32768 {
+			v = -32768
+		}
+		binary.LittleEndian.PutUint16(out[i*2:i*2+2], uint16(int16(v)))
+	}
+	return out
+}
+
+// PlayWakeChime plays a short 160 ms two-tone confirmation ping via aplay.
+func PlayWakeChime(volPct int) {
+	if volPct <= 0 {
+		return
+	}
+	const rate = 16000
+	const total = rate * 160 / 1000
+	pcm := make([]byte, total*2)
+	for i := 0; i < total; i++ {
+		t := float64(i) / rate
+		freq := 880.0
+		if i > total/2 {
+			freq = 1318.5
+		}
+		env := 1.0 - float64(i)/float64(total)
+		sample := int16(math.Sin(2*math.Pi*freq*t) * 12000.0 * env)
+		binary.LittleEndian.PutUint16(pcm[i*2:i*2+2], uint16(sample))
+	}
+	scaled := ScalePCMVolume(pcm, volPct)
+	cmd := exec.Command("aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", "16000", "-c", "1")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		_ = in.Close()
+		return
+	}
+	_, _ = in.Write(scaled)
+	_ = in.Close()
+	_ = cmd.Wait()
+}

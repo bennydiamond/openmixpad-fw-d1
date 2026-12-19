@@ -33,6 +33,17 @@ type StatusSnapshot struct {
 	ListenAddr   string       `json:"listen_addr"`
 }
 
+// VoiceSettings holds runtime-configurable Voice Satellite settings from configd.
+type VoiceSettings struct {
+	Enabled         bool
+	WakeWord        string
+	Sensitivity     float64
+	VADSilenceMs    int
+	Volume          int
+	Chime           bool
+	FollowNightMode bool
+}
+
 // Config configures a VoiceServer instance.
 type Config struct {
 	ListenAddr   string
@@ -40,10 +51,14 @@ type Config struct {
 	Area         string
 	WakeWord     string
 	Enabled      bool
+	Volume       int
+	VADSilenceMs int
+	Chime        bool
 	Sink         TTSSink
 	Log          *log.Logger
 	OnState      func(StatusSnapshot)
 	OnPauseMedia func(paused bool)
+	OnWakeChime  func(volPct int)
 }
 
 // VoiceServer implements the Home Assistant Wyoming Satellite TCP server and session arbiter.
@@ -52,13 +67,19 @@ type VoiceServer struct {
 	arbiter *Arbiter
 	log     *log.Logger
 
-	mu          sync.Mutex
-	enabled     bool
-	state       SessionState
-	amplitude   float64
-	clientConn  net.Conn
-	clientW     io.Writer
-	pipelineRun bool
+	mu           sync.Mutex
+	enabled      bool
+	wakeWord     string
+	sensitivity  float64
+	vadSilenceMs int
+	volume       int
+	chime        bool
+	followNight  bool
+	state        SessionState
+	amplitude    float64
+	clientConn   net.Conn
+	clientW      io.Writer
+	pipelineRun  bool
 
 	ln net.Listener
 }
@@ -70,6 +91,12 @@ func NewVoiceServer(cfg Config) *VoiceServer {
 	}
 	if cfg.WakeWord == "" {
 		cfg.WakeWord = "okay_nabu"
+	}
+	if cfg.Volume <= 0 {
+		cfg.Volume = 80
+	}
+	if cfg.VADSilenceMs <= 0 {
+		cfg.VADSilenceMs = 1200
 	}
 	if cfg.Sink == nil {
 		cfg.Sink = &ALSASink{}
@@ -83,11 +110,17 @@ func NewVoiceServer(cfg Config) *VoiceServer {
 		initState = StateIdle
 	}
 	s := &VoiceServer{
-		cfg:     cfg,
-		arbiter: NewArbiter(cfg.OnPauseMedia),
-		log:     l,
-		enabled: cfg.Enabled,
-		state:   initState,
+		cfg:          cfg,
+		arbiter:      NewArbiter(cfg.OnPauseMedia),
+		log:          l,
+		enabled:      cfg.Enabled,
+		wakeWord:     cfg.WakeWord,
+		sensitivity:  0.5,
+		vadSilenceMs: cfg.VADSilenceMs,
+		volume:       cfg.Volume,
+		chime:        cfg.Chime,
+		followNight:  true,
+		state:        initState,
 	}
 	return s
 }
@@ -127,6 +160,27 @@ func (s *VoiceServer) Addr() string {
 		return s.cfg.ListenAddr
 	}
 	return s.ln.Addr().String()
+}
+
+// UpdateSettings updates runtime Voice Satellite settings and applies enable/disable.
+func (s *VoiceServer) UpdateSettings(st VoiceSettings) {
+	s.mu.Lock()
+	if st.WakeWord != "" {
+		s.wakeWord = st.WakeWord
+	}
+	if st.Sensitivity >= 0 && st.Sensitivity <= 1 {
+		s.sensitivity = st.Sensitivity
+	}
+	if st.VADSilenceMs >= 500 && st.VADSilenceMs <= 3000 {
+		s.vadSilenceMs = st.VADSilenceMs
+	}
+	if st.Volume >= 0 && st.Volume <= 100 {
+		s.volume = st.Volume
+	}
+	s.chime = st.Chime
+	s.followNight = st.FollowNightMode
+	s.mu.Unlock()
+	s.SetEnabled(st.Enabled)
 }
 
 // SetEnabled enables or disables the Voice Satellite.
@@ -317,8 +371,12 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 			}
 		case "audio-chunk":
 			if ttsActive {
-				s.setState(StateSpeaking, ComputeRMS(ev.Payload))
-				if err := s.cfg.Sink.Write(ev.Payload); err != nil {
+				s.mu.Lock()
+				vol := s.volume
+				s.mu.Unlock()
+				pcm := ScalePCMVolume(ev.Payload, vol)
+				s.setState(StateSpeaking, ComputeRMS(pcm))
+				if err := s.cfg.Sink.Write(pcm); err != nil {
 					s.log.Printf("tts sink write error: %v", err)
 				}
 			}
@@ -364,10 +422,14 @@ func (s *VoiceServer) setState(st SessionState, amp float64) {
 }
 
 func (s *VoiceServer) snapshotLocked() StatusSnapshot {
+	ww := s.wakeWord
+	if ww == "" {
+		ww = s.cfg.WakeWord
+	}
 	return StatusSnapshot{
 		Enabled:      s.enabled,
 		State:        s.state,
-		WakeWord:     s.cfg.WakeWord,
+		WakeWord:     ww,
 		HAConnected:  s.clientConn != nil,
 		AmplitudeRMS: s.amplitude,
 		ListenAddr:   s.cfg.ListenAddr,

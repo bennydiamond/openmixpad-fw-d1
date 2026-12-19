@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"os/exec"
+	"strconv"
 	"sync"
 	"time"
 
@@ -49,12 +50,14 @@ func (a *dbusAPI) TriggerWake() (bool, *dbus.Error) {
 
 // Daemon binds VoiceServer to D-Bus (org.mixpad.Voice) and configd ("voice" namespace).
 type Daemon struct {
-	srv        *VoiceServer
-	svc        *busutil.Service
-	log        *log.Logger
-	wakeMu     sync.Mutex
-	wakeCancel context.CancelFunc
-	wakeWord   string
+	srv          *VoiceServer
+	svc          *busutil.Service
+	log          *log.Logger
+	wakeMu       sync.Mutex
+	wakeCancel   context.CancelFunc
+	wakeWord     string
+	threshold    float64
+	vadSilenceMs int
 }
 
 // NewDaemon creates a Daemon on the given D-Bus ("system" or "session").
@@ -76,6 +79,9 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 			_ = obj.Call("org.mixpad.UI.MediaControl", 0, string(payload)).Store(&out)
 		}
 	}
+	if cfg.OnWakeChime == nil {
+		cfg.OnWakeChime = PlayWakeChime
+	}
 	d.srv = NewVoiceServer(cfg)
 	d.srv.cfg.OnState = func(_ StatusSnapshot) {
 		if d.svc != nil {
@@ -94,10 +100,9 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 		OnReady: func(conn *dbus.Conn) error {
 			sysConn = conn
 			return configd.WatchNamespace(conn, "voice", l, func(v map[string]string, _ bool) {
-				en := v["enabled"] == "true"
-				ww := v["wake_word"]
-				d.srv.SetEnabled(en)
-				d.syncWakeLoop(en, ww)
+				st := parseVoiceSettings(v)
+				d.srv.UpdateSettings(st)
+				d.syncWakeLoop(st)
 			})
 		},
 	}
@@ -106,17 +111,52 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 
 // Run starts the Wyoming TCP listener and D-Bus service until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context) error {
-	defer d.syncWakeLoop(false, "")
+	defer d.syncWakeLoop(VoiceSettings{})
 	go d.svc.Run(ctx)
 	return d.srv.Listen(ctx)
 }
 
-func (d *Daemon) syncWakeLoop(enabled bool, wakeWord string) {
+func parseVoiceSettings(v map[string]string) VoiceSettings {
+	sens, err := strconv.ParseFloat(v["sensitivity"], 64)
+	if err != nil {
+		sens = 0.5
+	}
+	vad, err := strconv.Atoi(v["vad_silence_ms"])
+	if err != nil || vad < 500 || vad > 3000 {
+		vad = 1200
+	}
+	vol, err := strconv.Atoi(v["volume"])
+	if err != nil || vol < 0 || vol > 100 {
+		vol = 80
+	}
+	ww := v["wake_word"]
+	if ww == "" {
+		ww = "okay_nabu"
+	}
+	return VoiceSettings{
+		Enabled:         v["enabled"] == "true",
+		WakeWord:        ww,
+		Sensitivity:     sens,
+		VADSilenceMs:    vad,
+		Volume:          vol,
+		Chime:           v["chime"] != "false",
+		FollowNightMode: v["follow_night_mode"] != "false",
+	}
+}
+
+func (d *Daemon) syncWakeLoop(st VoiceSettings) {
+	wakeWord := st.WakeWord
 	if wakeWord == "" {
 		wakeWord = "okay_nabu"
 	}
+	thresh := SensitivityToCutoff(st.Sensitivity)
+	vadMs := st.VADSilenceMs
+	if vadMs < 500 || vadMs > 3000 {
+		vadMs = 1200
+	}
+
 	d.wakeMu.Lock()
-	if !enabled {
+	if !st.Enabled {
 		if d.wakeCancel != nil {
 			d.wakeCancel()
 			d.wakeCancel = nil
@@ -124,7 +164,7 @@ func (d *Daemon) syncWakeLoop(enabled bool, wakeWord string) {
 		d.wakeMu.Unlock()
 		return
 	}
-	if d.wakeCancel != nil && d.wakeWord == wakeWord {
+	if d.wakeCancel != nil && d.wakeWord == wakeWord && d.threshold == thresh && d.vadSilenceMs == vadMs {
 		d.wakeMu.Unlock()
 		return
 	}
@@ -135,6 +175,8 @@ func (d *Daemon) syncWakeLoop(enabled bool, wakeWord string) {
 	wctx, cancel := context.WithCancel(context.Background())
 	d.wakeCancel = cancel
 	d.wakeWord = wakeWord
+	d.threshold = thresh
+	d.vadSilenceMs = vadMs
 	d.wakeMu.Unlock()
 
 	modelPath := ResolveWakeModel(wakeWord, "/userdata/wakewords", "/oem/wakewords")
@@ -154,8 +196,9 @@ func (d *Daemon) syncWakeLoop(enabled bool, wakeWord string) {
 			det := &SubprocessWakeDetector{
 				Binary:    "/oem/mixpad_wakeword",
 				ModelPath: modelPath,
+				Threshold: thresh,
 			}
-			_ = d.srv.RunWakeLoop(wctx, pcmOut, det, 1200*time.Millisecond)
+			_ = d.srv.RunWakeLoop(wctx, pcmOut, det, time.Duration(vadMs)*time.Millisecond)
 			_ = mc.Wait()
 			if wctx.Err() == nil {
 				time.Sleep(1 * time.Second)

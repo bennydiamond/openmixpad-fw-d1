@@ -385,6 +385,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/bluetooth/devices", s.handleBluetoothDevices)
 	s.mux.HandleFunc("/api/bluetooth/block", s.handleBluetoothBlock)
 	s.mux.HandleFunc("/api/bluetooth/block/note", s.handleBluetoothBlockNote)
+	s.mux.HandleFunc("/api/voice/models", s.handleVoiceModels)
 
 	// Configuration & Syslog REST endpoints
 	s.mux.HandleFunc("/api/locale", s.handleLocale)

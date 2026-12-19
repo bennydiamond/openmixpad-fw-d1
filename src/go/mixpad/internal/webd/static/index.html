@@ -2169,7 +2169,7 @@
           </details>
 
           <div class="metric-card" style="padding:14px 16px;">
-            <div class="toggle-row" style="margin:0;">
+            <div class="toggle-row" style="margin:0 0 12px;">
               <div class="toggle-title">
                 <span>Voice Satellite</span>
                 <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Enables the always-listening wake-word detector and Wyoming Assist satellite on port 10700. Disabling stops microphone capture immediately.</span></span>
@@ -2179,6 +2179,41 @@
                 <span class="switch-slider"></span>
               </label>
             </div>
+            <div class="form-grid" style="gap:10px;">
+              <div class="field">
+                <label><span>Wake word model</span></label>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <select id="cfg_voice_wake_word" style="flex:1;">
+                    <option value="okay_nabu">okay_nabu</option>
+                  </select>
+                  <label class="btn" style="cursor:pointer; margin:0; white-space:nowrap;">
+                    <span>Upload .tflite</span>
+                    <input type="file" id="cfg_voice_model_file" accept=".tflite" style="display:none;" onchange="uploadVoiceModel(this)" />
+                  </label>
+                </div>
+              </div>
+              <div class="field">
+                <label><span>Wake sensitivity</span> <span class="hint" id="cfg_voice_sens_val">0.50</span></label>
+                <input type="range" id="cfg_voice_sensitivity" min="0" max="1" step="0.05" value="0.5" oninput="document.getElementById('cfg_voice_sens_val').textContent=Number(this.value).toFixed(2)" />
+              </div>
+              <div class="field">
+                <label><span>Silence timeout (ms)</span> <span class="hint" id="cfg_voice_vad_val">1200 ms</span></label>
+                <input type="range" id="cfg_voice_vad_ms" min="500" max="3000" step="100" value="1200" oninput="document.getElementById('cfg_voice_vad_val').textContent=this.value+' ms'" />
+              </div>
+              <div class="field">
+                <label><span>Voice master volume</span> <span class="hint" id="cfg_voice_vol_val">80%</span></label>
+                <input type="range" id="cfg_voice_volume" min="0" max="100" step="5" value="80" oninput="document.getElementById('cfg_voice_vol_val').textContent=this.value+'%'" />
+              </div>
+            </div>
+            <div class="toggle-row" style="margin:10px 0 6px;">
+              <div class="toggle-title"><span>Wake confirmation chime</span></div>
+              <label class="switch"><input type="checkbox" id="cfg_voice_chime" /><span class="switch-slider"></span></label>
+            </div>
+            <div class="toggle-row" style="margin:6px 0 12px;">
+              <div class="toggle-title"><span>Follow night mode</span></div>
+              <label class="switch"><input type="checkbox" id="cfg_voice_follow_night" /><span class="switch-slider"></span></label>
+            </div>
+            <button type="button" class="btn primary" onclick="saveVoiceConfig()">Save Voice Settings</button>
           </div>
 
           <details class="metric-card" style="padding:12px 16px;">
@@ -7407,10 +7442,58 @@
     if (row) row.style.display = hotspot ? 'none' : 'flex';
   }
 
+  let voiceModelsLoaded = false;
+  async function loadVoiceModels(selected) {
+    try {
+      const res = await fetch('/api/voice/models');
+      if (!res.ok) return;
+      const data = await res.json();
+      const sel = document.getElementById('cfg_voice_wake_word');
+      if (!sel || !Array.isArray(data.models)) return;
+      const cur = selected || sel.value || 'okay_nabu';
+      sel.innerHTML = '';
+      for (const m of data.models) {
+        const opt = document.createElement('option');
+        opt.value = m.name;
+        opt.textContent = m.source === 'custom' ? m.name + ' (custom)' : m.name;
+        sel.appendChild(opt);
+      }
+      if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+      voiceModelsLoaded = true;
+    } catch (_) {}
+  }
+
   function populateVoiceForm(voice) {
-    const el = document.getElementById('cfg_voice_enabled');
-    if (el && document.activeElement !== el) {
-      el.checked = String(voice?.enabled || 'false') === 'true';
+    const v = Object.assign({
+      enabled: 'false', wake_word: 'okay_nabu', sensitivity: '0.5',
+      vad_silence_ms: '1200', volume: '80', chime: 'true', follow_night_mode: 'true'
+    }, voice || {});
+    const check = (id, val) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.checked = String(val) === 'true'; };
+    check('cfg_voice_enabled', v.enabled);
+    check('cfg_voice_chime', v.chime);
+    check('cfg_voice_follow_night', v.follow_night_mode);
+    const sens = document.getElementById('cfg_voice_sensitivity');
+    if (sens && document.activeElement !== sens) {
+      sens.value = v.sensitivity;
+      document.getElementById('cfg_voice_sens_val').textContent = Number(v.sensitivity).toFixed(2);
+    }
+    const vad = document.getElementById('cfg_voice_vad_ms');
+    if (vad && document.activeElement !== vad) {
+      vad.value = v.vad_silence_ms;
+      document.getElementById('cfg_voice_vad_val').textContent = v.vad_silence_ms + ' ms';
+    }
+    const vol = document.getElementById('cfg_voice_volume');
+    if (vol && document.activeElement !== vol) {
+      vol.value = v.volume;
+      document.getElementById('cfg_voice_vol_val').textContent = v.volume + '%';
+    }
+    if (!voiceModelsLoaded) {
+      loadVoiceModels(v.wake_word);
+    } else {
+      const sel = document.getElementById('cfg_voice_wake_word');
+      if (sel && document.activeElement !== sel && [...sel.options].some(o => o.value === v.wake_word)) {
+        sel.value = v.wake_word;
+      }
     }
   }
 
@@ -7420,6 +7503,43 @@
       showToast(enabled ? 'Voice Satellite enabled' : 'Voice Satellite disabled');
     } catch (e) {
       showToast(e.message, true);
+    }
+  }
+
+  async function saveVoiceConfig() {
+    const on = id => document.getElementById(id)?.checked ? 'true' : 'false';
+    const val = id => document.getElementById(id)?.value || '';
+    try {
+      await apiPost('/api/config/voice', {
+        enabled: on('cfg_voice_enabled'),
+        wake_word: val('cfg_voice_wake_word') || 'okay_nabu',
+        sensitivity: String(val('cfg_voice_sensitivity') || '0.5'),
+        vad_silence_ms: String(val('cfg_voice_vad_ms') || '1200'),
+        volume: String(val('cfg_voice_volume') || '80'),
+        chime: on('cfg_voice_chime'),
+        follow_night_mode: on('cfg_voice_follow_night'),
+      });
+      showToast('Voice settings saved');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function uploadVoiceModel(input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('model', file);
+    try {
+      const res = await fetch('/api/voice/models', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Upload failed');
+      await loadVoiceModels(data.name);
+      showToast('Wake-word model uploaded');
+    } catch (e) {
+      showToast(e.message, true);
+    } finally {
+      input.value = '';
     }
   }
 

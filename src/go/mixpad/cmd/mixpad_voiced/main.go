@@ -7,7 +7,9 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,6 +26,9 @@ func main() {
 	pcmIn := flag.String("pcm-in", "", "PC test mode: WAV/PCM file to stream after peer connects")
 	ttsOut := flag.String("tts-out", "", "PC test mode: directory to write received TTS WAV files")
 	mockHA := flag.Bool("mock-ha", false, "PC test mode: run an in-process mock Wyoming HA Assist peer")
+	wakeBin := flag.String("wake-bin", "", "Path to mixpad_wakeword binary for live wake-word detection")
+	wakeModel := flag.String("wake-model", "", "Path to .tflite wake-word model")
+	micCmd := flag.String("mic-cmd", "", "Shell command producing 16 kHz mono S16_LE PCM on stdout (e.g. arecord)")
 	flag.Parse()
 
 	var sink voiced.TTSSink = &voiced.ALSASink{}
@@ -34,7 +39,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if !*standalone && *pcmIn == "" && *ttsOut == "" && !*mockHA {
+	if !*standalone && *pcmIn == "" && *ttsOut == "" && !*mockHA && *micCmd == "" {
 		d := voiced.NewDaemon(voiced.Config{
 			ListenAddr: *listen,
 			Name:       *name,
@@ -70,6 +75,26 @@ func main() {
 
 	if *mockHA {
 		go runMockHAPeer(ctx, srv.Addr())
+	}
+
+	if *micCmd != "" && *wakeBin != "" && *wakeModel != "" {
+		parts := strings.Fields(*micCmd)
+		mc := exec.CommandContext(ctx, parts[0], parts[1:]...)
+		pcmOut, err := mc.StdoutPipe()
+		if err != nil {
+			log.Fatalf("mic-cmd pipe: %v", err)
+		}
+		if err := mc.Start(); err != nil {
+			log.Fatalf("mic-cmd start: %v", err)
+		}
+		det := &voiced.SubprocessWakeDetector{
+			Binary:    *wakeBin,
+			ModelPath: *wakeModel,
+		}
+		if err := srv.RunWakeLoop(ctx, pcmOut, det, 1200*time.Millisecond); err != nil && ctx.Err() == nil {
+			log.Fatalf("wake loop: %v", err)
+		}
+		return
 	}
 
 	if *pcmIn != "" {

@@ -52,6 +52,8 @@ for t in "${targets[@]}"; do
 		go) add_make go ;;
 		native) add_make all ;;
 		daemons) add_make daemons ;;
+		audio) add_make audio ;;
+		wakeword) add_make wakeword ;;
 		recovery) add_make recovery ;;
 		flutter) add_make flutter ;;
 		packages) add_make flutter; add_profile full; add_profile ui ;;

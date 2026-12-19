@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"os/exec"
+	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
@@ -46,9 +49,12 @@ func (a *dbusAPI) TriggerWake() (bool, *dbus.Error) {
 
 // Daemon binds VoiceServer to D-Bus (org.mixpad.Voice) and configd ("voice" namespace).
 type Daemon struct {
-	srv *VoiceServer
-	svc *busutil.Service
-	log *log.Logger
+	srv        *VoiceServer
+	svc        *busutil.Service
+	log        *log.Logger
+	wakeMu     sync.Mutex
+	wakeCancel context.CancelFunc
+	wakeWord   string
 }
 
 // NewDaemon creates a Daemon on the given D-Bus ("system" or "session").
@@ -88,7 +94,10 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 		OnReady: func(conn *dbus.Conn) error {
 			sysConn = conn
 			return configd.WatchNamespace(conn, "voice", l, func(v map[string]string, _ bool) {
-				d.srv.SetEnabled(v["enabled"] == "true")
+				en := v["enabled"] == "true"
+				ww := v["wake_word"]
+				d.srv.SetEnabled(en)
+				d.syncWakeLoop(en, ww)
 			})
 		},
 	}
@@ -97,8 +106,62 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 
 // Run starts the Wyoming TCP listener and D-Bus service until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context) error {
+	defer d.syncWakeLoop(false, "")
 	go d.svc.Run(ctx)
 	return d.srv.Listen(ctx)
+}
+
+func (d *Daemon) syncWakeLoop(enabled bool, wakeWord string) {
+	if wakeWord == "" {
+		wakeWord = "okay_nabu"
+	}
+	d.wakeMu.Lock()
+	if !enabled {
+		if d.wakeCancel != nil {
+			d.wakeCancel()
+			d.wakeCancel = nil
+		}
+		d.wakeMu.Unlock()
+		return
+	}
+	if d.wakeCancel != nil && d.wakeWord == wakeWord {
+		d.wakeMu.Unlock()
+		return
+	}
+	if d.wakeCancel != nil {
+		d.wakeCancel()
+		d.wakeCancel = nil
+	}
+	wctx, cancel := context.WithCancel(context.Background())
+	d.wakeCancel = cancel
+	d.wakeWord = wakeWord
+	d.wakeMu.Unlock()
+
+	modelPath := ResolveWakeModel(wakeWord, "/userdata/wakewords", "/oem/wakewords")
+	go func() {
+		for wctx.Err() == nil {
+			mc := exec.CommandContext(wctx, "/oem/mixpad_mic_stream", "--stdout")
+			pcmOut, err := mc.StdoutPipe()
+			if err != nil {
+				d.log.Printf("voiced mic pipe: %v", err)
+				return
+			}
+			if err := mc.Start(); err != nil {
+				d.log.Printf("voiced mic start: %v", err)
+				time.Sleep(3 * time.Second)
+				continue
+			}
+			det := &SubprocessWakeDetector{
+				Binary:    "/oem/mixpad_wakeword",
+				ModelPath: modelPath,
+			}
+			_ = d.srv.RunWakeLoop(wctx, pcmOut, det, 1200*time.Millisecond)
+			_ = mc.Wait()
+			if wctx.Err() == nil {
+				time.Sleep(1 * time.Second)
+			}
+		}
+	}()
 }
 
 func (d *Daemon) snapshot() map[string]dbus.Variant {

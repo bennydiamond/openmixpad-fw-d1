@@ -129,3 +129,23 @@ func TestWyomingRoundTripDescribeUtteranceAndTTS(t *testing.T) {
 		t.Fatalf("unexpected TTS WAV size: st=%v err=%v", st, err)
 	}
 }
+
+func TestResolveWakeModelPrefersUserDir(t *testing.T) {
+	userDir := t.TempDir()
+	oemDir := t.TempDir()
+	oemModel := filepath.Join(oemDir, "okay_nabu.tflite")
+	if err := os.WriteFile(oemModel, []byte("oem"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveWakeModel("okay_nabu", userDir, oemDir); got != oemModel {
+		t.Fatalf("expected oem fallback %q, got %q", oemModel, got)
+	}
+
+	userModel := filepath.Join(userDir, "okay_nabu.tflite")
+	if err := os.WriteFile(userModel, []byte("user"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveWakeModel("../okay_nabu", userDir, oemDir); got != userModel {
+		t.Fatalf("expected user override %q, got %q", userModel, got)
+	}
+}

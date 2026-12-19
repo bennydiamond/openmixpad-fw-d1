@@ -203,67 +203,81 @@ static int set_nonblocking(int fd) {
 int main(int argc, char **argv) {
     int port = DEFAULT_PORT;
     const char *device = DEFAULT_DEVICE;
+    int stdout_mode = 0;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--stdout") == 0) {
+            stdout_mode = 1;
+            argv[i] = (char *)"-s";
+        }
+    }
 
     int opt;
-    while ((opt = getopt(argc, argv, "p:d:h")) != -1) {
+    while ((opt = getopt(argc, argv, "p:d:sh")) != -1) {
         switch (opt) {
             case 'p': port = parse_int(optarg); break;
             case 'd': device = optarg; break;
+            case 's': stdout_mode = 1; break;
             case 'h':
             default:
-                printf("Usage: %s [-p port] [-d alsa_device]\n", argv[0]);
+                printf("Usage: %s [-p port] [-d alsa_dev] [-s|--stdout]\n", argv[0]);
                 printf("  -p <port>        HTTP Streaming Port (default: %d)\n", DEFAULT_PORT);
                 printf("  -d <alsa_dev>    ALSA Capture Device (default: %s)\n", DEFAULT_DEVICE);
+                printf("  -s, --stdout     Write raw 16 kHz mono S16_LE PCM to stdout\n");
                 return 0;
         }
     }
 
     signal(SIGINT, sigint_handler);
     signal(SIGTERM, sigint_handler);
-    signal(SIGPIPE, SIG_IGN);
-
-    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd < 0) {
-        perror("socket");
-        return 1;
+    if (!stdout_mode) {
+        signal(SIGPIPE, SIG_IGN);
     }
 
-    int reuse = 1;
-    setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-    set_nonblocking(server_fd);
+    int server_fd = -1;
+    if (!stdout_mode) {
+        server_fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (server_fd < 0) {
+            perror("socket");
+            return 1;
+        }
+        int reuse = 1;
+        setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+        set_nonblocking(server_fd);
 
-    struct sockaddr_in serv_addr;
-    memset(&serv_addr, 0, sizeof(serv_addr));
-    serv_addr.sin_family = AF_INET;
-    serv_addr.sin_addr.s_addr = INADDR_ANY;
-    serv_addr.sin_port = htons((uint16_t)port);
+        struct sockaddr_in serv_addr;
+        memset(&serv_addr, 0, sizeof(serv_addr));
+        serv_addr.sin_family = AF_INET;
+        serv_addr.sin_addr.s_addr = INADDR_ANY;
+        serv_addr.sin_port = htons((uint16_t)port);
 
-    if (bind(server_fd, (struct sockaddr *)&serv_addr, sizeof(serv_addr)) < 0) {
-        perror("bind");
-        close(server_fd);
-        return 1;
+        if (bind(server_fd, (struct sockaddr *)&serv_addr, sizeof(serv_addr)) < 0) {
+            perror("bind");
+            close(server_fd);
+            return 1;
+        }
+        if (listen(server_fd, 5) < 0) {
+            perror("listen");
+            close(server_fd);
+            return 1;
+        }
+        printf("============================================================\n");
+        printf("   MixPad D1 Dual-Mic Beamforming & Audio Streamer (v3.0)   \n");
+        printf("============================================================\n");
+        printf("ALSA Hardware Target: %s (Rockchip PDM)\n", device);
+        printf("Dual-Mic Baseline   : Channels 2 & 3 (25mm hardware spacing)\n");
+        printf("Filters Active      : 150 Hz High-pass + 4,500 Hz Anti-Hiss Low-pass\n");
+        printf("Noise Gate          : Adaptive Downward Expander (Zero pause hiss)\n");
+        printf("HTTP Stream URLs:\n");
+        printf("  -> http://<mixpad_ip>:%d/mic.wav   [Dual-Mic Coherent Beam: Ch2 + Ch3]\n", port);
+        printf("  -> http://<mixpad_ip>:%d/diff.wav  [Dual-Mic Differential: Ch2 - Ch3]\n", port);
+        printf("  -> http://<mixpad_ip>:%d/mic1.wav  [Solo Mic 1 (Ch2)]\n", port);
+        printf("  -> http://<mixpad_ip>:%d/mic2.wav  [Solo Mic 2 (Ch3)]\n", port);
+        printf("============================================================\n");
     }
-
-    if (listen(server_fd, 5) < 0) {
-        perror("listen");
-        close(server_fd);
-        return 1;
+    if (!stdout_mode) {
+        printf("[Ready] Waiting for incoming stream connections...\n\n");
     }
-
-    printf("============================================================\n");
-    printf("   MixPad D1 Dual-Mic Beamforming & Audio Streamer (v3.0)   \n");
-    printf("============================================================\n");
-    printf("ALSA Hardware Target: %s (Rockchip PDM)\n", device);
-    printf("Dual-Mic Baseline   : Channels 2 & 3 (25mm hardware spacing)\n");
-    printf("Filters Active      : 150 Hz High-pass + 4,500 Hz Anti-Hiss Low-pass\n");
-    printf("Noise Gate          : Adaptive Downward Expander (Zero pause hiss)\n");
-    printf("HTTP Stream URLs:\n");
-    printf("  -> http://<mixpad_ip>:%d/mic.wav   [Dual-Mic Coherent Beam: Ch2 + Ch3]\n", port);
-    printf("  -> http://<mixpad_ip>:%d/diff.wav  [Dual-Mic Differential: Ch2 - Ch3]\n", port);
-    printf("  -> http://<mixpad_ip>:%d/mic1.wav  [Solo Mic 1 (Ch2)]\n", port);
-    printf("  -> http://<mixpad_ip>:%d/mic2.wav  [Solo Mic 2 (Ch3)]\n", port);
-    printf("============================================================\n");
-    printf("[Ready] Waiting for incoming stream connections...\n\n");
 
     client_t clients[MAX_CLIENTS];
     for (int i = 0; i < MAX_CLIENTS; i++) {
@@ -273,6 +287,10 @@ int main(int argc, char **argv) {
     int num_clients = 0;
 
     snd_pcm_t *pcm = NULL;
+    if (stdout_mode) {
+        pcm = alsa_open_capture(device);
+        if (!pcm) return 1;
+    }
     int16_t raw_4ch[PERIOD_SIZE * CHANNELS_HW];
 
     int16_t out_beam[PERIOD_SIZE];
@@ -313,11 +331,12 @@ int main(int argc, char **argv) {
 
     while (g_running) {
         /* Accept client connections */
-        struct sockaddr_in cli_addr;
-        socklen_t cli_len = sizeof(cli_addr);
-        int new_fd = accept(server_fd, (struct sockaddr *)&cli_addr, &cli_len);
+        if (!stdout_mode) {
+            struct sockaddr_in cli_addr;
+            socklen_t cli_len = sizeof(cli_addr);
+            int new_fd = accept(server_fd, (struct sockaddr *)&cli_addr, &cli_len);
 
-        if (new_fd >= 0) {
+            if (new_fd >= 0) {
             set_nonblocking(new_fd);
 
             int nodelay = 1;
@@ -365,9 +384,10 @@ int main(int argc, char **argv) {
             } else {
                 close(new_fd);
             }
+            }
         }
 
-        if (num_clients == 0) {
+        if (!stdout_mode && num_clients == 0) {
             if (pcm != NULL) {
                 printf("[Audio Engine] Idle. Pausing hardware capture (Power save).\n");
                 snd_pcm_close(pcm);
@@ -479,15 +499,21 @@ int main(int argc, char **argv) {
 
         /* Live Terminal Telemetry */
         telemetry_counter++;
-        if (telemetry_counter % 31 == 0) {
+        if (!stdout_mode && telemetry_counter % 31 == 0) {
             const char *gate_state = (gate_gain > 0.5f) ? "[TALKING]" : "[SILENCE]";
             printf("\r[Telemetry] Mic1(L): %4d | Mic2(R): %4d | Voice: %4.0f | AGC: %4.1fx | Gate: %s ",
                    max_m1, max_m2, beam_chunk_peak, current_gain, gate_state);
             fflush(stdout);
         }
 
-        /* Broadcast frames to connected HTTP clients */
+        /* Broadcast frames to stdout or connected HTTP clients */
         int bytes_to_send = (int)frames_read * sizeof(int16_t);
+        if (stdout_mode) {
+            if (write(STDOUT_FILENO, out_beam, (size_t)bytes_to_send) < 0) {
+                break;
+            }
+            continue;
+        }
 
         for (int i = 0; i < MAX_CLIENTS; i++) {
             if (clients[i].fd < 0) continue;
@@ -511,11 +537,11 @@ int main(int argc, char **argv) {
         }
     }
 
-    printf("\n[Shutdown] Cleaning up...\n");
+    if (!stdout_mode) printf("\n[Shutdown] Cleaning up...\n");
     for (int i = 0; i < MAX_CLIENTS; i++) {
         if (clients[i].fd >= 0) close(clients[i].fd);
     }
-    close(server_fd);
+    if (server_fd >= 0) close(server_fd);
     if (pcm) snd_pcm_close(pcm);
 
     return 0;

@@ -106,6 +106,12 @@ for arg in "$@"; do
                 add_flutter_runner
             fi
             ;;
+        voice)
+            add_comp mixpad_voiced
+            add_comp mixpad_wakeword
+            add_comp mixpad_mic_stream
+            add_comp wakeword_model
+            ;;
         go)
             for c in mixpad_configd mixpad_dimmerd mixpad_buttond mixpad_dimmer_coordinator \
                      mixpad_energyd mixpad_webd mixpad_dimmer mixpad_thermald mixpad_uid \
@@ -154,6 +160,8 @@ if [ "$DO_BUILD" -eq 1 ]; then
     NEED_GO=0
     NEED_DAEMONS=0
     NEED_DRM=0
+    NEED_AUDIO=0
+    NEED_WAKEWORD=0
     NEED_RECOVERY=0
     for c in $EXPANDED; do
         case "$c" in
@@ -164,6 +172,10 @@ if [ "$DO_BUILD" -eq 1 ]; then
                 NEED_DAEMONS=1 ;;
             mixpad_drm_view)
                 NEED_DRM=1 ;;
+            mixpad_mic_stream)
+                NEED_AUDIO=1 ;;
+            mixpad_wakeword)
+                NEED_WAKEWORD=1 ;;
             mixpad_updater|mixpad_recovery_web|mixpad_recovery_lcd)
                 NEED_RECOVERY=1 ;;
         esac
@@ -180,6 +192,8 @@ if [ "$DO_BUILD" -eq 1 ]; then
     }
     [ "$NEED_GO" -eq 1 ] && build_make go
     [ "$NEED_DAEMONS" -eq 1 ] && build_make daemons
+    [ "$NEED_AUDIO" -eq 1 ] && build_make audio
+    [ "$NEED_WAKEWORD" -eq 1 ] && build_make wakeword
     # scripts/build.sh takes the component, make the build- target.
     if [ "$NEED_DRM" -eq 1 ]; then
         if [ -n "${MIXPAD_IN_CONTAINER:-}" ] || [ "${BUILD_IN_DOCKER:-1}" != 1 ]; then
@@ -204,9 +218,18 @@ for c in $EXPANDED; do
             src_path="$REPO_ROOT/build/arm64/$c"
             dst_path="/oem/$c"
             ;;
-        mixpad_btd|btproxy)
+        mixpad_btd|mixpad_voiced|mixpad_wakeword|btproxy)
             src_path="$REPO_ROOT/build/arm64/$c"
             dst_path="/oem/$c"
+            ;;
+        mixpad_mic_stream)
+            src_path="$REPO_ROOT/src/drivers/mixpad_audio/mixpad_mic_stream"
+            dst_path="/oem/mixpad_mic_stream"
+            ;;
+        wakeword_model)
+            src_path="$REPO_ROOT/assets/wakewords/okay_nabu.tflite"
+            dst_path="/oem/wakewords/okay_nabu.tflite"
+            mode="644"
             ;;
         dbus_policy)
             # Shipped in /oem like an update package does; copied to /etc below, as system_init.sh does at boot.

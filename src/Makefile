@@ -103,6 +103,11 @@ $(AUDIO_TARGET): drivers/mixpad_audio/mixpad_mic_stream.o
 	  -Wl,-rpath-link=$(FULL_ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
+audio: $(AUDIO_TARGET)
+
+wakeword:
+	$(MAKE) -C drivers/mixpad_wakeword TARGET=arm64 -j4
+
 drivers/mixpad_audio/mixpad_mic_stream.o: drivers/mixpad_audio/mixpad_mic_stream.c
 	$(CC) $(CFLAGS) $(HOSTINC) -c $< -o $@
 

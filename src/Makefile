@@ -70,7 +70,7 @@ RECOVERY = $(RECOVERY_LCD_TARGET) $(RECOVERY_UPDATER_TARGET) $(RECOVERY_WEB_TARG
 
 daemons: $(DAEMONS)
 
-all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY)
+all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY) wakeword
 	@$(if $(HAVE_FULL_ROOTFS),,echo "note: skipped $(notdir $(DRIVERS_FULL)): their ALSA and ffmpeg libraries are not in $(FULL_ROOTFS)")
 
 $(LIB_EMBER): $(OBJS_EMBER)

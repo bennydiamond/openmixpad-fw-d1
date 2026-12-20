@@ -203,3 +203,57 @@ func TestVoiceServerDuckMediaOnListening(t *testing.T) {
 		t.Fatalf("expected no duck transitions when DuckMedia=false, got %v", duckHistory)
 	}
 }
+
+type fakeTTSSink struct {
+	started chan struct{}
+	stopped chan struct{}
+}
+
+func (f *fakeTTSSink) Start(int, int, int) error {
+	close(f.started)
+	return nil
+}
+
+func (f *fakeTTSSink) Write([]byte) error { return nil }
+
+func (f *fakeTTSSink) Stop() error {
+	close(f.stopped)
+	return nil
+}
+
+func TestVoiceServerStopsTTSSinkOnDisconnect(t *testing.T) {
+	sink := &fakeTTSSink{
+		started: make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
+	srv := NewVoiceServer(Config{Enabled: true, Sink: sink})
+	c1, c2 := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan struct{})
+	go func() {
+		srv.handleConn(ctx, c1)
+		close(done)
+	}()
+
+	if err := WriteEvent(c2, Event{Type: "audio-start", Data: map[string]any{"rate": 22050, "width": 2, "channels": 1}}); err != nil {
+		t.Fatalf("write audio-start: %v", err)
+	}
+	select {
+	case <-sink.started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for TTS sink Start")
+	}
+
+	_ = c2.Close()
+	select {
+	case <-sink.stopped:
+	case <-time.After(time.Second):
+		t.Fatal("expected TTS sink Stop to be called on disconnect")
+	}
+	<-done
+	if st := srv.Status(); st.State != StateIdle || st.HAConnected {
+		t.Fatalf("expected idle/disconnected after close, got %+v", st)
+	}
+}

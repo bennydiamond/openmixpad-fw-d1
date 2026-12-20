@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"mixpad/internal/media"
 )
 
 type fakeChimePlayer struct {
@@ -391,4 +393,74 @@ func TestBLEImprovIdentify(t *testing.T) {
 	// Calling a second time restarts cleanly.
 	d.BLEImprovIdentify(80)
 	time.Sleep(120 * time.Millisecond)
+}
+
+type fakeMediaBackend struct {
+	mu      sync.Mutex
+	stopped bool
+	done    chan struct{}
+}
+
+func (f *fakeMediaBackend) SetVolumePct(int) error { return nil }
+
+func (f *fakeMediaBackend) StartStream(ctx context.Context, _ string) (func() error, func(bool) error, func(), error) {
+	f.mu.Lock()
+	f.done = make(chan struct{})
+	done := f.done
+	f.mu.Unlock()
+	waitFn := func() error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-done:
+			return nil
+		}
+	}
+	pauseFn := func(bool) error { return nil }
+	stopFn := func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !f.stopped {
+			f.stopped = true
+			close(done)
+		}
+	}
+	return waitFn, pauseFn, stopFn, nil
+}
+
+func TestHADissociationStopsMediaAndClearsState(t *testing.T) {
+	backend := &fakeMediaBackend{}
+	d := New(Options{MediaBackend: backend})
+	d.SetHAStatus(true, true)
+	d.SetEntityStates(`{"light.kitchen":{"state":"on"}}`)
+	d.HandleHANotify(`{"title":"Alert","message":"Check","severity":"normal"}`)
+
+	if _, err := d.MediaControlJSON(`{"action":"play_media","media_content_id":"http://ha.local:8123/stream.m3u8","media_content_type":"application/x-mpegURL"}`); err != nil {
+		t.Fatalf("play_media failed: %v", err)
+	}
+	if st := d.media.State(); st.State != media.StatePlaying {
+		t.Fatalf("expected media playing before dissociation, got %s", st.State)
+	}
+
+	d.SetHAStatus(false, false)
+
+	if st := d.media.State(); st.State != media.StateIdle {
+		t.Fatalf("expected media idle after dissociation, got %s", st.State)
+	}
+	backend.mu.Lock()
+	stopped := backend.stopped
+	backend.mu.Unlock()
+	if !stopped {
+		t.Fatalf("expected media backend stream to be stopped on dissociation")
+	}
+	d.mu.RLock()
+	nCount := len(d.notifications)
+	entities := d.haEntityStates
+	d.mu.RUnlock()
+	if nCount != 0 {
+		t.Fatalf("expected 0 notifications after dissociation, got %d", nCount)
+	}
+	if entities != "" {
+		t.Fatalf("expected haEntityStates cleared after dissociation, got %q", entities)
+	}
 }

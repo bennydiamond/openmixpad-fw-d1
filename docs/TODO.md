@@ -52,7 +52,7 @@ Central index of remaining planned features, UI migrations, and hardware verific
 - [x] **Multi-hour Flutter stability & memory soak** (2026-12-20) — 5h 40m soak on `192.168.1.231` (12 × 30 min samples): `mixpad_gui` stayed on PID `27597` with 0 restarts/OOMs, `VmRSS` `84392 → 84668 kB` (`+276 kB`, flat), `VmHWM` `85784 → 86108 kB`, SoC `53.3–55.2 °C` ([`flutter_upgrade_plan.md`](architecture/flutter_upgrade_plan.md#L86), [`own_flutter_runner_plan.md`](architecture/own_flutter_runner_plan.md#L124)).
 - [ ] **Flutter backend tuning & docs** — Persistent cache path (`C4`), Dart heap threshold comparison (`C6`), backend benchmark repeat (`D3`), and doc updates (`D4`) ([`own_flutter_backend_plan.md`](architecture/own_flutter_backend_plan.md#L115-L139)).
 - [ ] **In-wall thermal measurement** ([`lean_system_and_boot.md`](reverse_engineering/lean_system_and_boot.md#L291)).
-- [ ] **HA dissociation cleanup** — Validate that dissociating a MixPad from Home Assistant immediately stops any active HA media streams, camera feed playback, and clears any HA notifications.
+- [x] **HA dissociation cleanup** (2026-12-20) — `mixpad_uid` (`SetHAStatus`) clears notifications, entity states, and stops active `mixpad_media_player` audio/video playback via `d.media.Stop()` on dissociation (`ha.go` `haClear` -> `SetHAStatus(false, false)`), and Flutter clears `_haEntities` and pops HA/camera popups.
 
 ## Bugs
 

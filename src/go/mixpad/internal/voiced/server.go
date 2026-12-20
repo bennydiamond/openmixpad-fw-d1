@@ -341,7 +341,13 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 		s.emitState(snap)
 	}
 
+	ttsActive := false
 	defer func() {
+		if ttsActive {
+			_ = s.cfg.Sink.Stop()
+			ttsActive = false
+			s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
+		}
 		s.mu.Lock()
 		wasPrimary := false
 		if s.clientConn == conn {
@@ -362,7 +368,6 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 	}()
 
 	r := bufio.NewReader(conn)
-	ttsActive := false
 	for {
 		if ctx.Err() != nil {
 			return

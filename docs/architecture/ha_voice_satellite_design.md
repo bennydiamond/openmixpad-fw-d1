@@ -1,6 +1,6 @@
 # Home Assistant Voice Satellite Design
 
-> **Status:** Design / Planned (tracked in [`docs/TODO.md`](../TODO.md)).
+> **Status:** Implemented (2026-12-20; tracked in [`docs/TODO.md`](../TODO.md)).
 > **Related docs:** [`web_api_and_ha_integration.md`](web_api_and_ha_integration.md), [`camera_video_and_two_way_audio.md`](camera_video_and_two_way_audio.md), [`flutter_ui_performance_guidelines.md`](flutter_ui_performance_guidelines.md), [`ha_notifications_design.md`](ha_notifications_design.md).
 
 ---
@@ -30,7 +30,7 @@ Both microphone and speaker access use an explicit priority arbiter so future in
 
 ## 3. Voice-Reactive Foreground Screens
 
-When the wake word triggers (and **Voice-reactive screen** is enabled), the Flutter UI can take over the foreground across session states (`listening` → `thinking` → `speaking` → `idle`), driven by a ~20–30 Hz normalized RMS amplitude stream (`0.0..1.0`) from the audio service:
+When the wake word triggers (and **Voice-reactive screen** is enabled), the Flutter UI takes over the foreground across session states (`listening` → `thinking` → `speaking` → `idle`), driven by a ~25 Hz normalized RMS amplitude stream (`0.0..1.0`) from `mixpad_voiced` over D-Bus (`org.mixpad.Voice`) → `mixpad_uid` (merging partial `PropertiesChanged` deltas) → Flutter `ValueNotifier<double>` (avoiding root-page rebuilds) with a logarithmic perceptual boost curve (`log(1 + gated * 140) / log(141)`):
 
 1. **`Soundwave` (Waveform Bars):** Symmetric vertical equalizer bars centered on screen, smoothly scaling in height with live mic/TTS amplitude and tinted by state color.
 2. **`Pulse Orb` (Concentric Ring):** Breathing circular orb/ring that expands/contracts with voice energy and pulses steadily during `thinking`.
@@ -51,9 +51,10 @@ When the wake word triggers (and **Voice-reactive screen** is enabled), the Flut
 - **Visualizer style:** Dropdown (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`)
 - **Follow night mode (LCD takeover):** Toggle (`on` / `off`)
 - **Voice satellite master volume:** Slider (`0..100%`) applied to TTS/response playback while in Voice Satellite mode (independent of background music volume)
-- **Wake word & sensitivity:** Model selector + sensitivity/threshold (`0.0..1.0`)
+- **Wake word & sensitivity:** Bundled Apache-2.0 models (`okay_nabu`, `hey_jarvis`, `hey_mycroft` in `/oem/wakewords/`) + Web UI `.tflite` upload/delete (`/userdata/wakewords/`), model selector, and sensitivity/threshold (`0.0..1.0`)
+- **Wyoming listening port & mDNS:** Configurable TCP port (default `10700`, range `1024..65535`, rejecting reserved/in-use ports `80`, `443`, `8080`, `6053`, etc.) advertised via `_wyoming._tcp` as `<hostname> Voice`
 - **End-of-command silence timeout (VAD):** Duration (`0.5s..3.0s`) to keep listening after speech stops before finalizing the utterance, plus max listening timeout
-- **Wake confirmation chime & mic gain:** Optional start/stop chime toggles and mic input gain / noise suppression tuning
+- **Wake confirmation chime & media ducking:** Optional wake chime and listening-time background media volume ducking toggles
 
 ---
 
@@ -62,9 +63,9 @@ When the wake word triggers (and **Voice-reactive screen** is enabled), the Flut
 Tracked in [`docs/TODO.md`](../TODO.md):
 - **Phase 1 — Audio pipeline & HA Wyoming link:**
   - `mixpad_wakeword` (C++ `tflite-micro` + `micro_frontend` running open-source Apache-2.0 `microWakeWord` `.tflite` models on 16 kHz S16_LE PCM from `mixpad_mic_stream`).
-  - `mixpad_voiced` (Go daemon): manages `mixpad_wakeword`, runs a **Wyoming Satellite TCP server** (port `10700` + mDNS `_wyoming._tcp`), streams mic PCM to Home Assistant Assist, and plays TTS audio back through ALSA (`aplay`/PCM).
+  - `mixpad_voiced` (Go daemon): manages `mixpad_wakeword`, runs a **Wyoming Satellite TCP server** (configurable port, default `10700`, + mDNS `_wyoming._tcp`, keeping the active `assist_satellite` connection alive across `describe` polls and pausing `50 ms` between `run-pipeline` and `audio-start`), streams mic PCM to Home Assistant Assist, and plays TTS audio back through ALSA (`ALSASink` / `aplay`) paced in `40 ms` slices after a `120 ms` pre-buffer so `speaking` amplitude tracks real playback.
   - **Mic & speaker priority arbiter:** coordinates levels 1–5 (with `mixpad_uid` media pause/ducking and `ha.notify` critical preemption).
-  - **Config & toggle:** `voice` namespace in `mixpad_configd`, Web UI enable/disable toggle, and `switch.<device>_voice_satellite` in `integrations/home_assistant`.
+  - **Config & toggle:** `voice` namespace in `mixpad_configd`, dedicated Web UI **Satellite vocal** tab + header status pill, and `switch.<device>_voice_satellite` in `integrations/home_assistant`.
 - **Phase 2 — Web UI settings & QoL:** Wake word model selector & sensitivity, silence/VAD timeout, voice master speaker volume, follow-night-mode option, and wake/done chime toggles.
 - **Phase 3 — Voice-reactive foreground screens:** Amplitude IPC feed (~20–30 Hz RMS `0.0..1.0` + state `listening`/`thinking`/`speaking`/`idle`) and 4 selectable `CustomPainter` visualizers (`Soundwave`, `Pulse Orb`, `Horizon Ribbon`, `Minimal Pill`) inside `RepaintBoundary` + Web UI style dropdown.
 
@@ -84,7 +85,7 @@ Every phase can be developed and verified on a PC before deploying to hardware:
      - `--pcm-in <file.wav>` or `--sim-wake` (HTTP/control trigger) instead of `hw:0,1` ALSA capture.
      - `--tts-out <dir/>` to dump received TTS WAV/PCM instead of hardware speaker playback.
 3. **Mock Wyoming Assist Peer + `ha-dev` (`./scripts/ha.sh`):**
-   - A small Python/Go mock Wyoming client (`--mock-ha`) connects to `mixpad_voiced:10700`, receives the streamed utterance WAV, and sends back a synthetic `synthesize` TTS WAV — allowing offline PC testing without cloud STT/TTS.
+   - A small Python/Go mock Wyoming client (`--mock-ha` via `./scripts/voice_test.sh`) connects to `mixpad_voiced:10700`, receives the streamed utterance WAV, and sends back a synthetic `synthesize` TTS WAV — allowing offline PC testing without cloud STT/TTS.
    - For full HA testing, `mixpad-ha-dev-1` (`http://localhost:8123`) connects its built-in **Wyoming Protocol** integration to `<host-ip>:10700` while `openmixpad` exposes `switch.<device>_voice_satellite`.
 4. **Flutter UI Simulator (`./scripts/simulator.sh`):**
    - Renders the Phase 3 voice-reactive screens on PC driven by simulated or live `mixpad_voiced` amplitude/state IPC events.

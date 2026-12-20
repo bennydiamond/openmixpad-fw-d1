@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 
@@ -62,7 +63,8 @@ class VoiceReactiveOverlay extends StatefulWidget {
   const VoiceReactiveOverlay({
     super.key,
     required this.sessionState,
-    required this.amplitudeRms,
+    this.amplitudeRms = 0.0,
+    this.amplitudeListenable,
     required this.style,
     this.reactiveScreen = true,
     this.suppressedByNightMode = false,
@@ -73,6 +75,7 @@ class VoiceReactiveOverlay extends StatefulWidget {
 
   final VoiceSessionState sessionState;
   final double amplitudeRms;
+  final ValueListenable<double>? amplitudeListenable;
   final VoiceVisualizerStyle style;
   final bool reactiveScreen;
   final bool suppressedByNightMode;
@@ -99,7 +102,9 @@ class _VoiceReactiveOverlayState extends State<VoiceReactiveOverlay>
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     )..addListener(_onTick);
-    _smoothedAmp = widget.amplitudeRms.clamp(0.0, 1.0);
+    _smoothedAmp = _boostAmplitude(
+      widget.amplitudeListenable?.value ?? widget.amplitudeRms,
+    );
     _syncTicker();
   }
 
@@ -120,9 +125,17 @@ class _VoiceReactiveOverlayState extends State<VoiceReactiveOverlay>
     }
   }
 
+  static double _boostAmplitude(double raw) {
+    final gated = (raw - 0.004).clamp(0.0, 1.0);
+    if (gated <= 0.0) return 0.0;
+    return (math.log(1.0 + gated * 140.0) / math.log(141.0)).clamp(0.0, 1.0);
+  }
+
   void _onTick() {
-    final target = widget.amplitudeRms.clamp(0.0, 1.0);
-    _smoothedAmp = _smoothedAmp + (target - _smoothedAmp) * 0.28;
+    final raw = widget.amplitudeListenable?.value ?? widget.amplitudeRms;
+    final target = _boostAmplitude(raw);
+    final alpha = target > _smoothedAmp ? 0.45 : 0.24;
+    _smoothedAmp = _smoothedAmp + (target - _smoothedAmp) * alpha;
   }
 
   @override
@@ -365,7 +378,7 @@ class _PulseOrbPainter extends CustomPainter {
 
     for (var ring = 3; ring >= 1; ring--) {
       final frac = ring / 3.0;
-      final r = maxR * (0.35 + 0.65 * frac * (0.6 + 0.4 * energy));
+      final r = maxR * (0.30 + 0.70 * frac * (0.45 + 0.55 * energy));
       final p = Paint()
         ..color = color.withValues(alpha: (0.38 - frac * 0.25).clamp(0.06, 0.4))
         ..style = PaintingStyle.stroke
@@ -373,7 +386,7 @@ class _PulseOrbPainter extends CustomPainter {
       canvas.drawCircle(center, r, p);
     }
 
-    final coreR = maxR * (0.24 + 0.16 * energy + 0.04 * breath);
+    final coreR = maxR * (0.20 + 0.24 * energy + 0.04 * breath);
     canvas.drawCircle(center, coreR, Paint()..color = color.withValues(alpha: 0.9));
   }
 
@@ -399,7 +412,7 @@ class _HorizonRibbonPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final cy = size.height / 2;
     final energy = state == VoiceSessionState.thinking ? 0.28 : (0.12 + amplitude * 0.88).clamp(0.12, 1.0);
-    final maxAmp = size.height * 0.28 * energy;
+    final maxAmp = size.height * 0.34 * energy;
 
     for (var layer = 0; layer < 3; layer++) {
       final path = Path();

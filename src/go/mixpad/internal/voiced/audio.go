@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // TTSSink receives synthesized 16-bit PCM audio chunks for playback or test capture.
@@ -105,11 +106,18 @@ func (s *WAVFileSink) Stop() error {
 	return err
 }
 
-// ALSASink streams TTS PCM to `aplay` on the target device.
+// ALSASink streams TTS PCM to `aplay` on the target device, pacing 40 ms slices
+// after a 120 ms pre-buffer so OnAmplitude tracks real-time audio playback.
 type ALSASink struct {
-	mu  sync.Mutex
-	cmd *exec.Cmd
-	in  io.WriteCloser
+	OnAmplitude func(float64)
+
+	mu           sync.Mutex
+	cmd          *exec.Cmd
+	in           io.WriteCloser
+	bytesPerSec  int
+	frameBytes   int
+	startTime    time.Time
+	writtenBytes int64
 }
 
 func (s *ALSASink) Start(rate, width, channels int) error {
@@ -117,6 +125,9 @@ func (s *ALSASink) Start(rate, width, channels int) error {
 	defer s.mu.Unlock()
 	if rate <= 0 {
 		rate = 22050
+	}
+	if width <= 0 {
+		width = 2
 	}
 	if channels <= 0 {
 		channels = 1
@@ -136,18 +147,60 @@ func (s *ALSASink) Start(rate, width, channels int) error {
 	}
 	s.cmd = cmd
 	s.in = in
+	s.frameBytes = channels * width
+	s.bytesPerSec = rate * s.frameBytes
+	s.startTime = time.Now()
+	s.writtenBytes = 0
 	return nil
 }
 
 func (s *ALSASink) Write(pcm []byte) error {
 	s.mu.Lock()
 	in := s.in
+	bps := s.bytesPerSec
+	frame := s.frameBytes
+	start := s.startTime
+	onAmp := s.OnAmplitude
 	s.mu.Unlock()
 	if in == nil {
 		return nil
 	}
-	_, err := in.Write(pcm)
-	return err
+	if bps <= 0 || frame <= 0 {
+		_, err := in.Write(pcm)
+		return err
+	}
+	const preBuffer = 120 * time.Millisecond
+	sliceBytes := (bps * 40) / 1000
+	if rem := sliceBytes % frame; rem != 0 {
+		sliceBytes -= rem
+	}
+	if sliceBytes < frame {
+		sliceBytes = frame
+	}
+	for off := 0; off < len(pcm); {
+		end := off + sliceBytes
+		if end > len(pcm) {
+			end = len(pcm)
+		}
+		chunk := pcm[off:end]
+		if _, err := in.Write(chunk); err != nil {
+			return err
+		}
+		if onAmp != nil {
+			onAmp(ComputeRMS(chunk))
+		}
+		s.mu.Lock()
+		s.writtenBytes += int64(len(chunk))
+		written := s.writtenBytes
+		s.mu.Unlock()
+
+		audioElapsed := time.Duration(written) * time.Second / time.Duration(bps)
+		if wait := audioElapsed - preBuffer - time.Since(start); wait > 0 {
+			time.Sleep(wait)
+		}
+		off = end
+	}
+	return nil
 }
 
 func (s *ALSASink) Stop() error {

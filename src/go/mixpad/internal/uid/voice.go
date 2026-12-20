@@ -46,14 +46,34 @@ func (c VoiceConfig) message() map[string]any {
 	}
 }
 
+// MergeVoiceProperties applies a partial or full org.mixpad.Voice property map onto base.
+func MergeVoiceProperties(base VoiceState, props map[string]dbus.Variant) VoiceState {
+	if v, ok := props["Enabled"]; ok {
+		if b, ok := v.Value().(bool); ok {
+			base.Enabled = b
+		}
+	}
+	if v, ok := props["State"]; ok {
+		if s, ok := v.Value().(string); ok {
+			base.State = s
+		}
+	}
+	if v, ok := props["HAConnected"]; ok {
+		if b, ok := v.Value().(bool); ok {
+			base.HAConnected = b
+		}
+	}
+	if v, ok := props["AmplitudeRMS"]; ok {
+		if f, ok := v.Value().(float64); ok {
+			base.AmplitudeRMS = f
+		}
+	}
+	return base
+}
+
 // VoiceStateFromProperties reads org.mixpad.Voice's D-Bus properties.
 func VoiceStateFromProperties(props map[string]dbus.Variant) VoiceState {
-	var st VoiceState
-	st.Enabled, _ = props["Enabled"].Value().(bool)
-	st.State, _ = props["State"].Value().(string)
-	st.HAConnected, _ = props["HAConnected"].Value().(bool)
-	st.AmplitudeRMS, _ = props["AmplitudeRMS"].Value().(float64)
-	return st
+	return MergeVoiceProperties(VoiceState{}, props)
 }
 
 // VoiceConfigFromNamespace parses configd's "voice" namespace for UI settings.
@@ -82,6 +102,19 @@ func (d *Daemon) SetVoiceState(st VoiceState) {
 	d.voiceState, d.voiceStateKnown = st, true
 	d.mu.Unlock()
 	d.broadcast(st.message())
+}
+
+// ApplyVoiceProperties merges a PropertiesChanged delta onto the cached voice state and broadcasts if changed.
+func (d *Daemon) ApplyVoiceProperties(props map[string]dbus.Variant) {
+	d.mu.Lock()
+	next := MergeVoiceProperties(d.voiceState, props)
+	if d.voiceStateKnown && d.voiceState == next {
+		d.mu.Unlock()
+		return
+	}
+	d.voiceState, d.voiceStateKnown = next, true
+	d.mu.Unlock()
+	d.broadcast(next.message())
 }
 
 // SetVoiceConfig records the latest voice UI settings and broadcasts them when changed.

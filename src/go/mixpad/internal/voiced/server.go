@@ -128,6 +128,11 @@ func NewVoiceServer(cfg Config) *VoiceServer {
 		duckMedia:    true,
 		state:        initState,
 	}
+	if sink, ok := cfg.Sink.(*ALSASink); ok && sink.OnAmplitude == nil {
+		sink.OnAmplitude = func(rms float64) {
+			s.setState(StateSpeaking, rms)
+		}
+	}
 	return s
 }
 
@@ -324,17 +329,21 @@ func (s *VoiceServer) StreamUtterance(pcm []byte, wakeWord string) error {
 func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
 	s.mu.Lock()
-	if s.clientConn != nil && s.clientConn != conn {
-		_ = s.clientConn.Close()
+	isPrimary := false
+	if s.clientConn == nil {
+		s.clientConn = conn
+		s.clientW = conn
+		isPrimary = true
 	}
-	s.clientConn = conn
-	s.clientW = conn
 	snap := s.snapshotLocked()
 	s.mu.Unlock()
-	s.emitState(snap)
+	if isPrimary {
+		s.emitState(snap)
+	}
 
 	defer func() {
 		s.mu.Lock()
+		wasPrimary := false
 		if s.clientConn == conn {
 			s.clientConn = nil
 			s.clientW = nil
@@ -342,11 +351,14 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 				s.state = StateIdle
 			}
 			s.amplitude = 0
+			wasPrimary = true
 		}
 		snap := s.snapshotLocked()
 		s.mu.Unlock()
-		s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
-		s.emitState(snap)
+		if wasPrimary {
+			s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
+			s.emitState(snap)
+		}
 	}()
 
 	r := bufio.NewReader(conn)
@@ -370,8 +382,10 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 		case "ping":
 			_ = WriteEvent(conn, Event{Type: "pong", Data: ev.Data})
 		case "run-pipeline":
+			s.promoteConn(conn)
 			s.setState(StateListening, 0)
 		case "audio-start":
+			s.promoteConn(conn)
 			rate := intFromAny(ev.Data["rate"], 22050)
 			width := intFromAny(ev.Data["width"], 2)
 			channels := intFromAny(ev.Data["channels"], 1)
@@ -390,7 +404,9 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 				vol := s.volume
 				s.mu.Unlock()
 				pcm := ScalePCMVolume(ev.Payload, vol)
-				s.setState(StateSpeaking, ComputeRMS(pcm))
+				if _, isALSA := s.cfg.Sink.(*ALSASink); !isALSA {
+					s.setState(StateSpeaking, ComputeRMS(pcm))
+				}
 				if err := s.cfg.Sink.Write(pcm); err != nil {
 					s.log.Printf("tts sink write error: %v", err)
 				}
@@ -421,6 +437,22 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 	}
 }
 
+func (s *VoiceServer) promoteConn(conn net.Conn) {
+	s.mu.Lock()
+	if s.clientConn == conn {
+		s.mu.Unlock()
+		return
+	}
+	if s.clientConn != nil {
+		_ = s.clientConn.Close()
+	}
+	s.clientConn = conn
+	s.clientW = conn
+	snap := s.snapshotLocked()
+	s.mu.Unlock()
+	s.emitState(snap)
+}
+
 func (s *VoiceServer) isEnabled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -429,6 +461,7 @@ func (s *VoiceServer) isEnabled() bool {
 
 func (s *VoiceServer) setState(st SessionState, amp float64) {
 	s.mu.Lock()
+	prev := s.state
 	s.state = st
 	s.amplitude = amp
 	wantDuck := st == StateListening && s.duckMedia
@@ -439,6 +472,9 @@ func (s *VoiceServer) setState(st SessionState, amp float64) {
 	snap := s.snapshotLocked()
 	duckCB := s.cfg.OnDuckMedia
 	s.mu.Unlock()
+	if prev != st && s.log != nil {
+		s.log.Printf("state: %s -> %s (ha=%v)", prev, st, snap.HAConnected)
+	}
 	if duckCB != nil && duckChanged {
 		duckCB(wantDuck)
 	}

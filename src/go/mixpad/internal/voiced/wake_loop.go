@@ -49,8 +49,12 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 	}
 
 	s.setState(StateListening, 0)
+	if s.log != nil {
+		s.log.Printf("wake detected: %s", wakeWord)
+	}
 	_ = WriteEvent(w, Event{Type: "detection", Data: map[string]any{"name": wakeWord}})
 	_ = WriteEvent(w, Event{Type: "run-pipeline", Data: map[string]any{"start_stage": "asr", "end_stage": "tts"}})
+	time.Sleep(50 * time.Millisecond)
 	_ = WriteEvent(w, Event{Type: "audio-start", Data: map[string]any{"rate": 16000, "width": 2, "channels": 1}})
 
 	const chunkBytes = 640 // 20 ms at 16 kHz mono S16_LE
@@ -58,13 +62,19 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 	start := time.Now()
 	lastSpeech := time.Now()
 	const speechRMSThreshold = 0.015
+	totalBytes := 0
+	peakRMS := 0.0
 
 	for ctx.Err() == nil && time.Since(start) < maxDur {
 		n, err := io.ReadFull(r, buf)
 		if n > 0 {
+			totalBytes += n
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
 			rms := ComputeRMS(chunk)
+			if rms > peakRMS {
+				peakRMS = rms
+			}
 			if rms >= speechRMSThreshold {
 				lastSpeech = time.Now()
 			}
@@ -87,6 +97,9 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 	}
 
 	_ = WriteEvent(w, Event{Type: "audio-stop"})
+	if s.log != nil {
+		s.log.Printf("utterance end: %d bytes (%.2fs) peak_rms=%.4f", totalBytes, time.Since(start).Seconds(), peakRMS)
+	}
 	s.setState(StateThinking, 0)
 	return nil
 }

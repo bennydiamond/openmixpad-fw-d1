@@ -363,7 +363,7 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 						iface, _ := sig.Body[0].(string)
 						if props, ok := sig.Body[1].(map[string]dbus.Variant); ok {
 							if iface == "org.mixpad.Voice" {
-								d.SetVoiceState(VoiceStateFromProperties(props))
+								d.ApplyVoiceProperties(props)
 							} else {
 								d.HandleDimmerProperties(props)
 							}

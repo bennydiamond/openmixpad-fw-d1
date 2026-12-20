@@ -20,6 +20,14 @@ func TestVoiceStateFromProperties(t *testing.T) {
 	if msg["cmd"] != "voice_state" || msg["state"] != "listening" || msg["amplitude_rms"] != 0.42 {
 		t.Fatalf("unexpected message: %+v", msg)
 	}
+
+	// Partial PropertiesChanged update (e.g. only AmplitudeRMS changed) must preserve State/Enabled/HAConnected.
+	merged := MergeVoiceProperties(got, map[string]dbus.Variant{
+		"AmplitudeRMS": dbus.MakeVariant(0.18),
+	})
+	if !merged.Enabled || merged.State != "listening" || !merged.HAConnected || merged.AmplitudeRMS != 0.18 {
+		t.Fatalf("partial merge clobbered fields: %+v", merged)
+	}
 }
 
 func TestVoiceConfigFromNamespace(t *testing.T) {

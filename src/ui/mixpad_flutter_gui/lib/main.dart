@@ -208,7 +208,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   // Voice Satellite Reactive Foreground State
   VoiceSessionState _voiceSessionState = VoiceSessionState.idle;
-  double _voiceAmplitudeRms = 0.0;
+  final ValueNotifier<double> _voiceAmplitudeNotifier = ValueNotifier<double>(0.0);
   bool _voiceReactiveScreen = true;
   VoiceVisualizerStyle _voiceVisualizer = VoiceVisualizerStyle.soundwave;
   bool _voiceFollowNightMode = true;
@@ -643,10 +643,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (target == 'voice_state' || cmd == 'voice_state') {
         final nextState = VoiceSessionState.fromString(params['state']?.toString());
         final nextAmp = (params['amplitude_rms'] as num?)?.toDouble().clamp(0.0, 1.0) ?? 0.0;
-        if (nextState != _voiceSessionState || (nextAmp - _voiceAmplitudeRms).abs() > 0.005) {
+        if ((nextAmp - _voiceAmplitudeNotifier.value).abs() > 0.005) {
+          _voiceAmplitudeNotifier.value = nextAmp;
+        }
+        if (nextState != _voiceSessionState) {
           setState(() {
             _voiceSessionState = nextState;
-            _voiceAmplitudeRms = nextAmp;
           });
         }
         return;
@@ -953,6 +955,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _glowOnImage?.dispose();
     _glowOffImage?.dispose();
     _brightnessNotifier.dispose();
+    _voiceAmplitudeNotifier.dispose();
     _haEntitiesNotifier.dispose();
     _localMediaEntityNotifier.dispose();
     HardwareService.instance.dispose();
@@ -2489,7 +2492,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         ),
       VoiceReactiveOverlay(
         sessionState: _voiceSessionState,
-        amplitudeRms: _voiceAmplitudeRms,
+        amplitudeListenable: _voiceAmplitudeNotifier,
         style: _voiceVisualizer,
         reactiveScreen: _voiceReactiveScreen,
         suppressedByNightMode: _voiceFollowNightMode && (_displayAsleep || _displayNightActive),

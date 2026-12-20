@@ -124,8 +124,17 @@ func (s *VoiceServer) RunWakeLoop(ctx context.Context, pcm io.Reader, detector W
 	for ctx.Err() == nil {
 		select {
 		case ev := <-wakeCh:
-			if s.isEnabled() {
+			if s.isEnabled() && s.Status().State == StateIdle {
 				_ = s.StreamReaderUtterance(ctx, pcm, ev.Wake, vadSilence, 10*time.Second)
+				// Drain any stale wake events queued during the utterance/TTS.
+				for {
+					select {
+					case <-wakeCh:
+					default:
+						goto drained
+					}
+				}
+			drained:
 			}
 		default:
 		}

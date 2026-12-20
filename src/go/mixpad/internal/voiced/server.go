@@ -70,21 +70,23 @@ type VoiceServer struct {
 	arbiter *Arbiter
 	log     *log.Logger
 
-	mu           sync.Mutex
-	enabled      bool
-	wakeWord     string
-	sensitivity  float64
-	vadSilenceMs int
-	volume       int
-	chime        bool
-	followNight  bool
-	duckMedia    bool
-	ducked       bool
-	state        SessionState
-	amplitude    float64
-	clientConn   net.Conn
-	clientW      io.Writer
-	pipelineRun  bool
+	mu            sync.Mutex
+	enabled       bool
+	wakeWord      string
+	sensitivity   float64
+	vadSilenceMs  int
+	volume        int
+	chime         bool
+	followNight   bool
+	duckMedia     bool
+	ducked        bool
+	state         SessionState
+	amplitude     float64
+	clientConn    net.Conn
+	clientW       io.Writer
+	pipelineRun   bool
+	thinkingTimer *time.Timer
+	thinkingGen   uint64
 
 	ln net.Listener
 }
@@ -469,6 +471,36 @@ func (s *VoiceServer) setState(st SessionState, amp float64) {
 	prev := s.state
 	s.state = st
 	s.amplitude = amp
+	if st == StateThinking && prev != StateThinking {
+		s.thinkingGen++
+		gen := s.thinkingGen
+		if s.thinkingTimer != nil {
+			s.thinkingTimer.Stop()
+		}
+		s.thinkingTimer = time.AfterFunc(20*time.Second, func() {
+			s.mu.Lock()
+			if s.state != StateThinking || s.thinkingGen != gen {
+				s.mu.Unlock()
+				return
+			}
+			next := StateDisabled
+			if s.enabled {
+				next = StateIdle
+			}
+			s.state = next
+			s.amplitude = 0
+			s.thinkingTimer = nil
+			snap := s.snapshotLocked()
+			s.mu.Unlock()
+			if s.log != nil {
+				s.log.Printf("state: thinking -> %s (thinking timeout)", next)
+			}
+			s.emitState(snap)
+		})
+	} else if st != StateThinking && s.thinkingTimer != nil {
+		s.thinkingTimer.Stop()
+		s.thinkingTimer = nil
+	}
 	wantDuck := st == StateListening && s.duckMedia
 	duckChanged := wantDuck != s.ducked
 	if duckChanged {

@@ -27,7 +27,7 @@ runner `GLIBCXX_3.4.26` (device: 2.29 / 3.4.28).
 
 Build image tools: Go (the version `go.mod` asks for), `aarch64-linux-gnu-gcc/g++`, clang + cmake + ninja for
 flutter-elinux, and the dev headers the C programs and the Flutter display backend use (libdrm, glib, alsa,
-ffmpeg, zlib, libinput, libudev, libgbm, libsystemd, EGL, GLES, xkbcommon). `run.sh backend` builds the display
+ffmpeg, zlib, libinput, libudev, libgbm, EGL, GLES, xkbcommon). `run.sh backend` builds the display
 backend (`libflutter_elinux_gbm.so`) from Sony's `flutter-embedded-linux` (cloned into `tools/` by `setup`) with
 clang, against the device libraries in `sysroot/`; `scripts/build.sh flutter` does it as part of the UI build, and rebuilds the whole
 Flutter stack when the SDK, the pins in `run.sh`, the backend patches or the runner's CMake file change (a hash kept in

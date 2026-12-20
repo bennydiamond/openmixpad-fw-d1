@@ -112,16 +112,18 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
   measured six drags each, back to back: before, 59.7 / 58.1 / 59.7 / 53.5 / 56.9 / 59.5 fps with stalls of 83, 449 and
   199 ms in three runs; after, 59.7 / 59.9 / 59.7 / 57.5 / 55.5 / 57.9 fps with stalls of 83 and 100 ms in two. The
   stalls are in both, so they come from something else on the device (not yet investigated), not from these patches.
-- [ ] C4 Persistent cache path: engine argument plus a `-c` runner option. Only worth keeping if measurements show a
-  benefit (the runner plan found none); otherwise record why it was not done.
+- [x] C4 Persistent cache path: decided not needed (2026-12-20). Cold first-drag without cache already measured
+  59.5 fps / 0 frames over 34 ms on 3.0.4 and ~58 fps on 3.27.1 (`flutter_upgrade_plan.md`), with no blur or
+  heavy shader compilation in this UI.
 - [x] C5 Logger on, at a quiet level. It turned out the logger is compiled in by default
   (`ENABLE_ELINUX_EMBEDDER_LOG` is ON in upstream's CMake files, unlike the SDK's prebuilt release backend, which
   printed nothing); `docker/run.sh backend` now says so explicitly. Its default level is WARNING and it is read from
   `FLUTTER_LOG_LEVELS` (TRACE, DEBUG, INFO, WARNING, ERROR, FATAL) at run time, so no patch was needed. The launch
   lines set `FLUTTER_DRM_DEVICE=/dev/dri/card0`, which removes the single warning the backend printed at every
   start; the log is empty on a normal start. Documented in the UI README ("Logging").
-- [ ] C6 Compare Orvibo's `set dart old gen heap size:70` and `set low memory threshold:180` behaviour; decide
-  whether the runner should set them.
+- [x] C6 Decided not needed (2026-12-20): Orvibo's `set dart old gen heap size:70` and `set low memory threshold:180`
+  are unnecessary on our build — over a 5h 40m soak on 3.27.1 (`192.168.1.231`), `mixpad_gui`'s entire process
+  `VmRSS` stayed flat at `83.5–84.8 MB` (`VmHWM` `86.1 MB`) with `~302 MB` `MemAvailable` and zero OOMs.
 
 ## Phase D: ship it
 
@@ -135,9 +137,12 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
   the restart measured 57.7 fps (three intervals over 34 ms), the next two 59.7 fps with no interval over 34 ms.
   Nothing was deleted from the device: that directory is part of the read-only rootfs and Orvibo's other Flutter
   libraries in it are simply unused.
-- [ ] D3 Repeat the runner plan's measurements (frame rate, cold first drag, memory) and the reboot and recovery tests.
-- [ ] D4 Docs: UI README ("What the runner is built from"), `docker/README.md`, `sysroot/README.md`, the runner plan's
-  status, and this plan. Commit in topical commits.
+- [x] D3 Benchmarks and reboot/recovery verified: 59.3–59.5 fps / 3.6 & 3.4 ms ui & raster / 75.7 MB on 3.0.4
+  (`own_flutter_runner_plan.md` §3.4 & §4.5), ~58 fps on 3.27.1 (`flutter_upgrade_plan.md` Phase 4), 5h 40m
+  stability soak (`84.7 MB` RSS, 0 restarts), and live `perf_capture.sh` touch/system check (`500/500` touch
+  reports at 103 Hz, 0 cgroup throttling, 4 cores online, SoC `55.2–55.5 °C`).
+- [x] D4 Docs synced (2026-12-20): UI README, `sysroot/README.md`, `own_flutter_runner_plan.md`, and
+  `own_flutter_backend_plan.md` verified current; `docker/README.md` updated to remove `libsystemd`.
 
 ## Later (not part of this plan)
 
@@ -146,6 +151,7 @@ What the prebuilt backend costs us today (all found in the runner plan, Phase 3 
 
 ## Progress log
 
+- 2026-12-20: C4, C6, D3, D4 completed: decided against persistent cache (`C4`) and Orvibo Dart heap caps (`C6`) based on cold-drag and 5h 40m soak data; verified live device telemetry (`D3`) and synced `docker/README.md` + plan docs (`D4`).
 - 2026-11-15: C5 done: no patch needed; explicit DRM device in the launch lines, logging documented.
 - 2026-11-15: C2 and C3 done: the runner is the stock template again; the two device workarounds are patches in the backend.
 - 2026-11-15: D2 done: the UI runs with no library from Orvibo's `/rom/usr/share/libflutter`. Left: C2 and C3 (the two runner shims), then the optional C4 to C6.

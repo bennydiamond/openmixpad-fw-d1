@@ -34,6 +34,7 @@ func main() {
 	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		logger.Fatalf("another mixpad_btd is already running")
 	}
+	defer lf.Close()
 
 	host := &btd.SystemHost{
 		WiFiStatePath:  btd.DefaultWiFiState,

@@ -130,6 +130,10 @@ type Daemon struct {
 	wifiSetupKnown        bool
 	bleProxy              BLEProxy
 	bleProxyKnown         bool
+	voiceState            VoiceState
+	voiceStateKnown       bool
+	voiceConfig           VoiceConfig
+	voiceConfigKnown      bool
 	wifiConnected         bool
 	wifiSSID              string
 	wifiRSSI              int
@@ -1311,6 +1315,10 @@ func (d *Daemon) MediaControlJSON(cmdJSON string) (string, error) {
 		st, err = d.media.Pause()
 	case "resume", "play":
 		st, err = d.media.Resume()
+	case "duck":
+		st, err = d.media.SetDucked(true)
+	case "unduck":
+		st, err = d.media.SetDucked(false)
 	case "volume_set":
 		if req.VolumeLevel == nil {
 			return "", fmt.Errorf("volume_level is required")
@@ -1686,6 +1694,8 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		sysKnown := d.sysKnown
 		wifiSetup, wifiSetupKnown := d.wifiSetup, d.wifiSetupKnown
 		bleProxy, bleProxyKnown := d.bleProxy, d.bleProxyKnown
+		voiceState, voiceStateKnown := d.voiceState, d.voiceStateKnown
+		voiceConfig, voiceConfigKnown := d.voiceConfig, d.voiceConfigKnown
 		wConn := d.wifiConnected
 		wSSID := d.wifiSSID
 		wRSSI := d.wifiRSSI
@@ -1729,6 +1739,12 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		}
 		if bleProxyKnown {
 			_ = client.enc.Encode(bleProxy.message())
+		}
+		if voiceConfigKnown {
+			_ = client.enc.Encode(voiceConfig.message())
+		}
+		if voiceStateKnown {
+			_ = client.enc.Encode(voiceState.message())
 		}
 		if sysKnown {
 			_ = client.enc.Encode(map[string]any{

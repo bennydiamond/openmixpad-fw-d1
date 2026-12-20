@@ -315,6 +315,14 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 				dbus.WithMatchMember("PropertiesChanged"),
 			)
 
+			// Subscribe to org.mixpad.Voice PropertiesChanged
+			_ = conn.AddMatchSignal(
+				dbus.WithMatchSender("org.mixpad.Voice"),
+				dbus.WithMatchObjectPath("/org/mixpad/Voice"),
+				dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
+				dbus.WithMatchMember("PropertiesChanged"),
+			)
+
 			// Subscribe to org.mixpad.Config.DisplayPowerChanged and NamespaceChanged
 			_ = conn.AddMatchSignal(
 				dbus.WithMatchSender(configd.BusName),
@@ -331,6 +339,8 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 			signals := make(chan *dbus.Signal, 20)
 			conn.Signal(signals)
 			go d.RefreshDisplaySettings()
+			go d.RefreshVoiceSettings()
+			go d.PollVoiceState()
 
 			go func() {
 				for sig := range signals {
@@ -346,10 +356,17 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 					} else if sig.Name == configd.Iface+".NamespaceChanged" && len(sig.Body) >= 1 {
 						if ns, _ := sig.Body[0].(string); ns == "display" {
 							go d.RefreshDisplaySettings()
+						} else if ns == "voice" {
+							go d.RefreshVoiceSettings()
 						}
 					} else if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
+						iface, _ := sig.Body[0].(string)
 						if props, ok := sig.Body[1].(map[string]dbus.Variant); ok {
-							d.HandleDimmerProperties(props)
+							if iface == "org.mixpad.Voice" {
+								d.SetVoiceState(VoiceStateFromProperties(props))
+							} else {
+								d.HandleDimmerProperties(props)
+							}
 						}
 					}
 				}

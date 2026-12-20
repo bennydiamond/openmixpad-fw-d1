@@ -24,6 +24,7 @@ import 'widgets/marquee_text.dart';
 import 'widgets/media_player_widget.dart';
 import 'widgets/moment_format.dart' show setUiLocale;
 import 'widgets/svg_icon.dart';
+import 'widgets/voice_overlay.dart';
 import 'widgets/wifi_setup_widgets.dart';
 import 'l10n/ha_words.dart' show setWordLanguage;
 import 'l10n/strings.dart';
@@ -200,9 +201,17 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   // Display Night Mode Sleep & Auto-Home State
   bool _displayAsleep = false;
+  bool _displayNightActive = false;
   bool _absorbingWakeTap = false;
   bool _autoHomeEnabled = false;
   int _autoHomeTimeoutSec = 30;
+
+  // Voice Satellite Reactive Foreground State
+  VoiceSessionState _voiceSessionState = VoiceSessionState.idle;
+  double _voiceAmplitudeRms = 0.0;
+  bool _voiceReactiveScreen = true;
+  VoiceVisualizerStyle _voiceVisualizer = VoiceVisualizerStyle.soundwave;
+  bool _voiceFollowNightMode = true;
   int _doublePressBrightness = 100;
   Timer? _wakeAbsorbTimer;
   Timer? _autoHomeTimer;
@@ -502,10 +511,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
       if (target == 'display_state' || cmd == 'display_state') {
         final asleep = params['asleep'] == true;
+        final nightActive = params['night_active'] == true;
         final pct = (params['brightness_pct'] as num?)?.toInt();
-        if (_displayAsleep != asleep || (pct != null && pct > 0 && pct != _displayBrightnessPct)) {
+        if (_displayAsleep != asleep || _displayNightActive != nightActive || (pct != null && pct > 0 && pct != _displayBrightnessPct)) {
           setState(() {
             _displayAsleep = asleep;
+            _displayNightActive = nightActive;
             if (pct != null && pct > 0) _displayBrightnessPct = pct.clamp(1, 100);
             if (asleep) {
               _absorbingWakeTap = false;
@@ -626,6 +637,32 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (target == 'ble_proxy_status' || cmd == 'ble_proxy_status') {
         final proxy = BleProxyStatus.fromMessage(params);
         if (proxy != _bleProxy) setState(() => _bleProxy = proxy);
+        return;
+      }
+
+      if (target == 'voice_state' || cmd == 'voice_state') {
+        final nextState = VoiceSessionState.fromString(params['state']?.toString());
+        final nextAmp = (params['amplitude_rms'] as num?)?.toDouble().clamp(0.0, 1.0) ?? 0.0;
+        if (nextState != _voiceSessionState || (nextAmp - _voiceAmplitudeRms).abs() > 0.005) {
+          setState(() {
+            _voiceSessionState = nextState;
+            _voiceAmplitudeRms = nextAmp;
+          });
+        }
+        return;
+      }
+
+      if (target == 'voice_config' || cmd == 'voice_config') {
+        final reactive = params['reactive_screen'] != false;
+        final vis = VoiceVisualizerStyle.fromString(params['visualizer']?.toString());
+        final followNight = params['follow_night_mode'] != false;
+        if (reactive != _voiceReactiveScreen || vis != _voiceVisualizer || followNight != _voiceFollowNightMode) {
+          setState(() {
+            _voiceReactiveScreen = reactive;
+            _voiceVisualizer = vis;
+            _voiceFollowNightMode = followNight;
+          });
+        }
         return;
       }
 
@@ -2450,6 +2487,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             },
           ),
         ),
+      VoiceReactiveOverlay(
+        sessionState: _voiceSessionState,
+        amplitudeRms: _voiceAmplitudeRms,
+        style: _voiceVisualizer,
+        reactiveScreen: _voiceReactiveScreen,
+        suppressedByNightMode: _voiceFollowNightMode && (_displayAsleep || _displayNightActive),
+      ),
     ];
   }
 

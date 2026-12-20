@@ -382,3 +382,42 @@ func TestManagerDurationAndPosition(t *testing.T) {
 		t.Fatalf("expected zero duration/position on Stop, got dur=%v pos=%v", st.MediaDuration, st.MediaPosition)
 	}
 }
+
+func TestSetDuckedWhilePlaying(t *testing.T) {
+	b := &fakeBackend{}
+	m := New(Options{
+		StatePath: filepath.Join(t.TempDir(), "media.json"),
+		Backend:   b,
+	})
+	if _, err := m.SetVolume(0.80); err != nil {
+		t.Fatalf("SetVolume() error = %v", err)
+	}
+	// Ducking when idle is a no-op.
+	if _, err := m.SetDucked(true); err != nil {
+		t.Fatalf("SetDucked(true) idle error = %v", err)
+	}
+	if got := b.volumes[len(b.volumes)-1]; got != 80 {
+		t.Fatalf("expected volume to stay 80 when idle, got %d", got)
+	}
+
+	if _, err := m.PlayMedia("http://127.0.0.1/track.mp3", "audio/mpeg", "Track"); err != nil {
+		t.Fatalf("PlayMedia() error = %v", err)
+	}
+	if _, err := m.SetDucked(true); err != nil {
+		t.Fatalf("SetDucked(true) playing error = %v", err)
+	}
+	if got := b.volumes[len(b.volumes)-1]; got != 20 {
+		t.Fatalf("expected ducked mixer volume 20, got %d", got)
+	}
+	// Configured VolumeLevel must remain 0.80.
+	if st := m.State(); st.VolumeLevel != 0.80 {
+		t.Fatalf("expected stored VolumeLevel 0.80 while ducked, got %v", st.VolumeLevel)
+	}
+	if _, err := m.SetDucked(false); err != nil {
+		t.Fatalf("SetDucked(false) error = %v", err)
+	}
+	if got := b.volumes[len(b.volumes)-1]; got != 80 {
+		t.Fatalf("expected restored mixer volume 80, got %d", got)
+	}
+	m.Stop()
+}

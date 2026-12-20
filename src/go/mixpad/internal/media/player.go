@@ -247,6 +247,7 @@ type Manager struct {
 	historyIdx    int
 	startedAt     time.Time
 	playedElapsed time.Duration
+	ducked        bool
 }
 
 // New constructs a media Manager and restores persisted volume/mute preferences.
@@ -343,6 +344,21 @@ func (m *Manager) SetMuted(muted bool) (Status, error) {
 	if cb != nil {
 		cb(st)
 	}
+	return st, err
+}
+
+// SetDucked temporarily lowers playback mixer volume while voice listening is active
+// without altering or persisting the user's configured VolumeLevel.
+func (m *Manager) SetDucked(ducked bool) (Status, error) {
+	m.mu.Lock()
+	next := ducked && m.st.State == StatePlaying
+	var err error
+	if m.ducked != next {
+		m.ducked = next
+		err = m.applyMixerLocked()
+	}
+	st := m.st
+	m.mu.Unlock()
 	return st, err
 }
 
@@ -745,6 +761,10 @@ func (m *Manager) Stop() Status {
 	m.mu.Lock()
 	m.stopPlaybackLocked()
 	m.st.State = StateIdle
+	if m.ducked {
+		m.ducked = false
+		_ = m.applyMixerLocked()
+	}
 	st := m.st
 	cb := m.o.OnChange
 	m.mu.Unlock()
@@ -809,6 +829,11 @@ func (m *Manager) applyMixerLocked() error {
 	pct := int(math.Round(m.st.VolumeLevel * 100))
 	if m.st.IsVolumeMuted {
 		pct = 0
+	} else if m.ducked {
+		pct = int(math.Round(float64(pct) * 0.25))
+		if pct < 10 && m.st.VolumeLevel >= 0.10 {
+			pct = 10
+		}
 	}
 	return m.backend.SetVolumePct(pct)
 }

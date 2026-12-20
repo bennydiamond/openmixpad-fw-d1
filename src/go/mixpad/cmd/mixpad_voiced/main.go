@@ -13,12 +13,22 @@ import (
 	"syscall"
 	"time"
 
+	"mixpad/internal/logx"
 	"mixpad/internal/voiced"
 )
 
+func defaultSatelliteName() string {
+	if h, err := os.Hostname(); err == nil {
+		if h = strings.TrimSpace(h); h != "" {
+			return h + " Voice"
+		}
+	}
+	return "OpenMixPad Voice Satellite"
+}
+
 func main() {
 	listen := flag.String("listen", ":10700", "Wyoming TCP listen address")
-	name := flag.String("name", "OpenMixPad Voice Satellite", "Satellite name")
+	name := flag.String("name", defaultSatelliteName(), "Satellite name")
 	area := flag.String("area", "", "Home Assistant area")
 	wakeWord := flag.String("wake-word", "okay_nabu", "Active wake word")
 	enabled := flag.Bool("enabled", false, "Enable voice satellite on start (standalone mode)")
@@ -29,7 +39,10 @@ func main() {
 	wakeBin := flag.String("wake-bin", "", "Path to mixpad_wakeword binary for live wake-word detection")
 	wakeModel := flag.String("wake-model", "", "Path to .tflite wake-word model")
 	micCmd := flag.String("mic-cmd", "", "Shell command producing 16 kHz mono S16_LE PCM on stdout (e.g. arecord)")
+	stderr := flag.Bool("stderr", false, "Log to stderr instead of syslog")
 	flag.Parse()
+
+	logger := logx.New("mixpad_voiced", *stderr)
 
 	var sink voiced.TTSSink = &voiced.ALSASink{}
 	if *ttsOut != "" {
@@ -47,10 +60,10 @@ func main() {
 			WakeWord:   *wakeWord,
 			Enabled:    *enabled,
 			Sink:       sink,
-			Log:        log.Default(),
-		}, "system", log.Default())
+			Log:        logger,
+		}, "system", logger)
 		if err := d.Run(ctx); err != nil {
-			log.Fatalf("voiced daemon: %v", err)
+			logger.Fatalf("voiced daemon: %v", err)
 		}
 		return
 	}

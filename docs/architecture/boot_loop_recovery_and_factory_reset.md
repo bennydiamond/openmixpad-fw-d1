@@ -540,7 +540,14 @@ switch it back."* It toggles once per hold, at 5 seconds, and not again until th
 
    Constraints: only one copy fits, so replacing it means deleting the old one first; the package can grow
    by about 25 % before it no longer fits with 3 MB kept free for ext4, the updater and its markers; and
-   `software_updates.md` currently keeps no payload on `/orb_data`. To decide first: which version to keep.
+   `software_updates.md` currently keeps no payload on `/orb_data`.
+   - **Update (2026-12-20):** With Voice Satellite and newer daemons added, `build/update/full/mixpad-update.tar.gz`
+     grew to `35.8 MiB` (`37,587,136` bytes) against `38M` available (`~39.6M` root) on `/orb_data`, leaving
+     only `~2.3 MiB` after crash/recovery budgets — below the `3 MB` safety margin.
+   - **Possible alternative (`/userdata/golden/`):** Store the golden package on `/userdata` (`rkflash0p13`,
+     `183M` total, `136M` free) and have factory reset preserve `/userdata/golden/` while wiping the rest of
+     `/userdata`.
+   To decide first: which version to keep.
    The installed version repairs damaged files but not a buggy release (the panic of 2026-11-29 passed the
    60-second health check); the previous one allows a rollback, with older software reading newer settings,
    and must never downgrade the recovery suite.

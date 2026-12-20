@@ -61,17 +61,17 @@ CC_BIN=${CC:-aarch64-linux-gnu-gcc}
 
 ssh_cmd() {
     if [ -n "${SSH_IDENTITY_FILE:-}" ]; then
-        ssh -o ForwardX11=no -i "$SSH_IDENTITY_FILE" "$@"
+        ssh -o ForwardX11=no -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -i "$SSH_IDENTITY_FILE" "$@"
     else
-        ssh -o ForwardX11=no "$@"
+        ssh -o ForwardX11=no -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$@"
     fi
 }
 
 scp_cmd() {
     if [ -n "${SSH_IDENTITY_FILE:-}" ]; then
-        scp -o ForwardX11=no -q -i "$SSH_IDENTITY_FILE" "$@"
+        scp -o ForwardX11=no -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -q -i "$SSH_IDENTITY_FILE" "$@"
     else
-        scp -o ForwardX11=no -q "$@"
+        scp -o ForwardX11=no -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -q "$@"
     fi
 }
 

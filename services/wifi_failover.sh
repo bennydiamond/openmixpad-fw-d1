@@ -109,7 +109,9 @@ release_display() {
     rm -f /tmp/wifi_recovery_ap.pid "$VIEWER_MULTI"
     if pidof mixpad_drm_view >/dev/null 2>&1; then
         killall -9 mixpad_drm_view 2>/dev/null
-        fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
+        if ! pidof mixpad_gui >/dev/null 2>&1; then
+            fuser -k -9 /dev/dri/card0 /dev/fb0 2>/dev/null
+        fi
         rm -f /tmp/mixpad_screen.sock
         sleep 1
     fi
@@ -161,10 +163,10 @@ restore_console_for_station() {
     stop_console
 }
 
-# Gives the screen back to the touch UI: frees the display from the full mode's still image, and starts the UI and its
-# services when they are not running (unless updating or in Recovery Mode).
+# Gives the screen back to the touch UI: starts the UI while mixpad_drm_view holds the CRTC active
+# (master dropped), waits briefly for the first page flip, then frees the old viewer.
 restore_touch_ui() {
-    release_display
+    rm -f /tmp/wifi_recovery_ap.pid "$VIEWER_MULTI"
     if ! update_recovery_active && ! pidof mixpad_gui >/dev/null 2>&1; then
         if [ -x /oem/user_services.sh ]; then
             /oem/user_services.sh start &
@@ -177,7 +179,11 @@ restore_touch_ui() {
                 exec nice -n 0 /userdata/flutter_gui/mixpad_gui -r 0 -b bundle
             ) 2>&1 | logger -t mixpad_gui -p daemon.warning &
         fi
+        if pidof mixpad_drm_view >/dev/null 2>&1; then
+            sleep 2
+        fi
     fi
+    release_display
 }
 
 start_station_mode() {

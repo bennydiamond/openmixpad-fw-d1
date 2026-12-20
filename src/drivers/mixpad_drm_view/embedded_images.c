@@ -18,6 +18,7 @@ EMBED(img_recovery, "recovery_screen.raw")
 EMBED(img_connecting, "connecting_screen.raw")
 EMBED(img_connected, "connected_screen.raw")
 EMBED(img_pw_recovery, "pw_recovery_screen.raw")
+EMBED(img_reboot, "reboot_screen.raw")
 
 static const struct {
     const char *name;
@@ -28,6 +29,7 @@ static const struct {
     {"connecting", img_connecting_start, img_connecting_end},
     {"connected", img_connected_start, img_connected_end},
     {"pw_recovery", img_pw_recovery_start, img_pw_recovery_end},
+    {"reboot", img_reboot_start, img_reboot_end},
 };
 
 const unsigned char *embedded_image(const char *name, size_t *len) {

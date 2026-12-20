@@ -22,7 +22,7 @@
  *    - 'set default'      : Forces default Home Assistant screen.
  *    - 'status'           : Prints current priority, active screen, and playback status.
  *    - 'show <image> [<image2> [<image3>]]' : Direct blit override. An image is a raw file or a built-in one
- *      (builtin:home_assistant, builtin:recovery, builtin:connecting, builtin:connected, builtin:pw_recovery); with several, SIGUSR2 shows the
+ *      (builtin:home_assistant, builtin:recovery, builtin:connecting, builtin:connected, builtin:pw_recovery, builtin:reboot); with several, SIGUSR2 shows the
  *      first, SIGUSR1 the second and SIGHUP the third without releasing the display.
  *    - 'clear [0xHEX]'    : Solid color fill.
  */
@@ -102,6 +102,7 @@ static void sig_handler(int sig) {
 /* 'show' with several files: SIGUSR2 swaps to the first, SIGUSR1 to the second, SIGHUP to the third, without releasing
  * the display. */
 static volatile sig_atomic_t g_show_request = -1;
+static int g_drop_master_after_commit = 0;
 
 static void show_swap_handler(int sig) {
     g_show_request = (sig == SIGUSR1) ? 1 : (sig == SIGHUP) ? 2 : 0;
@@ -207,8 +208,14 @@ static int drm_init_device(app_drm_ctx_t *ctx) {
 }
 
 static void drm_commit(app_drm_ctx_t *ctx) {
+    if (g_drop_master_after_commit) {
+        drmSetMaster(ctx->fd);
+    }
     if (drmModeSetCrtc(ctx->fd, ctx->crtc_id, ctx->fb_id, 0, 0, &ctx->conn_id, 1, &ctx->mode) < 0) {
         perror("drmModeSetCrtc failed");
+    }
+    if (g_drop_master_after_commit) {
+        drmDropMaster(ctx->fd);
     }
 }
 
@@ -603,6 +610,7 @@ int main(int argc, char *argv[]) {
             fprintf(stderr, "Usage: %s show <image> [<second_image> [<third_image>]]  (a raw file or builtin:NAME)\n", argv[0]);
             return 1;
         }
+        g_drop_master_after_commit = 1;
         blit_raw_file(&ctx, argv[2]);
         if (argc >= 4) {
             signal(SIGUSR1, show_swap_handler);

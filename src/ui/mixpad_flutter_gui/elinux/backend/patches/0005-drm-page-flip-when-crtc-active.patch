@@ -1,0 +1,103 @@
+diff --git a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
+index 920a9fd..e602635 100644
+--- a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
++++ b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.h"
+ 
++#include <poll.h>
+ #include <xf86drm.h>
+ 
+ #include <cerrno>
+@@ -27,6 +28,23 @@ bool IsDrmMaster(int fd) {
+ // restrictions of drmModeSetCursor API.
+ constexpr uint32_t kCursorBufferWidth = 64;
+ constexpr uint32_t kCursorBufferHeight = 64;
++
++bool ModesMatch(const drmModeModeInfo& a, const drmModeModeInfo& b) {
++  return a.clock == b.clock && a.hdisplay == b.hdisplay &&
++         a.hsync_start == b.hsync_start && a.hsync_end == b.hsync_end &&
++         a.htotal == b.htotal && a.vdisplay == b.vdisplay &&
++         a.vsync_start == b.vsync_start && a.vsync_end == b.vsync_end &&
++         a.vtotal == b.vtotal && a.flags == b.flags &&
++         a.vrefresh == b.vrefresh;
++}
++
++void PageFlipHandler(int /*fd*/,
++                     unsigned int /*frame*/,
++                     unsigned int /*sec*/,
++                     unsigned int /*usec*/,
++                     void* data) {
++  *static_cast<bool*>(data) = false;
++}
+ }  // namespace
+ 
+ NativeWindowDrmGbm::NativeWindowDrmGbm(const char* device_filename,
+@@ -53,7 +71,11 @@ NativeWindowDrmGbm::NativeWindowDrmGbm(const char* device_filename,
+     return;
+   }
+ 
+-  CreateGbmSurface();
++  if (CreateGbmSurface()) {
++    crtc_configured_ = drm_crtc_ && drm_crtc_->mode_valid &&
++                       drm_crtc_->buffer_id != 0 &&
++                       ModesMatch(drm_crtc_->mode, drm_mode_info_);
++  }
+ }
+ 
+ NativeWindowDrmGbm::~NativeWindowDrmGbm() {
+@@ -191,10 +213,37 @@ void NativeWindowDrmGbm::SwapBuffers() {
+   if (!drm_crtc_) {
+     ELINUX_LOG(ERROR) << "crtc is null, cannot set mode.";
+   } else {
+-    result = drmModeSetCrtc(drm_device_, drm_crtc_->crtc_id, fb, 0, 0,
+-                            &drm_connector_id_, 1, &drm_mode_info_);
+-    if (result != 0) {
+-      ELINUX_LOG(ERROR) << "Failed to set crct mode. (" << result << ")";
++    bool flipped = false;
++    if (crtc_configured_) {
++      bool flip_pending = true;
++      int flip_ret = drmModePageFlip(drm_device_, drm_crtc_->crtc_id, fb,
++                                     DRM_MODE_PAGE_FLIP_EVENT, &flip_pending);
++      if (flip_ret == 0) {
++        drmEventContext ev = {};
++        ev.version = DRM_EVENT_CONTEXT_VERSION;
++        ev.page_flip_handler = PageFlipHandler;
++        struct pollfd pfd = {drm_device_, POLLIN, 0};
++        while (flip_pending) {
++          int pr = poll(&pfd, 1, 100);
++          if (pr > 0 && (pfd.revents & POLLIN)) {
++            drmHandleEvent(drm_device_, &ev);
++          } else if (pr == 0 || (pr < 0 && errno != EINTR)) {
++            break;
++          }
++        }
++        flipped = true;
++      } else {
++        crtc_configured_ = false;
++      }
++    }
++    if (!flipped) {
++      result = drmModeSetCrtc(drm_device_, drm_crtc_->crtc_id, fb, 0, 0,
++                              &drm_connector_id_, 1, &drm_mode_info_);
++      if (result != 0) {
++        ELINUX_LOG(ERROR) << "Failed to set crct mode. (" << result << ")";
++      } else {
++        crtc_configured_ = true;
++      }
+     }
+   }
+ 
+diff --git a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.h b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.h
+index d0a2ca5..6a3a4ce 100644
+--- a/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.h
++++ b/src/flutter/shell/platform/linux_embedded/window/native_window_drm_gbm.h
+@@ -54,6 +54,7 @@ class NativeWindowDrmGbm : public NativeWindowDrm {
+   uint32_t gbm_previous_fb_;
+   gbm_device* gbm_device_ = nullptr;
+   gbm_bo* gbm_cursor_bo_ = nullptr;
++  bool crtc_configured_ = false;
+ };
+ 
+ }  // namespace flutter

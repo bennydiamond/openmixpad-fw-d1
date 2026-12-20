@@ -375,6 +375,18 @@ stop_user_services() {
     killall mixpad_gui mixpad_uid mixpad_webd mixpad_energyd mixpad_dimmer_coordinator mixpad_buttond 2>/dev/null
 }
 
+show_reboot_screen() {
+    [ -x /oem/mixpad_drm_view ] || return 0
+    n=0
+    while pidof mixpad_gui >/dev/null 2>&1 && [ "$n" -lt 20 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    killall -9 mixpad_gui 2>/dev/null
+    /oem/mixpad_drm_view show builtin:reboot >/dev/null 2>&1 &
+    sleep 0.3
+}
+
 # Tests source this file for its functions only.
 if [ -n "${MIXPAD_SOURCE_ONLY:-}" ]; then
     return 0
@@ -386,6 +398,7 @@ case "$1" in
         ;;
     stop)
         stop_user_services
+        show_reboot_screen
         ;;
     recovery)
         enter_recovery_mode "${2:-}"

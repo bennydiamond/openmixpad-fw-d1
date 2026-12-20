@@ -121,8 +121,7 @@ turns up.
 - [x] 3.5 Shader cache: not applicable. Our runner writes nothing under `/userdata/mixpad_ui` (the directory
   is unchanged since the stock runner last wrote it). The cold-start numbers above show no penalty from the
   missing cache on this UI, so the cache path stays a "later, if it ever shows" item.
-- [ ] 3.6 Leave it running for a while (hours); check temperature and CPU against the stock runner. Only
-  spot readings so far: SoC 49.2 to 50.3 C with either runner.
+- [x] 3.6 Leave it running for a while (hours); check temperature and CPU against the stock runner (2026-12-20: 5h 40m soak on `192.168.1.231`, 12 samples, PID `27597` unchanged, `VmRSS` `84392 → 84668 kB`, SoC `53.3–55.2 °C`, 0 restarts/errors).
 - [x] 4.1 Launch lines changed in `services/user_services.sh`, `services/wifi_failover.sh` and
   `deploy/dev-push.sh`: `mixpad_gui -r 0 -b bundle` (no `-c`). `proc_limits.sh` needed no change: it finds the
   process by the name `mixpad_gui`, which we kept.

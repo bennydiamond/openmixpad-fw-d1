@@ -83,7 +83,7 @@ change), and record why.
 - [x] Fonts: text renders (Roboto from the app, fallback through `fontconfig`); confirmed by eye on the device, 2026-11-15
 - [x] Measure against 3.0.4 with `tools/perf/perf_capture.sh -p 0`: frame rate, CPU per frame, resident and peak memory, start time
 - [x] Check the frame stalls noted in the runner plan: no measurable difference under a real finger, two runs each (see Progress)
-- [ ] Long run: several hours, memory flat
+- [x] Long run: several hours, memory flat (2026-12-20: 5h 40m soak on `192.168.1.231`, 12 samples, PID `27597` unchanged, `VmRSS` `84392 → 84668 kB`, `+276 kB`, SoC `53.3–55.2 °C`)
 
 ### Phase 5: decide and land
 - [x] The numbers are not worse (frame intervals, memory) and the person finds it smoother: pins and every document that said 3.0.4 updated, merged to `main`. The several-hour memory run (Phase 4) was not done before merging, by decision

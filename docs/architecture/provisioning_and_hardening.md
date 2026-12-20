@@ -267,7 +267,7 @@ section 4.4.
 
 Stock `/oem` (103 MB) ships at **95% capacity** (only 5.4 MB free), `/userdata` (183 MB) accumulates over **137 MB** of Orvibo `zlog` and SQLite telemetry logs, and `/orb_data` (42 MB) holds **26 MB** of factory demo MP3 songs.
 
-We remove the obsolete Orvibo applications, gateway binaries, cloud scripts, logs, and demo music while **retaining reusable DSP/codec/TLS libraries** on `/oem`:
+We remove the obsolete Orvibo applications, gateway binaries, cloud scripts, stock AISpeech/duilite voice assets (~10.8 MB — replaced by `mixpad_voiced` + `mixpad_wakeword`), logs, and demo music while **retaining only the TLS libraries and CA bundle** (`libssl.so.1.1`, `libcrypto.so.1.1`, `cacert.pem`) on `/oem`:
 - `/oem` usage drops from **95% $\rightarrow$ 19%** (`18M` used / `78M` free)
 - `/userdata` usage drops from **79% $\rightarrow$ 2%** (`2.3M` used / `177M` free)
 - `/orb_data` usage drops from **65% $\rightarrow$ 3%** (`810K` used / `39M` free)
@@ -280,8 +280,8 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /oem && \
          /oem/upload_log.sh /oem/upload_log_new.sh /oem/snapshot.sh /oem/factory_start.sh \
          /oem/file_convert.sh /oem/mixpad_gui_start.sh /oem/orb_crontab.sh /oem/orb_disk_monitor.sh \
          /oem/set_turn_boot_logo /oem/system_get_music /oem/osversion /oem/version /oem/version.json /oem/.ash_history && \
-  find /oem/lib -mindepth 1 ! -name 'libssl.so.1.1' ! -name 'libcrypto.so.1.1' ! -name 'libspeex.so' ! -name 'libduilite.so' ! -name 'libnearfespx.so' -exec rm -rf {} + && \
-  find /oem/config -mindepth 1 -maxdepth 1 ! -name 'cacert.pem' ! -name 'speech' ! -name 'speech.conf' -exec rm -rf {} + && \
+  find /oem/lib -mindepth 1 ! -name 'libssl.so.1.1' ! -name 'libcrypto.so.1.1' -exec rm -rf {} + && \
+  find /oem/config -mindepth 1 -maxdepth 1 ! -name 'cacert.pem' -exec rm -rf {} + && \
   rm -rf /userdata/log /userdata/orvibo-host /userdata/orvibo-vifamily /userdata/orvibo-gui \
          /userdata/orvibo-matterApp /userdata/orvibo-monitor /userdata/config/blackboard.ini \
          /userdata/config/blackboard.ini_bak /userdata/physical_model /userdata/hardware \

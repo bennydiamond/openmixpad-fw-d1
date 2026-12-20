@@ -21,6 +21,14 @@ type voiceModelEntry struct {
 	Size   int64  `json:"size"`
 }
 
+func (s *Server) handleVoiceStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.dev.GetVoiceStatus())
+}
+
 func (s *Server) handleVoiceModels(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:

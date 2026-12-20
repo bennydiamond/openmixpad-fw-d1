@@ -122,6 +122,12 @@ func DescribeInfoEvent(name, area, wakeWord string) Event {
 				"description": "OpenMixPad D1 Voice Satellite",
 				"installed":   true,
 				"version":     "0.1.0",
+				"attribution": map[string]any{
+					"name": "OpenMixPad",
+					"url":  "https://github.com/bennydiamond/mixpad_rea",
+				},
+				"has_vad":               true,
+				"max_active_wake_words": 1,
 				"active_wake_words": []string{
 					wakeWord,
 				},

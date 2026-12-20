@@ -1330,6 +1330,7 @@
       <div class="pill" id="pillWiFi" onclick="switchTab('wifi')" style="cursor:pointer;" title="Click to view Wi-Fi settings"><span class="dot" id="pillWiFiDot"></span><span id="pillWiFiText">Wi-Fi: --</span></div>
       <div class="pill" id="pillHA" onclick="switchTab('homeassistant')" style="cursor:pointer;" title="Not associated with a Home Assistant: click to configure"><span class="dot"></span><span id="pillHAText">Home Assistant</span></div>
       <div class="pill" id="pillBT" onclick="switchTab('bluetooth')" style="cursor:pointer;" title="Click to view the Bluetooth proxy"><span class="dot"></span><span>Bluetooth</span></div>
+      <div class="pill" id="pillVoice" onclick="switchTab('voice')" style="cursor:pointer;" title="Voice Satellite"><span class="dot"></span><span id="pillVoiceText">Voice: Off</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill err" id="pillMute" style="display:none; cursor:pointer;" onclick="toggleMediaMute()" title="Speaker is muted — click to unmute"><span class="dot"></span><span>Muted</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
@@ -1446,6 +1447,7 @@
       <button class="tab-btn" onclick="switchTab('api')">REST API &amp; HA</button>
       <button class="tab-btn" onclick="switchTab('homeassistant')">Home Assistant</button>
       <button class="tab-btn" onclick="switchTab('bluetooth')">Bluetooth</button>
+      <button class="tab-btn" onclick="switchTab('voice')">Voice Satellite</button>
       <button class="tab-btn" onclick="switchTab('screen')">LCD UI Editor</button>
       <button class="tab-btn" onclick="switchTab('thermal')">Thermal &amp; Watchdog</button>
       <button class="tab-btn" onclick="switchTab('system')">System &amp; Time</button>
@@ -2168,54 +2170,6 @@
             <div id="cameraBundlesList" style="display:flex; flex-direction:column; gap:10px; margin-top:12px;"></div>
           </details>
 
-          <div class="metric-card" style="padding:14px 16px;">
-            <div class="toggle-row" style="margin:0 0 12px;">
-              <div class="toggle-title">
-                <span>Voice Satellite</span>
-                <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Enables the always-listening wake-word detector and Wyoming Assist satellite on port 10700. Disabling stops microphone capture immediately.</span></span>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="cfg_voice_enabled" onchange="saveVoiceEnabled(this.checked)" />
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-            <div class="form-grid" style="gap:10px;">
-              <div class="field">
-                <label><span>Wake word model</span></label>
-                <div style="display:flex; gap:6px; align-items:center;">
-                  <select id="cfg_voice_wake_word" style="flex:1;">
-                    <option value="okay_nabu">okay_nabu</option>
-                  </select>
-                  <label class="btn" style="cursor:pointer; margin:0; white-space:nowrap;">
-                    <span>Upload .tflite</span>
-                    <input type="file" id="cfg_voice_model_file" accept=".tflite" style="display:none;" onchange="uploadVoiceModel(this)" />
-                  </label>
-                </div>
-              </div>
-              <div class="field">
-                <label><span>Wake sensitivity</span> <span class="hint" id="cfg_voice_sens_val">0.50</span></label>
-                <input type="range" id="cfg_voice_sensitivity" min="0" max="1" step="0.05" value="0.5" oninput="document.getElementById('cfg_voice_sens_val').textContent=Number(this.value).toFixed(2)" />
-              </div>
-              <div class="field">
-                <label><span>Silence timeout (ms)</span> <span class="hint" id="cfg_voice_vad_val">1200 ms</span></label>
-                <input type="range" id="cfg_voice_vad_ms" min="500" max="3000" step="100" value="1200" oninput="document.getElementById('cfg_voice_vad_val').textContent=this.value+' ms'" />
-              </div>
-              <div class="field">
-                <label><span>Voice master volume</span> <span class="hint" id="cfg_voice_vol_val">80%</span></label>
-                <input type="range" id="cfg_voice_volume" min="0" max="100" step="5" value="80" oninput="document.getElementById('cfg_voice_vol_val').textContent=this.value+'%'" />
-              </div>
-            </div>
-            <div class="toggle-row" style="margin:10px 0 6px;">
-              <div class="toggle-title"><span>Wake confirmation chime</span></div>
-              <label class="switch"><input type="checkbox" id="cfg_voice_chime" /><span class="switch-slider"></span></label>
-            </div>
-            <div class="toggle-row" style="margin:6px 0 12px;">
-              <div class="toggle-title"><span>Follow night mode</span></div>
-              <label class="switch"><input type="checkbox" id="cfg_voice_follow_night" /><span class="switch-slider"></span></label>
-            </div>
-            <button type="button" class="btn primary" onclick="saveVoiceConfig()">Save Voice Settings</button>
-          </div>
-
           <details class="metric-card" style="padding:12px 16px;">
             <summary style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none;">
               <span style="font-weight:700; font-size:13px; color:var(--text-secondary);">Screen Stream Telemetry</span>
@@ -2491,6 +2445,101 @@
             </tbody>
           </table>
         </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="tab-voice">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Voice Satellite</div>
+          <div class="card-subtitle">Local microWakeWord detection, Wyoming Assist satellite (:10700), and LCD visualizer</div>
+        </div>
+        <label class="switch" style="flex-shrink:0;">
+          <input type="checkbox" id="cfg_voice_enabled" onchange="saveVoiceEnabled(this.checked)" />
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+
+      <div id="voiceHaWarning" style="display:none; margin-bottom:14px; padding:10px 14px; border-radius:8px; border:1px solid var(--warning); background:rgba(245,158,11,0.12); color:var(--warning); font-size:12px;">
+        <span id="voiceHaWarningText">Home Assistant Wyoming integration is not connected.</span>
+        <span id="voiceHaEndpoint" style="font-family:monospace; font-weight:700; margin-left:4px;"></span>
+      </div>
+
+      <div class="metric-card" style="padding:14px 16px; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+          <div>
+            <div style="font-weight:700; font-size:13px;">Wake-word models</div>
+            <div style="font-size:11px; color:var(--text-muted);">Custom models live in /userdata/wakewords; built-in models live in /oem/wakewords</div>
+          </div>
+          <label class="btn" style="cursor:pointer; margin:0; white-space:nowrap;">
+            <span>Upload .tflite</span>
+            <input type="file" id="cfg_voice_model_file" accept=".tflite" style="display:none;" onchange="uploadVoiceModel(this)" />
+          </label>
+        </div>
+        <div id="voiceModelsList" style="display:flex; flex-direction:column; gap:6px;">
+          <div style="font-size:12px; color:var(--text-muted);">Loading models...</div>
+        </div>
+      </div>
+
+      <div class="metric-card" style="padding:14px 16px; margin-bottom:14px;">
+        <div style="font-weight:700; font-size:13px; margin-bottom:10px;">Detection &amp; Audio</div>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          <div class="field" style="flex-direction:row; align-items:center; justify-content:space-between; gap:12px;">
+            <label for="cfg_voice_wake_word" style="margin:0; white-space:nowrap;"><span>Wake word model</span></label>
+            <select id="cfg_voice_wake_word" style="width:220px; max-width:60%;">
+              <option value="okay_nabu">okay_nabu</option>
+            </select>
+          </div>
+          <div class="field" style="flex-direction:row; align-items:center; justify-content:space-between; gap:12px;">
+            <label for="cfg_voice_port" style="margin:0; white-space:nowrap; display:inline-flex; align-items:center; gap:6px;">
+              <span>Wyoming listening port</span>
+              <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Valid range: 1024–65535 (default 10700). Ports below 1024 (80, 443) and reserved ports 5353 (mDNS), 6053 (BLE proxy), 8080 (Web UI/recovery), and 9090 (UI IPC) cannot be used.</span></span>
+            </label>
+            <input type="number" id="cfg_voice_port" min="1024" max="65535" value="10700" style="width:120px;" />
+          </div>
+          <div class="field">
+            <label><span>Wake sensitivity</span> <span class="hint" id="cfg_voice_sens_val">0.50</span></label>
+            <input type="range" id="cfg_voice_sensitivity" min="0" max="1" step="0.05" value="0.5" oninput="document.getElementById('cfg_voice_sens_val').textContent=Number(this.value).toFixed(2)" />
+          </div>
+          <div class="field">
+            <label><span>Silence timeout (ms)</span> <span class="hint" id="cfg_voice_vad_val">1200 ms</span></label>
+            <input type="range" id="cfg_voice_vad_ms" min="500" max="3000" step="100" value="1200" oninput="document.getElementById('cfg_voice_vad_val').textContent=this.value+' ms'" />
+          </div>
+          <div class="field">
+            <label><span>Voice master volume</span> <span class="hint" id="cfg_voice_vol_val">80%</span></label>
+            <input type="range" id="cfg_voice_volume" min="0" max="100" step="5" value="80" oninput="document.getElementById('cfg_voice_vol_val').textContent=this.value+'%'" />
+          </div>
+        </div>
+        <div class="toggle-row" style="margin:12px 0 6px;">
+          <div class="toggle-title"><span>Wake confirmation chime</span></div>
+          <label class="switch"><input type="checkbox" id="cfg_voice_chime" /><span class="switch-slider"></span></label>
+        </div>
+        <div class="toggle-row" style="margin:6px 0 0;">
+          <div class="toggle-title"><span>Lower media volume while listening</span></div>
+          <label class="switch"><input type="checkbox" id="cfg_voice_duck_media" /><span class="switch-slider"></span></label>
+        </div>
+      </div>
+
+      <div class="metric-card" style="padding:14px 16px;">
+        <div style="font-weight:700; font-size:13px; margin-bottom:10px;">LCD Reactive Screen</div>
+        <div class="toggle-row" style="margin:0 0 8px;">
+          <div class="toggle-title"><span>Voice-reactive screen</span></div>
+          <label class="switch"><input type="checkbox" id="cfg_voice_reactive_screen" /><span class="switch-slider"></span></label>
+        </div>
+        <div class="field" style="flex-direction:row; align-items:center; justify-content:space-between; gap:12px; margin:8px 0;">
+          <label for="cfg_voice_visualizer" style="margin:0; white-space:nowrap;"><span>Visualizer style</span></label>
+          <select id="cfg_voice_visualizer" style="width:220px; max-width:60%;">
+            <option value="soundwave">Soundwave</option>
+            <option value="pulse_orb">Pulse Orb</option>
+            <option value="horizon_ribbon">Horizon Ribbon</option>
+            <option value="minimal_pill">Minimal Pill</option>
+          </select>
+        </div>
+        <div class="toggle-row" style="margin:6px 0 14px;">
+          <div class="toggle-title"><span>Follow night mode</span></div>
+          <label class="switch"><input type="checkbox" id="cfg_voice_follow_night" /><span class="switch-slider"></span></label>
+        </div>
+        <button type="button" class="btn primary" onclick="saveVoiceConfig()">Save Voice Settings</button>
       </div>
     </div>
 
@@ -3084,6 +3133,7 @@
     if (name === 'system') { loadSystemTime(); loadLocale(); loadCrashReports(); loadBackupItems(); }
     if (name === 'homeassistant') loadHAStatus();
     if (name === 'bluetooth') { loadBluetoothStatus(); loadBluetoothDevices(); }
+    if (name === 'voice') { loadVoiceStatus(); loadVoiceModels(); }
     if (name === 'update') { loadUpdateStatus(); loadUpdateComponents(); }
   }
 
@@ -6959,6 +7009,9 @@
         case 'ha':
           updateHAUI(data);
           break;
+        case 'voice_status':
+          renderVoicePill(data);
+          break;
         case 'ha_entities':
         case 'ha_entity_states':
           if (Array.isArray(data)) {
@@ -7443,35 +7496,122 @@
   }
 
   let voiceModelsLoaded = false;
+  function renderVoicePill(st) {
+    const pill = document.getElementById('pillVoice');
+    const txt = document.getElementById('pillVoiceText');
+    const haConn = !!(st && st.available && st.ha_connected);
+    const port = (st && st.port) ? st.port : (document.getElementById('cfg_voice_port')?.value || 10700);
+    const host = (typeof appState !== 'undefined' && appState.system && appState.system.ip) ? appState.system.ip : window.location.hostname;
+    const warnEl = document.getElementById('voiceHaWarning');
+    const epEl = document.getElementById('voiceHaEndpoint');
+    if (warnEl) warnEl.style.display = (st && st.available && !haConn) ? 'block' : 'none';
+    if (epEl) epEl.textContent = host ? ('(' + host + ':' + port + ')') : ('(:' + port + ')');
+    if (!pill || !txt) return;
+    const enabled = st && st.available && st.enabled;
+    const state = enabled ? (st.state || 'idle') : 'disabled';
+    let cls = 'pill';
+    let label = 'Voice: Off';
+    let tip = 'Voice Satellite disabled';
+    if (enabled && !haConn) {
+      cls = 'pill err';
+      label = 'Voice: No HA';
+      tip = 'Home Assistant Wyoming client not connected on port 10700';
+    } else if (state === 'idle') {
+      cls = 'pill live';
+      label = 'Voice: Ready';
+      tip = 'Waiting for wake word';
+    } else if (state === 'listening') {
+      cls = 'pill warn';
+      label = 'Voice: Listening';
+      tip = 'Actively listening';
+    } else if (state === 'thinking') {
+      cls = 'pill warn';
+      label = 'Voice: Thinking';
+      tip = 'Processing request';
+    } else if (state === 'speaking') {
+      cls = 'pill live';
+      label = 'Voice: Speaking';
+      tip = 'Speaking response';
+    }
+    pill.className = cls;
+    pill.title = tip;
+    txt.textContent = typeof _t === 'function' ? _t(label) : label;
+  }
+
+  async function loadVoiceStatus() {
+    try {
+      const res = await fetch('/api/voice/status');
+      if (!res.ok) return;
+      renderVoicePill(await res.json());
+    } catch (_) {}
+  }
+
   async function loadVoiceModels(selected) {
     try {
       const res = await fetch('/api/voice/models');
       if (!res.ok) return;
       const data = await res.json();
       const sel = document.getElementById('cfg_voice_wake_word');
+      const listEl = document.getElementById('voiceModelsList');
       if (!sel || !Array.isArray(data.models)) return;
       const cur = selected || sel.value || 'okay_nabu';
       sel.innerHTML = '';
+      if (listEl) listEl.innerHTML = '';
       for (const m of data.models) {
         const opt = document.createElement('option');
         opt.value = m.name;
         opt.textContent = m.source === 'custom' ? m.name + ' (custom)' : m.name;
         sel.appendChild(opt);
+        if (listEl) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; font-size:12px;';
+          const kb = Math.max(1, Math.round((m.size || 0) / 1024));
+          const left = document.createElement('div');
+          left.textContent = m.name + ' (' + (m.source === 'custom' ? 'custom' : 'built-in') + ', ' + kb + ' KB)';
+          row.appendChild(left);
+          if (m.source === 'custom') {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn';
+            delBtn.style.cssText = 'padding:3px 8px; font-size:11px;';
+            delBtn.textContent = 'Delete';
+            delBtn.onclick = () => deleteVoiceModel(m.name);
+            row.appendChild(delBtn);
+          }
+          listEl.appendChild(row);
+        }
       }
       if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
       voiceModelsLoaded = true;
     } catch (_) {}
   }
 
+  async function deleteVoiceModel(name) {
+    try {
+      const res = await fetch('/api/voice/models?name=' + encodeURIComponent(name), { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Delete failed');
+      await loadVoiceModels();
+      showToast('Model deleted');
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
   function populateVoiceForm(voice) {
     const v = Object.assign({
       enabled: 'false', wake_word: 'okay_nabu', sensitivity: '0.5',
-      vad_silence_ms: '1200', volume: '80', chime: 'true', follow_night_mode: 'true'
+      vad_silence_ms: '1200', volume: '80', chime: 'true', follow_night_mode: 'true',
+      reactive_screen: 'true', visualizer: 'soundwave', duck_media: 'true', port: '10700'
     }, voice || {});
     const check = (id, val) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.checked = String(val) === 'true'; };
     check('cfg_voice_enabled', v.enabled);
     check('cfg_voice_chime', v.chime);
     check('cfg_voice_follow_night', v.follow_night_mode);
+    check('cfg_voice_reactive_screen', v.reactive_screen);
+    check('cfg_voice_duck_media', v.duck_media);
+    const vis = document.getElementById('cfg_voice_visualizer');
+    if (vis && document.activeElement !== vis) vis.value = v.visualizer || 'soundwave';
     const sens = document.getElementById('cfg_voice_sensitivity');
     if (sens && document.activeElement !== sens) {
       sens.value = v.sensitivity;
@@ -7486,6 +7626,10 @@
     if (vol && document.activeElement !== vol) {
       vol.value = v.volume;
       document.getElementById('cfg_voice_vol_val').textContent = v.volume + '%';
+    }
+    const portEl = document.getElementById('cfg_voice_port');
+    if (portEl && document.activeElement !== portEl) {
+      portEl.value = v.port || '10700';
     }
     if (!voiceModelsLoaded) {
       loadVoiceModels(v.wake_word);
@@ -7509,6 +7653,11 @@
   async function saveVoiceConfig() {
     const on = id => document.getElementById(id)?.checked ? 'true' : 'false';
     const val = id => document.getElementById(id)?.value || '';
+    const portNum = parseInt(val('cfg_voice_port') || '10700', 10);
+    if (!Number.isFinite(portNum) || portNum < 1024 || portNum > 65535 || [5353, 6053, 8080, 9090].includes(portNum)) {
+      showToast('Port must be 1024..65535 and not reserved (5353, 6053, 8080, 9090)', true);
+      return;
+    }
     try {
       await apiPost('/api/config/voice', {
         enabled: on('cfg_voice_enabled'),
@@ -7518,6 +7667,10 @@
         volume: String(val('cfg_voice_volume') || '80'),
         chime: on('cfg_voice_chime'),
         follow_night_mode: on('cfg_voice_follow_night'),
+        reactive_screen: on('cfg_voice_reactive_screen'),
+        visualizer: val('cfg_voice_visualizer') || 'soundwave',
+        duck_media: on('cfg_voice_duck_media'),
+        port: String(val('cfg_voice_port') || '10700'),
       });
       showToast('Voice settings saved');
     } catch (e) {
@@ -7995,6 +8148,7 @@
     setInterval(loadThermalStatus, 4000);
     loadBluetoothStatus();
     setInterval(loadBluetoothStatus, 5000);
+    loadVoiceStatus();
     loadWiFiStatus();
     connectWebSocket();
     setupScreenTouch();

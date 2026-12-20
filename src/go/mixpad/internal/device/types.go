@@ -105,6 +105,7 @@ type Device interface {
 	GetThermal() map[string]any
 	GetBluetooth() map[string]any
 	GetBluetoothDevices() (btd.DevicesSnapshot, error)
+	GetVoiceStatus() map[string]any
 	SetRadioPressure(source, level, reason string)
 	GetTime() map[string]any
 

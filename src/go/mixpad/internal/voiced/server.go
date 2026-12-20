@@ -42,6 +42,8 @@ type VoiceSettings struct {
 	Volume          int
 	Chime           bool
 	FollowNightMode bool
+	DuckMedia       bool
+	Port            int
 }
 
 // Config configures a VoiceServer instance.
@@ -58,6 +60,7 @@ type Config struct {
 	Log          *log.Logger
 	OnState      func(StatusSnapshot)
 	OnPauseMedia func(paused bool)
+	OnDuckMedia  func(ducked bool)
 	OnWakeChime  func(volPct int)
 }
 
@@ -75,6 +78,8 @@ type VoiceServer struct {
 	volume       int
 	chime        bool
 	followNight  bool
+	duckMedia    bool
+	ducked       bool
 	state        SessionState
 	amplitude    float64
 	clientConn   net.Conn
@@ -120,6 +125,7 @@ func NewVoiceServer(cfg Config) *VoiceServer {
 		volume:       cfg.Volume,
 		chime:        cfg.Chime,
 		followNight:  true,
+		duckMedia:    true,
 		state:        initState,
 	}
 	return s
@@ -127,6 +133,11 @@ func NewVoiceServer(cfg Config) *VoiceServer {
 
 // Listen starts the Wyoming TCP listener.
 func (s *VoiceServer) Listen(ctx context.Context) error {
+	return s.ListenReady(ctx, nil)
+}
+
+// ListenReady starts the Wyoming TCP listener and closes ready once bound.
+func (s *VoiceServer) ListenReady(ctx context.Context, ready chan<- struct{}) error {
 	ln, err := net.Listen("tcp", s.cfg.ListenAddr)
 	if err != nil {
 		return err
@@ -134,6 +145,9 @@ func (s *VoiceServer) Listen(ctx context.Context) error {
 	s.mu.Lock()
 	s.ln = ln
 	s.mu.Unlock()
+	if ready != nil {
+		close(ready)
+	}
 
 	go func() {
 		<-ctx.Done()
@@ -179,6 +193,7 @@ func (s *VoiceServer) UpdateSettings(st VoiceSettings) {
 	}
 	s.chime = st.Chime
 	s.followNight = st.FollowNightMode
+	s.duckMedia = st.DuckMedia
 	s.mu.Unlock()
 	s.SetEnabled(st.Enabled)
 }
@@ -416,8 +431,17 @@ func (s *VoiceServer) setState(st SessionState, amp float64) {
 	s.mu.Lock()
 	s.state = st
 	s.amplitude = amp
+	wantDuck := st == StateListening && s.duckMedia
+	duckChanged := wantDuck != s.ducked
+	if duckChanged {
+		s.ducked = wantDuck
+	}
 	snap := s.snapshotLocked()
+	duckCB := s.cfg.OnDuckMedia
 	s.mu.Unlock()
+	if duckCB != nil && duckChanged {
+		duckCB(wantDuck)
+	}
 	s.emitState(snap)
 }
 

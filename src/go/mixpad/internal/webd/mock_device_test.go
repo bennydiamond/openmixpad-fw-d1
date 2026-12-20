@@ -404,6 +404,10 @@ func (m *mockDevice) GetBluetooth() map[string]any {
 
 func (m *mockDevice) SetRadioPressure(source, level, reason string) {}
 
+func (m *mockDevice) GetVoiceStatus() map[string]any {
+	return map[string]any{"available": false, "enabled": false, "state": "disabled", "ha_connected": false, "port": 10700}
+}
+
 func (m *mockDevice) GetBluetoothDevices() (btd.DevicesSnapshot, error) {
 	return btd.DevicesSnapshot{
 		Nearby: []btd.NearbyDevice{

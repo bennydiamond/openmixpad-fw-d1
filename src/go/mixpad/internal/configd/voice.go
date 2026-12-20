@@ -17,6 +17,8 @@ var voiceKeys = []string{
 	"visualizer",
 	"follow_night_mode",
 	"chime",
+	"duck_media",
+	"port",
 }
 
 func voiceDefaults() map[string]string {
@@ -30,11 +32,13 @@ func voiceDefaults() map[string]string {
 		"visualizer":        "soundwave",
 		"follow_night_mode": "true",
 		"chime":             "true",
+		"duck_media":        "true",
+		"port":              "10700",
 	}
 }
 
 func validateVoice(m map[string]string) error {
-	for _, k := range []string{"enabled", "reactive_screen", "follow_night_mode", "chime"} {
+	for _, k := range []string{"enabled", "reactive_screen", "follow_night_mode", "chime", "duck_media"} {
 		if m[k] != "true" && m[k] != "false" {
 			return invalid("voice.%s must be true|false", k)
 		}
@@ -51,6 +55,14 @@ func validateVoice(m map[string]string) error {
 	}
 	if _, err := checkRange(m["volume"], 0, 100, "voice.volume"); err != nil {
 		return err
+	}
+	port, err := checkRange(m["port"], 1024, 65535, "voice.port")
+	if err != nil {
+		return err
+	}
+	switch port {
+	case 5353, 6053, 8080, 9090:
+		return invalid("voice.port %d is reserved by another service", port)
 	}
 	switch m["visualizer"] {
 	case "soundwave", "pulse_orb", "horizon_ribbon", "minimal_pill":

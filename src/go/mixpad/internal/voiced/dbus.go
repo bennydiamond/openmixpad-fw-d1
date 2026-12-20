@@ -3,6 +3,7 @@ package voiced
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os/exec"
 	"strconv"
@@ -32,6 +33,8 @@ const introspectXML = `<node>
     <property name="Enabled" type="b" access="read"/>
     <property name="State" type="s" access="read"/>
     <property name="HAConnected" type="b" access="read"/>
+    <property name="AmplitudeRMS" type="d" access="read"/>
+    <property name="ListenPort" type="u" access="read"/>
   </interface>
 </node>`
 
@@ -58,6 +61,11 @@ type Daemon struct {
 	wakeWord     string
 	threshold    float64
 	vadSilenceMs int
+
+	listenMu     sync.Mutex
+	listenCancel context.CancelFunc
+	listenPort   int
+	parentCtx    context.Context
 }
 
 // NewDaemon creates a Daemon on the given D-Bus ("system" or "session").
@@ -79,14 +87,44 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 			_ = obj.Call("org.mixpad.UI.MediaControl", 0, string(payload)).Store(&out)
 		}
 	}
+	if cfg.OnDuckMedia == nil {
+		cfg.OnDuckMedia = func(ducked bool) {
+			if sysConn == nil {
+				return
+			}
+			action := "unduck"
+			if ducked {
+				action = "duck"
+			}
+			payload, _ := json.Marshal(map[string]string{"action": action})
+			obj := sysConn.Object("org.mixpad.UI", dbus.ObjectPath("/org/mixpad/UI"))
+			var out string
+			_ = obj.Call("org.mixpad.UI.MediaControl", 0, string(payload)).Store(&out)
+		}
+	}
 	if cfg.OnWakeChime == nil {
 		cfg.OnWakeChime = PlayWakeChime
 	}
 	d.srv = NewVoiceServer(cfg)
-	d.srv.cfg.OnState = func(_ StatusSnapshot) {
-		if d.svc != nil {
-			d.svc.Notify()
+	var notifyMu sync.Mutex
+	var lastNotify time.Time
+	var lastState SessionState
+	var lastEnabled, lastHA bool
+	d.srv.cfg.OnState = func(snap StatusSnapshot) {
+		if d.svc == nil {
+			return
 		}
+		now := time.Now()
+		notifyMu.Lock()
+		changed := snap.State != lastState || snap.Enabled != lastEnabled || snap.HAConnected != lastHA
+		if !changed && now.Sub(lastNotify) < 40*time.Millisecond {
+			notifyMu.Unlock()
+			return
+		}
+		lastState, lastEnabled, lastHA = snap.State, snap.Enabled, snap.HAConnected
+		lastNotify = now
+		notifyMu.Unlock()
+		d.svc.Notify()
 	}
 	d.svc = &busutil.Service{
 		Bus:      bus,
@@ -102,6 +140,7 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 			return configd.WatchNamespace(conn, "voice", l, func(v map[string]string, _ bool) {
 				st := parseVoiceSettings(v)
 				d.srv.UpdateSettings(st)
+				d.syncListener(st.Port)
 				d.syncWakeLoop(st)
 			})
 		},
@@ -109,11 +148,75 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 	return d
 }
 
-// Run starts the Wyoming TCP listener and D-Bus service until ctx is cancelled.
+// Run starts the Wyoming TCP listener, mDNS responder, and D-Bus service until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context) error {
+	d.listenMu.Lock()
+	d.parentCtx = ctx
+	d.listenMu.Unlock()
+	d.syncListener(10700)
+	defer d.stopListener()
 	defer d.syncWakeLoop(VoiceSettings{})
 	go d.svc.Run(ctx)
-	return d.srv.Listen(ctx)
+	<-ctx.Done()
+	return nil
+}
+
+func (d *Daemon) stopListener() {
+	d.listenMu.Lock()
+	if d.listenCancel != nil {
+		d.listenCancel()
+		d.listenCancel = nil
+	}
+	d.listenMu.Unlock()
+}
+
+func (d *Daemon) syncListener(port int) {
+	if port < 1024 || port > 65535 {
+		port = 10700
+	}
+	d.listenMu.Lock()
+	parent := d.parentCtx
+	if parent == nil || parent.Err() != nil {
+		d.listenMu.Unlock()
+		return
+	}
+	if d.listenCancel != nil && d.listenPort == port {
+		d.listenMu.Unlock()
+		return
+	}
+	if d.listenCancel != nil {
+		d.listenCancel()
+		d.listenCancel = nil
+	}
+	lctx, cancel := context.WithCancel(parent)
+	d.listenCancel = cancel
+	d.listenPort = port
+	d.muPortNotify()
+	d.listenMu.Unlock()
+
+	d.srv.mu.Lock()
+	d.srv.cfg.ListenAddr = fmt.Sprintf(":%d", port)
+	d.srv.mu.Unlock()
+
+	ready := make(chan struct{})
+	go func() {
+		if err := d.srv.ListenReady(lctx, ready); err != nil && lctx.Err() == nil && d.log != nil {
+			d.log.Printf("voiced listen :%d: %v", port, err)
+		}
+	}()
+	go func() {
+		select {
+		case <-ready:
+			RunWyomingMDNS(lctx, d.srv.cfg.Name, port, d.log)
+		case <-lctx.Done():
+		}
+	}()
+}
+
+func (d *Daemon) muPortNotify() {
+	if d.svc != nil {
+		go d.svc.Notify()
+	}
 }
 
 func parseVoiceSettings(v map[string]string) VoiceSettings {
@@ -133,6 +236,10 @@ func parseVoiceSettings(v map[string]string) VoiceSettings {
 	if ww == "" {
 		ww = "okay_nabu"
 	}
+	port, err := strconv.Atoi(v["port"])
+	if err != nil || port < 1024 || port > 65535 {
+		port = 10700
+	}
 	return VoiceSettings{
 		Enabled:         v["enabled"] == "true",
 		WakeWord:        ww,
@@ -141,6 +248,8 @@ func parseVoiceSettings(v map[string]string) VoiceSettings {
 		Volume:          vol,
 		Chime:           v["chime"] != "false",
 		FollowNightMode: v["follow_night_mode"] != "false",
+		DuckMedia:       v["duck_media"] != "false",
+		Port:            port,
 	}
 }
 
@@ -209,9 +318,17 @@ func (d *Daemon) syncWakeLoop(st VoiceSettings) {
 
 func (d *Daemon) snapshot() map[string]dbus.Variant {
 	st := d.srv.Status()
+	d.listenMu.Lock()
+	port := d.listenPort
+	d.listenMu.Unlock()
+	if port <= 0 {
+		port = 10700
+	}
 	return map[string]dbus.Variant{
-		"Enabled":     dbus.MakeVariant(st.Enabled),
-		"State":       dbus.MakeVariant(string(st.State)),
-		"HAConnected": dbus.MakeVariant(st.HAConnected),
+		"Enabled":      dbus.MakeVariant(st.Enabled),
+		"State":        dbus.MakeVariant(string(st.State)),
+		"HAConnected":  dbus.MakeVariant(st.HAConnected),
+		"AmplitudeRMS": dbus.MakeVariant(st.AmplitudeRMS),
+		"ListenPort":   dbus.MakeVariant(uint32(port)),
 	}
 }

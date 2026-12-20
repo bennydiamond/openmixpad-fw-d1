@@ -137,6 +137,7 @@ func (m *Manager) subscribeSignals(ctx context.Context) error {
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='HANotificationEvent'",
 		"type='signal',sender='" + uid.BusName + "',interface='" + uid.Iface + "',member='HANotificationStateChanged'",
 		"type='signal',sender='" + uid.BusName + "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+		"type='signal',sender='org.mixpad.Voice',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
 	}
 
 	for _, rule := range rules {
@@ -305,6 +306,22 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 					"pressed":          buttonHeldAfter(gesture),
 				},
 			})
+		}
+
+	case dbus.ObjectPath("/org/mixpad/Voice"):
+		if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
+			if changed, ok := sig.Body[1].(map[string]dbus.Variant); ok {
+				_, hasState := changed["State"]
+				_, hasEn := changed["Enabled"]
+				_, hasHA := changed["HAConnected"]
+				_, hasPort := changed["ListenPort"]
+				if hasState || hasEn || hasHA || hasPort {
+					m.broadcast(Event{
+						Type: "voice_status",
+						Data: m.GetVoiceStatus(),
+					})
+				}
+			}
 		}
 
 	case energyd.Path:

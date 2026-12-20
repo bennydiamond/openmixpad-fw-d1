@@ -17,6 +17,9 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 	w := s.clientW
 	if w == nil {
 		s.mu.Unlock()
+		if s.log != nil {
+			s.log.Printf("wake word %q detected, but no Home Assistant Wyoming client is connected on %s", wakeWord, s.cfg.ListenAddr)
+		}
 		return nil
 	}
 	if wakeWord == "" {

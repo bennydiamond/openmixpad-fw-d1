@@ -175,3 +175,31 @@ func TestSensitivityAndVolumeScaling(t *testing.T) {
 		t.Fatalf("unexpected parsed settings: %+v", st)
 	}
 }
+
+func TestVoiceServerDuckMediaOnListening(t *testing.T) {
+	var duckHistory []bool
+	srv := NewVoiceServer(Config{
+		OnDuckMedia: func(ducked bool) {
+			duckHistory = append(duckHistory, ducked)
+		},
+	})
+	srv.UpdateSettings(VoiceSettings{DuckMedia: true})
+	srv.setState(StateListening, 0.1)
+	srv.setState(StateListening, 0.3)
+	srv.setState(StateThinking, 0.0)
+	srv.setState(StateSpeaking, 0.2)
+	srv.setState(StateIdle, 0.0)
+
+	if len(duckHistory) != 2 || !duckHistory[0] || duckHistory[1] {
+		t.Fatalf("expected [true false] duck transitions, got %v", duckHistory)
+	}
+
+	// With DuckMedia disabled, listening must not duck.
+	duckHistory = nil
+	srv.UpdateSettings(VoiceSettings{DuckMedia: false})
+	srv.setState(StateListening, 0.2)
+	srv.setState(StateIdle, 0.0)
+	if len(duckHistory) != 0 {
+		t.Fatalf("expected no duck transitions when DuckMedia=false, got %v", duckHistory)
+	}
+}

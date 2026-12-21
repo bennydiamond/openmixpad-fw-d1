@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/services/video_state.dart';
 import 'package:mixpad_flutter_gui/widgets/camera_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/snapshot_image.dart';
 import 'package:mixpad_flutter_gui/widgets/moment_format.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 import 'support/ha_text.dart';
@@ -59,15 +60,14 @@ void main() {
     return path;
   }
 
-  // Loads the picture into the image cache first (real file I/O needs runAsync), so the popup finds it at once.
-  Future<void> preload(WidgetTester tester, String path) async {
-    final context = tester.element(find.byType(MaterialApp));
-    await tester.runAsync(() => precacheImage(FileImage(File(path)), context));
-  }
-
-  // The viewer takes the snapshot's size from the cache and centres itself a frame later.
-  Future<void> loaded(WidgetTester tester) async {
-    await tester.pump();
+  // The snapshot is read and decoded for real (outside the test's fake clock, so in runAsync); the viewer appears once it
+  // has its size, and centres itself a frame later.
+  Future<void> loaded(WidgetTester tester, {Finder? until}) async {
+    final done = until ?? find.byKey(const Key('camera_viewer'));
+    for (var i = 0; i < 25 && done.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
     await tester.pump(const Duration(milliseconds: 100));
   }
 
@@ -123,6 +123,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a card decodes the snapshot at its own size, and drops the previous one when the next arrives',
+      (tester) async {
+    tester.view.physicalSize = const Size(170, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final first = await makePng(tester, 640, 360);
+    final second = await makePng(tester, 1280, 720);
+    final picture = find.byKey(const Key('camera_picture'));
+    ui.Image? shown() => tester.widget<RawImage>(picture).image;
+    Future<void> decoded(ui.Image? before) async {
+      for (var i = 0; i < 25 && (shown() == null || identical(shown(), before)); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+    }
+
+    debugSnapshotDecodes.clear();
+    await tester.pumpWidget(cardHost(WidgetSize.medium, makeCam(picture: first)));
+    await settle(tester);
+    await decoded(null);
+    expect(debugSnapshotDecodes, hasLength(1), reason: 'one decode per snapshot');
+    final box = tester.getSize(picture);
+    final a = shown()!;
+    // A 16:9 frame covering the card: as high as the card, as wide as that makes it, never the file's 640 px.
+    expect(a.height, inInclusiveRange(box.height, box.height + 1));
+    expect(a.width, greaterThanOrEqualTo(box.width));
+    expect(a.width, lessThan(640));
+
+    await tester.pumpWidget(cardHost(WidgetSize.medium, makeCam(picture: second)));
+    await settle(tester);
+    await decoded(a);
+    final b = shown()!;
+    // A rebuild with the same snapshot (another entity changed) decodes nothing.
+    await tester.pumpWidget(cardHost(WidgetSize.medium, makeCam(picture: second, state: 'idle')));
+    await settle(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    expect(debugSnapshotDecodes, hasLength(2), reason: 'the next snapshot is one more decode; a rebuild without one is none');
+    expect(identical(a, b), isFalse);
+    expect(a.debugDisposed, isTrue, reason: 'the previous snapshot is released, not kept in a cache');
+    expect(b.height, inInclusiveRange(box.height, box.height + 1), reason: 'a bigger file decodes to the same size');
+    expect(PaintingBinding.instance.imageCache.currentSize, 0, reason: 'snapshots never enter the image cache');
+  });
+
   testWidgets('the shared gradient backdrop is drawn where no picture covers it: the 1u card, and a larger card with no picture yet', (tester) async {
     BoxDecoration backdrop() => (tester.widget<Container>(find.byKey(const Key('camera_card'))).decoration! as BoxDecoration);
     for (final c in [
@@ -171,7 +215,6 @@ void main() {
     for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
       await tester.pumpWidget(cardHost(size, makeCam(picture: png)));
       await settle(tester);
-      await preload(tester, png);
       await tester.tap(find.byKey(const Key('camera_card')));
       await settle(tester);
       await loaded(tester);
@@ -216,7 +259,6 @@ void main() {
     final png = await makePng(tester, 640, 360);
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeCam(picture: png)));
     await settle(tester);
-    await preload(tester, png);
     await tester.tap(find.byKey(const Key('camera_card')));
     await settle(tester);
     await loaded(tester);

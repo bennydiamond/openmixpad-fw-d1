@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +13,7 @@ import 'popup_swipe.dart';
 import 'marquee_text.dart';
 import 'moment_format.dart';
 import 'status_icon_animator.dart';
+import 'snapshot_image.dart';
 import 'svg_icon.dart';
 import 'timestamp_format.dart';
 import '../l10n/strings.dart';
@@ -77,36 +77,53 @@ IconData cameraFallbackIcon(HaEntityState e) {
   return e.state.trim().toLowerCase() == 'off' ? Icons.videocam_off_outlined : Icons.videocam_outlined;
 }
 
-/// The snapshot the device has already scaled and written to a RAM file, or [fallback] when there is none (or it cannot
-/// be decoded). [fit] shows all of it; the default fills the box and crops the edges.
-class CameraPicture extends StatelessWidget {
+/// The snapshot the device wrote to a RAM file, or [fallback] when there is none (or it cannot be decoded). [fit] shows
+/// all of it ([BoxFit.contain]); the default fills the box and crops the edges. Each snapshot is decoded at the size of
+/// the box, and only the one on show is kept (see [SnapshotLoader]): the next one replaces it.
+class CameraPicture extends StatefulWidget {
   final String? path;
   final Widget fallback;
   final BoxFit fit;
-
-  /// Decode no wider than this (the card needs far fewer pixels than the 640 px snapshot has).
-  final int? cacheWidth;
 
   const CameraPicture({
     Key? key,
     required this.path,
     required this.fallback,
     this.fit = BoxFit.cover,
-    this.cacheWidth,
   }) : super(key: key);
 
   @override
+  State<CameraPicture> createState() => _CameraPictureState();
+}
+
+class _CameraPictureState extends State<CameraPicture> {
+  late final SnapshotLoader _loader = SnapshotLoader(() {
+    if (mounted) setState(() {});
+  });
+
+  @override
+  void dispose() {
+    _loader.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final p = path;
-    if (p == null) return fallback;
-    return Image.file(
-      File(p),
-      key: const Key('camera_picture'),
-      fit: fit,
-      cacheWidth: cacheWidth,
-      gaplessPlayback: true,
-      errorBuilder: (_, __, ___) => fallback,
-    );
+    final p = widget.path;
+    if (p == null) return widget.fallback;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    return LayoutBuilder(builder: (context, box) {
+      final w = box.maxWidth * dpr, h = box.maxHeight * dpr;
+      final cover = widget.fit == BoxFit.cover;
+      _loader.load(p, (w, h, cover), (iw, ih) => cover ? coverDecodeSize(iw, ih, w, h) : containDecodeSize(iw, ih, w, h));
+      if (_loader.failed) return widget.fallback;
+      return RawImage(
+        key: const Key('camera_picture'),
+        image: _loader.image,
+        fit: widget.fit,
+        filterQuality: FilterQuality.low, // decoded at the size it is drawn: nothing to filter
+      );
+    });
   }
 }
 
@@ -235,7 +252,6 @@ class CameraCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               child: CameraPicture(
                 path: ent.picturePath,
-                cacheWidth: 120,
                 fallback: Center(child: _icon(ent, color, 26)),
               ),
             ),
@@ -294,7 +310,6 @@ class CameraCard extends StatelessWidget {
       children: [
         CameraPicture(
           path: ent.picturePath,
-          cacheWidth: 480,
           fallback: Center(child: _icon(ent, color, slot.size == WidgetSize.large ? 64 : 44)),
         ),
         Positioned(
@@ -573,11 +588,13 @@ class CameraSnapshotViewer extends StatefulWidget {
 class _CameraSnapshotViewerState extends State<CameraSnapshotViewer> {
   static const double _kZoom = 2.0;
 
+  /// The longest side a snapshot is decoded to: the screen's height at 2x zoom (what webd used to scale it to).
+  static const double _kMaxSide = 640;
+
   final TransformationController _ctrl = TransformationController();
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
-  double? _aspect; // width / height of the snapshot, once it has loaded
-  bool _failed = false;
+  late final SnapshotLoader _loader = SnapshotLoader(() {
+    if (mounted) setState(() {});
+  });
   bool _centred = false;
   Offset _doubleTapAt = Offset.zero;
   Size _box = Size.zero; // the viewport, from the last layout
@@ -589,7 +606,7 @@ class _CameraSnapshotViewerState extends State<CameraSnapshotViewer> {
   void initState() {
     super.initState();
     _ctrl.addListener(_onTransform);
-    _resolve();
+    _load();
   }
 
   void _onTransform() {
@@ -602,37 +619,18 @@ class _CameraSnapshotViewerState extends State<CameraSnapshotViewer> {
   @override
   void didUpdateWidget(CameraSnapshotViewer old) {
     super.didUpdateWidget(old);
-    if (old.path != widget.path) _resolve(); // a new snapshot: the view stays where it was
+    if (old.path != widget.path) _load(); // a new snapshot: the view stays where it was
   }
 
   @override
   void dispose() {
-    final l = _listener;
-    if (l != null) _stream?.removeListener(l);
+    _loader.dispose();
     _ctrl.dispose();
     super.dispose();
   }
 
-  void _resolve() {
-    final old = _listener;
-    if (old != null) _stream?.removeListener(old);
-    final stream = FileImage(File(widget.path)).resolve(ImageConfiguration.empty);
-    final listener = ImageStreamListener(
-      (info, _) {
-        if (!mounted) return;
-        setState(() {
-          _aspect = info.image.width / info.image.height;
-          _failed = false;
-        });
-      },
-      onError: (_, __) {
-        if (mounted) setState(() => _failed = true);
-      },
-    );
-    stream.addListener(listener);
-    _stream = stream;
-    _listener = listener;
-  }
+  void _load() =>
+      _loader.load(widget.path, _kMaxSide, (w, h) => containDecodeSize(w, h, _kMaxSide, _kMaxSide));
 
   /// The view that shows the middle of the snapshot at normal size.
   Matrix4 get _home => Matrix4.translationValues(-(_contentWidth - _box.width) / 2, 0, 0);
@@ -662,8 +660,9 @@ class _CameraSnapshotViewerState extends State<CameraSnapshotViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final aspect = _aspect;
-    if (_failed || aspect == null) return widget.fallback;
+    final image = _loader.image;
+    if (image == null) return widget.fallback;
+    final aspect = image.width / image.height;
     return LayoutBuilder(
       builder: (context, box) {
         final vw = box.maxWidth, vh = box.maxHeight;
@@ -695,11 +694,11 @@ class _CameraSnapshotViewerState extends State<CameraSnapshotViewer> {
                 child: SizedBox(
                   width: childW,
                   height: vh,
-                  child: Image.file(
-                    File(widget.path),
+                  child: RawImage(
                     key: const Key('camera_picture'),
+                    image: image,
                     fit: BoxFit.fill,
-                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
                   ),
                 ),
               ),

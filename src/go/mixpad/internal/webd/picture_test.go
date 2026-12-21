@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -291,5 +292,125 @@ func TestRedactQueryHidesTheToken(t *testing.T) {
 	}
 	if redactQuery("http://x/a.png") != "http://x/a.png" {
 		t.Error("a URL without a query must be left alone")
+	}
+}
+
+// jpegOf is a w x h JPEG with a gradient, as a camera would send it.
+func jpegOf(t *testing.T, w, h int) []byte {
+	t.Helper()
+	src := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			src.Set(x, y, color.RGBA{uint8(x), uint8(y), 128, 255})
+		}
+	}
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func TestFitPictureUpToTwiceTheFitSizeIsWrittenAsItCame(t *testing.T) {
+	small := jpegOf(t, 640, 360)
+	edge := jpegOf(t, picturePassMax, 720)
+	big := jpegOf(t, picturePassMax+2, 720)
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 64, 64))); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/small", func(w http.ResponseWriter, r *http.Request) { w.Write(small) })
+	mux.HandleFunc("/edge", func(w http.ResponseWriter, r *http.Request) { w.Write(edge) })
+	mux.HandleFunc("/big", func(w http.ResponseWriter, r *http.Request) { w.Write(big) })
+	mux.HandleFunc("/png", func(w http.ResponseWriter, r *http.Request) { w.Write(pngBuf.Bytes()) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx := context.Background()
+
+	for _, c := range []struct {
+		path string
+		src  []byte
+		w, h int
+	}{{"/small", small, 640, 360}, {"/edge", edge, picturePassMax, 720}} {
+		got, err := fetchPictureInfo(ctx, pictureClient(), srv.URL+c.path, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.passed || !bytes.Equal(got.jpg, c.src) {
+			t.Errorf("%s: passed=%v, %d B, want the %d B download itself", c.path, got.passed, len(got.jpg), len(c.src))
+		}
+		if got.srcW != c.w || got.srcH != c.h {
+			t.Errorf("%s: source size %dx%d, want %dx%d", c.path, got.srcW, got.srcH, c.w, c.h)
+		}
+	}
+
+	// Bigger than that: decoded and scaled here, to the fit size.
+	got, err := fetchPictureInfo(ctx, pictureClient(), srv.URL+"/big", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(got.jpg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.passed || cfg.Width != pictureFitSize {
+		t.Errorf("big: passed=%v width %d, want scaled to %d", got.passed, cfg.Width, pictureFitSize)
+	}
+	if got.srcW != picturePassMax+2 || got.srcH != 720 {
+		t.Errorf("big: source size %dx%d", got.srcW, got.srcH)
+	}
+
+	// A PNG may be transparent: it is flattened and written as a JPEG.
+	got, err = fetchPictureInfo(ctx, pictureClient(), srv.URL+"/png", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.passed {
+		t.Error("png: written as it came")
+	}
+	if _, err := jpeg.DecodeConfig(bytes.NewReader(got.jpg)); err != nil {
+		t.Errorf("png: not written as a JPEG: %v", err)
+	}
+
+	// An avatar is still cropped to a square, however small it is.
+	got, err = fetchPictureInfo(ctx, pictureClient(), srv.URL+"/small", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := jpeg.DecodeConfig(bytes.NewReader(got.jpg)); got.passed || cfg.Width != pictureSize || cfg.Height != pictureSize {
+		t.Errorf("avatar: passed=%v %dx%d, want a %d px square", got.passed, cfg.Width, cfg.Height, pictureSize)
+	}
+}
+
+func TestCameraFetchURLAsksHomeAssistantForTheFitSize(t *testing.T) {
+	const base = "http://192.168.1.22:8123/api/camera_proxy/camera.door?token=abc"
+	if got := cameraFetchURL(base, 0, 0); got != base {
+		t.Errorf("shape not known yet: %s", got)
+	}
+	for _, c := range []struct {
+		w, h         int
+		wantW, wantH string
+	}{{1920, 1080, "640", "360"}, {1080, 1920, "360", "640"}, {2592, 1944, "640", "480"}} {
+		u, err := url.Parse(cameraFetchURL(base, c.w, c.h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		if q.Get("token") != "abc" || q.Get("width") != c.wantW || q.Get("height") != c.wantH || u.Path != "/api/camera_proxy/camera.door" {
+			t.Errorf("%dx%d: %s", c.w, c.h, u)
+		}
+	}
+	// A camera whose frames are written as they came is not asked to scale: that would be a second JPEG generation.
+	for _, c := range [][2]int{{640, 360}, {1280, 720}, {720, 1280}} {
+		if got := cameraFetchURL(base, c[0], c[1]); got != base {
+			t.Errorf("%dx%d asked to scale: %s", c[0], c[1], got)
+		}
+	}
+	// Only Home Assistant's camera proxy scales: any other picture address is left alone.
+	for _, other := range []string{"http://192.168.1.22:8123/api/image_proxy/image.map?token=abc", "http://192.168.1.22:8123/local/a.jpg"} {
+		if got := cameraFetchURL(other, 1920, 1080); got != other {
+			t.Errorf("%s became %s", other, got)
+		}
 	}
 }

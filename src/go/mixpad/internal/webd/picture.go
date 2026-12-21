@@ -51,6 +51,20 @@ const (
 // the person pan across it and zoom to 2x, so it keeps enough pixels for that.
 const pictureFitSize = 640
 
+// picturePassMax is the longest side of a camera frame, an image or a notification picture that is written exactly as
+// it came, without decoding or re-encoding it here. The UI decodes every picture anyway, with libjpeg-turbo (NEON),
+// at the size it shows: a JPEG decoder can skip the work for 1/2, 1/4 and 1/8 sizes, so a frame up to twice the fit
+// size costs the UI about what a 640 px one does. Decoding (pure Go), scaling and encoding again (pure Go) on the
+// device took about half a second of CPU per camera frame. Only a bigger frame, a PNG or a CMYK JPEG still goes
+// through the decoder here.
+const picturePassMax = 2 * pictureFitSize
+
+// cameraProxyPath is where Home Assistant serves a camera's snapshot. It scales the JPEG itself (with libjpeg-turbo,
+// on the Home Assistant host) when asked for a width and a height, so a camera with a big sensor arrives small. That
+// is a second JPEG generation (a little quality lost, and a lower-quality original re-encoded can even grow), so it is
+// asked only of a camera whose frames are too big to be written as they came (over picturePassMax).
+const cameraProxyPath = "/api/camera_proxy/"
+
 // pictureBackground is what transparent pixels are composited onto (the card background).
 var pictureBackground = color.RGBA{R: 0x16, G: 0x16, B: 0x16, A: 0xFF}
 
@@ -61,6 +75,8 @@ type pictureEntry struct {
 	failedAt  time.Time
 	fetching  bool
 	fetchedAt time.Time // when the last fetch started (the camera refresh uses it to keep its pace)
+	srcW      int       // the camera's own frame size, from the last fetch Home Assistant did not scale: decides
+	srcH      int       // whether the next fetch asks it to scale (see cameraFetchURL)
 	loggedAt  time.Time // when a fetch was last logged: a camera is fetched every second and must not fill the log
 }
 
@@ -251,28 +267,51 @@ func fetchPicture(ctx context.Context, client *http.Client, rawURL string) (jpg 
 // fetchPictureAs is fetchPicture, keeping the picture's proportions when [fit] is set (a camera frame) and cropping
 // it to a square otherwise (an avatar, album art).
 func fetchPictureAs(ctx context.Context, client *http.Client, rawURL string, fit bool) (jpg []byte, srcBytes int, err error) {
+	got, err := fetchPictureInfo(ctx, client, rawURL, fit)
+	return got.jpg, got.srcBytes, err
+}
+
+// fetchedPicture is a fetched picture: the JPEG to write, the size of the download and of the picture it came from,
+// and whether the JPEG is the download itself (nothing decoded or encoded here).
+type fetchedPicture struct {
+	jpg        []byte
+	srcBytes   int
+	srcW, srcH int
+	passed     bool
+}
+
+// fetchPictureInfo is fetchPictureAs, saying more about what it did.
+func fetchPictureInfo(ctx context.Context, client *http.Client, rawURL string, fit bool) (fetchedPicture, error) {
+	var got fetchedPicture
 	ctx, cancel := context.WithTimeout(ctx, pictureFetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, 0, err
+		return got, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return got, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return got, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	var buf bytes.Buffer
 	if _, err := buf.ReadFrom(io.LimitReader(resp.Body, pictureMaxBytes+1)); err != nil {
-		return nil, 0, err
+		return got, err
 	}
 	if buf.Len() > pictureMaxBytes {
-		return nil, 0, errors.New("picture is larger than 4 MiB")
+		return got, errors.New("picture is larger than 4 MiB")
 	}
-	srcBytes = buf.Len()
+	got.srcBytes = buf.Len()
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(buf.Bytes())); err == nil {
+		got.srcW, got.srcH = cfg.Width, cfg.Height
+	}
+	if fit && passesAsIs(buf.Bytes()) {
+		got.jpg, got.passed = buf.Bytes(), true
+		return got, nil
+	}
 	var img *image.RGBA
 	if fit {
 		img, err = scalePictureFit(buf.Bytes(), pictureFitSize)
@@ -280,13 +319,47 @@ func fetchPictureAs(ctx context.Context, client *http.Client, rawURL string, fit
 		img, err = scalePicture(buf.Bytes(), pictureSize)
 	}
 	if err != nil {
-		return nil, srcBytes, err
+		return got, err
 	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: pictureJPEGQuality}); err != nil {
-		return nil, srcBytes, err
+		return got, err
 	}
-	return out.Bytes(), srcBytes, nil
+	got.jpg = out.Bytes()
+	return got, nil
+}
+
+// passesAsIs is true for a picture that can be written exactly as it came: a JPEG (no transparency to flatten) that
+// is not CMYK and whose longest side is at most picturePassMax. Only its header is read.
+func passesAsIs(data []byte) bool {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || format != "jpeg" || cfg.ColorModel == color.CMYKModel {
+		return false
+	}
+	return cfg.Width > 0 && cfg.Height > 0 && max(cfg.Width, cfg.Height) <= picturePassMax
+}
+
+// cameraFetchURL is the address a camera's snapshot is fetched from. A camera whose own frames (srcW x srcH, unknown
+// before the first fetch) are bigger than picturePassMax is asked, through Home Assistant's camera proxy, for the frame
+// scaled to fit pictureFitSize in the same shape: Home Assistant only scales down, by a factor of n/8 that keeps both
+// sides at least the size asked for. Any other camera, and any other address, is fetched as it is.
+func cameraFetchURL(raw string, srcW, srcH int) string {
+	if srcW <= 0 || srcH <= 0 || max(srcW, srcH) <= picturePassMax {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.HasPrefix(u.Path, cameraProxyPath) {
+		return raw
+	}
+	w, h := pictureFitSize, max(srcH*pictureFitSize/srcW, 1)
+	if srcH > srcW {
+		w, h = max(srcW*pictureFitSize/srcH, 1), pictureFitSize
+	}
+	q := u.Query()
+	q.Set("width", fmt.Sprint(w))
+	q.Set("height", fmt.Sprint(h))
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // pictureClient never follows a redirect to another host.
@@ -349,6 +422,10 @@ func (s *Server) withPictures(in map[string]HAEntityInfo) map[string]HAEntityInf
 		ent := s.pictures.m[id]
 		if ent == nil || ent.url != u {
 			ent = &pictureEntry{url: u, loadedURL: loadedOf(ent), path: pathOf(ent)}
+			if prev := s.pictures.m[id]; prev != nil {
+				// A camera's address changes with every new access token (about every 5 minutes): its shape does not.
+				ent.srcW, ent.srcH = prev.srcW, prev.srcH
+			}
 			s.pictures.m[id] = ent
 		}
 		if ent.loadedURL != u && !ent.fetching && (ent.failedAt.IsZero() || time.Since(ent.failedAt) > pictureRetryAfter) {
@@ -393,21 +470,35 @@ func (s *Server) dropPicture(id string, ent *pictureEntry) {
 
 func (s *Server) loadPicture(id, u string) {
 	start := time.Now()
-	jpg, srcBytes, err := fetchPictureAs(context.Background(), pictureClient(), u, isFitPicture(id))
+	fetchURL := u
+	if isCameraEntity(id) {
+		s.pictures.mu.Lock()
+		if ent := s.pictures.m[id]; ent != nil {
+			fetchURL = cameraFetchURL(u, ent.srcW, ent.srcH)
+		}
+		s.pictures.mu.Unlock()
+	}
+	got, err := fetchPictureInfo(context.Background(), pictureClient(), fetchURL, isFitPicture(id))
 	var path string
 	if err == nil {
-		path, err = writePictureFile(s.pictures.directory(), id, jpg)
+		path, err = writePictureFile(s.pictures.directory(), id, got.jpg)
 	}
 	took := time.Since(start)
 
 	s.pictures.mu.Lock()
 	ent := s.pictures.m[id]
 	stale := ent == nil || ent.url != u
+	changed := false
 	if !stale {
 		ent.fetching = false
+		// Only an unscaled frame tells the camera's own size: a scaled one would make the next fetch unscaled again.
+		if fetchURL == u && got.srcW > 0 && got.srcH > 0 {
+			ent.srcW, ent.srcH = got.srcW, got.srcH
+		}
 		if err != nil {
 			ent.failedAt = time.Now()
 		} else {
+			changed = ent.path != path
 			ent.path, ent.loadedURL = path, u
 			ent.failedAt = time.Time{}
 		}
@@ -420,13 +511,18 @@ func (s *Server) loadPicture(id, u string) {
 
 	if err != nil {
 		if logIt {
-			s.o.Log.Printf("warn: picture of %s from %s: %v", id, redactQuery(u), err)
+			s.o.Log.Printf("warn: picture of %s from %s: %v", id, redactQuery(fetchURL), err)
 		}
 	} else if logIt {
-		s.o.Log.Printf("info: picture of %s: %d B fetched, scaled (%d B JPEG) and written to %s in %v", id,
-			srcBytes, len(jpg), path, took)
+		how := "scaled"
+		if got.passed {
+			how = "kept as it came"
+		}
+		s.o.Log.Printf("info: picture of %s: %d B (%dx%d) fetched, %s (%d B JPEG) and written to %s in %v", id,
+			got.srcBytes, got.srcW, got.srcH, how, len(got.jpg), path, took)
 	}
-	if !stale {
+	// A snapshot identical to the one on show has the same file name: the UI has nothing new to load.
+	if changed {
 		s.forwardSubscribedEntitiesToUI()
 	}
 }

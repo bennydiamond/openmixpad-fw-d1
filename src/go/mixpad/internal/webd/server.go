@@ -556,6 +556,17 @@ func (s *Server) withBasicAuth(next http.Handler) http.Handler {
 	})
 }
 
+// minGzipSize is the body length under which compressing saves less than it costs: such a response already fits in
+// one TCP segment.
+const minGzipSize = 1400
+
+// gzipWriters is shared by every response because a compressor allocates several hundred kilobytes.
+var gzipWriters = sync.Pool{New: func() any {
+	gw, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+	return gw
+}}
+
+// gzipResponseWriter decides when the handler writes its header whether the body is worth compressing.
 type gzipResponseWriter struct {
 	http.ResponseWriter
 	gw          *gzip.Writer
@@ -563,11 +574,38 @@ type gzipResponseWriter struct {
 }
 
 func (g *gzipResponseWriter) WriteHeader(code int) {
-	if !g.wroteHeader {
-		g.wroteHeader = true
-		g.Header().Del("Content-Length")
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	h := g.Header()
+	h.Add("Vary", "Accept-Encoding")
+	if worthCompressing(code, h) {
+		h.Set("Content-Encoding", "gzip")
+		h.Del("Content-Length")
+		g.gw = gzipWriters.Get().(*gzip.Writer)
+		g.gw.Reset(g.ResponseWriter)
 	}
 	g.ResponseWriter.WriteHeader(code)
+}
+
+func worthCompressing(code int, h http.Header) bool {
+	if code < http.StatusOK || code == http.StatusNoContent || code == http.StatusPartialContent || code == http.StatusNotModified || h.Get("Content-Encoding") != "" {
+		return false
+	}
+	if n, err := strconv.Atoi(h.Get("Content-Length")); err == nil && n < minGzipSize {
+		return false
+	}
+	ct := h.Get("Content-Type")
+	switch {
+	case strings.HasPrefix(ct, "image/svg"):
+		return true
+	case strings.HasPrefix(ct, "image/"), strings.HasPrefix(ct, "video/"), strings.HasPrefix(ct, "audio/"),
+		strings.HasPrefix(ct, "font/woff"), strings.HasPrefix(ct, "application/gzip"),
+		strings.HasPrefix(ct, "application/zip"), strings.HasPrefix(ct, "application/octet-stream"):
+		return false
+	}
+	return true
 }
 
 func (g *gzipResponseWriter) Write(b []byte) (int, error) {
@@ -577,14 +615,29 @@ func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 		}
 		g.WriteHeader(http.StatusOK)
 	}
+	if g.gw == nil {
+		return g.ResponseWriter.Write(b)
+	}
 	return g.gw.Write(b)
 }
 
 func (g *gzipResponseWriter) Flush() {
-	_ = g.gw.Flush()
+	if g.gw != nil {
+		_ = g.gw.Flush()
+	}
 	if f, ok := g.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+func (g *gzipResponseWriter) close() {
+	if g.gw == nil {
+		return
+	}
+	_ = g.gw.Close()
+	g.gw.Reset(io.Discard)
+	gzipWriters.Put(g.gw)
+	g.gw = nil
 }
 
 func (s *Server) withCompression(next http.Handler) http.Handler {
@@ -593,12 +646,8 @@ func (s *Server) withCompression(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Add("Vary", "Accept-Encoding")
-		gw := gzip.NewWriter(w)
-		defer gw.Close()
-
-		gzw := &gzipResponseWriter{ResponseWriter: w, gw: gw}
+		gzw := &gzipResponseWriter{ResponseWriter: w}
+		defer gzw.close()
 		next.ServeHTTP(gzw, r)
 	})
 }

@@ -42,6 +42,13 @@ const Size kPagePreviewSize = Size(170, 320);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Every picture the UI shows is a small file that gets a new name when its content changes (a hash in the name), so
+  // a replaced one is never asked for again. Flutter's default cache (100 MiB, 1000 images) kept them all as GPU
+  // textures: about 160 MB after a few minutes of a camera card. Camera snapshots bypass the cache (SnapshotLoader);
+  // this bounds what is left (avatars, album art, notification pictures).
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 32
+    ..maximumSizeBytes = 8 << 20;
   // Frame timings arrive once the engine has rasterised a frame, so the first batch means our picture has replaced the
   // boot logo on the LCD (see UiIpcService.markOnScreen).
   void onFirstFrames(List<ui.FrameTiming> _) {

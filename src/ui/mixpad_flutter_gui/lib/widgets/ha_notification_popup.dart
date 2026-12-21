@@ -483,6 +483,9 @@ class HaNotificationPopup extends StatelessWidget {
                                   key: const Key('ha_notification_popup_image'),
                                   width: double.infinity,
                                   fit: BoxFit.cover,
+                                  // A box at most 112 px high: a landscape picture covers it at about 200 px wide. The
+                                  // file can be up to 1280 px (webd keeps a JPEG that size as it came).
+                                  cacheWidth: 320,
                                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                                 ),
                               ),

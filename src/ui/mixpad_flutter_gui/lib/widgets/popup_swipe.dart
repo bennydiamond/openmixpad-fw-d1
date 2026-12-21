@@ -10,16 +10,20 @@ import '../services/popup_navigation.dart';
 /// - **left and right** step the popup's pages, wrapping, for a swipe that starts outside the pages (the title row, the
 ///   strip under them). A swipe that starts on a page is the page view's own, so the page follows the finger.
 ///
-/// A control inside the popup that drags (a slider) takes its own drag first, as it does anywhere.
+/// A control inside the popup that drags (a slider) takes its own drag first, as it does anywhere. A control that drags
+/// in every direction (a zoomed picture) cannot win against the vertical swipe: set [vertical] to false while it needs
+/// vertical drags, and up and down are its own.
 class PopupSwipe extends StatelessWidget {
   final VoidCallback onClose;
   final bool horizontalPages;
+  final bool vertical;
   final Widget child;
 
   const PopupSwipe({
     super.key,
     required this.onClose,
     this.horizontalPages = true,
+    this.vertical = true,
     required this.child,
   });
 
@@ -29,14 +33,16 @@ class PopupSwipe extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onVerticalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        if (v < -_minVelocity) {
-          onClose();
-        } else if (v > _minVelocity) {
-          PopupNavigation.openNotifications?.call();
-        }
-      },
+      onVerticalDragEnd: vertical
+          ? (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v < -_minVelocity) {
+                onClose();
+              } else if (v > _minVelocity) {
+                PopupNavigation.openNotifications?.call();
+              }
+            }
+          : null,
       onHorizontalDragEnd: horizontalPages
           ? (d) {
               final v = d.primaryVelocity ?? 0;

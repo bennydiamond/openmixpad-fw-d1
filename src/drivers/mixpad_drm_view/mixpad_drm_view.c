@@ -55,6 +55,7 @@
 
 #include "embedded_images.h"
 #include "player.h"
+#include "grab.h"
 
 #define DRM_CARD            "/dev/dri/card0"
 #define WIDTH               170
@@ -538,6 +539,9 @@ int main(int argc, char *argv[]) {
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts(MIXPAD_VERSION);
         return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "grab") == 0) {
+        return drm_grab_png_stdout();
     }
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);

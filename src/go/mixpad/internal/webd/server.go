@@ -1521,20 +1521,29 @@ func (s *Server) handleScreenShot(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "ffmpeg",
-		"-nostats",
-		"-loglevel", "error",
-		"-y",
-		"-device", "/dev/dri/card0",
-		"-f", "kmsgrab",
-		"-i", "-",
-		"-vf", "hwdownload,format=bgr0",
-		"-vframes", "1",
-		"-f", "image2",
-		"-c:v", "png",
-		"pipe:1",
-	)
-	out, err := cmd.Output()
+	var out []byte
+	var err error
+	if _, statErr := os.Stat("/oem/mixpad_drm_view"); statErr == nil {
+		out, err = exec.CommandContext(ctx, "/oem/mixpad_drm_view", "grab").Output()
+	} else {
+		err = os.ErrNotExist
+	}
+	if err != nil || len(out) == 0 {
+		cmd := exec.CommandContext(ctx, "ffmpeg",
+			"-nostats",
+			"-loglevel", "error",
+			"-y",
+			"-device", "/dev/dri/card0",
+			"-f", "kmsgrab",
+			"-i", "-",
+			"-vf", "hwdownload,format=bgr0",
+			"-vframes", "1",
+			"-f", "image2",
+			"-c:v", "png",
+			"pipe:1",
+		)
+		out, err = cmd.Output()
+	}
 	if err != nil || len(out) == 0 {
 		if len(screenShotCache) > 0 {
 			w.Header().Set("Content-Type", "image/png")

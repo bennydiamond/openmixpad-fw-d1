@@ -157,10 +157,11 @@ itself; that remainder was not broken down.
 **12. `proc_limits.sh protect` uses about 0.4 s of CPU once a minute. Open. [Measured]**
 A short burst; what it spends the time on was not looked into.
 
-**13. Animations still run under popups and under the video player. Open. [Code review]**
-Popups are routes with `opaque: false`, so the page below keeps building and animating, and nothing pauses the pages
-while the video overlay covers them. The same `TickerMode` approach as fix 4 applies, once a popup has finished
-opening.
+**13. Animations still ran under popups and under the video player. Fixed after the review (branch
+`perf/pause-animations-covered`), not measured on the device yet. [Code review]**
+Popups are routes with `opaque: false`, so the page below kept building and animating, and nothing paused the pages
+while the video overlay covered them. The pages now stop once a popup has finished opening, start again as soon as it
+starts closing, and stop while the video overlay is up (guidelines §4.6).
 
 **14. Hidden or wasteful animations and repaints. Open. [Code review]**
 - The notification shade and the quick-settings sheet are always built, so a long notification title in the hidden
@@ -183,8 +184,7 @@ In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_run
 
 ### Next steps, in order
 
-1. Pause animations under popups once they have opened, and under the video player (finding 13): the same approach as
-   fix 4, with the largest remaining saving for the least change.
+1. Measure finding 13's fix on the device: an animated page with a popup open, and under the video player.
 2. Per-entity updates (finding 10): only the changed card rebuilds, and `mixpad_webd` sends only what changed.
 3. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
 4. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.

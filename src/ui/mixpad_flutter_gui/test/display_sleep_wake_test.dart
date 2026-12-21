@@ -167,6 +167,7 @@ void main() {
     }
     expect(find.byKey(const Key('video_overlay')), findsOneWidget);
     expect(find.byKey(const Key('video_viewport_full')), findsOneWidget);
+    expect(TickerMode.of(tester.element(find.byType(PageView).first)), isFalse, reason: 'the pages under the video stop animating');
 
     // Until the player has shown its first frame the picture is hidden behind a spinner (the buffer still holds the
     // last session's frame), and the buffer was blanked when the overlay opened.
@@ -242,6 +243,7 @@ void main() {
     expect(find.byKey(const Key('video_overlay')), findsNothing);
     expect(receivedCmds.any((m) => m['cmd'] == 'media_stop'), isTrue, reason: 'cmds=$receivedCmds');
     expect(framesShown, 0, reason: 'closing blanks the buffer');
+    expect(TickerMode.of(tester.element(find.byType(PageView).first)), isTrue, reason: 'and go on once it has closed');
 
     // Back in: the player reports video again, and the close button (top right) is the other way out.
     receivedCmds.clear();
@@ -265,5 +267,21 @@ void main() {
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
     expect(find.byKey(const Key('video_overlay')), findsNothing);
     expect(receivedCmds.any((m) => m['cmd'] == 'media_stop'), isTrue, reason: 'cmds=$receivedCmds');
+
+    // An opened popup also stops the pages under it; they go on as soon as it starts closing.
+    final page = find.byType(PageView).first;
+    Navigator.of(tester.element(page)).push(PageRouteBuilder<void>(
+      opaque: false,
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (_, __, ___) => const ColoredBox(color: Colors.black),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    expect(TickerMode.of(tester.element(page)), isFalse, reason: 'a popup that has opened hides the pages');
+    Navigator.of(tester.element(page)).pop();
+    await tester.pump();
+    await tester.pump();
+    expect(TickerMode.of(tester.element(page)), isTrue, reason: 'a closing popup shows them again');
   });
 }

@@ -298,6 +298,7 @@ Detail lives in [`docs/`](docs/), not here.
 | Boot splash replacement | [`rockchip_boot_splash_replacement.md`](docs/architecture/rockchip_boot_splash_replacement.md) |
 | Chips, pinout, display, touch, audio | [`docs/hardware/`](docs/hardware/) |
 | How the vendor firmware works | [`docs/reverse_engineering/`](docs/reverse_engineering/) |
+| UI performance reviews: what was measured, fixed and left open, review by review | [`ui_performance_review.md`](docs/architecture/ui_performance_review.md) |
 | Process tiers, CPU and memory limits, the remote-access watchdog | [`process_priorities_and_resource_limits.md`](docs/architecture/process_priorities_and_resource_limits.md) |
 | Working on a real device (rules for people and agents) | [`skills/mixpad-os/SKILL.md`](skills/mixpad-os/SKILL.md) |
 | The build container | [`docker/README.md`](docker/README.md) |

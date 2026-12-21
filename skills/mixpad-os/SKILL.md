@@ -24,6 +24,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Rules for AI agents, conventions | [`AGENTS.md`](../../AGENTS.md) |
 | UI design guidelines: gestures, popups, the swipe rules (from the edge, with no end), the anti-clutter pattern | [`ui_design_guidelines.md`](../../docs/architecture/ui_design_guidelines.md) |
 | Flutter UI performance rules and measurements | [`flutter_ui_performance_guidelines.md`](../../docs/architecture/flutter_ui_performance_guidelines.md) |
+| UI performance reviews: measurements, fixes and open findings, by date | [`ui_performance_review.md`](../../docs/architecture/ui_performance_review.md) |
 | Replacing Orvibo's Flutter runner with our own (plan and progress) | [`own_flutter_runner_plan.md`](../../docs/architecture/own_flutter_runner_plan.md) |
 | Moving the UI to a newer Flutter (limits, measurements, plan and progress) | [`flutter_upgrade_plan.md`](../../docs/architecture/flutter_upgrade_plan.md) |
 | Web console, REST and WebSocket API, the Home Assistant integration (how to install and use it, the association, the update intervals) and what is still planned | [`web_api_and_ha_integration.md`](../../docs/architecture/web_api_and_ha_integration.md) |

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mixpad_flutter_gui/main.dart';
 import 'package:mixpad_flutter_gui/l10n/strings.dart';
+import 'package:mixpad_flutter_gui/widgets/voice_overlay.dart';
 
 void main() {
   testWidgets('asleep screen absorbs first wake tap without toggling dimmer, then allows normal taps',
@@ -60,15 +61,23 @@ void main() {
     }
     expect(find.byKey(const Key('display_sleep_veil')), findsOneWidget);
 
-    // Tapping the power button while asleep must only send wake_display and NOT toggle dimmer.
+    // Asleep, the page's animations are paused (from the frame after the veil), but not the voice overlay, which is
+    // meant to take over a sleeping screen.
+    await tester.pump();
     final offBtn = find.text('OFF');
     expect(offBtn, findsOneWidget);
+    expect(TickerMode.of(tester.element(offBtn)), isFalse, reason: 'page animations paused while asleep');
+    expect(TickerMode.of(tester.element(find.byType(VoiceReactiveOverlay))), isTrue);
+
+    // Tapping the power button while asleep must only send wake_display and NOT toggle dimmer.
     await tester.tap(offBtn, warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 50));
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
 
     expect(receivedCmds.any((m) => m['cmd'] == 'wake_display'), isTrue, reason: 'cmds=$receivedCmds');
     expect(receivedCmds.any((m) => m['cmd'] == 'dimmer'), isFalse, reason: 'cmds=$receivedCmds');
+    await tester.pump(); // the frame after the veil went
+    expect(TickerMode.of(tester.element(find.text('OFF'))), isTrue, reason: 'the wake tap lets the animations go on');
 
     // Next tap after wake absorb window expires should toggle the dimmer ON.
     await tester.pump(const Duration(milliseconds: 500));

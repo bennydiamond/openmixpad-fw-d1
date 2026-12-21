@@ -33,6 +33,10 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <libdrm/drm.h>
 #include <syslog.h>
 
 #include <libavformat/avformat.h>
@@ -98,6 +102,13 @@ typedef struct {
 static volatile int g_stop_requested = 0;
 static volatile int g_paused = 0;
 static mixpad_video_shm_t *g_shm = NULL;
+static int      g_dmabuf_drm_fd = -1;
+static uint32_t g_dmabuf_handles[2] = {0, 0};
+static int      g_dmabuf_fds[2] = {-1, -1};
+static uint8_t *g_dmabuf_maps[2] = {NULL, NULL};
+static uint32_t g_dmabuf_pitch = 0;
+static uint64_t g_dmabuf_size = 0;
+static int      g_dmabuf_ok = 0;
 
 /* Master audio clock (stream PTS in microseconds) updated by audio_thread */
 static int64_t g_audio_pts_us   = 0;
@@ -317,7 +328,8 @@ static int64_t get_master_pts_us(int64_t first_v_pts_us, int64_t v_start_mono_us
     return first_v_pts_us + (get_monotonic_us() - v_start_mono_us);
 }
 
-static int rga_scale_drm_prime_to_rgba(const AVFrame *frame, uint8_t *dst_slot,
+static int rga_scale_drm_prime_to_rgba(const AVFrame *frame,
+                                       int dst_fd, uint8_t *dst_slot, int dst_wstride,
                                        int src_x, int src_y, int src_crop_w, int src_crop_h,
                                        int dst_x, int dst_y, int dst_w, int dst_h) {
     const uint8_t *desc = frame->data[0];
@@ -348,14 +360,19 @@ static int rga_scale_drm_prime_to_rgba(const AVFrame *frame, uint8_t *dst_slot,
     src.rect.hstride = ver_stride;
     src.rect.format = RK_FORMAT_YCbCr_420_SP;
 
-    dst.fd = -1;
-    dst.virAddr = dst_slot;
+    if (dst_fd >= 0) {
+        dst.fd = dst_fd;
+        dst.virAddr = NULL;
+    } else {
+        dst.fd = -1;
+        dst.virAddr = dst_slot;
+    }
     dst.mmuFlag = 1;
     dst.rect.xoffset = dst_x;
     dst.rect.yoffset = dst_y;
     dst.rect.width = dst_w;
     dst.rect.height = dst_h;
-    dst.rect.wstride = MIXPAD_VIDEO_W;
+    dst.rect.wstride = dst_wstride;
     dst.rect.hstride = MIXPAD_VIDEO_H;
     dst.rect.format = RK_FORMAT_RGBA_8888;
 
@@ -540,16 +557,36 @@ static void *video_thread_main(void *arg) {
                     uint32_t cur_slot = __atomic_load_n(&g_shm->active_slot, __ATOMIC_ACQUIRE);
                     back_slot = (cur_slot == 0) ? 1u : 0u;
                     uint8_t *dst_buf = g_shm->slots[back_slot];
-                    if (clear_back_slots > 0) {
-                        memset(dst_buf, 0, MIXPAD_VIDEO_SLOT_SZ);
-                        clear_back_slots--;
-                    }
 
-                    if (w->rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME) {
-                        if (rga_scale_drm_prime_to_rgba(frame, dst_buf,
+                    if (g_dmabuf_ok && w->rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME) {
+                        if (clear_back_slots > 0) {
+                            if (g_dmabuf_maps[back_slot]) {
+                                memset(g_dmabuf_maps[back_slot], 0, (size_t)g_dmabuf_size);
+                            }
+                            clear_back_slots--;
+                        }
+                        if (rga_scale_drm_prime_to_rgba(frame, g_dmabuf_fds[back_slot], NULL,
+                                                        (int)(g_dmabuf_pitch / 4),
                                                         src_x, src_y, src_crop_w, src_crop_h,
                                                         dst_x, dst_y, dst_w, dst_h) == 0) {
                             scaled = 1;
+                        }
+                    }
+
+                    if (!scaled) {
+                        if (__atomic_load_n(&g_shm->dmabuf_session, __ATOMIC_ACQUIRE) != 0u) {
+                            __atomic_store_n(&g_shm->dmabuf_session, 0u, __ATOMIC_RELEASE);
+                        }
+                        if (clear_back_slots > 0) {
+                            memset(dst_buf, 0, MIXPAD_VIDEO_SLOT_SZ);
+                            clear_back_slots--;
+                        }
+                        if (w->rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME) {
+                            if (rga_scale_drm_prime_to_rgba(frame, -1, dst_buf, MIXPAD_VIDEO_W,
+                                                            src_x, src_y, src_crop_w, src_crop_h,
+                                                            dst_x, dst_y, dst_w, dst_h) == 0) {
+                                scaled = 1;
+                            }
                         }
                     }
 
@@ -642,8 +679,126 @@ static int init_video_shm(void) {
     memset(g_shm->slots[1], 0, MIXPAD_VIDEO_SLOT_SZ);
     __atomic_store_n(&g_shm->playing, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_shm->frames_presented, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_shm->dmabuf_session, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_shm->dmabuf_pitch, 0u, __ATOMIC_RELEASE);
     __atomic_add_fetch(&g_shm->frame_seq, 1u, __ATOMIC_ACQ_REL);
     return 0;
+}
+
+static void dmabuf_slots_cleanup(void) {
+    for (int i = 0; i < 2; i++) {
+        if (g_dmabuf_maps[i] && g_dmabuf_maps[i] != MAP_FAILED) {
+            munmap(g_dmabuf_maps[i], (size_t)g_dmabuf_size);
+        }
+        g_dmabuf_maps[i] = NULL;
+        if (g_dmabuf_fds[i] >= 0) {
+            close(g_dmabuf_fds[i]);
+            g_dmabuf_fds[i] = -1;
+        }
+        if (g_dmabuf_drm_fd >= 0 && g_dmabuf_handles[i] != 0) {
+            struct drm_mode_destroy_dumb d = { .handle = g_dmabuf_handles[i] };
+            ioctl(g_dmabuf_drm_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &d);
+            g_dmabuf_handles[i] = 0;
+        }
+    }
+    if (g_dmabuf_drm_fd >= 0) {
+        close(g_dmabuf_drm_fd);
+        g_dmabuf_drm_fd = -1;
+    }
+    g_dmabuf_ok = 0;
+}
+
+static void dmabuf_slots_init(void) {
+    if (!g_shm) return;
+    g_dmabuf_drm_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+    if (g_dmabuf_drm_fd < 0) return;
+
+    for (int i = 0; i < 2; i++) {
+        struct drm_mode_create_dumb creq;
+        memset(&creq, 0, sizeof(creq));
+        creq.width = MIXPAD_VIDEO_W;
+        creq.height = MIXPAD_VIDEO_H;
+        creq.bpp = 32;
+        if (ioctl(g_dmabuf_drm_fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0) {
+            dmabuf_slots_cleanup();
+            return;
+        }
+        g_dmabuf_handles[i] = creq.handle;
+        g_dmabuf_pitch = creq.pitch;
+        g_dmabuf_size = creq.size;
+
+        struct drm_prime_handle preq;
+        memset(&preq, 0, sizeof(preq));
+        preq.handle = creq.handle;
+        preq.flags = DRM_CLOEXEC | DRM_RDWR;
+        if (ioctl(g_dmabuf_drm_fd, DRM_IOCTL_PRIME_HANDLE_TO_FD, &preq) < 0 || preq.fd < 0) {
+            dmabuf_slots_cleanup();
+            return;
+        }
+        g_dmabuf_fds[i] = preq.fd;
+
+        struct drm_mode_map_dumb mreq;
+        memset(&mreq, 0, sizeof(mreq));
+        mreq.handle = creq.handle;
+        if (ioctl(g_dmabuf_drm_fd, DRM_IOCTL_MODE_MAP_DUMB, &mreq) == 0) {
+            void *p = mmap(NULL, (size_t)creq.size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                           g_dmabuf_drm_fd, (off_t)mreq.offset);
+            if (p != MAP_FAILED) {
+                memset(p, 0, (size_t)creq.size);
+                g_dmabuf_maps[i] = (uint8_t *)p;
+            }
+        }
+    }
+
+    int sfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (sfd < 0) {
+        dmabuf_slots_cleanup();
+        return;
+    }
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", MIXPAD_VIDEO_DMABUF_SOCK);
+    if (connect(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(sfd);
+        dmabuf_slots_cleanup();
+        return;
+    }
+
+    uint32_t session = (uint32_t)getpid();
+    if (session == 0) session = 1;
+    mixpad_video_dmabuf_msg_t payload = {
+        .session = session,
+        .width = MIXPAD_VIDEO_W,
+        .height = MIXPAD_VIDEO_H,
+        .pitch = g_dmabuf_pitch,
+    };
+    struct iovec iov = { .iov_base = &payload, .iov_len = sizeof(payload) };
+    char cbuf[CMSG_SPACE(sizeof(int) * 2)];
+    memset(cbuf, 0, sizeof(cbuf));
+    struct msghdr msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf;
+    msg.msg_controllen = sizeof(cbuf);
+    struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
+    cmsg->cmsg_level = SOL_SOCKET;
+    cmsg->cmsg_type = SCM_RIGHTS;
+    cmsg->cmsg_len = CMSG_LEN(sizeof(int) * 2);
+    memcpy(CMSG_DATA(cmsg), g_dmabuf_fds, sizeof(int) * 2);
+
+    ssize_t sent = sendmsg(sfd, &msg, 0);
+    close(sfd);
+    if (sent != (ssize_t)sizeof(payload)) {
+        dmabuf_slots_cleanup();
+        return;
+    }
+
+    __atomic_store_n(&g_shm->dmabuf_pitch, g_dmabuf_pitch, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_shm->dmabuf_session, session, __ATOMIC_RELEASE);
+    g_dmabuf_ok = 1;
+    syslog(LOG_INFO, "Zero-copy DMA-BUF video slots ready (session=%u, pitch=%u)", session, g_dmabuf_pitch);
 }
 
 static void json_print_escaped(FILE *out, const char *s) {
@@ -859,6 +1014,10 @@ int mixpad_media_player_main(int argc, char **argv) {
         if (!a_ctx || !pcm) a_stream_idx = -1;
     }
 
+    if (rga_ok) {
+        dmabuf_slots_init();
+    }
+
     pkt_queue_t audio_q, video_q;
     if (a_stream_idx >= 0) pkt_queue_init(&audio_q, 96);
     if (v_stream_idx >= 0) pkt_queue_init(&video_q, 224);
@@ -917,9 +1076,11 @@ int mixpad_media_player_main(int argc, char **argv) {
 
     if (g_shm) {
         __atomic_store_n(&g_shm->playing, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_shm->dmabuf_session, 0u, __ATOMIC_RELEASE);
         __atomic_add_fetch(&g_shm->frame_seq, 1u, __ATOMIC_ACQ_REL);
         munmap(g_shm, sizeof(mixpad_video_shm_t));
     }
+    dmabuf_slots_cleanup();
     closelog();
     return 0;
 }

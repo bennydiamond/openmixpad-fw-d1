@@ -35,8 +35,13 @@ class FlutterWindow {
  private:
   static const FlutterDesktopPixelBuffer* OnCopyPixelBuffer(
       size_t width, size_t height, void* user_data);
+  static const FlutterDesktopEGLImage* OnEGLImageTexture(
+      size_t width, size_t height, void* egl_display, void* egl_context,
+      void* user_data);
 
   void InitVideoTexture();
+  void PollDmabufSocket(void* egl_display);
+  void ReleaseDmabufResources(void* egl_display);
 
   flutter::FlutterViewController::ViewProperties view_properties_;
   flutter::DartProject project_;
@@ -48,6 +53,14 @@ class FlutterWindow {
   mixpad_video_shm_t* video_shm_ = nullptr;
   uint32_t last_video_seq_ = 0;
   FlutterDesktopPixelBuffer pixel_buffer_ = {};
+  FlutterDesktopEGLImage egl_image_ = {};
+  int dmabuf_listen_fd_ = -1;
+  int dmabuf_fds_[2] = {-1, -1};
+  void* dmabuf_egl_images_[2] = {nullptr, nullptr};
+  void* fallback_egl_image_ = nullptr;
+  uint32_t fallback_gl_tex_ = 0;
+  uint32_t dmabuf_session_ = 0;
+  bool dmabuf_ready_ = false;
 };
 
 #endif  // FLUTTER_WINDOW_

@@ -4,11 +4,14 @@
 
 #include "flutter_window.h"
 
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <flutter/plugin_registrar.h>
 #include <flutter/standard_method_codec.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -18,6 +21,85 @@
 #include <thread>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+constexpr uint32_t kGlTexture2D = 0x0DE1;
+constexpr uint32_t kGlRgba = 0x1908;
+constexpr uint32_t kGlUnsignedByte = 0x1401;
+constexpr uint32_t kGlTextureMinFilter = 0x2801;
+constexpr uint32_t kGlTextureMagFilter = 0x2800;
+constexpr uint32_t kGlTextureWrapS = 0x2802;
+constexpr uint32_t kGlTextureWrapT = 0x2803;
+constexpr uint32_t kGlLinear = 0x2601;
+constexpr uint32_t kGlClampToEdge = 0x812F;
+
+constexpr int32_t kEglWidth = 0x3057;
+constexpr int32_t kEglHeight = 0x3056;
+constexpr int32_t kEglNone = 0x3038;
+constexpr uint32_t kEglGlTexture2DKhr = 0x30B1;
+constexpr uint32_t kEglLinuxDmaBufExt = 0x3270;
+constexpr int32_t kEglLinuxDmaBufFourccExt = 0x3271;
+constexpr int32_t kEglDmaBufPlane0FdExt = 0x3272;
+constexpr int32_t kEglDmaBufPlane0OffsetExt = 0x3273;
+constexpr int32_t kEglDmaBufPlane0PitchExt = 0x3274;
+constexpr int32_t kDrmFormatAbgr8888 = 0x34324241; /* R,G,B,A in memory */
+
+struct EglGlProcs {
+  void* (*eglGetCurrentDisplay)(void);
+  void* (*eglGetProcAddress)(const char* procname);
+  void* (*eglCreateImageKHR)(void* dpy, void* ctx, uint32_t target,
+                             void* buffer, const int32_t* attrib_list);
+  uint32_t (*eglDestroyImageKHR)(void* dpy, void* image);
+  void (*glGenTextures)(int32_t n, uint32_t* textures);
+  void (*glDeleteTextures)(int32_t n, const uint32_t* textures);
+  void (*glBindTexture)(uint32_t target, uint32_t texture);
+  void (*glTexParameteri)(uint32_t target, uint32_t pname, int32_t param);
+  void (*glTexImage2D)(uint32_t target, int32_t level, int32_t internalformat,
+                       int32_t width, int32_t height, int32_t border,
+                       uint32_t format, uint32_t type, const void* data);
+  bool valid;
+  bool dmabuf_valid;
+};
+
+const EglGlProcs& GetEglGlProcs() {
+  static EglGlProcs p = {};
+  static bool initialized = false;
+  if (initialized) return p;
+  initialized = true;
+
+  void* egl_lib = dlopen("libmali.so.1", RTLD_NOLOAD | RTLD_LAZY);
+  if (!egl_lib) egl_lib = dlopen("libEGL.so.1", RTLD_LAZY);
+  if (!egl_lib) return p;
+
+  p.eglGetCurrentDisplay = reinterpret_cast<void* (*)(void)>(
+      dlsym(egl_lib, "eglGetCurrentDisplay"));
+  p.eglGetProcAddress = reinterpret_cast<void* (*)(const char*)>(
+      dlsym(egl_lib, "eglGetProcAddress"));
+  if (!p.eglGetCurrentDisplay || !p.eglGetProcAddress) return p;
+
+  p.glGenTextures = reinterpret_cast<decltype(p.glGenTextures)>(
+      p.eglGetProcAddress("glGenTextures"));
+  p.glDeleteTextures = reinterpret_cast<decltype(p.glDeleteTextures)>(
+      p.eglGetProcAddress("glDeleteTextures"));
+  p.glBindTexture = reinterpret_cast<decltype(p.glBindTexture)>(
+      p.eglGetProcAddress("glBindTexture"));
+  p.glTexParameteri = reinterpret_cast<decltype(p.glTexParameteri)>(
+      p.eglGetProcAddress("glTexParameteri"));
+  p.glTexImage2D = reinterpret_cast<decltype(p.glTexImage2D)>(
+      p.eglGetProcAddress("glTexImage2D"));
+  p.valid = p.glGenTextures && p.glDeleteTextures && p.glBindTexture &&
+            p.glTexParameteri && p.glTexImage2D;
+
+  p.eglCreateImageKHR = reinterpret_cast<decltype(p.eglCreateImageKHR)>(
+      p.eglGetProcAddress("eglCreateImageKHR"));
+  p.eglDestroyImageKHR = reinterpret_cast<decltype(p.eglDestroyImageKHR)>(
+      p.eglGetProcAddress("eglDestroyImageKHR"));
+  p.dmabuf_valid = p.valid && p.eglCreateImageKHR && p.eglDestroyImageKHR;
+  return p;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(
     const flutter::FlutterViewController::ViewProperties view_properties,
@@ -38,6 +120,161 @@ const FlutterDesktopPixelBuffer* FlutterWindow::OnCopyPixelBuffer(
   self->pixel_buffer_.release_callback = nullptr;
   self->pixel_buffer_.release_context = nullptr;
   return &self->pixel_buffer_;
+}
+
+void FlutterWindow::ReleaseDmabufResources(void* egl_display) {
+  const auto& gl = GetEglGlProcs();
+  void* dpy =
+      egl_display ? egl_display
+                  : (gl.eglGetCurrentDisplay ? gl.eglGetCurrentDisplay()
+                                             : nullptr);
+  for (int i = 0; i < 2; i++) {
+    if (dmabuf_egl_images_[i] && dpy && gl.eglDestroyImageKHR) {
+      gl.eglDestroyImageKHR(dpy, dmabuf_egl_images_[i]);
+      dmabuf_egl_images_[i] = nullptr;
+    }
+    if (dmabuf_fds_[i] >= 0) {
+      close(dmabuf_fds_[i]);
+      dmabuf_fds_[i] = -1;
+    }
+  }
+  dmabuf_ready_ = false;
+  dmabuf_session_ = 0;
+}
+
+void FlutterWindow::PollDmabufSocket(void* egl_display) {
+  if (dmabuf_listen_fd_ < 0) return;
+  for (;;) {
+    int cfd = accept4(dmabuf_listen_fd_, nullptr, nullptr, SOCK_CLOEXEC);
+    if (cfd < 0) break;
+
+    mixpad_video_dmabuf_msg_t payload = {};
+    struct iovec iov = {&payload, sizeof(payload)};
+    char cbuf[CMSG_SPACE(sizeof(int) * 2)] = {};
+    struct msghdr msg = {};
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf;
+    msg.msg_controllen = sizeof(cbuf);
+
+    ssize_t n = recvmsg(cfd, &msg, 0);
+    close(cfd);
+    if (n != static_cast<ssize_t>(sizeof(payload))) continue;
+
+    int new_fds[2] = {-1, -1};
+    for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&msg); cmsg != nullptr;
+         cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+      if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS &&
+          cmsg->cmsg_len >= CMSG_LEN(sizeof(int) * 2)) {
+        std::memcpy(new_fds, CMSG_DATA(cmsg), sizeof(int) * 2);
+        break;
+      }
+    }
+    if (new_fds[0] < 0 || new_fds[1] < 0) {
+      if (new_fds[0] >= 0) close(new_fds[0]);
+      if (new_fds[1] >= 0) close(new_fds[1]);
+      continue;
+    }
+
+    ReleaseDmabufResources(egl_display);
+    const auto& gl = GetEglGlProcs();
+    if (!gl.dmabuf_valid || !egl_display) {
+      close(new_fds[0]);
+      close(new_fds[1]);
+      continue;
+    }
+
+    dmabuf_fds_[0] = new_fds[0];
+    dmabuf_fds_[1] = new_fds[1];
+    bool ok = true;
+    for (int i = 0; i < 2; i++) {
+      const int32_t attrs[] = {
+          kEglWidth,
+          static_cast<int32_t>(payload.width),
+          kEglHeight,
+          static_cast<int32_t>(payload.height),
+          kEglLinuxDmaBufFourccExt,
+          kDrmFormatAbgr8888,
+          kEglDmaBufPlane0FdExt,
+          dmabuf_fds_[i],
+          kEglDmaBufPlane0OffsetExt,
+          0,
+          kEglDmaBufPlane0PitchExt,
+          static_cast<int32_t>(payload.pitch),
+          kEglNone,
+      };
+      dmabuf_egl_images_[i] = gl.eglCreateImageKHR(
+          egl_display, nullptr, kEglLinuxDmaBufExt, nullptr, attrs);
+      if (!dmabuf_egl_images_[i]) {
+        ok = false;
+        break;
+      }
+    }
+
+    if (ok) {
+      dmabuf_session_ = payload.session;
+      dmabuf_ready_ = true;
+    } else {
+      ReleaseDmabufResources(egl_display);
+    }
+  }
+}
+
+const FlutterDesktopEGLImage* FlutterWindow::OnEGLImageTexture(
+    size_t /*width*/, size_t /*height*/, void* egl_display, void* egl_context,
+    void* user_data) {
+  auto* self = static_cast<FlutterWindow*>(user_data);
+  if (!self || !self->video_shm_) {
+    return nullptr;
+  }
+
+  self->PollDmabufSocket(egl_display);
+  uint32_t slot =
+      __atomic_load_n(&self->video_shm_->active_slot, __ATOMIC_ACQUIRE) & 1u;
+  uint32_t shm_session =
+      __atomic_load_n(&self->video_shm_->dmabuf_session, __ATOMIC_ACQUIRE);
+
+  if (self->dmabuf_ready_ && shm_session != 0 &&
+      shm_session == self->dmabuf_session_ && self->dmabuf_egl_images_[slot]) {
+    self->egl_image_.egl_image = self->dmabuf_egl_images_[slot];
+    self->egl_image_.width = MIXPAD_VIDEO_W;
+    self->egl_image_.height = MIXPAD_VIDEO_H;
+    self->egl_image_.release_callback = nullptr;
+    self->egl_image_.release_context = nullptr;
+    return &self->egl_image_;
+  }
+
+  const auto& gl = GetEglGlProcs();
+  if (!gl.dmabuf_valid || !egl_display || !egl_context) {
+    return nullptr;
+  }
+  if (self->fallback_gl_tex_ == 0) {
+    gl.glGenTextures(1, &self->fallback_gl_tex_);
+    gl.glBindTexture(kGlTexture2D, self->fallback_gl_tex_);
+    gl.glTexParameteri(kGlTexture2D, kGlTextureMinFilter, kGlLinear);
+    gl.glTexParameteri(kGlTexture2D, kGlTextureMagFilter, kGlLinear);
+    gl.glTexParameteri(kGlTexture2D, kGlTextureWrapS, kGlClampToEdge);
+    gl.glTexParameteri(kGlTexture2D, kGlTextureWrapT, kGlClampToEdge);
+    gl.glTexImage2D(kGlTexture2D, 0, kGlRgba, MIXPAD_VIDEO_W, MIXPAD_VIDEO_H, 0,
+                    kGlRgba, kGlUnsignedByte, self->video_shm_->slots[slot]);
+    self->fallback_egl_image_ = gl.eglCreateImageKHR(
+        egl_display, egl_context, kEglGlTexture2DKhr,
+        reinterpret_cast<void*>(static_cast<uintptr_t>(self->fallback_gl_tex_)),
+        nullptr);
+  } else {
+    gl.glBindTexture(kGlTexture2D, self->fallback_gl_tex_);
+    gl.glTexImage2D(kGlTexture2D, 0, kGlRgba, MIXPAD_VIDEO_W, MIXPAD_VIDEO_H, 0,
+                    kGlRgba, kGlUnsignedByte, self->video_shm_->slots[slot]);
+  }
+  if (!self->fallback_egl_image_) {
+    return nullptr;
+  }
+  self->egl_image_.egl_image = self->fallback_egl_image_;
+  self->egl_image_.width = MIXPAD_VIDEO_W;
+  self->egl_image_.height = MIXPAD_VIDEO_H;
+  self->egl_image_.release_callback = nullptr;
+  self->egl_image_.release_context = nullptr;
+  return &self->egl_image_;
 }
 
 void FlutterWindow::InitVideoTexture() {
@@ -69,10 +306,28 @@ void FlutterWindow::InitVideoTexture() {
   }
   texture_registrar_ = FlutterDesktopRegistrarGetTextureRegistrar(raw_registrar);
   if (texture_registrar_) {
+    dmabuf_listen_fd_ =
+        socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (dmabuf_listen_fd_ >= 0) {
+      unlink(MIXPAD_VIDEO_DMABUF_SOCK);
+      struct sockaddr_un addr = {};
+      addr.sun_family = AF_UNIX;
+      std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s",
+                    MIXPAD_VIDEO_DMABUF_SOCK);
+      if (bind(dmabuf_listen_fd_, reinterpret_cast<struct sockaddr*>(&addr),
+               sizeof(addr)) == 0 &&
+          listen(dmabuf_listen_fd_, 4) == 0) {
+        (void)chmod(MIXPAD_VIDEO_DMABUF_SOCK, 0666);
+      } else {
+        close(dmabuf_listen_fd_);
+        dmabuf_listen_fd_ = -1;
+      }
+    }
+
     FlutterDesktopTextureInfo info = {};
-    info.type = kFlutterDesktopPixelBufferTexture;
-    info.pixel_buffer_config.callback = &FlutterWindow::OnCopyPixelBuffer;
-    info.pixel_buffer_config.user_data = this;
+    info.type = kFlutterDesktopEGLImageTexture;
+    info.egl_image_config.callback = &FlutterWindow::OnEGLImageTexture;
+    info.egl_image_config.user_data = this;
     video_texture_id_ =
         FlutterDesktopTextureRegistrarRegisterExternalTexture(
             texture_registrar_, &info);
@@ -194,6 +449,27 @@ void FlutterWindow::OnDestroy() {
     video_texture_id_ = -1;
   }
   video_channel_ = nullptr;
+  ReleaseDmabufResources(nullptr);
+  if (fallback_egl_image_) {
+    const auto& gl = GetEglGlProcs();
+    void* dpy = gl.eglGetCurrentDisplay ? gl.eglGetCurrentDisplay() : nullptr;
+    if (dpy && gl.eglDestroyImageKHR) {
+      gl.eglDestroyImageKHR(dpy, fallback_egl_image_);
+    }
+    fallback_egl_image_ = nullptr;
+  }
+  if (fallback_gl_tex_ != 0) {
+    const auto& gl = GetEglGlProcs();
+    if (gl.glDeleteTextures) {
+      gl.glDeleteTextures(1, &fallback_gl_tex_);
+    }
+    fallback_gl_tex_ = 0;
+  }
+  if (dmabuf_listen_fd_ >= 0) {
+    close(dmabuf_listen_fd_);
+    dmabuf_listen_fd_ = -1;
+    unlink(MIXPAD_VIDEO_DMABUF_SOCK);
+  }
   if (video_shm_) {
     munmap(video_shm_, sizeof(mixpad_video_shm_t));
     video_shm_ = nullptr;

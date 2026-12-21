@@ -105,6 +105,9 @@ type Server struct {
 	checkedRelease *updatepkg.ReleaseMetadata
 	updateRunning  bool
 
+	sensorMu sync.Mutex
+	sensors  sensorHub // the periodic sensor frame shared by the WebSocket connections
+
 	ha           haTracker // the Home Assistant integration's connections (ha.go)
 	haEntitiesMu sync.RWMutex
 	// uiRefs caches uiReferencedEntities until the ui namespace changes; nil means not loaded.

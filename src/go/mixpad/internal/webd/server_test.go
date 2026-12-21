@@ -1366,3 +1366,32 @@ func TestCompressionFlushSendsAHeldBodyCompressed(t *testing.T) {
 		t.Fatalf("body = %q", body)
 	}
 }
+
+func TestSensorFramesAreSharedAndStopWithTheLastConnection(t *testing.T) {
+	old := sensorFrameInterval
+	sensorFrameInterval = 10 * time.Millisecond
+	defer func() { sensorFrameInterval = old }()
+
+	s := &Server{}
+	a, unsubA := s.subscribeSensors()
+	b, unsubB := s.subscribeSensors()
+	fa, fb := <-a, <-b
+	if fa == nil || fb == nil {
+		t.Fatal("no frame")
+	}
+	unsubA()
+	unsubB()
+	s.sensorMu.Lock()
+	stopped := s.sensors.stop == nil && len(s.sensors.subs) == 0
+	s.sensorMu.Unlock()
+	if !stopped {
+		t.Fatal("the collector still runs with no connection")
+	}
+	c, unsubC := s.subscribeSensors()
+	defer unsubC()
+	select {
+	case <-c:
+	case <-time.After(time.Second):
+		t.Fatal("no frame after a new connection")
+	}
+}

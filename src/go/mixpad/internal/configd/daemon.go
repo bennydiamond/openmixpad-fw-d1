@@ -101,7 +101,7 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"display": {
 		File: "display.json",
-		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness", "night_screen_off", "night_sleep_timeout_sec", "night_wake_on_button", "auto_home_enabled", "auto_home_timeout_sec", "media_pause_timeout_sec"},
+		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness", "night_screen_off", "night_sleep_timeout_sec", "night_wake_on_button", "auto_home_enabled", "auto_home_timeout_sec", "media_pause_timeout_sec", "lcd_deghoster"},
 		Defaults: func() map[string]string {
 			return map[string]string{
 				"brightness":              "80",
@@ -116,6 +116,7 @@ var namespaces = map[string]NamespaceSpec{
 				"auto_home_enabled":       "false",
 				"auto_home_timeout_sec":   "30",
 				"media_pause_timeout_sec": "300",
+				"lcd_deghoster":           "false",
 			}
 		},
 		Validate: validateDisplay,
@@ -727,6 +728,9 @@ func validateDisplay(m map[string]string) error {
 	}
 	if _, err := checkRange(m["media_pause_timeout_sec"], 0, 86400, "display.media_pause_timeout_sec"); err != nil {
 		return err
+	}
+	if m["lcd_deghoster"] != "true" && m["lcd_deghoster"] != "false" {
+		return invalid("display.lcd_deghoster must be true|false")
 	}
 	return nil
 }

@@ -1787,6 +1787,16 @@
             <span class="switch-slider"></span>
           </label>
         </div>
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>LCD Deghoster</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Cycles full-screen RGBW and moving bar patterns to clear temporary LCD image retention. Automatically stops after 1 hour or on any screen touch.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_disp_lcd_deghoster" onchange="toggleLcdDeghoster(this.checked)" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
       </div>
 
       <div class="actions-bar">
@@ -3117,7 +3127,7 @@
 
   function switchTab(name) {
     // The Nth entry is the Nth .tab-btn (the highlight goes by position), so keep them in the same order.
-    const tabs = ['dimmer', 'ux', 'wifi', 'syslog', 'logs', 'api', 'homeassistant', 'bluetooth', 'screen', 'thermal', 'system', 'update'];
+    const tabs = ['dimmer', 'ux', 'wifi', 'syslog', 'logs', 'api', 'homeassistant', 'bluetooth', 'voice', 'screen', 'thermal', 'system', 'update'];
     document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
       btn.classList.toggle('active', tabs[idx] === name);
     });
@@ -3843,6 +3853,7 @@
       document.getElementById('cfg_disp_night_screen_off').checked = cfg.display.night_screen_off === 'true';
       document.getElementById('cfg_disp_night_wake_on_button').checked = cfg.display.night_wake_on_button !== 'false';
       document.getElementById('cfg_disp_auto_home_enabled').checked = cfg.display.auto_home_enabled === 'true';
+      document.getElementById('cfg_disp_lcd_deghoster').checked = cfg.display.lcd_deghoster === 'true';
       toggleNightScreenOffFields();
     }
     if (cfg.system) {
@@ -6743,6 +6754,10 @@
     if (wakeRow) wakeRow.style.opacity = active ? '1.0' : '0.6';
   }
 
+  function toggleLcdDeghoster(enabled) {
+    saveNamespace('display', { lcd_deghoster: enabled ? 'true' : 'false' }, 'LCD Deghoster');
+  }
+
   function saveDisplayConfig(label = 'Display & Night Mode') {
     const timeoutRaw = parseInt(document.getElementById('cfg_disp_night_sleep_timeout_sec').value || '10', 10);
     const timeoutSec = Math.max(1, Math.min(3600, isNaN(timeoutRaw) ? 10 : timeoutRaw));
@@ -6761,6 +6776,7 @@
       night_sleep_timeout_sec: String(timeoutSec),
       night_wake_on_button: document.getElementById('cfg_disp_night_wake_on_button').checked ? 'true' : 'false',
       auto_home_enabled: document.getElementById('cfg_disp_auto_home_enabled').checked ? 'true' : 'false',
+      lcd_deghoster: document.getElementById('cfg_disp_lcd_deghoster').checked ? 'true' : 'false',
       auto_home_timeout_sec: String(autoHomeSec),
       media_pause_timeout_sec: String(mediaPauseSec)
     }, label);

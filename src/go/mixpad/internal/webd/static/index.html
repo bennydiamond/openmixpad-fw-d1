@@ -6776,7 +6776,8 @@
       night_sleep_timeout_sec: String(timeoutSec),
       night_wake_on_button: document.getElementById('cfg_disp_night_wake_on_button').checked ? 'true' : 'false',
       auto_home_enabled: document.getElementById('cfg_disp_auto_home_enabled').checked ? 'true' : 'false',
-      lcd_deghoster: document.getElementById('cfg_disp_lcd_deghoster').checked ? 'true' : 'false',
+      // Not lcd_deghoster: its switch saves itself (toggleLcdDeghoster), and this form is not told when the deghoster
+      // starts or ends elsewhere (the device, Home Assistant, the 1-hour cutoff), so its checkbox may be stale.
       auto_home_timeout_sec: String(autoHomeSec),
       media_pause_timeout_sec: String(mediaPauseSec)
     }, label);

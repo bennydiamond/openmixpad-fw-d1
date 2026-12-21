@@ -295,6 +295,52 @@ func TestNightModeScheduleAndTouchWake(t *testing.T) {
 	}
 }
 
+// A button press that wakes the display ends the deghoster; one on an awake screen, or one night_wake_on_button
+// ignores, leaves it running.
+func TestButtonWakeEndsTheDeghoster(t *testing.T) {
+	curTime := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	d := New(Options{
+		ConfDir:            t.TempDir(),
+		NowFunc:            func() time.Time { return curTime },
+		WakeDuration:       10 * time.Second,
+		WriteBacklightFunc: func(int) {},
+	})
+	set := func(kv map[string]string) {
+		t.Helper()
+		if err := d.Set("display", kv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func() bool {
+		t.Helper()
+		cfg, err := d.GetNamespace("display")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg["lcd_deghoster"] == "true"
+	}
+	set(map[string]string{"brightness": "80", "night_wake_on_button": "true", "lcd_deghoster": "true"})
+	d.SyncDisplayBacklight()
+
+	d.ButtonPressed()
+	if !running() {
+		t.Fatal("a button press on an awake screen must not end the deghoster")
+	}
+
+	set(map[string]string{"night_wake_on_button": "false"})
+	d.SleepDisplay()
+	d.ButtonPressed()
+	if a, _, _ := d.GetDisplayPowerState(); !a || !running() {
+		t.Fatalf("an ignored button press must leave the screen asleep and the deghoster running, got asleep=%v running=%v", a, running())
+	}
+
+	set(map[string]string{"night_wake_on_button": "true"})
+	d.ButtonPressed()
+	if a, _, _ := d.GetDisplayPowerState(); a || running() {
+		t.Fatalf("a button wake must wake the screen and end the deghoster, got asleep=%v running=%v", a, running())
+	}
+}
+
 // Something else (the recovery LCD during an update) can turn the backlight on while configd still holds "asleep, 0%".
 // SyncDisplayBacklight, which only writes when its own level changes, never undoes it; ReapplyDisplayBacklight does.
 func TestReapplyDisplayBacklightRewritesHardware(t *testing.T) {

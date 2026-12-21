@@ -313,6 +313,25 @@ func (d *Daemon) WakeDisplay(reason string) (bool, uint32) {
 	return wasAsleep && curPct > 0, uint32(curPct)
 }
 
+// ButtonPressed handles a press of a physical button: it wakes the display as WakeDisplay("button") does, and a press
+// that did wake it also ends the LCD deghoster. The deghoster may run on a sleeping screen, and its overlay otherwise
+// ends only on a touch, so the button is the way to wake the screen out of it. A press on an awake screen, or one that
+// night_wake_on_button ignores, leaves the deghoster running.
+func (d *Daemon) ButtonPressed() {
+	woken, _ := d.WakeDisplay("button")
+	if !woken {
+		return
+	}
+	if cfg, err := d.GetNamespace("display"); err != nil || cfg["lcd_deghoster"] != "true" {
+		return
+	}
+	if err := d.Set("display", map[string]string{"lcd_deghoster": "false"}); err != nil {
+		d.o.Log.Printf("display: could not end the LCD deghoster after a button wake: %v", err)
+		return
+	}
+	d.o.Log.Printf("display: LCD deghoster ended by a button wake")
+}
+
 // GetDisplayPowerState returns the currently applied display sleep state,
 // effective brightness percentage (0..100), and whether Night Mode window is active.
 func (d *Daemon) GetDisplayPowerState() (asleep bool, brightnessPct uint32, nightActive bool) {

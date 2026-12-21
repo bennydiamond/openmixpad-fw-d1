@@ -14,12 +14,20 @@
 extern "C" {
 #endif
 
-#define MIXPAD_VIDEO_SHM_PATH "/tmp/mixpad_video.shm"
-#define MIXPAD_VIDEO_MAGIC    0x4D505631u /* "MPV1" */
-#define MIXPAD_VIDEO_W        170
-#define MIXPAD_VIDEO_H        320
-#define MIXPAD_VIDEO_STRIDE   (MIXPAD_VIDEO_W * 4)
-#define MIXPAD_VIDEO_SLOT_SZ  (MIXPAD_VIDEO_W * MIXPAD_VIDEO_H * 4)
+#define MIXPAD_VIDEO_SHM_PATH    "/tmp/mixpad_video.shm"
+#define MIXPAD_VIDEO_DMABUF_SOCK "/tmp/mixpad_video_dmabuf.sock"
+#define MIXPAD_VIDEO_MAGIC       0x4D505631u /* "MPV1" */
+#define MIXPAD_VIDEO_W           170
+#define MIXPAD_VIDEO_H           320
+#define MIXPAD_VIDEO_STRIDE      (MIXPAD_VIDEO_W * 4)
+#define MIXPAD_VIDEO_SLOT_SZ     (MIXPAD_VIDEO_W * MIXPAD_VIDEO_H * 4)
+
+typedef struct {
+    uint32_t session;
+    uint32_t width;
+    uint32_t height;
+    uint32_t pitch;
+} mixpad_video_dmabuf_msg_t;
 
 typedef struct {
     uint32_t magic;        /* MIXPAD_VIDEO_MAGIC */
@@ -32,7 +40,9 @@ typedef struct {
     int32_t  pan_x_permille; /* horizontal pan in zoom mode: -1000 (left) .. 0 (center) .. +1000 (right) */
     uint32_t frames_presented; /* frames shown since this player started; 0 until the first one (the UI waits on it) */
     uint32_t overlay_bottom_px; /* bottom overlay height in px (0 = none, 72 = 1 btn, 128 = 2 btns) */
-    uint32_t reserved[6];       /* pad header to 64 bytes */
+    uint32_t dmabuf_session;    /* non-zero when active slots use zero-copy DMA-BUFs */
+    uint32_t dmabuf_pitch;      /* byte stride of each DMA-BUF slot */
+    uint32_t reserved[4];       /* pad header to 64 bytes */
     uint8_t  slots[2][MIXPAD_VIDEO_SLOT_SZ];
 } mixpad_video_shm_t;
 

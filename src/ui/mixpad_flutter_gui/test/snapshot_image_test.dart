@@ -5,15 +5,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/widgets/snapshot_image.dart';
 
 void main() {
-  test('cover and contain decode sizes keep the proportions and never enlarge', () {
+  test('decode sizes are the picture\'s own, or the 1/2, 1/4 or 1/8 of it that libjpeg-turbo decodes to directly', () {
     final cover = coverDecodeSize(640, 360, 170, 150);
-    expect(cover.height, 150, reason: 'the height binds for a wide frame in a squarish box');
-    expect(cover.width, 267);
+    expect((cover.width, cover.height), (320, 180), reason: 'half still covers 170x150; a quarter would not');
+    final eighth = coverDecodeSize(1280, 720, 100, 60);
+    expect((eighth.width, eighth.height), (160, 90), reason: 'never below 1/8');
+    final odd = coverDecodeSize(641, 361, 100, 60);
+    expect((odd.width, odd.height), (161, 91), reason: 'rounded up, as libjpeg-turbo does');
     final contain = containDecodeSize(1280, 720, 640, 640);
     expect((contain.width, contain.height), (640, 360));
     final portrait = containDecodeSize(720, 1280, 640, 640);
     expect((portrait.width, portrait.height), (360, 640));
     for (final s in [
+      coverDecodeSize(640, 360, 332, 187), // half would not cover: the GPU scales the full size down
+      containDecodeSize(1000, 562, 640, 640), // half would not fill the box
       coverDecodeSize(100, 50, 170, 150), // smaller than the box
       containDecodeSize(640, 360, 640, 640), // already fits
       coverDecodeSize(640, 360, double.infinity, 150), // box not known

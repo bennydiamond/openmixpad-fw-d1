@@ -9,11 +9,12 @@ import 'package:flutter/foundation.dart';
 /// would never be asked for an old one again, yet it kept every one of them as a GPU texture until it reached its
 /// 100 MiB default. [SnapshotLoader] holds only the picture on show, plus the next one while it is being decoded.
 ///
-/// It also decodes each picture at the size it is shown, never bigger than the file: the engine then asks libjpeg-turbo
-/// for a 1/2, 1/4 or 1/8 size, which skips most of the decoding work, before scaling the rest of the way.
+/// It decodes each picture at its own size, or at half, a quarter or an eighth of it when that still fills the box:
+/// libjpeg-turbo produces those sizes while decoding, at less cost than the full size. Any other size would add a
+/// resize on the CPU after the decode, so none is asked for; the GPU scales the picture to the box when drawing it.
 
-/// The decode size whose picture covers a box of [boxW] x [boxH] physical pixels ([BoxFit.cover]), keeping its
-/// proportions. The intrinsic size when the box is unknown or the picture is not bigger than needed.
+/// The decode size for a picture that covers a box of [boxW] x [boxH] physical pixels ([BoxFit.cover]): the smallest
+/// of its own size, 1/2, 1/4 and 1/8 of it that still covers the box. The intrinsic size when the box is unknown.
 ui.TargetImageSize coverDecodeSize(int width, int height, double boxW, double boxH) {
   if (width <= 0 || height <= 0 || !(boxW > 0) || !(boxH > 0) || !boxW.isFinite || !boxH.isFinite) {
     return const ui.TargetImageSize();
@@ -21,7 +22,8 @@ ui.TargetImageSize coverDecodeSize(int width, int height, double boxW, double bo
   return _scaledSize(width, height, math.max(boxW / width, boxH / height));
 }
 
-/// The decode size whose picture fits inside a box of [boxW] x [boxH] physical pixels ([BoxFit.contain]).
+/// The decode size for a picture that fits inside a box of [boxW] x [boxH] physical pixels ([BoxFit.contain]): as
+/// [coverDecodeSize], the smallest of its own size, 1/2, 1/4 and 1/8 of it that still fills the box one way.
 ui.TargetImageSize containDecodeSize(int width, int height, double boxW, double boxH) {
   if (width <= 0 || height <= 0 || !(boxW > 0) || !(boxH > 0) || !boxW.isFinite || !boxH.isFinite) {
     return const ui.TargetImageSize();
@@ -30,11 +32,13 @@ ui.TargetImageSize containDecodeSize(int width, int height, double boxW, double 
 }
 
 ui.TargetImageSize _scaledSize(int width, int height, double scale) {
-  if (scale >= 1) return const ui.TargetImageSize();
-  return ui.TargetImageSize(
-    width: math.max(1, (width * scale).ceil()),
-    height: math.max(1, (height * scale).ceil()),
-  );
+  var d = 1;
+  while (d < 8 && 1 / (2 * d) >= scale) {
+    d *= 2;
+  }
+  if (d == 1) return const ui.TargetImageSize();
+  // Rounded up, as libjpeg-turbo rounds its scaled sizes: exactly the size it decodes to, so nothing is resized.
+  return ui.TargetImageSize(width: (width + d - 1) ~/ d, height: (height + d - 1) ~/ d);
 }
 
 /// Picks the decode size from the picture's intrinsic size (read from the file's header, before any decoding).

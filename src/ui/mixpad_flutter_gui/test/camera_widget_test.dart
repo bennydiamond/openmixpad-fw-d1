@@ -123,7 +123,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a card decodes the snapshot at its own size, and drops the previous one when the next arrives',
+  testWidgets('a card decodes the snapshot without resizing it on the CPU, and drops the previous one when the next arrives',
       (tester) async {
     tester.view.physicalSize = const Size(170, 320);
     tester.view.devicePixelRatio = 1.0;
@@ -146,10 +146,10 @@ void main() {
     expect(debugSnapshotDecodes, hasLength(1), reason: 'one decode per snapshot');
     final box = tester.getSize(picture);
     final a = shown()!;
-    // A 16:9 frame covering the card: as high as the card, as wide as that makes it, never the file's 640 px.
-    expect(a.height, inInclusiveRange(box.height, box.height + 1));
-    expect(a.width, greaterThanOrEqualTo(box.width));
-    expect(a.width, lessThan(640));
+    // A 16:9 frame covering the card: the file's own 640x360 when half of it would not cover the card, else half of it.
+    final half = box.width <= 320 && box.height <= 180 ? 2 : 1;
+    printOnFailure('card box: $box');
+    expect((a.width, a.height), (640 ~/ half, 360 ~/ half));
 
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeCam(picture: second)));
     await settle(tester);
@@ -163,7 +163,7 @@ void main() {
     expect(debugSnapshotDecodes, hasLength(2), reason: 'the next snapshot is one more decode; a rebuild without one is none');
     expect(identical(a, b), isFalse);
     expect(a.debugDisposed, isTrue, reason: 'the previous snapshot is released, not kept in a cache');
-    expect(b.height, inInclusiveRange(box.height, box.height + 1), reason: 'a bigger file decodes to the same size');
+    expect((b.width, b.height), (1280 ~/ (2 * half), 720 ~/ (2 * half)), reason: 'twice as big a file: one more halving');
     expect(PaintingBinding.instance.imageCache.currentSize, 0, reason: 'snapshots never enter the image cache');
   });
 

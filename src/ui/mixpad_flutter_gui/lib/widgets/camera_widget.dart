@@ -78,8 +78,9 @@ IconData cameraFallbackIcon(HaEntityState e) {
 }
 
 /// The snapshot the device wrote to a RAM file, or [fallback] when there is none (or it cannot be decoded). [fit] shows
-/// all of it ([BoxFit.contain]); the default fills the box and crops the edges. Each snapshot is decoded at the size of
-/// the box, and only the one on show is kept (see [SnapshotLoader]): the next one replaces it.
+/// all of it ([BoxFit.contain]); the default fills the box and crops the edges. Each snapshot is decoded at its own size
+/// (or a half, quarter or eighth of it when that still fills the box), the GPU scales it to the box, and only the one on
+/// show is kept (see [SnapshotLoader]): the next one replaces it.
 class CameraPicture extends StatefulWidget {
   final String? path;
   final Widget fallback;
@@ -121,7 +122,7 @@ class _CameraPictureState extends State<CameraPicture> {
         key: const Key('camera_picture'),
         image: _loader.image,
         fit: widget.fit,
-        filterQuality: FilterQuality.low, // decoded at the size it is drawn: nothing to filter
+        filterQuality: FilterQuality.low, // bilinear on the GPU: less than 2:1 down, no mipmaps needed
       );
     });
   }
@@ -588,7 +589,8 @@ class CameraSnapshotViewer extends StatefulWidget {
 class _CameraSnapshotViewerState extends State<CameraSnapshotViewer> {
   static const double _kZoom = 2.0;
 
-  /// The longest side a snapshot is decoded to: the screen's height at 2x zoom (what webd used to scale it to).
+  /// The box a snapshot fills at most: the screen's height at 2x zoom. A frame at least twice that (webd passes up to
+  /// 1280 px) is decoded at half its size or less, see [containDecodeSize].
   static const double _kMaxSide = 640;
 
   final TransformationController _ctrl = TransformationController();

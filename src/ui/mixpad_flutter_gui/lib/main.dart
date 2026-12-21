@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'models/ble_proxy_status.dart';
@@ -11,6 +12,7 @@ import 'models/layout_config.dart';
 import 'models/wifi_setup.dart';
 import 'services/ha_entity_popup.dart';
 import 'services/display_state.dart';
+import 'services/ha_entity_store.dart';
 import 'services/hardware_service.dart';
 import 'services/offscreen_render.dart';
 import 'services/popup_cover.dart';
@@ -130,8 +132,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Layout Configuration
   late UiLayout _layout;
   late PageConfig _mainPage;
-  Map<String, HaEntityState> _haEntities = {};
-  final ValueNotifier<Map<String, HaEntityState>> _haEntitiesNotifier = ValueNotifier(const {});
+  // Entity updates go to the cards that show them (see HaEntityStore), not through this screen's setState.
+  final HaEntityStore _haStore = HaEntityStore();
+  Map<String, HaEntityState> get _haEntities => _haStore.entities;
+  ValueListenable<Map<String, HaEntityState>> get _haEntitiesNotifier => _haStore.all;
 
   // Live Frame Diagnostics
   double _fps = 60.0;
@@ -637,10 +641,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           setState(() {
             _haAssociated = assoc;
             _haConnected = conn;
-            if (!conn) {
-              _haEntities = const {};
-              _haEntitiesNotifier.value = const {};
-            }
+            if (!conn) _haStore.clear();
           });
           if (!conn && mounted) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -845,14 +846,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         if (target == 'ha_entity_states' || cmd == 'ha_entity_states') {
           final rawEntities = params['entities'];
           if (rawEntities is Map<String, dynamic>) {
-            final parsed = <String, HaEntityState>{};
-            rawEntities.forEach((k, v) {
-              if (v is Map<String, dynamic>) {
-                parsed[k] = HaEntityState.fromJson(v);
-              }
-            });
-            setState(() => _haEntities = parsed);
-            _haEntitiesNotifier.value = parsed;
+            final removed = params['removed'];
+            final changed = params['partial'] == true
+                ? _haStore.merge(rawEntities, removed is List ? removed.whereType<String>() : const [])
+                : _haStore.apply(rawEntities);
+            // The drawers read entities only for a notification's linked entity.
+            if (changed.isNotEmpty && _haNotifications.isNotEmpty) _topDrawerBus.notify();
+            // The video overlay's height depends on which of its bundle's entities exist.
+            if (changed.isNotEmpty && _videoActive && _cameraBundles.containsKey(_mediaEntityId)) setState(() {});
           }
           return;
         }
@@ -974,7 +975,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _glowOffImage?.dispose();
     _brightnessNotifier.dispose();
     _voiceAmplitudeNotifier.dispose();
-    _haEntitiesNotifier.dispose();
+    _haStore.dispose();
     _localMediaEntityNotifier.dispose();
     HardwareService.instance.dispose();
     UiIpcService.instance.stop();
@@ -1337,10 +1338,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       pageConfig: pageCfg,
                       mainSwitchBuilder: _buildMainWidget,
                       localMediaBuilder: _buildLocalMediaWidget,
-                      haEntities: _haEntities,
                       haConnected: _haConnected,
-                      haEntitiesListenable: _haEntitiesNotifier,
                       cameraBundles: _cameraBundles,
+                      store: _haStore,
                     );
               // Pages 1..N: return home (page 0) on swipe up
               return GestureDetector(
@@ -1693,9 +1693,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                           left: 0,
                           right: 0,
                           bottom: 0,
-                          child: CameraVideoOverlayBar(
+                          child: ValueListenableBuilder<Map<String, HaEntityState>>(
+                            valueListenable: _haStore.all,
+                            builder: (context, haEntities, _) => CameraVideoOverlayBar(
                             bundle: _cameraBundles[_mediaEntityId]!,
-                            haEntities: _haEntities,
+                            haEntities: haEntities,
                             haConnected: _haConnected,
                             onAction: (entityId, service) {
                               final dot = entityId.indexOf('.');
@@ -1707,6 +1709,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                 const {},
                               );
                             },
+                          ),
                           ),
                         ),
                     ],
@@ -1915,10 +1918,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       pageConfig: _mainPage,
       mainSwitchBuilder: _buildMainWidget,
       localMediaBuilder: _buildLocalMediaWidget,
-      haEntities: _haEntities,
       haConnected: _haConnected,
-      haEntitiesListenable: _haEntitiesNotifier,
       cameraBundles: _cameraBundles,
+      store: _haStore,
     );
   }
 

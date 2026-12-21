@@ -141,14 +141,21 @@ renices only the main thread back to 0. The UI's
 other threads stay above the daemons' priority until the next boot. Figures taken after a dev deploy therefore do
 not match a device that booted normally.
 
-**10. Every new snapshot sends every entity to the UI, which rebuilds from its root. Open. [Measured] and [Code
-review]**
+**10. Every new snapshot sent every entity to the UI, which rebuilt from its root. Fixed after the review, not
+measured yet. [Measured] and [Code review]**
 On a camera page `mixpad_webd` forwarded all subscribed entities (about 3.6 KB of JSON over D-Bus) once a second, and
-the UI's home screen calls `setState` for each Home Assistant update; `HaEntityState` has no `==`, so nothing below
-can tell an unchanged entity from a changed one. The system status (every 5 s) also rebuilds from the root. Fix 2
-removed the push for an unchanged snapshot only. The fix is per-entity notifiers in the UI and per-entity deltas from
-`mixpad_webd`. This is most of what is left of `mixpad_webd`'s 10% on a camera page, together with the HTTP fetch
-itself; that remainder was not broken down.
+the UI's home screen called `setState` for each Home Assistant update; `HaEntityState` has no `==`, so nothing below
+could tell an unchanged entity from a changed one. Fix 2 removed the push for an unchanged snapshot only. Now:
+- `mixpad_uid` keeps the last set by entity id and sends the UI only the entities that changed (`"partial": true`),
+  and the full set to a UI that connects.
+- The UI keeps the entities in `HaEntityStore`, with one notifier per entity; each card listens to its own entities,
+  so a change rebuilds only its card (guidelines §5.5).
+- `mixpad_webd` keeps the list of entities the pages show until the `ui` settings change, instead of asking
+  `mixpad_configd` for the layout over D-Bus on every update.
+
+`mixpad_webd` still marshals the full set and sends it to `mixpad_uid` over D-Bus on every change. Smaller messages
+from the Home Assistant integration are an exploration task in [`TODO.md`](../TODO.md). The system status (every
+5 s) still rebuilds the home screen from its root.
 
 **11. Wake word and voice use about 15% of a core at rest. Open, not investigated. [Measured]**
 `mixpad_wakeword` and `mixpad_voiced` together, with the voice satellite enabled. Owned by
@@ -195,7 +202,7 @@ In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_run
 
 ### Next steps, in order
 
-1. Per-entity updates (finding 10): only the changed card rebuilds, and `mixpad_webd` sends only what changed.
+1. Measure per-entity updates (finding 10) on a camera page and on an idle page.
 2. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
 3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
 4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.

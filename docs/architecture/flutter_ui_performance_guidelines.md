@@ -187,6 +187,9 @@ The knob follows the finger every frame; the brightness command is rate-limited 
 - Avoid allocating `Paint`, `Path` and `Shader` objects per frame where a field would do; garbage collection pauses land on the UI thread.
 - Do not log per frame or per touch event.
 
+### 5.5 An entity update rebuilds only its card — [Framework]
+Home Assistant entities live in `HaEntityStore` (`lib/services/ha_entity_store.dart`), not in the home screen's state. A card listens to the store's notifier for its own entities (`store.watch(ids)` in `TileSlotView`), and the store keeps the same `HaEntityState` object for an entity whose JSON did not change, so a change rebuilds only the cards that show it. `mixpad_uid` sends the UI only the entities that changed (`"partial": true`). Do not read entities through a `setState` on the home screen; listen to `store.entity(id)`, `store.watch(ids)` or, for a widget that needs the whole set, `store.all`.
+
 ---
 
 ## 6. System-Level Requirements (outside the Flutter code)

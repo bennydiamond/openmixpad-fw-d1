@@ -246,6 +246,7 @@ func (s *Server) stripHAWidgetsFromUI() {
 	}
 	if len(updates) > 0 {
 		_ = s.dev.SetConfigNamespace("ui", updates)
+		s.invalidateUIReferencedEntities()
 	}
 }
 
@@ -777,7 +778,19 @@ func (s *Server) forwardSubscribedEntitiesToUI() {
 	}
 }
 
+func (s *Server) invalidateUIReferencedEntities() {
+	s.uiRefsMu.Lock()
+	s.uiRefs = nil
+	s.uiRefsMu.Unlock()
+}
+
+// uiReferencedEntities returns the ids the pages show. The map is shared: callers must not change it.
 func (s *Server) uiReferencedEntities() map[string]struct{} {
+	s.uiRefsMu.Lock()
+	defer s.uiRefsMu.Unlock()
+	if s.uiRefs != nil {
+		return s.uiRefs
+	}
 	out := make(map[string]struct{})
 	if s.dev == nil {
 		return out
@@ -786,6 +799,7 @@ func (s *Server) uiReferencedEntities() map[string]struct{} {
 	if !ok {
 		return out
 	}
+	s.uiRefs = out
 	type slotStub struct {
 		EntityID string `json:"entity_id"`
 	}

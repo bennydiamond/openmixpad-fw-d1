@@ -5,6 +5,7 @@ package uid
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -99,8 +100,9 @@ type Daemon struct {
 	lang                  string // the language in use
 	haAssociated          bool
 	haConnected           bool
-	haEntityStates        string
-	notifications         []HANotification // volatile RAM-only notification queue
+	haEntityStates        string                     // the latest full set, for a client that connects
+	haEntities            map[string]json.RawMessage // haEntityStates by entity id, to send clients only what changed
+	notifications         []HANotification           // volatile RAM-only notification queue
 	nextNotifySeq         uint64
 	keepAwakeCancel       context.CancelFunc
 	improvIdentifyCancel  context.CancelFunc
@@ -493,6 +495,7 @@ func (d *Daemon) SetHAStatus(associated, connected bool) {
 	var notifyPayload map[string]any
 	if !associated {
 		d.haEntityStates = ""
+		d.haEntities = nil
 		if len(d.notifications) > 0 {
 			d.notifications = nil
 			notifyPayload = d.notificationsPayloadLocked("")
@@ -510,21 +513,42 @@ func (d *Daemon) SetHAStatus(associated, connected bool) {
 	}
 }
 
-// SetEntityStates stores the latest Home Assistant widget entity states JSON and broadcasts it to all UI clients.
+// SetEntityStates stores the latest full set of Home Assistant entity states (a JSON object keyed by entity id).
+// Connected clients get only the entities that changed, with "partial": true and the ids that left the set in
+// "removed"; a client that connects gets the full set.
 func (d *Daemon) SetEntityStates(entitiesJSON string) {
 	trimmed := strings.TrimSpace(entitiesJSON)
-	if trimmed == "" || !json.Valid([]byte(trimmed)) {
+	var next map[string]json.RawMessage
+	if trimmed == "" || json.Unmarshal([]byte(trimmed), &next) != nil || next == nil {
 		return
 	}
+	// The delta is computed and sent under d.mu so that every client sees the deltas in order, and a client that
+	// connects gets a full set no older than the last delta it was sent.
 	d.mu.Lock()
-	if d.haEntityStates == trimmed {
-		d.mu.Unlock()
+	defer d.mu.Unlock()
+	prev := d.haEntities
+	d.haEntityStates = trimmed
+	d.haEntities = next
+	if prev == nil {
+		d.broadcastLocked(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(trimmed)})
 		return
 	}
-	d.haEntityStates = trimmed
-	d.mu.Unlock()
-
-	d.broadcast(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(trimmed)})
+	changed := make(map[string]json.RawMessage)
+	for id, raw := range next {
+		if old, ok := prev[id]; !ok || !bytes.Equal(old, raw) {
+			changed[id] = raw
+		}
+	}
+	removed := []string{}
+	for id := range prev {
+		if _, ok := next[id]; !ok {
+			removed = append(removed, id)
+		}
+	}
+	if len(changed) == 0 && len(removed) == 0 {
+		return
+	}
+	d.broadcastLocked(map[string]any{"cmd": "ha_entity_states", "partial": true, "entities": changed, "removed": removed})
 }
 
 func (d *Daemon) mediaStatePayloadLocked() map[string]any {
@@ -1573,6 +1597,11 @@ func (d *Daemon) SetPage(page uint32) error {
 func (d *Daemon) broadcast(msg any) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.broadcastLocked(msg)
+}
+
+// broadcastLocked sends msg to every client. The caller holds d.mu.
+func (d *Daemon) broadcastLocked(msg any) {
 	for c, client := range d.clients {
 		if err := client.enc.Encode(msg); err != nil {
 			d.o.Log.Printf("client write error: %v; closing", err)
@@ -1695,7 +1724,6 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		currLang := d.lang
 		currHAAssoc := d.haAssociated
 		currHAConn := d.haConnected
-		currEntityStates := d.haEntityStates
 		mediaKnown := d.mediaKnown
 		var mediaPayload map[string]any
 		if mediaKnown {
@@ -1735,9 +1763,11 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		if currHAAssoc || currHAConn {
 			_ = client.enc.Encode(map[string]any{"cmd": "ha_status", "associated": currHAAssoc, "connected": currHAConn})
 		}
-		if currEntityStates != "" {
-			_ = client.enc.Encode(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(currEntityStates)})
+		d.mu.Lock()
+		if d.haEntityStates != "" {
+			_ = client.enc.Encode(map[string]any{"cmd": "ha_entity_states", "entities": json.RawMessage(d.haEntityStates)})
 		}
+		d.mu.Unlock()
 		if notifyPayload != nil {
 			_ = client.enc.Encode(notifyPayload)
 		}

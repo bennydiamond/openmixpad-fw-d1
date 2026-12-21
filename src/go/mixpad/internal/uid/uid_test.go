@@ -473,3 +473,56 @@ func TestUIDaemonUIReadyFollowsTheUIConnection(t *testing.T) {
 	_ = ui.Close()
 	waitFor(false, "after the UI disconnected")
 }
+
+func TestUIDaemonSendsOnlyTheEntitiesThatChanged(t *testing.T) {
+	sockPath := filepath.Join(t.TempDir(), "test_ui_entities.sock")
+	d := New(Options{UnixPath: sockPath})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond)
+
+	dial := func() (net.Conn, func() map[string]any) {
+		t.Helper()
+		conn, err := net.Dial("unix", sockPath)
+		if err != nil {
+			t.Fatalf("failed to connect: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond) // the daemon registers a client after it accepts the connection
+		dec := json.NewDecoder(bufio.NewReader(conn))
+		return conn, func() map[string]any {
+			t.Helper()
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			for {
+				var m map[string]any
+				if err := dec.Decode(&m); err != nil {
+					t.Fatalf("no ha_entity_states message: %v", err)
+				}
+				if m["cmd"] == "ha_entity_states" {
+					return m
+				}
+			}
+		}
+	}
+	conn, next := dial()
+	defer conn.Close()
+
+	d.SetEntityStates(`{"light.a":{"state":"on"},"light.b":{"state":"off"},"light.c":{"state":"on"}}`)
+	if m := next(); m["partial"] != nil || len(m["entities"].(map[string]any)) != 3 {
+		t.Fatalf("the first set is not sent whole: %v", m)
+	}
+	d.SetEntityStates(`{"light.a":{"state":"on"},"light.b":{"state":"off"},"light.c":{"state":"on"}}`) // no change: nothing sent
+	d.SetEntityStates(`{"light.a":{"state":"on"},"light.b":{"state":"on"}}`)
+	m := next()
+	ents, _ := m["entities"].(map[string]any)
+	removed, _ := m["removed"].([]any)
+	if m["partial"] != true || len(ents) != 1 || ents["light.b"] == nil || len(removed) != 1 || removed[0] != "light.c" {
+		t.Fatalf("delta = %v", m)
+	}
+
+	late, nextLate := dial()
+	defer late.Close()
+	if m := nextLate(); m["partial"] != nil || len(m["entities"].(map[string]any)) != 2 {
+		t.Fatalf("a client that connects does not get the full set: %v", m)
+	}
+}

@@ -256,8 +256,10 @@ void main() {
     await tester.tapAt(at);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.fling(find.byKey(const Key('camera_viewer')), const Offset(0, -150), 1500);
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.byKey(const Key('camera_details_popup')), findsOneWidget, reason: 'zoomed: the swipe pans');
+    expect(scaleOf(tester), closeTo(2.0, 0.01), reason: 'and the view is still zoomed');
     await tester.tapAt(at);
     await tester.pump(const Duration(milliseconds: 60));
     await tester.tapAt(at);

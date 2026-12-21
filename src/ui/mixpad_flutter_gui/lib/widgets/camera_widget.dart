@@ -396,6 +396,7 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
   Timer? _inactivityTimer;
   Timer? _startingTimer;
   late bool _starting = widget.startingVideo;
+  bool _zoomed = false; // the snapshot is zoomed in: vertical drags pan it, they do not close the popup
 
   @override
   void initState() {
@@ -463,6 +464,7 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
         key: const Key('camera_details_popup'),
         onClose: _close,
         horizontalPages: false,
+        vertical: !_zoomed,
         child: Scaffold(
           backgroundColor: const Color(0xFF0A0A0E),
           body: SafeArea(
@@ -514,6 +516,9 @@ class _CameraDetailsPopupState extends State<CameraDetailsPopup> {
                                     fallback: Center(child: _popupIcon(ent, color)),
                                     onInteraction: _resetInactivityTimer,
                                     onSwipeUp: _close,
+                                    onZoomChanged: (z) {
+                                      if (mounted) setState(() => _zoomed = z);
+                                    },
                                   ),
                           ),
                           Padding(
@@ -549,12 +554,16 @@ class CameraSnapshotViewer extends StatefulWidget {
   final VoidCallback onInteraction;
   final VoidCallback onSwipeUp;
 
+  /// Called with true when the snapshot is zoomed in, and false when it is back at normal size.
+  final ValueChanged<bool>? onZoomChanged;
+
   const CameraSnapshotViewer({
     Key? key,
     required this.path,
     required this.fallback,
     required this.onInteraction,
     required this.onSwipeUp,
+    this.onZoomChanged,
   }) : super(key: key);
 
   @override
@@ -574,10 +583,20 @@ class _CameraSnapshotViewerState extends State<CameraSnapshotViewer> {
   Size _box = Size.zero; // the viewport, from the last layout
   double _contentWidth = 0;
 
+  bool _zoomed = false;
+
   @override
   void initState() {
     super.initState();
+    _ctrl.addListener(_onTransform);
     _resolve();
+  }
+
+  void _onTransform() {
+    final zoomed = _ctrl.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed == _zoomed) return;
+    _zoomed = zoomed;
+    widget.onZoomChanged?.call(zoomed);
   }
 
   @override

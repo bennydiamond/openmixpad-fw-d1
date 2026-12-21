@@ -543,6 +543,9 @@ int main(int argc, char *argv[]) {
     if (argc == 2 && strcmp(argv[1], "grab") == 0) {
         return drm_grab_png_stdout();
     }
+    if (argc == 6 && strcmp(argv[1], "scale") == 0) {
+        return drm_scale_rgba_stdio(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), atoi(argv[5]));
+    }
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
     signal(SIGPIPE, SIG_IGN);

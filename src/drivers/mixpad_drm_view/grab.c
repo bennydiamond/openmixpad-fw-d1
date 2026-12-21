@@ -286,3 +286,127 @@ int drm_grab_png_stdout(void) {
     free(zbuf);
     return ok ? 0 : 1;
 }
+
+static int read_exact(FILE *in, uint8_t *buf, size_t n) {
+    size_t got = 0;
+    while (got < n) {
+        size_t r = fread(buf + got, 1, n - got, in);
+        if (r == 0) return -1;
+        got += r;
+    }
+    return 0;
+}
+
+int drm_scale_rgba_stdio(int src_w, int src_h, int dst_w, int dst_h) {
+    if (src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 ||
+        src_w > 4096 || src_h > 4096 || dst_w > 4096 || dst_h > 4096 ||
+        src_w > dst_w * 16 || src_h > dst_h * 16 ||
+        dst_w > src_w * 16 || dst_h > src_h * 16) {
+        return 1;
+    }
+
+    uint32_t src_wstride = ((uint32_t)src_w + 15u) & ~15u;
+    uint32_t dst_wstride = ((uint32_t)dst_w + 15u) & ~15u;
+    size_t src_row = (size_t)src_w * 4;
+    size_t dst_row = (size_t)dst_w * 4;
+
+    uint8_t *src_buf = calloc((size_t)src_wstride * (size_t)src_h, 4);
+    uint8_t *dst_buf = malloc((size_t)dst_wstride * (size_t)dst_h * 4);
+    if (!src_buf || !dst_buf) {
+        free(src_buf);
+        free(dst_buf);
+        return 1;
+    }
+
+    if (src_wstride == (uint32_t)src_w) {
+        if (read_exact(stdin, src_buf, src_row * (size_t)src_h) != 0) {
+            free(src_buf);
+            free(dst_buf);
+            return 1;
+        }
+    } else {
+        for (int y = 0; y < src_h; y++) {
+            if (read_exact(stdin, src_buf + (size_t)y * src_wstride * 4, src_row) != 0) {
+                free(src_buf);
+                free(dst_buf);
+                return 1;
+            }
+        }
+    }
+
+    void *rga_lib = dlopen("librga.so.2", RTLD_LAZY);
+    if (!rga_lib) {
+        free(src_buf);
+        free(dst_buf);
+        return 1;
+    }
+    rga_init_fn rga_init = (rga_init_fn)dlsym(rga_lib, "c_RkRgaInit");
+    rga_blit_fn rga_blit = (rga_blit_fn)dlsym(rga_lib, "c_RkRgaBlit");
+    if (!rga_init || !rga_blit) {
+        free(src_buf);
+        free(dst_buf);
+        return 1;
+    }
+
+    int saved_stdout = dup(STDOUT_FILENO);
+    if (saved_stdout >= 0) {
+        fflush(stdout);
+        dup2(STDERR_FILENO, STDOUT_FILENO);
+    }
+
+    int rc = rga_init();
+    if (rc == 0) {
+        rga_info_t src, dst;
+        memset(&src, 0, sizeof(src));
+        memset(&dst, 0, sizeof(dst));
+
+        src.fd = -1;
+        src.virAddr = src_buf;
+        src.mmuFlag = 1;
+        src.rect.width = src_w;
+        src.rect.height = src_h;
+        src.rect.wstride = (int)src_wstride;
+        src.rect.hstride = src_h;
+        src.rect.format = RK_FORMAT_RGBA_8888;
+
+        dst.fd = -1;
+        dst.virAddr = dst_buf;
+        dst.mmuFlag = 1;
+        dst.rect.width = dst_w;
+        dst.rect.height = dst_h;
+        dst.rect.wstride = (int)dst_wstride;
+        dst.rect.hstride = dst_h;
+        dst.rect.format = RK_FORMAT_RGBA_8888;
+
+        rc = rga_blit(&src, &dst, NULL);
+    }
+
+    if (saved_stdout >= 0) {
+        fflush(stdout);
+        dup2(saved_stdout, STDOUT_FILENO);
+        close(saved_stdout);
+    }
+    free(src_buf);
+
+    if (rc != 0) {
+        free(dst_buf);
+        return 1;
+    }
+
+    int write_ok = 1;
+    if (dst_wstride == (uint32_t)dst_w) {
+        if (fwrite(dst_buf, 1, dst_row * (size_t)dst_h, stdout) != dst_row * (size_t)dst_h) {
+            write_ok = 0;
+        }
+    } else {
+        for (int y = 0; y < dst_h; y++) {
+            if (fwrite(dst_buf + (size_t)y * dst_wstride * 4, 1, dst_row, stdout) != dst_row) {
+                write_ok = 0;
+                break;
+            }
+        }
+    }
+    if (fflush(stdout) != 0) write_ok = 0;
+    free(dst_buf);
+    return write_ok ? 0 : 1;
+}

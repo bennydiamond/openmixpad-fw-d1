@@ -170,7 +170,7 @@ func (d *Daemon) OnReady(conn *dbus.Conn) error {
 					continue
 				}
 				if sig.Name == "org.mixpad.Button.Action" {
-					d.WakeDisplay("button")
+					d.ButtonPressed()
 					continue
 				}
 				d.handleBusSignal(sig)

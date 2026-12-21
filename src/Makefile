@@ -139,7 +139,7 @@ $(FB_TARGET): drivers/mixpad_drm_view/mixpad_fb.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o drivers/mixpad_drm_view/embedded_images.o
+$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o drivers/mixpad_drm_view/embedded_images.o drivers/mixpad_drm_view/grab.o
 	$(CC) $(CFLAGS) -o $@ $^ \
 	  $(FULL_ROOTFS)/rom/usr/lib/libavformat.so \
 	  $(FULL_ROOTFS)/rom/usr/lib/libavcodec.so \
@@ -148,6 +148,7 @@ $(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view
 	  $(FULL_ROOTFS)/rom/usr/lib/libswresample.so \
 	  $(FULL_ROOTFS)/rom/usr/lib/libasound.so.2 \
 	  $(FULL_ROOTFS)/rom/usr/lib/libdrm.so.2 \
+	  $(FULL_ROOTFS)/lib/libdl.so.2 \
 	  $(FULL_ROOTFS)/lib/libgcc_s.so.1 \
 	  $(FULL_ROOTFS)/lib/libm.so.6 \
 	  $(FULL_ROOTFS)/lib/libpthread.so.0 \
@@ -159,6 +160,9 @@ $(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view
 
 drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_view.c FORCE_COMPONENT_VERSION | update-tool
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_drm_view)"' $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
+
+drivers/mixpad_drm_view/grab.o: drivers/mixpad_drm_view/grab.c drivers/mixpad_drm_view/grab.h
+	$(CC) $(CFLAGS) $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
 
 # The still images are built into the viewer (assets/screens/*.raw, included by the assembler).
 SCREEN_IMAGES = $(addprefix ../assets/screens/,home_assistant_screen.raw recovery_screen.raw connecting_screen.raw connected_screen.raw pw_recovery_screen.raw)

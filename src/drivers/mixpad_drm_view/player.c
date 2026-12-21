@@ -18,6 +18,7 @@
 #include <time.h>
 #include <errno.h>
 #include <syslog.h>
+#include <dlfcn.h>
 
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -36,6 +37,95 @@ static uint32_t g_drm_w = 0;
 static uint32_t g_drm_h = 0;
 static uint32_t g_drm_pitch = 0;
 static player_commit_fn g_commit_fn = NULL;
+
+/* Rockchip RGA C API (from librga.so.2, verified against libavcodec.so rkmppdec) */
+#define RK_FORMAT_BGRA_8888    0x0300
+#define RK_FORMAT_YCbCr_420_SP 0x0a00 /* NV12 */
+#define RK_PIX_FMT_DRM_PRIME   181    /* AV_PIX_FMT_DRM_PRIME in FFmpeg 4.1 */
+
+typedef struct {
+    int xoffset;
+    int yoffset;
+    int width;
+    int height;
+    int wstride;
+    int hstride;
+    int format;
+    int size;
+} player_rga_rect_t;
+
+typedef struct {
+    int fd;
+    void *virAddr;
+    void *phyAddr;
+    unsigned int hnd;
+    int color;
+    player_rga_rect_t rect;
+    unsigned int blend;
+    int bufferSize;
+    int rotation;
+    int color_space_mode;
+    int scale_mode;
+    int mmuFlag;
+    uint8_t _pad[600];
+} player_rga_info_t;
+
+typedef int (*player_rga_init_fn)(void);
+typedef int (*player_rga_blit_fn)(void *src, void *dst, void *lut);
+
+static player_rga_blit_fn g_rga_blit = NULL;
+
+static int player_rga_init(void) {
+    if (g_rga_blit) return 1;
+    void *lib = dlopen("librga.so.2", RTLD_LAZY);
+    if (!lib) return 0;
+    player_rga_init_fn init_fn = (player_rga_init_fn)dlsym(lib, "c_RkRgaInit");
+    player_rga_blit_fn blit_fn = (player_rga_blit_fn)dlsym(lib, "c_RkRgaBlit");
+    if (!init_fn || !blit_fn || init_fn() != 0) return 0;
+    g_rga_blit = blit_fn;
+    return 1;
+}
+
+static int rga_blit_drm_prime_to_drm(const AVFrame *frame,
+                                     int dst_x, int dst_y, int dst_w, int dst_h) {
+    if (!g_rga_blit || !g_drm_map) return -1;
+    const uint8_t *desc = frame->data[0];
+    if (!desc) return -1;
+
+    /* AVDRMFrameDescriptor offsets verified from libavcodec.so 0x569e50..0x569ed8 */
+    int dma_fd = *(const int *)(desc + 8);
+    int64_t hor_stride64 = *(const int64_t *)(desc + 168);
+    int64_t uv_offset64  = *(const int64_t *)(desc + 184);
+    if (dma_fd < 0 || hor_stride64 <= 0) return -1;
+
+    int hor_stride = (int)hor_stride64;
+    int ver_stride = (uv_offset64 > 0) ? (int)(uv_offset64 / hor_stride64) : ((frame->height + 15) & ~15);
+
+    player_rga_info_t src, dst;
+    memset(&src, 0, sizeof(src));
+    memset(&dst, 0, sizeof(dst));
+
+    src.fd = dma_fd;
+    src.mmuFlag = 1;
+    src.rect.width = frame->width;
+    src.rect.height = frame->height;
+    src.rect.wstride = hor_stride;
+    src.rect.hstride = ver_stride;
+    src.rect.format = RK_FORMAT_YCbCr_420_SP;
+
+    dst.fd = -1;
+    dst.virAddr = g_drm_map;
+    dst.mmuFlag = 1;
+    dst.rect.xoffset = dst_x;
+    dst.rect.yoffset = dst_y;
+    dst.rect.width = dst_w;
+    dst.rect.height = dst_h;
+    dst.rect.wstride = (int)(g_drm_pitch / 4);
+    dst.rect.hstride = (int)g_drm_h;
+    dst.rect.format = RK_FORMAT_BGRA_8888;
+
+    return g_rga_blit(&src, &dst, NULL);
+}
 
 static pthread_t g_play_thread;
 static volatile int g_is_playing = 0;
@@ -137,19 +227,16 @@ static void *playback_thread_main(void *arg) {
         return NULL;
     }
 
+    int use_rkmpp = 0;
     uint32_t v_codec_id = ((uint32_t *)v_par)[1];
-    if (v_codec_id == AV_CODEC_ID_H264) {
-        AVCodec *mpp = avcodec_find_decoder_by_name("h264_rkmpp");
-        if (mpp) v_codec = mpp;
-    } else if (v_codec_id == AV_CODEC_ID_HEVC) {
-        AVCodec *mpp = avcodec_find_decoder_by_name("hevc_rkmpp");
-        if (mpp) v_codec = mpp;
-    } else if (v_codec_id == AV_CODEC_ID_VP8) {
-        AVCodec *mpp = avcodec_find_decoder_by_name("vp8_rkmpp");
-        if (mpp) v_codec = mpp;
-    } else if (v_codec_id == AV_CODEC_ID_VP9) {
-        AVCodec *mpp = avcodec_find_decoder_by_name("vp9_rkmpp");
-        if (mpp) v_codec = mpp;
+    AVCodec *mpp = NULL;
+    if (v_codec_id == AV_CODEC_ID_H264) mpp = avcodec_find_decoder_by_name("h264_rkmpp");
+    else if (v_codec_id == AV_CODEC_ID_HEVC) mpp = avcodec_find_decoder_by_name("hevc_rkmpp");
+    else if (v_codec_id == AV_CODEC_ID_VP8) mpp = avcodec_find_decoder_by_name("vp8_rkmpp");
+    else if (v_codec_id == AV_CODEC_ID_VP9) mpp = avcodec_find_decoder_by_name("vp9_rkmpp");
+    if (mpp) {
+        v_codec = mpp;
+        use_rkmpp = 1;
     }
 
     if (!v_codec) {
@@ -163,7 +250,7 @@ static void *playback_thread_main(void *arg) {
     syslog(LOG_INFO, "Using video decoder: %s (%s)", v_codec->name, v_codec->long_name);
 
     AVCodecContext *v_ctx = avcodec_alloc_context3(v_codec);
-    if (!v_ctx || avcodec_parameters_to_context(v_ctx, v_par) < 0 || avcodec_open2(v_ctx, v_codec, NULL) < 0) {
+    if (!v_ctx || avcodec_parameters_to_context(v_ctx, v_par) < 0) {
         syslog(LOG_ERR, "Failed to initialize video decoder %s", v_codec->name);
         if (v_ctx) avcodec_free_context(&v_ctx);
         avformat_close_input(&fmt_ctx);
@@ -171,6 +258,19 @@ static void *playback_thread_main(void *arg) {
         if (g_complete_cb) g_complete_cb();
         return NULL;
     }
+    if (use_rkmpp) {
+        /* Request zero-copy AV_PIX_FMT_DRM_PRIME (181) at offset 136 of AVCodecContext */
+        *(int *)(((uint8_t *)v_ctx) + 136) = RK_PIX_FMT_DRM_PRIME;
+    }
+    if (avcodec_open2(v_ctx, v_codec, NULL) < 0) {
+        syslog(LOG_ERR, "Failed to open video decoder %s", v_codec->name);
+        avcodec_free_context(&v_ctx);
+        avformat_close_input(&fmt_ctx);
+        g_is_playing = 0;
+        if (g_complete_cb) g_complete_cb();
+        return NULL;
+    }
+    int rga_ok = use_rkmpp ? player_rga_init() : 0;
 
     /* 2. Setup Audio Decoder & ALSA Output (if audio stream present) */
     AVCodecContext *a_ctx = NULL;
@@ -256,9 +356,12 @@ static void *playback_thread_main(void *arg) {
                 while (avcodec_receive_frame(v_ctx, frame) == 0) {
                     if (g_stop_requested) break;
 
-                    /* Dynamically configure or update SwsContext on format/dimension change */
-                    if (!sws_ctx || frame->width != last_src_w || frame->height != last_src_h || frame->format != last_src_fmt) {
-                        if (sws_ctx) sws_freeContext(sws_ctx);
+                    /* Dynamically configure geometry (and SwsContext fallback) on dimension/format change */
+                    if (frame->width != last_src_w || frame->height != last_src_h || frame->format != last_src_fmt) {
+                        if (sws_ctx) {
+                            sws_freeContext(sws_ctx);
+                            sws_ctx = NULL;
+                        }
 
                         last_src_w = frame->width;
                         last_src_h = frame->height;
@@ -282,18 +385,34 @@ static void *playback_thread_main(void *arg) {
                             memset(g_drm_map + (y * g_drm_pitch), 0, g_drm_w * 4);
                         }
 
-                        sws_ctx = sws_getContext(last_src_w, last_src_h, (enum AVPixelFormat)last_src_fmt,
-                                                 dst_w, dst_h, AV_PIX_FMT_BGRA,
-                                                 SWS_FAST_BILINEAR, NULL, NULL, NULL);
+                        if (!(rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME)) {
+                            sws_ctx = sws_getContext(last_src_w, last_src_h, (enum AVPixelFormat)last_src_fmt,
+                                                     dst_w, dst_h, AV_PIX_FMT_BGRA,
+                                                     SWS_FAST_BILINEAR, NULL, NULL, NULL);
+                        }
                     }
 
                     /* Scale & color convert directly into the target DRM pitch-aligned address */
-                    if (sws_ctx && g_drm_map) {
-                        uint8_t *dst_data[4] = { g_drm_map + (dst_y * g_drm_pitch) + (dst_x * 4), NULL, NULL, NULL };
-                        int dst_linesize[4] = { (int)g_drm_pitch, 0, 0, 0 };
+                    if (g_drm_map) {
+                        int scaled = 0;
+                        if (rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME) {
+                            if (rga_blit_drm_prime_to_drm(frame, dst_x, dst_y, dst_w, dst_h) == 0) {
+                                scaled = 1;
+                            } else if (!sws_ctx && frame->data[0]) {
+                                sws_ctx = sws_getContext(last_src_w, last_src_h, (enum AVPixelFormat)last_src_fmt,
+                                                         dst_w, dst_h, AV_PIX_FMT_BGRA,
+                                                         SWS_FAST_BILINEAR, NULL, NULL, NULL);
+                            }
+                        }
+                        if (!scaled && sws_ctx) {
+                            uint8_t *dst_data[4] = { g_drm_map + (dst_y * g_drm_pitch) + (dst_x * 4), NULL, NULL, NULL };
+                            int dst_linesize[4] = { (int)g_drm_pitch, 0, 0, 0 };
 
-                        sws_scale(sws_ctx, (const uint8_t * const *)frame->data, frame->linesize,
-                                  0, frame->height, dst_data, dst_linesize);
+                            sws_scale(sws_ctx, (const uint8_t * const *)frame->data, frame->linesize,
+                                      0, frame->height, dst_data, dst_linesize);
+                            scaled = 1;
+                        }
+                        if (!scaled) continue;
 
                         /* Synchronization */
                         double pts_sec = 0.0;

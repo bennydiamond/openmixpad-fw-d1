@@ -157,11 +157,22 @@ itself; that remainder was not broken down.
 **12. `proc_limits.sh protect` uses about 0.4 s of CPU once a minute. Open. [Measured]**
 A short burst; what it spends the time on was not looked into.
 
-**13. Animations still ran under popups and under the video player. Fixed after the review (branch
-`perf/pause-animations-covered`), not measured on the device yet. [Code review]**
+**13. Animations still ran under popups and under the video player. Fixed after the review: `75940e8`.
+[Measured]**
 Popups are routes with `opaque: false`, so the page below kept building and animating, and nothing paused the pages
 while the video overlay covered them. The pages now stop once a popup has finished opening, start again as soon as it
-starts closing, and stop while the video overlay is up (guidelines §4.6).
+starts closing, and stop while the video overlay is up (guidelines §4.6). Measured against the build before it, in 8 s
+windows of the UI process alone:
+
+| Scenario | Before | After |
+| :--- | :--- | :--- |
+| Fan popup (spinning itself) over a 2u fan and a 1u vacuum | 85% average (79, 91, 86), ~620 interrupts/s | 76% average (six runs, 72–79), ~620 interrupts/s |
+| 15 fps 640×360 camera stream over a fan and a weather card | 80–83%, 655–674 interrupts/s | 15–17%, 183–205 interrupts/s |
+
+A popup that animates itself keeps the frame rate up, so only the page's share of each frame is saved. Under a popup
+that does not animate the saving should come close to the asleep case (fix 4); that was not measured, because none of
+the read-only test cards opens a still popup. The video player runs as its own process
+(`mixpad_gui --play-media`) and is not counted.
 
 **14. Hidden or wasteful animations and repaints. Open. [Code review]**
 - The notification shade and the quick-settings sheet are always built, so a long notification title in the hidden
@@ -184,11 +195,10 @@ In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_run
 
 ### Next steps, in order
 
-1. Measure finding 13's fix on the device: an animated page with a popup open, and under the video player.
-2. Per-entity updates (finding 10): only the changed card rebuilds, and `mixpad_webd` sends only what changed.
-3. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
-4. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
-5. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
+1. Per-entity updates (finding 10): only the changed card rebuilds, and `mixpad_webd` sends only what changed.
+2. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
+3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
+4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
 
 ---
 

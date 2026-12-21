@@ -105,8 +105,11 @@ type Server struct {
 	checkedRelease *updatepkg.ReleaseMetadata
 	updateRunning  bool
 
-	ha             haTracker // the Home Assistant integration's connections (ha.go)
-	haEntitiesMu   sync.RWMutex
+	ha           haTracker // the Home Assistant integration's connections (ha.go)
+	haEntitiesMu sync.RWMutex
+	// uiRefs caches uiReferencedEntities until the ui namespace changes; nil means not loaded.
+	uiRefsMu       sync.Mutex
+	uiRefs         map[string]struct{}
 	haEntities     map[string]HAEntityInfo
 	haLocaleMu     sync.RWMutex
 	haLocale       HALocale // the instance's locale, as the integration last reported it (ha.locale)
@@ -282,6 +285,11 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 					return
 				}
 				s.camView.observe(ev)
+				if ev.Type == "config" {
+					if m, ok := ev.Data.(map[string]any); ok && m["namespace"] == "ui" {
+						s.invalidateUIReferencedEntities()
+					}
+				}
 				if ev.Type == "ui_camera_stream" {
 					if m, ok := ev.Data.(map[string]any); ok {
 						id, _ := m["entity_id"].(string)
@@ -1292,6 +1300,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ns == "ui" {
+			s.invalidateUIReferencedEntities()
 			s.forwardSubscribedEntitiesToUI()
 		}
 		vals, _ := s.dev.GetConfigNamespace(ns)

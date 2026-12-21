@@ -44,6 +44,7 @@ import 'value_control_popups.dart';
 import 'minute_ticker.dart';
 import 'card_backdrop.dart';
 import '../l10n/strings.dart';
+import '../services/ha_entity_store.dart';
 
 class TileSlotPage extends StatelessWidget {
   final PageConfig pageConfig;
@@ -54,6 +55,10 @@ class TileSlotPage extends StatelessWidget {
   final ValueListenable<Map<String, HaEntityState>>? haEntitiesListenable;
   final Map<String, CameraOverlayBundle> cameraBundles;
 
+  /// When given, each card rebuilds on its own when its entity changes, and [haEntities] and [haEntitiesListenable]
+  /// are not used.
+  final HaEntityStore? store;
+
   const TileSlotPage({
     Key? key,
     required this.pageConfig,
@@ -63,7 +68,10 @@ class TileSlotPage extends StatelessWidget {
     this.haConnected = false,
     this.haEntitiesListenable,
     this.cameraBundles = const {},
+    this.store,
   }) : super(key: key);
+
+  ValueListenable<Map<String, HaEntityState>>? get _entitiesListenable => store?.all ?? haEntitiesListenable;
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +140,17 @@ class TileSlotPage extends StatelessWidget {
       if (slot.isDeviceMediaPlayer && localMediaBuilder != null) {
         return localMediaBuilder!(slot);
       }
-      return _buildCard(slot);
+      final store = this.store;
+      if (store == null || slot.entityId.isEmpty) return _buildCard(slot, store?.entities ?? haEntities);
+      // A camera card also shows the state of its overlay bundle's entities.
+      final ids = <String>{
+        slot.entityId,
+        if (slot.isCamera) ...?cameraBundles[slot.entityId]?.slots.map((s) => s.entityId),
+      };
+      return ListenableBuilder(
+        listenable: store.watch(ids),
+        builder: (context, _) => _buildCard(slot, store.entities),
+      );
     }
 
     if (remaining > 0 && pageConfig.justify == PageJustify.split && items.length == 2) {
@@ -165,7 +183,7 @@ class TileSlotPage extends StatelessWidget {
     return Column(children: children);
   }
 
-  Widget _buildCard(SlotConfig slot) {
+  Widget _buildCard(SlotConfig slot, Map<String, HaEntityState> haEntities) {
     final bool isControl = slot.isControl;
     final HaEntityState? entity = (haConnected && slot.entityId.isNotEmpty) ? haEntities[slot.entityId] : null;
     final bool isUnlisted = slot.entityId.isNotEmpty && entity == null && haConnected;
@@ -195,7 +213,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
       );
     }
 
@@ -209,7 +227,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -224,7 +242,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -239,7 +257,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -254,7 +272,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -269,7 +287,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -281,7 +299,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
       );
     }
 
@@ -295,7 +313,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -310,7 +328,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -322,7 +340,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
       );
     }
 
@@ -336,7 +354,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -351,7 +369,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -366,7 +384,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -378,7 +396,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         haEntities: haEntities,
         haConnected: haConnected,
         overlayBundle: cameraBundles[slot.entityId],
@@ -392,7 +410,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
       );
     }
 
@@ -406,7 +424,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -421,7 +439,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -436,7 +454,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -451,7 +469,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -465,7 +483,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
         child: _buildSensorCard(slot, entity, accentColor, hasCustomAccent, isUnlisted: isUnlisted),
       );
@@ -481,7 +499,7 @@ class TileSlotPage extends StatelessWidget {
         accentColor: accentColor,
         hasCustomAccent: hasCustomAccent,
         isUnlisted: isUnlisted,
-        entityListenable: haEntitiesListenable,
+        entityListenable: _entitiesListenable,
         controls: controls,
       );
     }
@@ -517,7 +535,7 @@ class TileSlotPage extends StatelessWidget {
               title: popupTitle,
               entity: target,
               accentColor: accentColor,
-              entityListenable: haEntitiesListenable,
+              entityListenable: _entitiesListenable,
               controls: controls,
             ),
           ),
@@ -574,7 +592,7 @@ class TileSlotPage extends StatelessWidget {
                   entity: target,
                   accentColor: effectiveAccent,
                   hasCustomAccent: hasCustomAccent,
-                  entityListenable: haEntitiesListenable,
+                  entityListenable: _entitiesListenable,
                   controls: SirenControls.forHaEntity(target),
                 );
               }
@@ -584,7 +602,7 @@ class TileSlotPage extends StatelessWidget {
                   entity: target,
                   accentColor: effectiveAccent,
                   hasCustomAccent: hasCustomAccent,
-                  entityListenable: haEntitiesListenable,
+                  entityListenable: _entitiesListenable,
                   controls: remoteCtrls!,
                 );
               }
@@ -593,7 +611,7 @@ class TileSlotPage extends StatelessWidget {
                 entity: target,
                 accentColor: effectiveAccent,
                 hasCustomAccent: hasCustomAccent,
-                entityListenable: haEntitiesListenable,
+                entityListenable: _entitiesListenable,
                 controls: UpdateControls.forHaEntity(target),
               );
             },
@@ -646,7 +664,7 @@ class TileSlotPage extends StatelessWidget {
                   title: popupTitle,
                   entity: target,
                   accentColor: accentColor,
-                  entityListenable: haEntitiesListenable,
+                  entityListenable: _entitiesListenable,
                   controls: NumberControls.forHaEntity(target),
                 );
               }
@@ -655,7 +673,7 @@ class TileSlotPage extends StatelessWidget {
                   title: popupTitle,
                   entity: target,
                   accentColor: accentColor,
-                  entityListenable: haEntitiesListenable,
+                  entityListenable: _entitiesListenable,
                   controls: SelectControls.forHaEntity(target),
                 );
               }
@@ -663,7 +681,7 @@ class TileSlotPage extends StatelessWidget {
                 title: popupTitle,
                 entity: target,
                 accentColor: accentColor,
-                entityListenable: haEntitiesListenable,
+                entityListenable: _entitiesListenable,
                 controls: DateTimeControls.forHaEntity(target),
               );
             },

@@ -140,6 +140,8 @@ Simple linear gradients are affordable even when the shader is created in `paint
 ### 4.6 Animation discipline — [Measured]
 Because any animating frame costs ~45% of a core, an animation that never stops is a permanent load on a fanless device in a wall box. Run tickers only during explicit transitions and make sure they complete. After changing UI code, confirm the device goes back to ~2% CPU and zero GPU interrupts when left alone.
 
+While the display is asleep, `PauseWhileAsleep` (`lib/services/display_state.dart`) turns `TickerMode` off for the navigator (every page and popup), the two drawers and the notification popup, so a scrolling title or a spinning fan under the black veil no longer asks for frames. Timers that rebuild a widget (a media position, a running timer, `MinuteTicker`) are not tickers and still run. An overlay meant to animate on a sleeping screen (the voice overlay, the BLE identify overlay, the LCD deghoster) is built outside it; keep any new one outside too. The saving on the device has not been measured yet.
+
 ### 4.7 Assets and vectors — [Unverified]
 Pre-scale bitmaps to their display size, and prefer icon fonts or pre-rasterized images over runtime SVG. These are standard embedded-Flutter advice; neither has been measured on the D1.
 

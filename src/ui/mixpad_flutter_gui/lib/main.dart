@@ -10,6 +10,7 @@ import 'models/ha_notification.dart';
 import 'models/layout_config.dart';
 import 'models/wifi_setup.dart';
 import 'services/ha_entity_popup.dart';
+import 'services/display_state.dart';
 import 'services/hardware_service.dart';
 import 'services/offscreen_render.dart';
 import 'services/popup_navigation.dart';
@@ -86,7 +87,7 @@ class MixPadApp extends StatelessWidget {
           listenable: _topDrawerBus,
           builder: (context, _) => Stack(
             children: [
-              if (child != null) child,
+              if (child != null) PauseWhileAsleep(child: child),
               if (_topDrawerBus.buildDrawers != null) ..._topDrawerBus.buildDrawers!(context),
             ],
           ),
@@ -1246,6 +1247,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     if (videoActiveNotifier.value != _videoActive) {
       final active = _videoActive;
       WidgetsBinding.instance.addPostFrameCallback((_) => videoActiveNotifier.value = active);
+    }
+    // Pause the animations while the display is asleep (see PauseWhileAsleep), from the frame after the veil changes.
+    if (displayAsleepNotifier.value != _displayAsleep) {
+      final asleep = _displayAsleep;
+      WidgetsBinding.instance.addPostFrameCallback((_) => displayAsleepNotifier.value = asleep);
     }
     return Scaffold(
       backgroundColor: Colors.black,
@@ -2462,23 +2468,27 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         left: 0,
         right: 0,
         height: 320,
-        child: IgnorePointer(
-          ignoring: !showNotif,
-          child: Material(
-            type: MaterialType.transparency,
-            child: _buildNotificationShade(),
+        child: PauseWhileAsleep(
+          child: IgnorePointer(
+            ignoring: !showNotif,
+            child: Material(
+              type: MaterialType.transparency,
+              child: _buildNotificationShade(),
+            ),
           ),
         ),
       ),
       if (activeNotif != null)
         Positioned.fill(
-          child: HaNotificationPopup(
-            notification: activeNotif,
-            onMinimize: _minimizeActiveNotification,
-            onDismiss: () => _dismissNotification(activeNotif.id),
-            onAction: (actionId) => _triggerNotificationAction(activeNotif.id, actionId),
-            haEntities: _haEntities,
-            haConnected: _haConnected,
+          child: PauseWhileAsleep(
+            child: HaNotificationPopup(
+              notification: activeNotif,
+              onMinimize: _minimizeActiveNotification,
+              onDismiss: () => _dismissNotification(activeNotif.id),
+              onAction: (actionId) => _triggerNotificationAction(activeNotif.id, actionId),
+              haEntities: _haEntities,
+              haConnected: _haConnected,
+            ),
           ),
         ),
       AnimatedPositioned(
@@ -2488,11 +2498,13 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         left: 0,
         right: 0,
         height: 320,
-        child: IgnorePointer(
-          ignoring: !showSettings,
-          child: Material(
-            type: MaterialType.transparency,
-            child: _buildQuickSettingsSheet(),
+        child: PauseWhileAsleep(
+          child: IgnorePointer(
+            ignoring: !showSettings,
+            child: Material(
+              type: MaterialType.transparency,
+              child: _buildQuickSettingsSheet(),
+            ),
           ),
         ),
       ),

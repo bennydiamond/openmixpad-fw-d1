@@ -104,6 +104,9 @@ type Daemon struct {
 	nextNotifySeq         uint64
 	keepAwakeCancel       context.CancelFunc
 	improvIdentifyCancel  context.CancelFunc
+	deghosterMu           sync.Mutex
+	deghosterActive       bool
+	deghosterTimer        *time.Timer
 	dimmerCurve           int
 	dimmerMinStep         uint32
 	dimmerMaxStep         uint32
@@ -1952,6 +1955,10 @@ func (d *Daemon) handleClient(conn net.Conn) {
 					go func() { _ = d.SleepDisplay() }()
 					continue
 				}
+				if cmd == "set_lcd_deghoster" && msg.State != nil {
+					go func(en bool) { _ = d.SetLcdDeghoster(en) }(*msg.State)
+					continue
+				}
 				if cmd != "" {
 					_ = d.Navigate(cmd)
 				}
@@ -2061,11 +2068,14 @@ func (d *Daemon) sendInitialDisplayState(client *clientConn) {
 	}
 	if vals, ok := d.readDisplayNamespace(conn); ok {
 		enabled, timeoutSec := parseAutoHomeSettings(vals)
+		deghoster := parseLcdDeghoster(vals)
+		d.syncDeghosterState(deghoster)
 		d.mu.Lock()
 		_ = client.enc.Encode(map[string]any{
 			"cmd":                   "display_settings",
 			"auto_home_enabled":     enabled,
 			"auto_home_timeout_sec": timeoutSec,
+			"lcd_deghoster":         deghoster,
 		})
 		d.mu.Unlock()
 	}
@@ -2099,6 +2109,57 @@ func parseMediaPauseTimeoutSec(vals map[string]string) int {
 	return timeoutSec
 }
 
+func parseLcdDeghoster(vals map[string]string) bool {
+	s := strings.TrimSpace(vals["lcd_deghoster"])
+	return strings.EqualFold(s, "true") || s == "1"
+}
+
+const lcdDeghosterMaxDuration = 1 * time.Hour
+
+func (d *Daemon) syncDeghosterState(enabled bool) {
+	d.deghosterMu.Lock()
+	defer d.deghosterMu.Unlock()
+	if enabled {
+		if !d.deghosterActive {
+			d.deghosterActive = true
+			if d.deghosterTimer != nil {
+				d.deghosterTimer.Stop()
+			}
+			d.deghosterTimer = time.AfterFunc(lcdDeghosterMaxDuration, func() {
+				_ = d.SetLcdDeghoster(false)
+			})
+			go d.triggerWakeDisplay()
+		}
+	} else {
+		d.deghosterActive = false
+		if d.deghosterTimer != nil {
+			d.deghosterTimer.Stop()
+			d.deghosterTimer = nil
+		}
+	}
+}
+
+// SetLcdDeghoster writes display.lcd_deghoster to org.mixpad.Config.
+func (d *Daemon) SetLcdDeghoster(enabled bool) error {
+	d.syncDeghosterState(enabled)
+	d.mu.RLock()
+	conn := d.busConn
+	d.mu.RUnlock()
+	if conn == nil {
+		return fmt.Errorf("no system bus")
+	}
+	val := "false"
+	if enabled {
+		val = "true"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	obj := conn.Object("org.mixpad.Config", "/org/mixpad/Config")
+	return obj.CallWithContext(ctx, "org.mixpad.Config.Set", 0, "display", map[string]string{
+		"lcd_deghoster": val,
+	}).Err
+}
+
 // RefreshDisplaySettings reads display.json from configd and broadcasts auto-home settings to UI clients.
 func (d *Daemon) RefreshDisplaySettings() {
 	d.mu.RLock()
@@ -2112,10 +2173,13 @@ func (d *Daemon) RefreshDisplaySettings() {
 		d.media.SetPauseTimeout(time.Duration(parseMediaPauseTimeoutSec(vals)) * time.Second)
 	}
 	enabled, timeoutSec := parseAutoHomeSettings(vals)
+	deghoster := parseLcdDeghoster(vals)
+	d.syncDeghosterState(deghoster)
 	d.broadcast(map[string]any{
 		"cmd":                   "display_settings",
 		"auto_home_enabled":     enabled,
 		"auto_home_timeout_sec": timeoutSec,
+		"lcd_deghoster":         deghoster,
 	})
 }
 

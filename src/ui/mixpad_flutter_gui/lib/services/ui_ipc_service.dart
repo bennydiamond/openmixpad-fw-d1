@@ -136,6 +136,18 @@ class UiIpcService {
     } catch (_) {}
   }
 
+  void sendSetLcdDeghoster(bool enabled) {
+    try {
+      if (_socket != null) {
+        final payload = jsonEncode({
+          'cmd': 'set_lcd_deghoster',
+          'state': enabled,
+        }) + '\n';
+        _socket!.write(payload);
+      }
+    } catch (_) {}
+  }
+
   /// Asks to play a camera's stream in the video player. `mixpad_uid` passes it on to `mixpad_webd`, which gets the
   /// stream's address from Home Assistant; if all goes well the video overlay opens by itself.
   void sendCameraStream(String entityId) {

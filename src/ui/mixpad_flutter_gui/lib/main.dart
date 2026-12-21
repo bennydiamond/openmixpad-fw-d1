@@ -26,6 +26,7 @@ import 'widgets/moment_format.dart' show setUiLocale;
 import 'widgets/svg_icon.dart';
 import 'widgets/voice_overlay.dart';
 import 'widgets/wifi_setup_widgets.dart';
+import 'widgets/lcd_deghoster_overlay.dart';
 import 'l10n/ha_words.dart' show setWordLanguage;
 import 'l10n/strings.dart';
 
@@ -138,6 +139,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   bool _showVolumePopup = false;
   bool _showDimmerPopup = false;
   bool _confirmReboot = false;
+  bool _lcdDeghoster = false;
   bool _rebooting = false;
 
   // Home Assistant, Wi-Fi, Thermal, Backlight & Media Volume State
@@ -506,6 +508,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           _autoHomeTimeoutSec = timeoutSec.clamp(1, 3600);
         }
         _resetAutoHomeTimer();
+        final deghoster = params['lcd_deghoster'] == true ||
+            params['lcd_deghoster']?.toString().toLowerCase() == 'true';
+        if (deghoster != _lcdDeghoster && mounted) {
+          setState(() => _lcdDeghoster = deghoster);
+          _topDrawerBus.notify();
+        }
         return;
       }
 
@@ -2497,6 +2505,16 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         reactiveScreen: _voiceReactiveScreen,
         suppressedByNightMode: _voiceFollowNightMode && (_displayAsleep || _displayNightActive),
       ),
+      if (_lcdDeghoster)
+        Positioned.fill(
+          child: LcdDeghosterOverlay(
+            onDismiss: () {
+              if (mounted) setState(() => _lcdDeghoster = false);
+              _topDrawerBus.notify();
+              UiIpcService.instance.sendSetLcdDeghoster(false);
+            },
+          ),
+        ),
     ];
   }
 

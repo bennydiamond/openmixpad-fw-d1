@@ -104,6 +104,8 @@
   "Auto (ntpd stopped)": "Auto (ntpd arrêté)",
   "Auto thermal regulation restored": "Régulation thermique automatique rétablie",
   "Auto-Return to Main Page": "Retour automatique à la page principale",
+  "Cycles full-screen RGBW and moving bar patterns to clear temporary LCD image retention. Automatically stops after 1 hour or on any screen touch.": "Fait défiler des motifs RVBB plein écran et des barres mobiles pour dissiper la rémanence temporaire de l'écran LCD. S'arrête automatiquement après 1 heure ou au moindre toucher.",
+  "LCD Deghoster": "Anti-rémanence LCD",
   "Auto-Return to Main Page Timeout (sec) <span>1..3600s • default 30s</span>": "Délai de retour automatique à la page principale (s) <span>1..3600 s • 30 s par défaut</span>",
   "Automatic (Home Assistant decides)": "Automatique (Home Assistant décide)",
   "Automatic Network Time (NTP)": "Heure réseau automatique (NTP)",

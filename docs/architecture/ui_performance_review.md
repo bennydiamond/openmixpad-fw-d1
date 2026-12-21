@@ -141,8 +141,8 @@ renices only the main thread back to 0. The UI's
 other threads stay above the daemons' priority until the next boot. Figures taken after a dev deploy therefore do
 not match a device that booted normally.
 
-**10. Every new snapshot sent every entity to the UI, which rebuilt from its root. Fixed after the review, not
-measured yet. [Measured] and [Code review]**
+**10. Every new snapshot sent every entity to the UI, which rebuilt from its root. Fixed after the review: `48c4fce`.
+[Measured] and [Code review]**
 On a camera page `mixpad_webd` forwarded all subscribed entities (about 3.6 KB of JSON over D-Bus) once a second, and
 the UI's home screen called `setState` for each Home Assistant update; `HaEntityState` has no `==`, so nothing below
 could tell an unchanged entity from a changed one. Fix 2 removed the push for an unchanged snapshot only. Now:
@@ -153,9 +153,19 @@ could tell an unchanged entity from a changed one. Fix 2 removed the push for an
 - `mixpad_webd` keeps the list of entities the pages show until the `ui` settings change, instead of asking
   `mixpad_configd` for the layout over D-Bus on every update.
 
-`mixpad_webd` still marshals the full set and sends it to `mixpad_uid` over D-Bus on every change. Smaller messages
-from the Home Assistant integration are an exploration task in [`TODO.md`](../TODO.md). The system status (every
-5 s) still rebuilds the home screen from its root.
+Measured against the build before it, in two 60 s windows per page, as a percentage of one core:
+
+| Page | `mixpad_gui` (its Dart thread) | `mixpad_webd` | `mixpad_uid` |
+| :--- | :--- | :--- | :--- |
+| 3u camera card, a snapshot a second | 8.1–8.2% (2.6–2.7%) → 8.1–8.2% (2.3%) | 12.1–12.2% → 10.7–11.0% | 1.6% → 1.4% |
+| Dimmer page | 1.2–1.5% → 1.1–1.2% | 9.4–9.6% → 8.1–8.3% | 0.7% → 0.7% |
+
+The saving is about 1.5% of a core in all, mostly the `mixpad_configd` round trip in `mixpad_webd`. The UI saves
+little here because the camera page has a single card; the per-card saving grows with the cards on the page, which
+was not measured. `mixpad_webd` still marshals the full set and sends it to `mixpad_uid` over D-Bus on every change,
+and still uses about 8% of a core on the dimmer page, where no picture is on show; what it spends that on was not
+broken down. Smaller messages from the Home Assistant integration are an exploration task in
+[`TODO.md`](../TODO.md). The system status (every 5 s) still rebuilds the home screen from its root.
 
 **11. Wake word and voice use about 15% of a core at rest. Open, not investigated. [Measured]**
 `mixpad_wakeword` and `mixpad_voiced` together, with the voice satellite enabled. Owned by
@@ -202,7 +212,7 @@ In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_run
 
 ### Next steps, in order
 
-1. Measure per-entity updates (finding 10) on a camera page and on an idle page.
+1. Find what `mixpad_webd` spends 8% of a core on while no picture is on show (finding 10).
 2. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
 3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
 4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.

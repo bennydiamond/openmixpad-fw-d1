@@ -18,7 +18,7 @@ This document mixes three kinds of statements. Each rule is tagged so you know h
 | Flutter / Dart | Flutter 3.27.1, Dart 3.6.0 (Skia backend, no Impeller): the version of the local flutter-elinux SDK whose AOT snapshot the engine loads. Do not use APIs newer than Flutter 3.27. The measurements below were made on 3.0.4; on 3.27.1 a real-finger drag showed no measurable difference in frame intervals (see [`flutter_upgrade_plan.md`](flutter_upgrade_plan.md)). | [Measured] |
 | Engine build | `libflutter_engine.so` of the flutter-elinux SDK, shipped in `bundle/lib`, **release mode**. The numbers below were measured on 2026-11-09 with the stock engine from `/rom/usr/share/libflutter`; the same drag measured the same on our engine and runner on 2026-11-15 ([`own_flutter_runner_plan.md`](own_flutter_runner_plan.md), step 3.4). No Dart VM service, so no DevTools, no timeline, no hot reload on the device. | [Measured] |
 | Frame presentation | 60 Hz. Vblank events arrive every 16.6 ms while the UI animates; the DRM mode's nominal "2453 Hz" is not the frame rate. | [Measured] |
-| Idle behavior | No frames are produced when nothing changes (0 GPU/VOP interrupts in 10 s). The process idles at about 2% of one core (its event loop wakes ~66 times a second). Measured again on 2026-11-21 on the dimmer page with a single 2u dimmer: 1.1–1.4% of one core. On that run the `gpu`, `vop` and `mali` lines of `/proc/interrupts` summed together still rose by 16–66 a second (not 0); the check in 7.2 reads only `gpu` and `vop`, and the three were not told apart, so whether this contradicts the zero above is open. | [Measured] |
+| Idle behavior | No frames are produced when nothing changes (0 GPU/VOP interrupts in 10 s). The process idles at about 2% of one core (its event loop wakes ~66 times a second). Measured again on 2026-11-21 on the dimmer page with a single 2u dimmer: 1.1–1.4% of one core. On that run the `gpu`, `vop` and `mali` lines of `/proc/interrupts` summed together still rose by 16–66 a second (not 0); the check in 7.2 reads only `gpu` and `vop`, and the three were not told apart, so whether this contradicts the zero above is open. On 2026-12-21 the same counters rose by 14–56 a second on the dimmer page, awake or asleep, while the UI's Dart and raster threads used about 0.3% of a core, so they are not UI frames ([`ui_performance_review.md`](ui_performance_review.md), review 2, finding 8). | [Measured] |
 | Touch input | FT6336 reports at 96 Hz (10.4 ms spacing, max 14 ms). Kernel-to-userspace delivery is under 1 ms. The runner's event loop wakes about every 15 ms, so 1–2 touch reports are delivered per frame. | [Measured] |
 | Touch-to-Dart latency | Median 12 ms from touch report to the Dart handler having the value (real finger). | [Measured] |
 | GPU | Mali-G31 (Bifrost g2p0, kernel and userspace matched). During a drag it is 6–7% utilised and never leaves its lowest 200 MHz step. **The GPU is not the bottleneck; the CPU-side raster work (Skia plus the Mali userspace driver) is.** | [Measured] |
@@ -55,6 +55,19 @@ A slider drag on the dimmer page ran at 29 fps with stalls up to 47 ms. Four ind
 | `mixpad_webd` fetched six config namespaces on every `StateChanged` | `webd` + `dbus-daemon` + `configd` at ~28% of a core during a drag | Dimmer name cached (now ~8%) |
 
 Result: 60 fps, no throttling, worst raster-thread stall 1 ms, raster CPU 3.5 ms per frame.
+
+### What the 2026-12-21 review fixed
+
+The second review ([`ui_performance_review.md`](ui_performance_review.md), review 2, which holds the measurements and the open findings) looked at sustained use instead of one interaction: memory over time, CPU at rest, and CPU while the display sleeps.
+
+| Cause | Evidence | Fix |
+| :--- | :--- | :--- |
+| Flutter's image cache kept every camera snapshot (a new file name each second) | `mixpad_gui` 89 → 245 MB resident, ~160 MB of Mali memory, swap full, a ~60 ms raster stall on flash reads during a page change | Cache capped in `main()`; snapshots decoded by `SnapshotLoader`, one kept per card (§3) |
+| `mixpad_webd` decoded and re-encoded every snapshot | 22% of a core on a camera page; a 45 KB frame written as 62 KB | A JPEG up to 1280 px written as it came (now 10–11%) |
+| Animations kept running under the black veil of a sleeping display | 70–78% of a core asleep on animated pages | `PauseWhileAsleep` (§4.6): 1.0–1.8% asleep |
+| The web console's Screen tab grabbed the LCD every ~2 s from a hidden browser tab | `mixpad_drm_view grab` processes in the trace | Polling stops while the page is hidden |
+
+Result: memory flat at about 90 MB, a camera page at about 8% (UI) plus 10% (`mixpad_webd`), a sleeping display at idle cost.
 
 ---
 
@@ -140,7 +153,7 @@ Simple linear gradients are affordable even when the shader is created in `paint
 ### 4.6 Animation discipline — [Measured]
 Because any animating frame costs ~45% of a core, an animation that never stops is a permanent load on a fanless device in a wall box. Run tickers only during explicit transitions and make sure they complete. After changing UI code, confirm the device goes back to ~2% CPU and zero GPU interrupts when left alone.
 
-While the display is asleep, `PauseWhileAsleep` (`lib/services/display_state.dart`) turns `TickerMode` off for the navigator (every page and popup), the two drawers and the notification popup, so a scrolling title or a spinning fan under the black veil no longer asks for frames. Timers that rebuild a widget (a media position, a running timer, `MinuteTicker`) are not tickers and still run. An overlay meant to animate on a sleeping screen (the voice overlay, the BLE identify overlay, the LCD deghoster) is built outside it; keep any new one outside too. The saving on the device has not been measured yet.
+While the display is asleep, `PauseWhileAsleep` (`lib/services/display_state.dart`) turns `TickerMode` off for the navigator (every page and popup), the two drawers and the notification popup, so a scrolling title or a spinning fan under the black veil no longer asks for frames. Timers that rebuild a widget (a media position, a running timer, `MinuteTicker`) are not tickers and still run. An overlay meant to animate on a sleeping screen (the voice overlay, the BLE identify overlay, the LCD deghoster) is built outside it; keep any new one outside too. [Measured] 2026-12-21 on three pages of 1u and 2u fan (on), weather, lawn mower (mowing) and vacuum (cleaning) cards: awake, 70–78% of one core and 380–600 GPU and display interrupts a second; asleep, 1.0–1.8% and 37–62 a second (the idle rate of the dimmer page), back to ~71% within 3 s of waking. Before this change the page under the veil should have cost the same asleep as awake (the veil was drawn over it; not measured).
 
 ### 4.7 Assets and vectors — [Unverified]
 Pre-scale bitmaps to their display size, and prefer icon fonts or pre-rasterized images over runtime SVG. These are standard embedded-Flutter advice; neither has been measured on the D1.
@@ -259,6 +272,6 @@ There is no Dart DevTools path today: the device runs a release engine. The loca
 ## 9. Open Questions
 
 - Why the engine's raster cache does not cache stable layers here (tested with `RepaintBoundary` and `isComplex`). Until this is understood, assume nothing is cached.
-- Cost of `PageView` swipes, the notification/settings sheets (`AnimatedPositioned` over a translucent full-screen container) and the native Material `Slider`: none were measured.
+- Cost of `PageView` swipes (a page that is not on screen costs nothing: measured 2026-12-21, see [`ui_performance_review.md`](ui_performance_review.md)), the notification/settings sheets (`AnimatedPositioned` over a translucent full-screen container) and the native Material `Slider`: none were measured.
 - SoC temperature with four cores online inside a sealed wall box.
 - Whether part of the originally reported "3/4 second" lag was the 4 Hz lamp stepping (§5.3) rather than the knob.

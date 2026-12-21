@@ -1,0 +1,199 @@
+# UI Performance Reviews
+
+Dated reviews of how the LCD UI (`mixpad_gui`, the Flutter app in `src/ui/mixpad_flutter_gui`) and the daemons that
+feed it use the device: what was measured, what was found, what was fixed and what is still open. The rules that
+come out of a review live in [`flutter_ui_performance_guidelines.md`](flutter_ui_performance_guidelines.md), which
+also explains the measuring tools (§7); this file keeps the evidence and the state of each finding.
+
+Each review is a section, newest first. A finding is **Fixed** (with the commit), **Open**, or **Not a problem**.
+Numbers are **[Measured]** on the device unless marked **[Code review]**: found by reading the code, not measured.
+
+---
+
+## Review 2: 2026-12-21
+
+### State of the project compared with review 1
+
+| | Review 1 (2026-11-09) | Review 2 (2026-12-21) |
+| :--- | :--- | :--- |
+| Question asked | Why does a slider drag on the dimmer page stutter? | Does the UI stall, use too much memory, or keep the device busy for nothing, over hours of normal use? |
+| What was measured | One interaction: frame rate, frame cost, throttling during a drag | Sustained use: resident memory and GPU memory over 16 minutes on a camera page, per-thread CPU at rest, CPU with the display asleep, CPU with animated pages shown and hidden |
+| UI at that time | One dimmer page, a test page | Home Assistant cards for some 40 domains, camera snapshots refreshed every second, popups, notifications, voice overlay, LCD deghoster |
+| Result | 29 fps with 47 ms stalls → 60 fps, worst stall 1 ms (four fixes, see the guidelines §2) | Memory stable instead of growing until swap filled; daemon CPU on a camera page halved; a sleeping display costs 1–2% of a core instead of 70–78% under animated cards |
+| Still open after the review | Raster cache, sheet and swipe costs (guidelines §9) | See *Open findings* below: per-entity updates, the runner's event loop and vsync, animations under popups and video, voice CPU |
+
+Review 1 made interaction fast; the UI has since grown from one page to a Home Assistant dashboard, and the cost that
+grew with it was background cost: work done while nobody touches the screen or nobody can see it. Review 2 measured
+that cost and removed its three largest parts.
+
+### Device and build
+
+- Device: MixPad D1 on the bench (RK3326, 4× Cortex-A35, Mali-G31, 480 MB RAM, 30 MB zram swap), linked to the dev
+  Home Assistant (`scripts/ha.sh`).
+- Before the fixes: `main` at `32b2d1c`. Fixes, in order: `3ed4355`, `ea9eccb`, `522539c`, `8fc6e91` (merged into
+  `main` as `44cf723`), then `c0e10d5` (branch `perf/pause-animations-asleep`, not merged when this was written).
+- The dev deploy over SSH leaves the UI's threads at nice −15 (finding 9); all the figures below were taken in that
+  state, before and after alike.
+
+### Method
+
+- CPU: `utime + stime` from `/proc/<pid>/stat` and `/proc/<pid>/task/*/stat`, over 30 or 60 s windows, given as a
+  percentage of one core.
+- Interrupts: the `gpu`, `vop` and `mali` lines of `/proc/interrupts` summed, per second.
+- Memory: `VmRSS` of `mixpad_gui`, the UI's pages in `/sys/kernel/debug/mali0/gpu_memory` (4 KiB each),
+  `MemAvailable` and `SwapFree` from `/proc/meminfo`.
+- Stalls: an ftrace capture of `sched_switch`, `sched_wakeup`, `mali_JM_SUBMIT` and `drm_vblank_event` across a page
+  change.
+- Animated pages: three test pages of 1u and 2u cards: two fans that are on (spinning icon, one title long enough to
+  scroll), rainy and sunny weather (animated icons), two mowing lawn mowers and a cleaning vacuum (moving status
+  icons).
+
+### Fixed findings
+
+**1. Every camera snapshot stayed in memory as a GPU texture. Fixed: `ea9eccb`.**
+`mixpad_webd` writes each snapshot to a new file whose name carries a hash of its content, so Flutter's image cache
+(100 MiB, 1000 images by default) saw a new picture every second and kept every one.
+
+| On a page with a 2u camera card | Before | After (16 minutes) |
+| :--- | :--- | :--- |
+| `mixpad_gui` resident memory | 89 MB, growing to 222–245 MB within minutes | 88–91 MB, flat |
+| Mali memory of the UI's context | ~41,000 pages (~160 MB) | 1,758–2,148 pages (7–8.4 MB) |
+| `MemAvailable` | ~148 MB | ~242–251 MB |
+| Free swap (of 30 MB) | 1.2 MB | 18.6–19.2 MB |
+
+With memory that tight, `kswapd` reclaimed the engine's and the driver's code pages; during a page change the
+raster thread then waited about 60 ms on flash reads to fault them back in, a visible stall. The fix caps the image
+cache in `main()` (32 images, 8 MiB) and decodes snapshots with `SnapshotLoader` (`lib/widgets/snapshot_image.dart`),
+outside the cache, keeping only the picture on show and the one being decoded: one picture per card at rest, two
+while the next one is decoded. Notification pictures got a `cacheWidth`.
+
+**2. `mixpad_webd` decoded and re-encoded every snapshot. Fixed: `ea9eccb`.**
+It decoded each frame in Go, scaled it to 640 px and encoded it again at quality 85, once a second per camera on
+screen: 22% of a core on a camera page at rest. The camera's own 640×360 JPEG of about 45 KB came out at about
+62 KB: a re-encode at a higher quality spends more bytes, and encodes the first encoder's artefacts as detail. A JPEG
+whose long side is at most 1280 px is now written as it came; a larger one is asked from Home Assistant's camera
+proxy at 640 px (Home Assistant scales by n/8 while decoding); only a PNG, a CMYK JPEG or a frame still too large is
+decoded and encoded on the device. A snapshot identical to the one on show is not sent to the UI again. `mixpad_webd`
+went from 22% to 10–11% of a core on the camera page. The details are in
+[`web_api_and_ha_integration.md`](web_api_and_ha_integration.md).
+
+**3. The UI's decode of each snapshot. Reduced: `8fc6e91`.**
+After fix 1 the UI decoded each snapshot to the exact size of its card (about 332×187 for 640×360); Skia decodes a
+JPEG at the nearest 1/2, 1/4 or 1/8 scale libjpeg-turbo supports and then resizes the rest of the way on the CPU.
+The UI now asks only for the picture's own size or an exact 1/2, 1/4 or 1/8 of it, and the GPU scales it when
+drawing.
+
+| Decode thread (`io.worker.1`) per snapshot | |
+| :--- | :--- |
+| Before fix 1 (decoding the 62 KB re-encoded file, ftrace) | ~13 ms |
+| After fix 1 (exact card size: decode + CPU resize) | 40–73 ms per burst, ~47 ms on average |
+| After fix 3 (native size, 59 snapshots in 60 s) | ~19.5 ms |
+
+The UI as a whole went from 10% to 8% of a core on the camera page, for about 1.5 MB more GPU memory. Why fix 1
+raised the cost above the 13 ms of the original is not proven: on a host the exact-size decode measured cheaper
+(1.2 ms against 1.6 ms for the native size), and on the device the cores spent 37% of the time at their lowest
+408 MHz step once the total load fell, which stretches a short burst. The figure after fix 3 is the one to compare
+against in the next review.
+
+**4. Animations kept running while the display was asleep. Fixed: `c0e10d5`.**
+Asleep, the UI draws a black veil over the page and the backlight is off, but every running animation (a scrolling
+title, a fan icon, a weather icon, a moving status icon) still asked for frames, each built, rasterised and flipped.
+`PauseWhileAsleep` (`lib/services/display_state.dart`) now turns Flutter's `TickerMode` off for every page, popup and
+drawer while the display is asleep. The voice overlay, the BLE identify overlay and the LCD deghoster stay outside
+it, because they are meant to show on a sleeping screen.
+
+| Test page | Awake: CPU, interrupts/s | Asleep: CPU, interrupts/s |
+| :--- | :--- | :--- |
+| Three 1u cards (fan, weather, mower) | 77%, 537 | 1.8%, 60 |
+| 1u vacuum and 2u fan | 78%, 603 | 1.0%, 37 |
+| 2u weather and 1u mower | 70%, 378 | 1.3%, 62 |
+
+Within 3 s of waking, the UI was back at 71%: the animations resume. The raster thread accounted for 14 of the 23 s of
+CPU per 30 s window while awake. Before this fix a sleeping display cost what the page cost awake (the veil was
+drawn over it); that state was not measured separately.
+
+**5. The web console polled the LCD while its tab was hidden. Fixed: `522539c`.**
+The Screen tab grabs the LCD (`/api/screen/shot`, which runs `mixpad_drm_view grab`) about every 2 s while it is
+open, and a browser tab left on it in the background kept doing so. It now stops while the page is hidden and starts
+again when it is shown. A tab opened before this fix keeps polling until it is reloaded.
+
+**6. A vertical fling on a zoomed snapshot closed its popup. Fixed: `3ed4355`.**
+Found while testing fix 1: the popup's swipe-up-to-close caught the drag meant to pan a zoomed picture. The popup
+now closes on a vertical swipe only at normal size.
+
+### Measured, not a problem
+
+**7. Pages that are not on screen cost nothing.** With the three animated pages present and the dimmer page shown,
+the UI used 0.8% of a core and the interrupt counters rose by 14 a second. The pages are a `PageView` that builds
+only the page on screen (no implicit scrolling, no widget kept alive), so a page you have left has no running
+animation. During a swipe both pages are on screen and both animate.
+
+**8. The interrupts at rest are not UI frames.** On the dimmer page, awake or asleep, the `gpu`, `vop` and `mali`
+counters rose by 14–56 a second while the UI's Dart and raster threads used about 0.3% of a core; a single animation
+costs about 45%. Which device raises them was not identified.
+
+### Open findings
+
+**9. After a dev deploy the UI runs at nice −15. Open. [Measured]**
+`deploy/dev-push.sh` restarts the UI from an SSH session, and the SSH server runs at nice −15 (`S50dropbear`), so the
+UI inherits −15: BusyBox `nice -n 0` adds 0 to the inherited value instead of setting it, and `proc_limits.sh`
+renices only the main thread back to 0. The UI's
+other threads stay above the daemons' priority until the next boot. Figures taken after a dev deploy therefore do
+not match a device that booted normally.
+
+**10. Every new snapshot sends every entity to the UI, which rebuilds from its root. Open. [Measured] and [Code
+review]**
+On a camera page `mixpad_webd` forwarded all subscribed entities (about 3.6 KB of JSON over D-Bus) once a second, and
+the UI's home screen calls `setState` for each Home Assistant update; `HaEntityState` has no `==`, so nothing below
+can tell an unchanged entity from a changed one. The system status (every 5 s) also rebuilds from the root. Fix 2
+removed the push for an unchanged snapshot only. The fix is per-entity notifiers in the UI and per-entity deltas from
+`mixpad_webd`. This is most of what is left of `mixpad_webd`'s 10% on a camera page, together with the HTTP fetch
+itself; that remainder was not broken down.
+
+**11. Wake word and voice use about 15% of a core at rest. Open, not investigated. [Measured]**
+`mixpad_wakeword` and `mixpad_voiced` together, with the voice satellite enabled. Owned by
+[`ha_voice_satellite_design.md`](ha_voice_satellite_design.md).
+
+**12. `proc_limits.sh protect` uses about 0.4 s of CPU once a minute. Open. [Measured]**
+A short burst; what it spends the time on was not looked into.
+
+**13. Animations still run under popups and under the video player. Open. [Code review]**
+Popups are routes with `opaque: false`, so the page below keeps building and animating, and nothing pauses the pages
+while the video overlay covers them. The same `TickerMode` approach as fix 4 applies, once a popup has finished
+opening.
+
+**14. Hidden or wasteful animations and repaints. Open. [Code review]**
+- The notification shade and the quick-settings sheet are always built, so a long notification title in the hidden
+  shade keeps scrolling.
+- The weather icon always repeats, even for conditions that do not move.
+- `MarqueeText` measures its text again on every rebuild and keeps its ticker running through its pauses.
+- `LightIcon` parses its SVG path again on every build, and its painter's `shouldRepaint` always returns true.
+- The switch thumb has a blurred `BoxShadow` (guidelines §4.1).
+
+**15. The runner's event loop and display flip. Open. [Code review]**
+In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_runner_plan.md)):
+- The platform loop sleeps up to 16 ms between checks instead of waiting on its file descriptors, which adds up to a
+  frame of touch latency.
+- There is no DRM vsync source: `SwapBuffers` blocks on the page flip, and when a flip takes more than 100 ms it falls
+  back to a full mode set.
+- No thread priorities are set for the UI and raster threads, and engine switches cannot be passed.
+- In the CPU fallback for video frames, `glTexImage2D` may orphan the EGLImage the texture was bound to.
+- A blocking `recvmsg` runs on the raster thread.
+- Touch timestamps are kept in 32 bits and overflow.
+
+### Next steps, in order
+
+1. Pause animations under popups once they have opened, and under the video player (finding 13): the same approach as
+   fix 4, with the largest remaining saving for the least change.
+2. Per-entity updates (finding 10): only the changed card rebuilds, and `mixpad_webd` sends only what changed.
+3. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
+4. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
+5. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
+
+---
+
+## Review 1: 2026-11-09
+
+The slider drag on the dimmer page: 29 fps with stalls up to 47 ms, brought to 60 fps with a worst stall of 1 ms.
+Its findings and fixes are in [`flutter_ui_performance_guidelines.md`](flutter_ui_performance_guidelines.md) §2,
+*What the 2026-11-09 investigation fixed*, and its per-frame measurements in §2 and §3 of the same document.

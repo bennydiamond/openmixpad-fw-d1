@@ -13,6 +13,7 @@ import 'services/ha_entity_popup.dart';
 import 'services/display_state.dart';
 import 'services/hardware_service.dart';
 import 'services/offscreen_render.dart';
+import 'services/popup_cover.dart';
 import 'services/popup_navigation.dart';
 import 'services/ui_ipc_service.dart';
 import 'services/video_state.dart';
@@ -77,6 +78,7 @@ class MixPadApp extends StatelessWidget {
     return MaterialApp(
       title: 'MixPad D1',
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [popupCoverObserver],
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: Colors.black,
         primaryColor: const Color(0xFFFF9500),
@@ -1293,7 +1295,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         },
         child: Stack(
           children: [
-            AbsorbPointer(
+            // The pages stop animating while an opened popup or the video player hides them.
+            ValueListenableBuilder<bool>(
+              valueListenable: popupCoverObserver.covered,
+              builder: (context, covered, child) => TickerMode(enabled: !covered && !_videoActive, child: child!),
+              child: AbsorbPointer(
               absorbing: _displayAsleep || _absorbingWakeTap,
               child: Stack(
                 children: [
@@ -1515,6 +1521,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             ),
                 ],
               ),
+            ),
             ),
             if (_displayAsleep)
               const Positioned.fill(

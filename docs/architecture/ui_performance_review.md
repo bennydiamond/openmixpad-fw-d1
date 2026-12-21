@@ -163,8 +163,7 @@ Measured against the build before it, in two 60 s windows per page, as a percent
 The saving is about 1.5% of a core in all, mostly the `mixpad_configd` round trip in `mixpad_webd`. The UI saves
 little here because the camera page has a single card; the per-card saving grows with the cards on the page, which
 was not measured. `mixpad_webd` still marshals the full set and sends it to `mixpad_uid` over D-Bus on every change,
-and still uses about 8% of a core on the dimmer page, where no picture is on show; what it spends that on was not
-broken down. Smaller messages from the Home Assistant integration are an exploration task in
+and still used about 8% of a core on the dimmer page, where no picture is on show (broken down in finding 16). Smaller messages from the Home Assistant integration are an exploration task in
 [`TODO.md`](../TODO.md). The system status (every 5 s) still rebuilds the home screen from its root.
 
 **11. Wake word and voice use about 15% of a core at rest. Open, not investigated. [Measured]**
@@ -172,7 +171,8 @@ broken down. Smaller messages from the Home Assistant integration are an explora
 [`ha_voice_satellite_design.md`](ha_voice_satellite_design.md).
 
 **12. `proc_limits.sh protect` uses about 0.4 s of CPU once a minute. Open. [Measured]**
-A short burst; what it spends the time on was not looked into.
+A short burst. One run started 325 `tr` processes, seen with ftrace while looking into finding 16; the script was
+not read further.
 
 **13. Animations still ran under popups and under the video player. Fixed after the review: `75940e8`.
 [Measured]**
@@ -210,9 +210,32 @@ In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_run
 - A blocking `recvmsg` runs on the raster thread.
 - Touch timestamps are kept in 32 bits and overflow.
 
+**16. `mixpad_webd` built a new gzip compressor for every response. Fixed after the review: `063ecd2`. [Measured]**
+The 8% on the dimmer page (finding 10) came from a web console tab left open on the Screen page, which asks for a
+screenshot 1.5 s after the last one arrives and also polls the thermal and Bluetooth endpoints. A visible tab is
+meant to poll; the cost was in how `mixpad_webd` answered. A 60 s CPU and allocation profile (`net/http/pprof`) showed:
+- 70 MB allocated a minute, about 59 MB of it in `withCompression`, which created a gzip compressor per response
+  (several hundred kilobytes each) and dropped it; the screenshot PNG was gzipped a second time;
+- with a 2 MB live heap and `GOGC=50` (`services/user_services.sh`) that started a garbage collection about twice a
+  second, 36% of `mixpad_webd`'s CPU. Raising `GOMEMLIMIT` from 16 to 32 MiB changed nothing, since `GOGC` sets the goal.
+
+The screenshot itself (`mixpad_drm_view grab`) costs about 1% of a core. Compressors now come from a `sync.Pool` at
+`gzip.BestSpeed`, and images, archives, bodies under 1400 bytes of known length and 204, 206 and 304 responses go out
+uncompressed. With the same console tab open, measured against the build before it:
+
+| `mixpad_webd`, dimmer page | Before | After |
+| :--- | :--- | :--- |
+| CPU, two 60 s windows | 6.5%, 6.5% | 5.1%, 5.5% |
+| Garbage collections in 60 s (`GODEBUG=gctrace=1`) | 138 | 0 |
+
+The rest was not profiled again: in the profile before the fix the HTTP handlers took 17% of `mixpad_webd`'s CPU, the
+D-Bus client 13% and `collectSensors` 9%. `mixpad_webd` makes about 8 D-Bus calls a second, and every `mixpad_configd`
+lookup starts with a `NameHasOwner` call. The cost with no console open was not measured.
+
 ### Next steps, in order
 
-1. Find what `mixpad_webd` spends 8% of a core on while no picture is on show (finding 10).
+1. Profile what `mixpad_webd` still spends 5% of a core on with a console tab open, and measure it with none
+   open (finding 16).
 2. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
 3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
 4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.

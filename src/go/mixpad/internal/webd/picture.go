@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -185,16 +186,43 @@ func averageDown(flat *image.RGBA, dstW, dstH int) *image.RGBA {
 	return dst
 }
 
-// scalePicture decodes a JPEG or PNG, crops the middle square and averages it down to size x size.
+// scaleRGBA scales flat to dstW x dstH, using Rockchip RGA hardware via mixpad_drm_view
+// when available and within hardware limits, and falling back to CPU averageDown.
+func scaleRGBA(flat *image.RGBA, dstW, dstH int) *image.RGBA {
+	srcW, srcH := flat.Bounds().Dx(), flat.Bounds().Dy()
+	if srcW*srcH > pictureSize*pictureSize &&
+		srcW <= 4096 && srcH <= 4096 && dstW <= 4096 && dstH <= 4096 &&
+		srcW <= dstW*16 && srcH <= dstH*16 &&
+		dstW <= srcW*16 && dstH <= srcH*16 &&
+		flat.Stride == srcW*4 {
+		if _, err := os.Stat("/oem/mixpad_drm_view"); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "/oem/mixpad_drm_view", "scale",
+				fmt.Sprint(srcW), fmt.Sprint(srcH), fmt.Sprint(dstW), fmt.Sprint(dstH))
+			cmd.Stdin = bytes.NewReader(flat.Pix)
+			if out, err := cmd.Output(); err == nil && len(out) == dstW*dstH*4 {
+				return &image.RGBA{
+					Pix:    out,
+					Stride: dstW * 4,
+					Rect:   image.Rect(0, 0, dstW, dstH),
+				}
+			}
+		}
+	}
+	return averageDown(flat, dstW, dstH)
+}
+
+// scalePicture decodes a JPEG or PNG, crops the middle square and scales it down to size x size.
 func scalePicture(data []byte, size int) (*image.RGBA, error) {
 	flat, err := decodePicture(data, true)
 	if err != nil {
 		return nil, err
 	}
-	return averageDown(flat, size, size), nil
+	return scaleRGBA(flat, size, size), nil
 }
 
-// scalePictureFit decodes a JPEG or PNG and averages it down to fit in maxSide x maxSide, keeping its proportions
+// scalePictureFit decodes a JPEG or PNG and scales it down to fit in maxSide x maxSide, keeping its proportions
 // (a camera frame is not cropped). A picture already smaller than that is not enlarged.
 func scalePictureFit(data []byte, maxSide int) (*image.RGBA, error) {
 	flat, err := decodePicture(data, false)
@@ -206,9 +234,9 @@ func scalePictureFit(data []byte, maxSide int) (*image.RGBA, error) {
 		return flat, nil
 	}
 	if w >= h {
-		return averageDown(flat, maxSide, max(h*maxSide/w, 1)), nil
+		return scaleRGBA(flat, maxSide, max(h*maxSide/w, 1)), nil
 	}
-	return averageDown(flat, max(w*maxSide/h, 1), maxSide), nil
+	return scaleRGBA(flat, max(w*maxSide/h, 1), maxSide), nil
 }
 
 // fetchPicture downloads rawURL (never leaving its host) and returns the picture scaled to a square, as a JPEG.

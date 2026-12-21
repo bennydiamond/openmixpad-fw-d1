@@ -155,8 +155,12 @@ func decodePicture(data []byte, square bool) (*image.RGBA, error) {
 		w, h = side, side
 	}
 	flat := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(flat, flat.Bounds(), &image.Uniform{C: pictureBackground}, image.Point{}, draw.Src)
-	draw.Draw(flat, flat.Bounds(), src, image.Point{X: x0, Y: y0}, draw.Over)
+	if op, ok := src.(interface{ Opaque() bool }); ok && op.Opaque() {
+		draw.Draw(flat, flat.Bounds(), src, image.Point{X: x0, Y: y0}, draw.Src)
+	} else {
+		draw.Draw(flat, flat.Bounds(), &image.Uniform{C: pictureBackground}, image.Point{}, draw.Src)
+		draw.Draw(flat, flat.Bounds(), src, image.Point{X: x0, Y: y0}, draw.Over)
+	}
 	return flat, nil
 }
 

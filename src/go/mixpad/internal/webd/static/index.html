@@ -7103,6 +7103,17 @@
     }
   }
 
+  // Each capture makes the device grab its screen (a new mixpad_drm_view process), so a page nobody can see (another
+  // browser tab in front, the window minimised) asks for none. Coming back to the Screen tab shows a fresh capture at
+  // once and resumes the polling.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopScreenPolling();
+    } else if (document.getElementById('tab-screen')?.classList.contains('active')) {
+      startScreenPolling();
+    }
+  });
+
   // The device drops a capture until the touch UI has its first frame on the LCD (503, ui_starting): capturing the boot
   // logo before it panics the kernel. The page then says so in the LCD's place and asks again in a few seconds.
   let screenObjectUrl = null;
@@ -7115,7 +7126,7 @@
   function scheduleScreenRefresh(delayMs) {
     const autoEl = document.getElementById('screenAutoRefresh');
     const isTabActive = document.getElementById('tab-screen')?.classList.contains('active');
-    if (autoEl && autoEl.checked && isTabActive) {
+    if (autoEl && autoEl.checked && isTabActive && !document.hidden) {
       clearTimeout(screenRefreshTimer);
       screenRefreshTimer = setTimeout(() => refreshScreenMirror(false), delayMs);
     }

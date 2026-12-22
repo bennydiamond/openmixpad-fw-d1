@@ -199,7 +199,7 @@ the read-only test cards opens a still popup. The video player runs as its own p
 - `LightIcon` parses its SVG path again on every build, and its painter's `shouldRepaint` always returns true.
 - The switch thumb has a blurred `BoxShadow` (guidelines §4.1).
 
-**15. The runner's event loop and display flip. Open. [Code review]**
+**14. The runner's event loop and display flip. Open. [Code review]**
 In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_runner_plan.md)):
 - The platform loop sleeps up to 16 ms between checks instead of waiting on its file descriptors, which adds up to a
   frame of touch latency.
@@ -270,7 +270,7 @@ Still left: `mixpad_webd` makes about 8 D-Bus calls a second, and every `mixpad_
 `NameHasOwner` call.
 
 **17. The device started about 1,000 processes a minute. Partly fixed after the review: `702aba7`, `74e3588`,
-`f48bdc9`, `34a7798`. [Measured]**
+`f48bdc9`, `34a7798`, `25fba84`. [Measured]**
 Counted with ftrace (`sched_process_fork` and `sched_process_exec`, each start traced to the long-running process that
 forked it) and timed by each loop's own and reaped children's CPU, 60 s windows, no console open, after a normal boot:
 
@@ -289,6 +289,12 @@ forked it) and timed by each loop's own and reaped children's CPU, 60 s windows,
 - `thermal_supervisor.sh` ran `pidof | cut` every second; it now reads the known pid's `/proc/PID/stat`, and rejects a
   zombie. A stopped `mixpad_thermald` was replaced after 3.9 s, a killed one after 0.9 s.
 - `mixpad_btd` read the Wi-Fi channel with `wpa_cli` every second; now every 30 s.
+- The `S50dropbear` keepalive ran `ps | tr` every tick; since `25fba84` a tick starts only `sleep`, checking the SSH
+  listener through dropbear's pid file and inetd and adbd by their known pids, and the minute's `protect` renices only
+  what differs. It went from 57 to 21 process starts and from 1.2 to 0.6 s of CPU a minute (the device: 484 to 449
+  starts a minute). The loop also runs at its documented nice -15 and OOM -1000 now; it ran at 0/0. Tested after a
+  reboot: an SSH listener killed during an open session was back after 2.1 s (before, a surviving session kept it
+  from being respawned), inetd after 0.5 s, adbd after 4.1 s, and the hardware watchdog kept being kicked.
 - Left on purpose: `wifi_failover.sh` (its `sleep 1` reads the 7-press trigger every second, and a test on the device
   needs a real Wi-Fi outage) and most of the UI watchdog, whose `pidof` calls look for processes that are normally
   absent, which a known pid cannot answer.
@@ -296,10 +302,9 @@ forked it) and timed by each loop's own and reaped children's CPU, 60 s windows,
 ### Next steps, in order
 
 1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).
-2. Refactor the `S50dropbear` keepalive to start fewer processes, as resilient as it is (finding 17).
-3. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
-4. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
-5. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
+2. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
+3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
+4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
 
 ---
 

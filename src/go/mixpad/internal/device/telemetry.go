@@ -532,20 +532,46 @@ func collectIdentityMetrics() map[string]any {
 		"netmask":     netmask,
 		"gateway":     gw,
 		"dns":         dns,
-		"ssid":        "my-wifi-iot",
 		"device_id":   deviceID,
 	}
 }
 
-// collectWiFiMetrics returns the Wi-Fi signal part of the system metrics.
+// collectWiFiMetrics returns the Wi-Fi part of the system metrics: the network the device is connected to and the
+// signal.
 func collectWiFiMetrics() map[string]any {
 	rssi, qual, speed := readWiFiStats()
+	ssid := ""
+	if out, err := exec.Command("wpa_cli", "-i", "wlan0", "status").Output(); err == nil {
+		ssid = connectedSSID(out)
+	}
 	return map[string]any{
+		"ssid":                 ssid,
 		"wifi_rssi_dbm":        rssi,
 		"wifi_signal_pct":      qual,
 		"wifi_link_quality":    qual,
 		"wifi_link_speed_mbps": speed,
 	}
+}
+
+// connectedSSID is the network name in `wpa_cli status` output, or "" unless the link is up (wpa_state=COMPLETED).
+func connectedSSID(status []byte) string {
+	ssid, completed := "", false
+	for _, line := range strings.Split(string(status), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "wpa_state":
+			completed = v == "COMPLETED"
+		case "ssid":
+			ssid = unescapeSSID(v)
+		}
+	}
+	if !completed {
+		return ""
+	}
+	return ssid
 }
 
 // collectLoadMetrics returns the load, CPU usage, memory and storage part of the system metrics.

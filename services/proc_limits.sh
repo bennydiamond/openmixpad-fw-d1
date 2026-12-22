@@ -51,9 +51,17 @@ set_proc_priority() {
     fi
 }
 
-# script_pids NAME...: the PIDs of running shell scripts. pidof cannot do it: BusyBox pidof matches the program (sh), never
-# the script, so `pidof wifi_failover.sh` is always empty. This looks for "/NAME" as the script argument in the command line.
+# script_pids NAME.sh...: the PIDs of running shell scripts. pidof cannot do it: BusyBox pidof matches the program (sh),
+# never the script, so `pidof wifi_failover.sh` is always empty. This looks for "/NAME.sh" as the script argument in the
+# command line. pgrep scans /proc in one process; the loop below, which starts one `tr` per process, is kept for a system
+# without it.
 script_pids() {
+    if command -v pgrep >/dev/null 2>&1; then
+        for name in "$@"; do
+            pgrep -f "^(/bin/)?sh /.*/${name%.sh}\\.sh( |\$)"
+        done
+        return 0
+    fi
     for proc in /proc/[0-9]*; do
         cmd=$({ tr '\0' ' ' < "$proc/cmdline"; } 2>/dev/null)
         for name in "$@"; do

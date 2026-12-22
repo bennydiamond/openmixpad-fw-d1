@@ -44,8 +44,13 @@ set_proc_priority() {
     oom_adj="$3"
     [ -z "$pid" ] && return 1
 
-    # BusyBox renice: with -n the value is ADDED to the current nice (so every run lowered it again, down to -20); without it, it is set.
-    renice "$nice_val" -p "$pid" >/dev/null 2>&1
+    # The 19th field of /proc/PID/stat is the nice value: renice only when it differs, since `protect` runs every minute.
+    cur_nice=""
+    read -r _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ cur_nice _ < "/proc/$pid/stat" 2>/dev/null
+    if [ "$cur_nice" != "$nice_val" ]; then
+        # BusyBox renice: with -n the value is ADDED to the current nice (so every run lowered it again, down to -20); without it, it is set.
+        renice "$nice_val" -p "$pid" >/dev/null 2>&1
+    fi
     if [ -f "/proc/$pid/oom_score_adj" ]; then
         echo "$oom_adj" > "/proc/$pid/oom_score_adj" 2>/dev/null
     fi

@@ -170,9 +170,10 @@ and still used about 8% of a core on the dimmer page, where no picture is on sho
 `mixpad_wakeword` and `mixpad_voiced` together, with the voice satellite enabled. Owned by
 [`ha_voice_satellite_design.md`](ha_voice_satellite_design.md).
 
-**12. `proc_limits.sh protect` uses about 0.4 s of CPU once a minute. Open. [Measured]**
-A short burst. One run started 325 `tr` processes, seen with ftrace while looking into finding 16; the script was
-not read further.
+**12. `proc_limits.sh protect` used about 0.4 s of CPU once a minute. Fixed after the review: `702aba7`, `25fba84`.
+[Measured]**
+A short burst: one run started 325 `tr` processes to find the tiered scripts, and a `renice` for every tiered process.
+It now finds the scripts with one `pgrep` each and renices only what differs (finding 17).
 
 **13. Animations still ran under popups and under the video player. Fixed after the review: `75940e8`.
 [Measured]**
@@ -198,7 +199,7 @@ the read-only test cards opens a still popup. The video player runs as its own p
 - `LightIcon` parses its SVG path again on every build, and its painter's `shouldRepaint` always returns true.
 - The switch thumb has a blurred `BoxShadow` (guidelines §4.1).
 
-**14. The runner's event loop and display flip. Open. [Code review]**
+**15. The runner's event loop and display flip. Open. [Code review]**
 In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_runner_plan.md)):
 - The platform loop sleeps up to 16 ms between checks instead of waiting on its file descriptors, which adds up to a
   frame of touch latency.

@@ -41,11 +41,19 @@ stay fast.
 `dhcpcd` and before `S98_lunch_init`, so they do not depend on anything that can fail later. It then
 runs a **5-second keepalive loop** that respawns Dropbear, telnet and the USB `adbd` if any is missing. The same loop arms and kicks the hardware watchdog (see "When the system hangs").
 
-- Each tick does one process-table scan. After a respawn the loop re-applies `nice -15` and
-  `oom_score_adj -1000` through `proc_limits.sh protect`; otherwise it does that once a minute.
-- Do not put per-tick `pidof` chains or `protect` back into the loop. It runs above the UI's priority,
-  and doing so cost 23–37% of a core for about a second every 5 seconds, which showed up as periodic UI
-  hitches.
+- The loop itself runs at nice -15 with OOM score -1000, set by `S50dropbear` as it starts it, and what it
+  respawns inherits both.
+- A tick starts no process but `sleep`: it checks the listening Dropbear (the pid in
+  `/var/run/dropbear.pid`), `inetd` and `adbd` by reading `/proc/PID/stat` with the shell's own `read`.
+  Only when one fails does it look further (the sockets listening on port 22, or a scan of `/proc`, also
+  with `read`) and respawn what is missing. Dropbear is checked through its pid file because its SSH
+  sessions are forks with the same name, adopted by init when the listener dies: a session left running
+  must not keep a dead listener from being respawned, as it did when the loop looked for the name.
+- After a respawn the loop re-applies the tiers through `proc_limits.sh protect`; otherwise it does that
+  once a minute. `protect` runs at nice 0, and renices only a process whose nice value differs.
+- Do not put per-tick `pidof` chains, process scans or `protect` back into the loop. It runs above the
+  UI's priority, and doing so cost 23–37% of a core for about a second every 5 seconds, which showed up as
+  periodic UI hitches.
 - Telnet is served through `inetd` and a small wrapper, because BusyBox on this device has no
   `telnetd`. Why the wrapper reads 27 bytes first is explained in
   [`provisioning_and_hardening.md`](provisioning_and_hardening.md) (Step 4.2).

@@ -67,3 +67,27 @@ func TestSystemHostFiles(t *testing.T) {
 		t.Error("bond directory not made")
 	}
 }
+
+func TestWiFiChannelIsReadAtMostEveryIntervalUnlessUnknown(t *testing.T) {
+	old := readWiFiChannel
+	defer func() { readWiFiChannel = old }()
+	reads, ch := 0, 0
+	readWiFiChannel = func() int { reads++; return ch }
+
+	h := &SystemHost{}
+	h.wifiChannelCached()
+	h.wifiChannelCached()
+	if reads != 2 {
+		t.Fatalf("an unknown channel was not read again: %d reads", reads)
+	}
+	ch = 6
+	h.wifiChannelCached()
+	if got := h.wifiChannelCached(); got != 6 || reads != 3 {
+		t.Fatalf("got channel %d after %d reads, want 6 after 3", got, reads)
+	}
+	h.channelAt = h.channelAt.Add(-channelReadInterval)
+	ch = 11
+	if got := h.wifiChannelCached(); got != 11 || reads != 4 {
+		t.Fatalf("not read again after the interval: channel %d, %d reads", got, reads)
+	}
+}

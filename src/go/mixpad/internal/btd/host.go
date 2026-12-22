@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -32,6 +33,10 @@ type SystemHost struct {
 	StatusPath     string
 	ControlSocket  string
 	Log            *log.Logger
+
+	channelMu sync.Mutex
+	channel   int
+	channelAt time.Time
 }
 
 // WiFiMode reads the mode line of wifi_failover.sh's state file.
@@ -72,7 +77,22 @@ func (h *SystemHost) BluetoothdRunning() bool {
 func (h *SystemHost) Facts() Facts {
 	host, _ := os.Hostname()
 	mac, _ := os.ReadFile("/sys/class/net/wlan0/address")
-	return Facts{Hostname: host, MAC: strings.TrimSpace(string(mac)), WiFiChannel: wifiChannel()}
+	return Facts{Hostname: host, MAC: strings.TrimSpace(string(mac)), WiFiChannel: h.wifiChannelCached()}
+}
+
+// channelReadInterval bounds how often the channel is read: each read starts a wpa_cli process, and Facts is asked for
+// every second. An unknown channel (0) is read again at once.
+const channelReadInterval = 30 * time.Second
+
+var readWiFiChannel = wifiChannel
+
+func (h *SystemHost) wifiChannelCached() int {
+	h.channelMu.Lock()
+	defer h.channelMu.Unlock()
+	if h.channel == 0 || time.Since(h.channelAt) >= channelReadInterval {
+		h.channel, h.channelAt = readWiFiChannel(), time.Now()
+	}
+	return h.channel
 }
 
 // wifiChannel is the 2.4 GHz channel wlan0 is on, from wpa_supplicant's freq=; 0 when unknown.

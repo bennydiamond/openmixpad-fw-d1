@@ -269,16 +269,34 @@ is read every 30 s. Over two 60 s windows each, no console open:
 Still left: `mixpad_webd` makes about 8 D-Bus calls a second, and every `mixpad_configd` lookup starts with a
 `NameHasOwner` call.
 
-**17. The device starts about 1,000 processes a minute. Open. [Measured]**
-Counted with ftrace `sched_process_exec` on 2026-12-22, no console open. In 30 s: 71 `sleep`, 71 `pidof`, 43
-`wpa_cli`, 41 `cut`, 18 `grep`, 12 `awk`, and a few `route`, `ifconfig` and `curl`. These are the shell supervisors'
-loops (the watchdog in `services/user_services.sh` among them) and `proc_limits.sh` (finding 12); which loop starts
-which was not broken down.
+**17. The device started about 1,000 processes a minute. Partly fixed after the review: `702aba7`, `74e3588`,
+`f48bdc9`, `34a7798`. [Measured]**
+Counted with ftrace (`sched_process_fork` and `sched_process_exec`, each start traced to the long-running process that
+forked it) and timed by each loop's own and reaped children's CPU, 60 s windows, no console open, after a normal boot:
+
+| Loop | Process starts a minute, before → after | CPU a minute, before → after |
+| :--- | :--- | :--- |
+| `S50dropbear` keepalive, with `proc_limits.sh protect` once a minute | 385 → 57 | 3.0 s → 1.2 s |
+| `thermal_supervisor.sh` | 173 → 58 | 2.6 s → 0.65 s |
+| `user_services.sh` watchdog | 87 → 77 | 1.95 s → 1.9 s |
+| `wifi_failover.sh` (unchanged) | 237 → 238 | 1.5 s → 1.55 s |
+| `mixpad_btd`'s `wpa_cli` | 60 → about 2 | |
+| Whole device | 981 → 484 | |
+
+- `proc_limits.sh` found the tiered scripts by running `tr` on every process's command line (337 a run); it now uses
+  one `pgrep -f` per script. The tiers were checked after the change: every nice and OOM value as documented in
+  [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md).
+- `thermal_supervisor.sh` ran `pidof | cut` every second; it now reads the known pid's `/proc/PID/stat`, and rejects a
+  zombie. A stopped `mixpad_thermald` was replaced after 3.9 s, a killed one after 0.9 s.
+- `mixpad_btd` read the Wi-Fi channel with `wpa_cli` every second; now every 30 s.
+- Left on purpose: `wifi_failover.sh` (its `sleep 1` reads the 7-press trigger every second, and a test on the device
+  needs a real Wi-Fi outage) and most of the UI watchdog, whose `pidof` calls look for processes that are normally
+  absent, which a known pid cannot answer.
 
 ### Next steps, in order
 
 1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).
-2. Find which shell loops start the 1,000 processes a minute (finding 17).
+2. Refactor the `S50dropbear` keepalive to start fewer processes, as resilient as it is (finding 17).
 3. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
 4. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
 5. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.

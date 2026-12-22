@@ -109,11 +109,26 @@ last_pid=""
 last_cnt=""
 same=0
 
+# thermald_alive PID: PID is a mixpad_thermald that is not a zombie. Read with the shell's own `read`, so the check every
+# second starts no process; pidof (a scan of every process) runs only when the known pid fails it.
+thermald_alive() {
+    [ -r "/proc/$1/stat" ] || return 1
+    read -r _ comm state _ < "/proc/$1/stat" 2>/dev/null || return 1
+    [ "$comm" = "(mixpad_thermald)" ] && [ "$state" != Z ]
+}
+
 while true; do
     sleep 1
     is_healthy=0
 
-    pid=$(pidof mixpad_thermald 2>/dev/null | cut -d' ' -f1)
+    pid=""
+    if [ -n "$last_pid" ] && thermald_alive "$last_pid"; then
+        pid="$last_pid"
+    else
+        for p in $(pidof mixpad_thermald 2>/dev/null); do
+            if thermald_alive "$p"; then pid="$p"; break; fi
+        done
+    fi
     if [ -n "$pid" ]; then
         cnt=""
         [ -f "$ALIVE_FILE" ] && read -r cnt _ < "$ALIVE_FILE" 2>/dev/null

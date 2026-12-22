@@ -105,6 +105,9 @@ type Server struct {
 	checkedRelease *updatepkg.ReleaseMetadata
 	updateRunning  bool
 
+	sensorMu sync.Mutex
+	sensors  sensorHub // the periodic sensor frame shared by the WebSocket connections
+
 	ha           haTracker // the Home Assistant integration's connections (ha.go)
 	haEntitiesMu sync.RWMutex
 	// uiRefs caches uiReferencedEntities until the ui namespace changes; nil means not loaded.
@@ -566,11 +569,15 @@ var gzipWriters = sync.Pool{New: func() any {
 	return gw
 }}
 
-// gzipResponseWriter decides when the handler writes its header whether the body is worth compressing.
+// gzipResponseWriter decides when the handler writes its header whether the body is worth compressing. A body of
+// unknown length is held until it reaches minGzipSize, and goes out uncompressed if it ends sooner.
 type gzipResponseWriter struct {
 	http.ResponseWriter
 	gw          *gzip.Writer
 	wroteHeader bool
+	pending     bool // the header is held while the body is shorter than minGzipSize
+	code        int
+	buf         []byte
 }
 
 func (g *gzipResponseWriter) WriteHeader(code int) {
@@ -580,13 +587,32 @@ func (g *gzipResponseWriter) WriteHeader(code int) {
 	g.wroteHeader = true
 	h := g.Header()
 	h.Add("Vary", "Accept-Encoding")
-	if worthCompressing(code, h) {
-		h.Set("Content-Encoding", "gzip")
-		h.Del("Content-Length")
-		g.gw = gzipWriters.Get().(*gzip.Writer)
-		g.gw.Reset(g.ResponseWriter)
+	switch {
+	case !worthCompressing(code, h):
+		g.ResponseWriter.WriteHeader(code)
+	case h.Get("Content-Length") != "":
+		g.startGzip(code)
+	default:
+		g.pending, g.code = true, code
 	}
+}
+
+func (g *gzipResponseWriter) startGzip(code int) {
+	h := g.Header()
+	h.Set("Content-Encoding", "gzip")
+	h.Del("Content-Length")
+	g.gw = gzipWriters.Get().(*gzip.Writer)
+	g.gw.Reset(g.ResponseWriter)
 	g.ResponseWriter.WriteHeader(code)
+}
+
+// release sends a held body compressed once it has grown past minGzipSize or the handler flushes.
+func (g *gzipResponseWriter) release() error {
+	g.pending = false
+	g.startGzip(g.code)
+	_, err := g.gw.Write(g.buf)
+	g.buf = nil
+	return err
 }
 
 func worthCompressing(code int, h http.Header) bool {
@@ -615,6 +641,13 @@ func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 		}
 		g.WriteHeader(http.StatusOK)
 	}
+	if g.pending {
+		g.buf = append(g.buf, b...)
+		if len(g.buf) < minGzipSize {
+			return len(b), nil
+		}
+		return len(b), g.release()
+	}
 	if g.gw == nil {
 		return g.ResponseWriter.Write(b)
 	}
@@ -622,6 +655,9 @@ func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 }
 
 func (g *gzipResponseWriter) Flush() {
+	if g.pending {
+		_ = g.release()
+	}
 	if g.gw != nil {
 		_ = g.gw.Flush()
 	}
@@ -631,6 +667,14 @@ func (g *gzipResponseWriter) Flush() {
 }
 
 func (g *gzipResponseWriter) close() {
+	if g.pending {
+		g.pending = false
+		g.Header().Set("Content-Length", strconv.Itoa(len(g.buf)))
+		g.ResponseWriter.WriteHeader(g.code)
+		_, _ = g.ResponseWriter.Write(g.buf)
+		g.buf = nil
+		return
+	}
 	if g.gw == nil {
 		return
 	}

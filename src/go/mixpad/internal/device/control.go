@@ -756,7 +756,7 @@ func (m *Manager) SetThermal(target *float64, override *int32, gov string) (map[
 			}
 		}
 	}
-	return m.fetchThermalMap(), nil
+	return m.GetThermal(), nil
 }
 
 // dimmerControlFromWS maps a WebSocket "dimmer" command onto the fields SetDimmer acts on. Every

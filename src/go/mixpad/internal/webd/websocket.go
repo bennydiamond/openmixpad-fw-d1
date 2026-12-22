@@ -344,9 +344,9 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Writer goroutine: pushes D-Bus events, periodic sensor updates, and WebSocket pings
 	go func() {
-		sensorTicker := time.NewTicker(5 * time.Second)
+		sensorFrames, unsubscribe := s.subscribeSensors()
 		pingTicker := time.NewTicker(30 * time.Second)
-		defer sensorTicker.Stop()
+		defer unsubscribe()
 		defer pingTicker.Stop()
 
 		for {
@@ -367,8 +367,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				}
-			case <-sensorTicker.C:
-				sensors := s.collectSensors()
+			case sensors := <-sensorFrames:
 				if err := ws.writeJSON(map[string]any{
 					"type": "sensors",
 					"data": sensors,

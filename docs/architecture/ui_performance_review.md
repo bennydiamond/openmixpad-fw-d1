@@ -210,7 +210,8 @@ In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_run
 - A blocking `recvmsg` runs on the raster thread.
 - Touch timestamps are kept in 32 bits and overflow.
 
-**16. `mixpad_webd` built a new gzip compressor for every response. Fixed after the review: `063ecd2`. [Measured]**
+**16. `mixpad_webd` built a new gzip compressor for every response. Fixed after the review: `063ecd2`, `2813884`,
+`ab0ed60`. [Measured]**
 The 8% on the dimmer page (finding 10) came from a web console tab left open on the Screen page, which asks for a
 screenshot 1.5 s after the last one arrives and also polls the thermal and Bluetooth endpoints. A visible tab is
 meant to poll; the cost was in how `mixpad_webd` answered. A 60 s CPU and allocation profile (`net/http/pprof`) showed:
@@ -228,14 +229,41 @@ uncompressed. With the same console tab open, measured against the build before 
 | CPU, two 60 s windows | 6.5%, 6.5% | 5.1%, 5.5% |
 | Garbage collections in 60 s (`GODEBUG=gctrace=1`) | 138 | 0 |
 
-The rest was not profiled again: in the profile before the fix the HTTP handlers took 17% of `mixpad_webd`'s CPU, the
-D-Bus client 13% and `collectSensors` 9%. `mixpad_webd` makes about 8 D-Bus calls a second, and every `mixpad_configd`
-lookup starts with a `NameHasOwner` call. The cost with no console open was not measured.
+A second pair of profiles after that fix, with the tab open and then closed:
+
+| `mixpad_webd`, after `063ecd2` | Console tab open | No console open |
+| :--- | :--- | :--- |
+| CPU over 60 s | 5.2% | 2.75% |
+| Allocated a minute | 29 MB | 16 MB |
+| Garbage collector's share of the CPU | 23% | 26% |
+| Sensor frame (`collectSensors`) | 18% | 15% |
+
+- JSON replies declare no length, so every one was still compressed, however short. `mixpad_uid` asks for `/api/ha`
+  (291 bytes) every 5 s, and that alone was about 11 of the 16 MB allocated a minute with no console open.
+- Each WebSocket connection collected its own sensor frame every 5 s (five D-Bus calls and several `/proc` reads), so
+  a console tab doubled the work the Home Assistant connection already caused.
+
+Fixed in `2813884` and `ab0ed60`: a reply of unknown length is held until it reaches 1400 bytes and sent uncompressed
+if it ends sooner, and one sensor frame is collected per interval for all connections. Monitoring readings are read
+less often within that frame ([`web_api_and_ha_integration.md`](web_api_and_ha_integration.md), `sensors`); what a
+person acts on is still read every frame or pushed as an event. With no console open, against the same build before:
+
+| `mixpad_webd`, no console open | Before | After |
+| :--- | :--- | :--- |
+| CPU over 60 s (profiling build) | 2.7%, 2.75% | 2.3% |
+| CPU over 60 s (release build, two windows) | | 2.0%, 2.5% |
+| Allocated a minute, without the profiler's own | 16 MB | about 5 MB |
+| Garbage collector, CPU seconds a minute | 0.35 s | 0.21 s |
+
+With a console open the saving should be larger (one sensor frame instead of two, and the console's small JSON
+replies no longer compressed); that was not measured. Still left: every sensor frame runs `wpa_cli signal_poll` as a
+child process for the Wi-Fi signal, `mixpad_webd` makes about 8 D-Bus calls a second, and every `mixpad_configd`
+lookup starts with a `NameHasOwner` call.
 
 ### Next steps, in order
 
-1. Profile what `mixpad_webd` still spends 5% of a core on with a console tab open, and measure it with none
-   open (finding 16).
+1. Measure `mixpad_webd` with a console tab open after `ab0ed60`, and decide how often the Wi-Fi signal is read
+   (finding 16).
 2. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
 3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
 4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.

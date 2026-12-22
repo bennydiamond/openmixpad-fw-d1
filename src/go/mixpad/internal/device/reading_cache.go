@@ -10,6 +10,7 @@ import (
 const (
 	thermalReadInterval = 10 * time.Second
 	loadReadInterval    = 30 * time.Second
+	wifiReadInterval    = 30 * time.Second // each read starts a wpa_cli process
 )
 
 // readingCache keeps the last result of a reading for a maximum age. The map it returns is shared and must not be

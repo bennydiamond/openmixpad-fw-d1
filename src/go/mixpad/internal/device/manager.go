@@ -47,6 +47,7 @@ type Manager struct {
 
 	thermalCache readingCache
 	loadCache    readingCache
+	wifiCache    readingCache
 }
 
 // NewManager creates an initialized Device Manager connected to D-Bus.
@@ -401,9 +402,12 @@ func (m *Manager) GetSensors() map[string]any {
 	}
 }
 
-// systemMetrics is collectSystemMetrics with the load, memory and storage part read at most every loadReadInterval.
+// systemMetrics is collectSystemMetrics with the Wi-Fi signal, load, memory and storage parts read at most every
+// wifiReadInterval and loadReadInterval.
 func (m *Manager) systemMetrics() map[string]any {
-	return mergeMaps(collectIdentityMetrics(), m.loadCache.get(loadReadInterval, collectLoadMetrics))
+	return mergeMaps(collectIdentityMetrics(),
+		m.wifiCache.get(wifiReadInterval, collectWiFiMetrics),
+		m.loadCache.get(loadReadInterval, collectLoadMetrics))
 }
 
 // GetState returns the full state snapshot for initial client sync.

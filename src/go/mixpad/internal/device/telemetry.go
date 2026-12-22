@@ -485,10 +485,10 @@ func collectStorageMetrics() (map[string]any, []map[string]any) {
 
 // collectSystemMetrics returns overall system health, storage, and wireless telemetry.
 func collectSystemMetrics() map[string]any {
-	return mergeMaps(collectIdentityMetrics(), collectLoadMetrics())
+	return mergeMaps(collectIdentityMetrics(), collectWiFiMetrics(), collectLoadMetrics())
 }
 
-// collectIdentityMetrics returns the time, network and Wi-Fi part of the system metrics.
+// collectIdentityMetrics returns the time and network part of the system metrics.
 func collectIdentityMetrics() map[string]any {
 	var uptimeSec int64
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
@@ -503,7 +503,6 @@ func collectIdentityMetrics() map[string]any {
 	ip, mac, netmask := readNetworkDetails()
 	gw := readDefaultGateway()
 	dns := readDNSServers()
-	rssi, qual, speed := readWiFiStats()
 	hostname, _ := os.Hostname()
 	if hostname == "" {
 		hostname = "mixpad-d1"
@@ -519,26 +518,33 @@ func collectIdentityMetrics() map[string]any {
 	nowLocal := systime.CurrentTime("", tz)
 
 	return map[string]any{
-		"hostname":             hostname,
-		"uptime_sec":           uptimeSec,
-		"time_iso":             nowLocal.Format(time.RFC3339),
-		"date":                 nowLocal.Format("2006-01-02"),
-		"time":                 nowLocal.Format("15:04:05"),
-		"time_hhmm":            nowLocal.Format("15:04"),
-		"timezone":             tz,
-		"offset":               nowLocal.Format("-07:00"),
-		"ntp_running":          systime.IsNTPRunning(),
-		"ip_addr":              ip,
-		"mac_addr":             mac,
-		"netmask":              netmask,
-		"gateway":              gw,
-		"dns":                  dns,
+		"hostname":    hostname,
+		"uptime_sec":  uptimeSec,
+		"time_iso":    nowLocal.Format(time.RFC3339),
+		"date":        nowLocal.Format("2006-01-02"),
+		"time":        nowLocal.Format("15:04:05"),
+		"time_hhmm":   nowLocal.Format("15:04"),
+		"timezone":    tz,
+		"offset":      nowLocal.Format("-07:00"),
+		"ntp_running": systime.IsNTPRunning(),
+		"ip_addr":     ip,
+		"mac_addr":    mac,
+		"netmask":     netmask,
+		"gateway":     gw,
+		"dns":         dns,
+		"ssid":        "my-wifi-iot",
+		"device_id":   deviceID,
+	}
+}
+
+// collectWiFiMetrics returns the Wi-Fi signal part of the system metrics.
+func collectWiFiMetrics() map[string]any {
+	rssi, qual, speed := readWiFiStats()
+	return map[string]any{
 		"wifi_rssi_dbm":        rssi,
 		"wifi_signal_pct":      qual,
 		"wifi_link_quality":    qual,
 		"wifi_link_speed_mbps": speed,
-		"ssid":                 "my-wifi-iot",
-		"device_id":            deviceID,
 	}
 }
 
@@ -591,13 +597,16 @@ func collectLoadMetrics() map[string]any {
 	}
 }
 
-func mergeMaps(a, b map[string]any) map[string]any {
-	out := make(map[string]any, len(a)+len(b))
-	for k, v := range a {
-		out[k] = v
+func mergeMaps(maps ...map[string]any) map[string]any {
+	n := 0
+	for _, m := range maps {
+		n += len(m)
 	}
-	for k, v := range b {
-		out[k] = v
+	out := make(map[string]any, n)
+	for _, m := range maps {
+		for k, v := range m {
+			out[k] = v
+		}
 	}
 	return out
 }

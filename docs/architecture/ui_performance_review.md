@@ -211,7 +211,7 @@ In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_run
 - Touch timestamps are kept in 32 bits and overflow.
 
 **16. `mixpad_webd` built a new gzip compressor for every response. Fixed after the review: `063ecd2`, `2813884`,
-`ab0ed60`. [Measured]**
+`ab0ed60`, `8c33e15`. [Measured]**
 The 8% on the dimmer page (finding 10) came from a web console tab left open on the Screen page, which asks for a
 screenshot 1.5 s after the last one arrives and also polls the thermal and Bluetooth endpoints. A visible tab is
 meant to poll; the cost was in how `mixpad_webd` answered. A 60 s CPU and allocation profile (`net/http/pprof`) showed:
@@ -256,17 +256,32 @@ person acts on is still read every frame or pushed as an event. With no console 
 | Garbage collector, CPU seconds a minute | 0.35 s | 0.21 s |
 
 With a console open the saving should be larger (one sensor frame instead of two, and the console's small JSON
-replies no longer compressed); that was not measured. Still left: every sensor frame runs `wpa_cli signal_poll` as a
-child process for the Wi-Fi signal, `mixpad_webd` makes about 8 D-Bus calls a second, and every `mixpad_configd`
-lookup starts with a `NameHasOwner` call.
+replies no longer compressed); that was not measured.
+
+Every sensor frame also ran `wpa_cli signal_poll` as a child process for the Wi-Fi signal. Since `8c33e15` the signal
+is read every 30 s. Over two 60 s windows each, no console open:
+
+| | Before | After |
+| :--- | :--- | :--- |
+| `mixpad_webd` CPU | 2.3%, 2.3% | 2.1%, 2.1% |
+| `wpa_cli` starts a minute, whole device (ftrace `sched_process_exec`) | 96, 96 | 86, 86 |
+
+Still left: `mixpad_webd` makes about 8 D-Bus calls a second, and every `mixpad_configd` lookup starts with a
+`NameHasOwner` call.
+
+**17. The device starts about 1,000 processes a minute. Open. [Measured]**
+Counted with ftrace `sched_process_exec` on 2026-12-22, no console open. In 30 s: 71 `sleep`, 71 `pidof`, 43
+`wpa_cli`, 41 `cut`, 18 `grep`, 12 `awk`, and a few `route`, `ifconfig` and `curl`. These are the shell supervisors'
+loops (the watchdog in `services/user_services.sh` among them) and `proc_limits.sh` (finding 12); which loop starts
+which was not broken down.
 
 ### Next steps, in order
 
-1. Measure `mixpad_webd` with a console tab open after `ab0ed60`, and decide how often the Wi-Fi signal is read
-   (finding 16).
-2. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
-3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
-4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
+1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).
+2. Find which shell loops start the 1,000 processes a minute (finding 17).
+3. Stop the hidden shade's marquees and the weather icon's idle repeat (finding 14).
+4. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
+5. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
 
 ---
 

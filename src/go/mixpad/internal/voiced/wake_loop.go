@@ -3,6 +3,7 @@ package voiced
 import (
 	"context"
 	"io"
+	"os"
 	"time"
 )
 
@@ -106,7 +107,12 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 
 // RunWakeLoop runs detector on pcm and triggers StreamReaderUtterance on each wake detection.
 func (s *VoiceServer) RunWakeLoop(ctx context.Context, pcm io.Reader, detector WakeDetector, vadSilence time.Duration) error {
-	pr, pw := io.Pipe()
+	// An OS pipe, not io.Pipe: a subprocess detector then reads it as its stdin directly, with no copying goroutine.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer pr.Close()
 	wakeCh := make(chan WakeEvent, 4)
 	detErr := make(chan error, 1)
 

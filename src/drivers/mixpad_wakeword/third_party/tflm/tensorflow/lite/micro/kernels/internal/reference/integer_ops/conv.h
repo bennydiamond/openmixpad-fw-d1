@@ -92,13 +92,14 @@ inline void ConvPerChannel(
                 continue;
               }
 
+              // OpenMixPad local change: row pointers taken once per tap so the loop below vectorizes.
+              const int8_t* input_row =
+                  &input_data[Offset(input_shape, batch, in_y, in_x,
+                                     group * filter_input_depth)];
+              const int8_t* filter_row = &filter_data[Offset(
+                  filter_shape, out_channel, filter_y, filter_x, 0)];
               for (int in_channel = 0; in_channel < filter_input_depth;
                    ++in_channel) {
-                int32_t input_val =
-                    input_data[Offset(input_shape, batch, in_y, in_x,
-                                      in_channel + group * filter_input_depth)];
-                int32_t filter_val = filter_data[Offset(
-                    filter_shape, out_channel, filter_y, filter_x, in_channel)];
                 // Accumulate with 32 bits accumulator.
                 // In the nudging process during model quantization, we force
                 // real value of 0.0 be represented by a quantized value. This
@@ -115,7 +116,8 @@ inline void ConvPerChannel(
                 // we have seen so far.
                 // TODO(b/174275578): Add a check to make sure the
                 // accumulator depth is smaller than 2^16.
-                acc += filter_val * (input_val + input_offset);
+                acc += filter_row[in_channel] *
+                       (input_row[in_channel] + input_offset);
               }
             }
           }

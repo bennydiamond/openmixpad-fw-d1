@@ -166,9 +166,28 @@ was not measured. `mixpad_webd` still marshals the full set and sends it to `mix
 and still used about 8% of a core on the dimmer page, where no picture is on show (broken down in finding 16). Smaller messages from the Home Assistant integration are an exploration task in
 [`TODO.md`](../TODO.md). The system status (every 5 s) still rebuilds the home screen from its root.
 
-**11. Wake word and voice use about 15% of a core at rest. Open, not investigated. [Measured]**
-`mixpad_wakeword` and `mixpad_voiced` together, with the voice satellite enabled. Owned by
-[`ha_voice_satellite_design.md`](ha_voice_satellite_design.md).
+**11. Wake word and voice used about 18% of a core at rest. Partly fixed after the review: `ccbb5ef`, `c8eb00d`.
+[Measured]**
+With the voice satellite enabled and nobody speaking, three processes run all the time
+([`ha_voice_satellite_design.md`](ha_voice_satellite_design.md) owns the design). Two 30 s windows each, as a
+percentage of one core; the "after" figures follow a dev deploy, with the three at their documented nice 10:
+
+| Process | Before | After |
+| :--- | :--- | :--- |
+| `mixpad_wakeword` (runs the model every 30 ms) | 10.4–10.8% | 5.0–5.2% |
+| `mixpad_voiced` (passes the microphone on) | 5.2%, 417 context switches a second | 3.4–3.5%, 278 a second |
+| `mixpad_mic_stream` (unchanged) | 2.2% | 2.0–2.2% |
+
+- Timed per operator with the TFLite Micro profiler on 60 s of audio, Conv2D took 2.45 of 4.2 s: the reference int8
+  kernel computed two 4-D tensor offsets for every multiply, so GCC did not vectorize the loop. The vendored kernel
+  now takes both row pointers once per filter tap (marked as a local change in `conv.h`); Conv2D went to 0.43 s and
+  the whole run from 3.75 to 1.54 s. The arithmetic is unchanged: a checksum of every model output is the same on
+  noise, silence and two recordings. `-O3` and `-mcpu=cortex-a35` gained nothing.
+- `mixpad_voiced` gave the wake word an `io.Pipe`, so `os/exec` copied each 20 ms chunk to its stdin in a goroutine
+  of its own; it now passes an OS pipe, which the subprocess reads directly.
+- Left: depthwise conv (0.6 s a minute of audio, would need its loops reordered in the vendored kernel) and the
+  audio frontend (0.5 s). Tested on the device after the change: the spoken wake phrase woke the satellite and a
+  voice command went through Home Assistant Assist (`listening`, `responding`, back to `idle` in 8 s).
 
 **12. `proc_limits.sh protect` used about 0.4 s of CPU once a minute. Fixed after the review: `702aba7`, `25fba84`.
 [Measured]**

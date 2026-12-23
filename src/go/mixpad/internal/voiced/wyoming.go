@@ -60,7 +60,8 @@ func ReadEvent(r *bufio.Reader) (Event, error) {
 	return ev, nil
 }
 
-// WriteEvent writes a single Wyoming event to w.
+// WriteEvent writes a single Wyoming event to w in one Write, so that events sent to a connection by several goroutines
+// cannot mix.
 func WriteEvent(w io.Writer, ev Event) error {
 	var dataBytes []byte
 	if len(ev.Data) > 0 {
@@ -88,21 +89,13 @@ func WriteEvent(w io.Writer, ev Event) error {
 	if err != nil {
 		return err
 	}
-	hb = append(hb, '\n')
-	if _, err := w.Write(hb); err != nil {
-		return err
-	}
-	if len(dataBytes) > 0 {
-		if _, err := w.Write(dataBytes); err != nil {
-			return err
-		}
-	}
-	if len(ev.Payload) > 0 {
-		if _, err := w.Write(ev.Payload); err != nil {
-			return err
-		}
-	}
-	return nil
+	msg := make([]byte, 0, len(hb)+1+len(dataBytes)+len(ev.Payload))
+	msg = append(msg, hb...)
+	msg = append(msg, '\n')
+	msg = append(msg, dataBytes...)
+	msg = append(msg, ev.Payload...)
+	_, err = w.Write(msg)
+	return err
 }
 
 // DescribeInfoEvent builds the Wyoming "info" response describing this satellite.

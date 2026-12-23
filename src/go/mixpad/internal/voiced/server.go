@@ -430,6 +430,8 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 				ttsActive = false
 				s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
 			}
+			// Before the state goes idle: a session started after that must not be taken for the finished one.
+			_ = WriteEvent(conn, Event{Type: "played"})
 			if s.isEnabled() {
 				s.setState(StateIdle, 0)
 			} else {

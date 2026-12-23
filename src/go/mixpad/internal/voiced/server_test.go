@@ -2,6 +2,7 @@ package voiced
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"net"
 	"os"
@@ -127,6 +128,31 @@ func TestWyomingRoundTripDescribeUtteranceAndTTS(t *testing.T) {
 	st, err := os.Stat(filepath.Clean(sink.LastPath))
 	if err != nil || st.Size() != 44+882 {
 		t.Fatalf("unexpected TTS WAV size: st=%v err=%v", st, err)
+	}
+}
+
+type countingWriter struct {
+	bytes.Buffer
+	writes int
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	c.writes++
+	return c.Buffer.Write(p)
+}
+
+func TestWriteEventUsesOneWrite(t *testing.T) {
+	var w countingWriter
+	payload := []byte{1, 2, 3, 4}
+	if err := WriteEvent(&w, Event{Type: "audio-chunk", Data: map[string]any{"rate": 16000}, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	if w.writes != 1 {
+		t.Fatalf("expected 1 write, got %d", w.writes)
+	}
+	ev, err := ReadEvent(bufio.NewReader(&w.Buffer))
+	if err != nil || ev.Type != "audio-chunk" || ev.Data["rate"] != 16000.0 || !bytes.Equal(ev.Payload, payload) {
+		t.Fatalf("event did not survive the round trip: %+v err=%v", ev, err)
 	}
 }
 

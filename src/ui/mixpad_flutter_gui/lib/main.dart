@@ -3411,7 +3411,7 @@ class _CompactDimmerBackdropPainter extends CustomPainter {
         canvas,
         rrect,
         Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
-        Paint()..color = accentColor,
+        lightLevelPaint(rect, accentColor),
       );
     }
 

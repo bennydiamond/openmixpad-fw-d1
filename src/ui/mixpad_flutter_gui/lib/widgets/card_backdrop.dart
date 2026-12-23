@@ -60,6 +60,18 @@ Widget withPopupCornerBadge({
   );
 }
 
+/// The dark end of a light card's level. Text on the level is black or white, chosen for [color] itself
+/// (`TileSlotPage.contrastForegroundFor`), so this end must keep a contrast of 4.5 with either.
+Color lightLevelShade(Color color) => Color.lerp(const Color(0xFF141418), color, 0.68) ?? color;
+
+/// The level of a light card: the light's [color], shaded towards the bottom right of the [card].
+Paint lightLevelPaint(Rect card, Color color) => Paint()
+  ..shader = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [color, lightLevelShade(color)],
+  ).createShader(card);
+
 /// Fills the [part] of the rounded [card] that a level covers.
 void paintCardPart(Canvas canvas, RRect card, Rect part, Paint paint) {
   canvas.save();

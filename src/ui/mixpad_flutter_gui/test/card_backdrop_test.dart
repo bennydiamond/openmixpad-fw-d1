@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/widgets/card_backdrop.dart';
+import 'package:mixpad_flutter_gui/widgets/light_widget.dart';
 
 void main() {
   const size = Size(100, 60);
@@ -21,6 +22,13 @@ void main() {
   test('the proportional fill uses no rounded clip', () {
     expect(paint, isNot(paints..clipRRect()));
     expect(paint, paints..clipRect(rect: const Rect.fromLTWH(0, 0, 50, 60)));
+  });
+
+  test('the brightness of a light card uses no rounded clip', () {
+    void card(Canvas canvas) =>
+        const RemoteLightBackdropPainter(isPowered: true, fillFraction: 0.5, tintColor: fill).paint(canvas, size);
+    expect(card, isNot(paints..clipRRect()));
+    expect(card, paints..clipRect(rect: const Rect.fromLTWH(0, 30, 100, 30)));
   });
 
   testWidgets('the proportional fill covers its part of the card and stays inside the corners', (tester) async {

@@ -60,6 +60,15 @@ Widget withPopupCornerBadge({
   );
 }
 
+/// Fills the [part] of the rounded [card] that a level covers.
+void paintCardPart(Canvas canvas, RRect card, Rect part, Paint paint) {
+  canvas.save();
+  // The rounded shape in a rectangular clip, not the reverse: Skia redraws the mask of a rounded clip every frame.
+  canvas.clipRect(part);
+  canvas.drawRRect(card, paint);
+  canvas.restore();
+}
+
 /// Paints a 2-stop diagonal gradient backdrop tinted by [fillColor], a proportional horizontal or
 /// vertical gradient fill (`0..1`) clipped to the rounded card, and a matching border.
 void paintProportionalBackdrop(
@@ -97,11 +106,10 @@ void paintProportionalBackdrop(
     final Rect fillRect = horizontal
         ? Rect.fromLTWH(0, 0, (size.width * frac).clamp(0.0, size.width), size.height)
         : (fromTop ? Rect.fromLTWH(0, 0, size.width, h) : Rect.fromLTWH(0, size.height - h, size.width, h));
-    canvas.save();
-    // The rounded shape in a rectangular clip, not the reverse: Skia redraws the mask of a rounded clip every frame.
-    canvas.clipRect(fillRect);
-    canvas.drawRRect(
+    paintCardPart(
+      canvas,
       rrect,
+      fillRect,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
@@ -109,7 +117,6 @@ void paintProportionalBackdrop(
           colors: [hi, lo],
         ).createShader(rect),
     );
-    canvas.restore();
   }
 
   canvas.drawRRect(

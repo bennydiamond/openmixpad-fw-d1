@@ -266,13 +266,12 @@ class RemoteLightBackdropPainter extends CustomPainter {
     // Solid same-color bottom-up fill represents live brightness percentage.
     if (isPowered && fillFraction > 0) {
       final fillHeight = (size.height * fillFraction.clamp(0.0, 1.0)).clamp(0.0, size.height);
-      canvas.save();
-      canvas.clipRRect(rrect, doAntiAlias: false);
-      canvas.drawRect(
+      paintCardPart(
+        canvas,
+        rrect,
         Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
         Paint()..color = tintColor,
       );
-      canvas.restore();
     }
 
     final Color activeBorder = tintColor == _kLightAmber

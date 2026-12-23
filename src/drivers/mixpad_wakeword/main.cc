@@ -25,6 +25,8 @@ constexpr int kSampleRate = 16000;
 constexpr int kFeatureSize = 40;
 constexpr int kFeatureDurationMs = 30;
 constexpr int kFeatureStepMs = 10;
+// The silence the model is given after a detection. Measured: 1.71 s leaves nothing of earlier audio in okay_nabu's state.
+constexpr int kFlushMs = 2000;
 constexpr int kStepSamples = (kSampleRate * kFeatureStepMs) / 1000; // 160
 constexpr size_t kTensorArenaSize = 64 * 1024;
 constexpr size_t kVarArenaSize = 8 * 1024;
@@ -68,7 +70,7 @@ int main(int argc, char **argv) {
   std::string wav_path;
   float threshold = 0.97f;
   int window_size = 5;
-  int cooldown_ms = 2000;
+  int cooldown_ms = 300;
 
   for (int i = 1; i < argc; i++) {
     std::string arg = argv[i];
@@ -171,7 +173,8 @@ int main(int argc, char **argv) {
   std::vector<uint8_t> recent(static_cast<size_t>(window_size), 0);
   int recent_idx = 0;
   int cooldown_steps = 0;
-  const int cooldown_limit = cooldown_ms / kFeatureStepMs;
+  const int invoke_ms = kFeatureStepMs * stride;
+  const int cooldown_limit = cooldown_ms / invoke_ms;
 
   while (true) {
     size_t n = std::fread(read_chunk, sizeof(int16_t), kStepSamples, in);
@@ -224,6 +227,12 @@ int main(int argc, char **argv) {
         std::fflush(stdout);
         std::fill(recent.begin(), recent.end(), 0);
         cooldown_steps = cooldown_limit;
+        // The caller stops sending audio during a voice session, so the model would still hold this phrase when
+        // the audio comes back, and could report it again.
+        for (int ms = 0; ms < kFlushMs; ms += invoke_ms) {
+          std::memset(tflite::GetTensorData<int8_t>(input), -128, static_cast<size_t>(kFeatureSize * stride));
+          if (interpreter.Invoke() != kTfLiteOk) break;
+        }
       }
     }
   }

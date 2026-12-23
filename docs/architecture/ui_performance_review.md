@@ -20,7 +20,7 @@ Numbers are **[Measured]** on the device unless marked **[Code review]**: found 
 | What was measured | One interaction: frame rate, frame cost, throttling during a drag | Sustained use: resident memory and GPU memory over 16 minutes on a camera page, per-thread CPU at rest, CPU with the display asleep, CPU with animated pages shown and hidden |
 | UI at that time | One dimmer page, a test page | Home Assistant cards for some 40 domains, camera snapshots refreshed every second, popups, notifications, voice overlay, LCD deghoster |
 | Result | 29 fps with 47 ms stalls → 60 fps, worst stall 1 ms (four fixes, see the guidelines §2) | Memory stable instead of growing until swap filled; daemon CPU on a camera page halved; a sleeping display costs 1–2% of a core instead of 70–78% under animated cards |
-| Still open after the review | Raster cache, sheet and swipe costs (guidelines §9) | See *Open findings* below: per-entity updates, the runner's event loop and vsync, animations under popups and video, voice CPU |
+| Still open after the review | Raster cache, sheet and swipe costs (guidelines §9) | See *Open findings* below: per-entity updates, the runner's vsync, animations under popups and video, voice CPU |
 
 Review 1 made interaction fast; the UI has since grown from one page to a Home Assistant dashboard, and the cost that
 grew with it was background cost: work done while nobody touches the screen or nobody can see it. Review 2 measured
@@ -222,16 +222,31 @@ the read-only test cards opens a still popup. The video player runs as its own p
 - `LightIcon` parses its SVG path again on every build, and its painter's `shouldRepaint` always returns true.
 - The switch thumb has a blurred `BoxShadow` (guidelines §4.1).
 
-**15. The runner's event loop and display flip. Open. [Code review]**
-In the flutter-elinux GBM runner ([`own_flutter_runner_plan.md`](own_flutter_runner_plan.md)):
-- The platform loop sleeps up to 16 ms between checks instead of waiting on its file descriptors, which adds up to a
-  frame of touch latency.
-- There is no DRM vsync source: `SwapBuffers` blocks on the page flip, and when a flip takes more than 100 ms it falls
-  back to a full mode set.
+**15. The runner's event loop and display flip. Loop fixed after the review: `a3515fe`; the rest open. [Measured] and
+[Code review]**
+The platform loop of the GBM runner ([`own_flutter_runner_plan.md`](own_flutter_runner_plan.md)) slept for up to 16 ms
+between checks. It now waits on its descriptors: touch, hotplug, and an `eventfd` written when another thread posts a
+task (backend patch 0006). Measured 2026-12-23 against the build before it, both after a dev deploy:
+
+| | Before | After |
+| :--- | :--- | :--- |
+| Idle: loop wakeups a second | 61 | 9 |
+| Idle: loop thread, % of a core | 0.76–0.78% | 0.16–0.17% |
+| Touch report to the loop running (two 8 s injected drags, 800 reports each): mean | 7.7–7.8 ms | 0.2–0.3 ms |
+| The same, 99th percentile | 15.6–15.7 ms | 1.0–2.3 ms |
+| Animated page (fan, weather, mower): UI process | 76–78%, 60 frames a second | 77–80%, 60 frames a second |
+
+The drags were made on the on/off page, which draws nothing for them, because the dimmer was in `switch` mode: the
+delay to the next frame on a slider was not measured. The remaining wakeups look for the video player's frames, which
+are announced only in shared memory: every 100 ms while nothing plays, every 4 ms while something does.
+
+Still open, from reading the code:
+- There is no DRM vsync source: `SwapBuffers` blocks on the page flip. When a flip takes more than 100 ms it stops
+  waiting, and the late completion can then be taken for the next frame's.
 - No thread priorities are set for the UI and raster threads, and engine switches cannot be passed.
 - In the CPU fallback for video frames, `glTexImage2D` may orphan the EGLImage the texture was bound to.
 - A blocking `recvmsg` runs on the raster thread.
-- Touch timestamps are kept in 32 bits and overflow.
+- Touch timestamps are kept in 32 bits of milliseconds and overflow after 49 days of uptime.
 
 **16. `mixpad_webd` built a new gzip compressor for every response. Fixed after the review: `063ecd2`, `2813884`,
 `ab0ed60`, `8c33e15`. [Measured]**
@@ -326,7 +341,7 @@ forked it) and timed by each loop's own and reaped children's CPU, 60 s windows,
 
 1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).
 2. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
-3. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
+3. The delay from a touch to the next frame on a slider (finding 15), with the dimmer in `dimmer` mode.
 
 ---
 

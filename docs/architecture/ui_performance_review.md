@@ -194,7 +194,8 @@ the read-only test cards opens a still popup. The video player runs as its own p
 
 **14. Hidden or wasteful animations and repaints. Open. [Code review]**
 - The notification shade and the quick-settings sheet are always built, so a long notification title in the hidden
-  shade keeps scrolling.
+  shade kept scrolling. Fixed: each drawer's animations stop once it has slid out and start again when it opens
+  (guidelines §4.6).
 - `MarqueeText` measures its text again on every rebuild and keeps its ticker running through its pauses.
 - `LightIcon` parses its SVG path again on every build, and its painter's `shouldRepaint` always returns true.
 - The switch thumb has a blurred `BoxShadow` (guidelines §4.1).
@@ -302,9 +303,8 @@ forked it) and timed by each loop's own and reaped children's CPU, 60 s windows,
 ### Next steps, in order
 
 1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).
-2. Stop the marquees of the notification shade while it is closed (finding 14).
-3. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
-4. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
+2. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
+3. The runner's event loop and vsync (finding 15), measured with `tools/perf/perf_capture.sh` before and after.
 
 ---
 

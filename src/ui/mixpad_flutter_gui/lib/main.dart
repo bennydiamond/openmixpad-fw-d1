@@ -22,6 +22,7 @@ import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/camera_video_overlay_bar.dart';
 import 'widgets/ha_notification_popup.dart';
+import 'widgets/tickers_while_shown.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
@@ -2464,6 +2465,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     UiIpcService.instance.sendNotifyOpen(id);
   }
 
+  static const Duration _drawerSlide = Duration(milliseconds: 260);
+
   /// Top-layer drawers rendered above the Navigator so they overlay popups too; mutually exclusive.
   List<Widget> _buildTopDrawers(BuildContext context) {
     final bool showNotif = _showNotifications && !_showSettings;
@@ -2471,18 +2474,22 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     final activeNotif = _activeNotification();
     return [
       AnimatedPositioned(
-        duration: const Duration(milliseconds: 260),
+        duration: _drawerSlide,
         curve: Curves.easeOutCubic,
         top: showNotif ? 0 : -320,
         left: 0,
         right: 0,
         height: 320,
         child: PauseWhileAsleep(
-          child: IgnorePointer(
-            ignoring: !showNotif,
-            child: Material(
-              type: MaterialType.transparency,
-              child: _buildNotificationShade(),
+          child: TickersWhileShown(
+            shown: showNotif,
+            slideOut: _drawerSlide,
+            child: IgnorePointer(
+              ignoring: !showNotif,
+              child: Material(
+                type: MaterialType.transparency,
+                child: _buildNotificationShade(),
+              ),
             ),
           ),
         ),
@@ -2501,18 +2508,22 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           ),
         ),
       AnimatedPositioned(
-        duration: const Duration(milliseconds: 260),
+        duration: _drawerSlide,
         curve: Curves.easeOutCubic,
         bottom: showSettings ? 0 : -320,
         left: 0,
         right: 0,
         height: 320,
         child: PauseWhileAsleep(
-          child: IgnorePointer(
-            ignoring: !showSettings,
-            child: Material(
-              type: MaterialType.transparency,
-              child: _buildQuickSettingsSheet(),
+          child: TickersWhileShown(
+            shown: showSettings,
+            slideOut: _drawerSlide,
+            child: IgnorePointer(
+              ignoring: !showSettings,
+              child: Material(
+                type: MaterialType.transparency,
+                child: _buildQuickSettingsSheet(),
+              ),
             ),
           ),
         ),

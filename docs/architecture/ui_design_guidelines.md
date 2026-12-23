@@ -23,8 +23,9 @@ The screen is small and fingers are not. Do not cram: split.
   with arrows. A continuous level uses the dimmer's screen: a `Close` pill, one header button (icon, name, state; a
   tap switches), and the dimmer slider filling the rest.
 - **A card shows a level as the backdrop**, as a dimmer light does (`paintProportionalBackdrop`: filled from the bottom on
-  2u and 3u, from the left on 1u), and the icon and value turn white to read over it. An entity with no level has the
-  plain card.
+  2u and 3u, from the left on 1u), and the icon and value turn white to read over it. A light keeps its own
+  colour as the bright end of the fill (`lightLevelPaint`), with black or white text chosen for that colour. An entity
+  with no level has the plain card.
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
 - **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:

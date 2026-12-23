@@ -147,7 +147,7 @@ Container(color: const Color(0xFFFF9500).withOpacity(0.5))
 ### 4.4 Clipping — [Framework]
 Do not clip inside painters that update on touch. Compute and draw the final shape with `RRect.fromRectAndCorners(...)` rather than drawing an oversized rect and clipping it. Never animate `ClipPath` geometry during interaction.
 
-This holds for any painter on a page that animates, since the whole screen is redrawn. To fill part of a rounded shape, clip to the plain rectangle of that part and draw the whole `RRect` (`paintProportionalBackdrop` in `lib/widgets/card_backdrop.dart`). [Measured] 2026-12-23: with `clipRRect(doAntiAlias: false)` Skia rebuilt a mask on every frame, 12–14% of the drawing time for one fan card; without it, 0.3%.
+This holds for any painter on a page that animates, since the whole screen is redrawn. To fill part of a rounded shape, clip to the plain rectangle of that part and draw the whole `RRect` (`paintProportionalBackdrop` in `lib/widgets/card_backdrop.dart`). [Measured] 2026-12-23: with `clipRRect(doAntiAlias: false)` Skia rebuilt a mask on every frame, 12–14% of the drawing time for one fan card, which fills with a gradient; without it, 0.3%. The flat colour of the light cards showed no such cost.
 
 ### 4.5 Gradients — [Measured]
 Simple linear gradients are affordable even when the shader is created in `paint()`. Prefer 2–3 stops, and cache the `Shader` when the geometry is constant. Radial and sweep gradients with many stops are untested here; measure before adopting them on a moving widget.

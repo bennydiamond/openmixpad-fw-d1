@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/widgets/card_backdrop.dart';
+import 'package:mixpad_flutter_gui/widgets/light_widget.dart';
+import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 
 void main() {
   const size = Size(100, 60);
@@ -21,6 +23,34 @@ void main() {
   test('the proportional fill uses no rounded clip', () {
     expect(paint, isNot(paints..clipRRect()));
     expect(paint, paints..clipRect(rect: const Rect.fromLTWH(0, 0, 50, 60)));
+  });
+
+  test('the brightness of a light card uses no rounded clip', () {
+    void card(Canvas canvas) =>
+        const RemoteLightBackdropPainter(isPowered: true, fillFraction: 0.5, tintColor: fill).paint(canvas, size);
+    expect(card, isNot(paints..clipRRect()));
+    expect(card, paints..clipRect(rect: const Rect.fromLTWH(0, 30, 100, 30)));
+  });
+
+  test('text stays readable on the dark end of a light card level', () {
+    double contrast(Color a, Color b) {
+      final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
+      return x > y ? x / y : y / x;
+    }
+
+    const steps = [0, 51, 102, 153, 204, 255];
+    for (final r in steps) {
+      for (final g in steps) {
+        for (final b in steps) {
+          final color = Color.fromARGB(255, r, g, b);
+          final shade = lightLevelShade(color);
+          expect(contrast(shade, TileSlotPage.contrastForegroundFor(color)), greaterThan(4.5), reason: '$color');
+          if (color.computeLuminance() > 0.05) {
+            expect(shade.computeLuminance(), lessThan(color.computeLuminance()));
+          }
+        }
+      }
+    }
   });
 
   testWidgets('the proportional fill covers its part of the card and stays inside the corners', (tester) async {

@@ -21,6 +21,7 @@ import 'services/ui_ipc_service.dart';
 import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/camera_video_overlay_bar.dart';
+import 'widgets/card_backdrop.dart';
 import 'widgets/ha_notification_popup.dart';
 import 'widgets/tickers_while_shown.dart';
 import 'widgets/tile_slot_view.dart';
@@ -3406,13 +3407,12 @@ class _CompactDimmerBackdropPainter extends CustomPainter {
 
     if (isPowered && fillFraction > 0) {
       final fillHeight = (size.height * fillFraction.clamp(0.0, 1.0)).clamp(0.0, size.height);
-      canvas.save();
-      canvas.clipRRect(rrect, doAntiAlias: false);
-      canvas.drawRect(
+      paintCardPart(
+        canvas,
+        rrect,
         Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
-        Paint()..color = accentColor,
+        lightLevelPaint(rect, accentColor),
       );
-      canvas.restore();
     }
 
     final Color activeBorder = accentColor == const Color(0xFFFF9500)

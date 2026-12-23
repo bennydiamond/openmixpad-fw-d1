@@ -166,7 +166,8 @@ was not measured. `mixpad_webd` still marshals the full set and sends it to `mix
 and still used about 8% of a core on the dimmer page, where no picture is on show (broken down in finding 16). Smaller messages from the Home Assistant integration are an exploration task in
 [`TODO.md`](../TODO.md). The system status (every 5 s) still rebuilds the home screen from its root.
 
-**11. Wake word and voice used about 18% of a core at rest. Partly fixed after the review: `ccbb5ef`, `c8eb00d`.
+**11. Wake word and voice used about 18% of a core at rest. Partly fixed after the review: `ccbb5ef`, `c8eb00d`,
+`b87f765`.
 [Measured]**
 With the voice satellite enabled and nobody speaking, three processes run all the time
 ([`ha_voice_satellite_design.md`](ha_voice_satellite_design.md) owns the design). Two 30 s windows each, as a
@@ -176,7 +177,7 @@ percentage of one core; the "after" figures follow a dev deploy, with the three 
 | :--- | :--- | :--- |
 | `mixpad_wakeword` (runs the model every 30 ms) | 10.4–10.8% | 5.0–5.2% |
 | `mixpad_voiced` (passes the microphone on) | 5.2%, 417 context switches a second | 3.4–3.5%, 278 a second |
-| `mixpad_mic_stream` (unchanged) | 2.2% | 2.0–2.2% |
+| `mixpad_mic_stream` (changed later, see below) | 2.2% | 2.0–2.2% |
 
 - Timed per operator with the TFLite Micro profiler on 60 s of audio, Conv2D took 2.45 of 4.2 s: the reference int8
   kernel computed two 4-D tensor offsets for every multiply, so GCC did not vectorize the loop. The vendored kernel
@@ -185,6 +186,12 @@ percentage of one core; the "after" figures follow a dev deploy, with the three 
   noise, silence and two recordings. `-O3` and `-mcpu=cortex-a35` gained nothing.
 - `mixpad_voiced` gave the wake word an `io.Pipe`, so `os/exec` copied each 20 ms chunk to its stdin in a goroutine
   of its own; it now passes an OS pipe, which the subprocess reads directly.
+- `mixpad_mic_stream` wrote 16 ms of audio at a time and `mixpad_voiced`, which wakes for every write, read 20 ms.
+  Since `b87f765` both use 32 ms, and with `--stdout` the microphone reader skips the three signals only its HTTP
+  clients can ask for. Three 15 s windows each on 2026-12-23, at 634–668 MHz on average before and after (a lower
+  clock than in the table above, so the percentages are higher): `mixpad_voiced` 4.2% → 2.4%, `mixpad_mic_stream`
+  2.7% → 1.5%, `mixpad_wakeword` 7.2% → 6.9%, together 14.1% → 10.8%. The samples are identical and arrive up to
+  16 ms later.
 - Left: depthwise conv (0.6 s a minute of audio, would need its loops reordered in the vendored kernel) and the
   audio frontend (0.5 s). Tested on the device after the change: the spoken wake phrase woke the satellite and a
   voice command went through Home Assistant Assist (`listening`, `responding`, back to `idle` in 8 s).

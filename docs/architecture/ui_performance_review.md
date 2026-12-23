@@ -345,7 +345,7 @@ forked it) and timed by each loop's own and reaped children's CPU, 60 s windows,
   absent, which a known pid cannot answer.
 
 **18. A fan's card and a scrolling title cost more per frame than they had to. Fixed after the review: `5494662`,
-`c04ffa8`, `aadc5e0`; the full redraw remains open. [Measured]**
+`c04ffa8`, `aadc5e0`. [Measured]**
 Every animated frame redraws the whole screen, whichever cards are shown. On top of that, a profile of the raster thread
 (`perf_event` samples, 2026-12-23) and a trace of the widgets in a test showed three avoidable costs:
 - The level drawn behind a fan's card used a rounded clip, for which Skia rebuilt a mask on every frame: 12-14% of the
@@ -378,9 +378,26 @@ of a gradient. There it cost nothing measurable; why is not known. They share th
 mean of four 8 s windows, in the same unit: 431 with the clip, 433 without it, 439 with the gradient (the unchanged page:
 550, 548, 551).
 
-Still open:
-- The full redraw of the screen on every animated frame, about half of a core on the raster thread. The runner's partial
-  repaint (`USE_DIRTY_REGION_MANAGEMENT`) is off because it flickers (sony/flutter-embedded-linux issue 334).
+**Partial repaint was tried and dropped, 2026-12-23.** Every animated frame redraws the whole screen, and the raster
+thread takes about half of a core. Upstream's partial repaint (`USE_DIRTY_REGION_MANAGEMENT`, off there because it
+flickers, sony/flutter-embedded-linux issue 334) treats a buffer with undefined contents as four frames old, trusts a
+damage history that is still too short, and sets the damage region after drawing. An experimental backend patch fixed the
+first two, left the damage region out, and could be switched while the UI ran. It drew correctly: in 72 screenshots of
+three animated pages, at most 2 pixels outside the moving parts differed from a full redraw, all beside the moving
+icons. Popups, drawers, sleep and video were not tested, because it did not save work (same unit; 3 to 7 windows of 7 s
+per page and mode, alternating):
+
+| Page | Share of the screen drawn | Full redraw, all / raster | Partial, all / raster |
+| :--- | :--- | :--- | :--- |
+| Two lights on, weather (one animation) | 1.5% | 448 / 284 | 444 / 273 |
+| 1u fan, weather, lawn mower | 56% | 588 / 393 | 654 / 442 |
+| 2u fan, 1u vacuum | about 25% | 544 / 361 | 580 / 386 |
+| 2u weather, lawn mower | about 24% | 572 / 381 | 586 / 394 |
+
+So most of the cost of a frame on this device is per frame, not per pixel or per card drawn. Why partial frames cost more
+on three of the pages is not known; the driver always reported a buffer age of 1 although the display has two buffers in
+turn, so it may copy the previous frame. What remains is to draw fewer frames, which the owner's rule on visible
+animations excludes (guidelines §3), or a cheaper path through Skia and the driver, which was not looked into.
 
 ### Next steps, in order
 

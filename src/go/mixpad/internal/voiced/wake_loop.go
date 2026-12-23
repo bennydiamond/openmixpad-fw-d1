@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// micChunkBytes is 32 ms at 16 kHz mono S16_LE: what mixpad_mic_stream --stdout writes at a time (its STDOUT_BATCH).
+const micChunkBytes = 1024
+
 // StreamReaderUtterance streams a live 16 kHz mono S16_LE PCM reader to the connected
 // Wyoming peer until Home Assistant reports the end of speech, trailing silence exceeds vadSilence (after speech),
 // or maxDur elapses.
@@ -61,8 +64,7 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 	time.Sleep(50 * time.Millisecond)
 	_ = WriteEvent(w, Event{Type: "audio-start", Data: map[string]any{"rate": 16000, "width": 2, "channels": 1}})
 
-	const chunkBytes = 640 // 20 ms at 16 kHz mono S16_LE
-	buf := make([]byte, chunkBytes)
+	buf := make([]byte, micChunkBytes)
 	start := time.Now()
 	lastSpeech := time.Now()
 	const speechRMSThreshold = 0.015
@@ -133,8 +135,7 @@ func (s *VoiceServer) RunWakeLoop(ctx context.Context, pcm io.Reader, detector W
 		})
 	}()
 
-	const chunkBytes = 640 // 20 ms
-	buf := make([]byte, chunkBytes)
+	buf := make([]byte, micChunkBytes)
 	for ctx.Err() == nil {
 		select {
 		case ev := <-wakeCh:

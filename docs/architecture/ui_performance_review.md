@@ -194,8 +194,11 @@ the read-only test cards opens a still popup. The video player runs as its own p
 
 **14. Hidden or wasteful animations and repaints. Open. [Code review]**
 - The notification shade and the quick-settings sheet are always built, so a long notification title in the hidden
-  shade kept scrolling. Fixed: each drawer's animations stop once it has slid out and start again when it opens
-  (guidelines §4.6).
+  shade kept scrolling. Fixed after the review: `8531cea`. Each drawer's animations stop once it has slid out and
+  start again when it opens (guidelines §4.6). [Measured] on the dimmer page with one `background` notification
+  whose title overflows its row, two 30 s windows of the UI process: 53% of a core (15.9 and 16.1 s), ~395 GPU and
+  display interrupts a second before; 1.3% (0.38 and 0.40 s), 41–65 a second after. With the shade open the title
+  scrolls again (45% of a core, 400 interrupts a second over 20 s), and closing it brings the UI back to 1%.
 - `MarqueeText` measures its text again on every rebuild and keeps its ticker running through its pauses.
 - `LightIcon` parses its SVG path again on every build, and its painter's `shouldRepaint` always returns true.
 - The switch thumb has a blurred `BoxShadow` (guidelines §4.1).

@@ -35,7 +35,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(OverflowBox), findsNothing);
+    expect(find.byType(Flow), findsNothing);
     final rendered = tester.widget<Text>(find.text(text));
     expect(rendered.style?.fontSize, lessThan(20.0));
     expect(rendered.style?.fontSize, greaterThanOrEqualTo(16.0));
@@ -71,7 +71,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(OverflowBox), findsOneWidget);
+    expect(find.byType(Flow), findsOneWidget);
     final rendered = tester.widget<Text>(find.text(text));
     expect(rendered.style?.fontSize, 20.0);
   });
@@ -98,10 +98,77 @@ void main() {
     // Advance past 7500ms; at 36 px/s a >1000px overflow must still be scrolling
     // forward rather than having finished a capped 7500ms cycle.
     await tester.pump(const Duration(milliseconds: 5000));
-    final t1 = tester.widget<Transform>(find.descendant(of: find.byType(OverflowBox), matching: find.byType(Transform)));
+    final x1 = tester.getTopLeft(find.text(longText)).dx;
     await tester.pump(const Duration(milliseconds: 3000));
-    final t2 = tester.widget<Transform>(find.descendant(of: find.byType(OverflowBox), matching: find.byType(Transform)));
+    final x2 = tester.getTopLeft(find.text(longText)).dx;
 
-    expect(t2.transform.getTranslation().x, lessThan(t1.transform.getTranslation().x));
+    expect(x2, lessThan(x1));
   });
+
+  testWidgets('scrolls on quarters of a device pixel', (tester) async {
+    tester.view.devicePixelRatio = 1.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 120,
+              child: MarqueeText(text: 'A title much too long for its card', style: TextStyle(fontSize: 13)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1200));
+
+    final offsets = <double>{};
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(microseconds: 16667));
+      final moved = tester.getTopLeft(find.byType(Flow)).dx - tester.getTopLeft(find.byType(Text)).dx;
+      final quarters = moved * 1.5 * 4;
+      expect(quarters, moreOrLessEquals(quarters.roundToDouble(), epsilon: 1e-6));
+      offsets.add(quarters.roundToDouble());
+    }
+    expect(offsets.length, greaterThan(50), reason: 'the text must still move on every frame');
+  });
+
+  testWidgets('scrolling does not repaint what is around the text', (tester) async {
+    final surroundings = _CountingPainter();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: CustomPaint(
+              painter: surroundings,
+              child: const SizedBox(
+                width: 120,
+                child: MarqueeText(text: 'A title much too long for its card', style: TextStyle(fontSize: 13)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1200));
+    final before = tester.getTopLeft(find.byType(Text)).dx;
+    final paints = surroundings.paints;
+
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(tester.getTopLeft(find.byType(Text)).dx, lessThan(before));
+    expect(surroundings.paints, paints);
+  });
+}
+
+class _CountingPainter extends CustomPainter {
+  int paints = 0;
+
+  @override
+  void paint(Canvas canvas, Size size) => paints++;
+
+  @override
+  bool shouldRepaint(_CountingPainter oldDelegate) => false;
 }

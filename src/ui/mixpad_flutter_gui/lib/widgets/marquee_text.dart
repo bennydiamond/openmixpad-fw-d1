@@ -106,6 +106,13 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
     if ((next - _renderedOverflow).abs() > 0.5) setState(() => _renderedOverflow = next);
   }
 
+  /// How far the text has moved, in logical pixels, on a quarter of a device pixel: the finest position Skia draws a glyph
+  /// at. Its text cache keeps an entry for every other fraction and searches them all each frame.
+  double _scrolled(double devicePixelRatio) {
+    final steps = 4 * devicePixelRatio;
+    return (_offsetProgress(_ctrl!.value) * _overflow * steps).roundToDouble() / steps;
+  }
+
   double _offsetProgress(double t) {
     final double ms = t * _totalMs;
     if (ms < _startPauseMs) return 0.0;
@@ -188,32 +195,21 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
           );
         }
 
-        return ClipRect(
-          clipBehavior: Clip.hardEdge,
-          child: SizedBox(
-            width: constraints.maxWidth,
-            height: fit.painter.height,
-            child: OverflowBox(
-              minWidth: 0,
-              maxWidth: double.infinity,
-              alignment: Alignment.centerLeft,
-              child: AnimatedBuilder(
-                animation: _ctrl!,
-                builder: (context, child) {
-                  return Transform.translate(
-                    offset: Offset(-_offsetProgress(_ctrl!.value) * _overflow, 0),
-                    child: child,
-                  );
-                },
-                child: Text(
-                  widget.text,
-                  style: fit.style,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.visible,
-                ),
+        final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+        return SizedBox(
+          width: constraints.maxWidth,
+          height: fit.painter.height,
+          child: Flow.unwrapped(
+            delegate: _ScrollDelegate(_ctrl!, () => _scrolled(devicePixelRatio)),
+            children: [
+              Text(
+                widget.text,
+                style: fit.style,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.visible,
               ),
-            ),
+            ],
           ),
         );
       },
@@ -221,3 +217,21 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
   }
 }
 
+/// Moves the text when it is painted, without a rebuild: a widget rebuilt under a [LayoutBuilder] makes it lay out again,
+/// with everything around it, on every frame.
+class _ScrollDelegate extends FlowDelegate {
+  final double Function() scrolled;
+
+  _ScrollDelegate(Listenable animation, this.scrolled) : super(repaint: animation);
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
+      BoxConstraints.tightFor(height: constraints.maxHeight);
+
+  @override
+  void paintChildren(FlowPaintingContext context) =>
+      context.paintChild(0, transform: Matrix4.translationValues(-scrolled(), 0, 0));
+
+  @override
+  bool shouldRepaint(_ScrollDelegate oldDelegate) => true;
+}

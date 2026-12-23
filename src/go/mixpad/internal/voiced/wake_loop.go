@@ -8,7 +8,8 @@ import (
 )
 
 // StreamReaderUtterance streams a live 16 kHz mono S16_LE PCM reader to the connected
-// Wyoming peer until trailing silence exceeds vadSilence (after speech) or maxDur elapses.
+// Wyoming peer until Home Assistant reports the end of speech, trailing silence exceeds vadSilence (after speech),
+// or maxDur elapses.
 func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wakeWord string, vadSilence, maxDur time.Duration) error {
 	s.mu.Lock()
 	if !s.enabled {
@@ -49,6 +50,8 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 		go chimeFn(vol)
 	}
 
+	utterance := s.beginUtterance()
+	defer s.endUtterance()
 	s.setState(StateListening, 0)
 	if s.log != nil {
 		s.log.Printf("wake detected: %s", wakeWord)
@@ -66,6 +69,7 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 	totalBytes := 0
 	peakRMS := 0.0
 
+	haDone := false
 	for ctx.Err() == nil && time.Since(start) < maxDur {
 		n, err := io.ReadFull(r, buf)
 		if n > 0 {
@@ -79,7 +83,10 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 			if rms >= speechRMSThreshold {
 				lastSpeech = time.Now()
 			}
-			s.setState(StateListening, rms)
+			if !s.setListening(utterance, rms) {
+				haDone = true
+				break
+			}
 			if werr := WriteEvent(w, Event{
 				Type:    "audio-chunk",
 				Data:    map[string]any{"rate": 16000, "width": 2, "channels": 1},
@@ -99,9 +106,10 @@ func (s *VoiceServer) StreamReaderUtterance(ctx context.Context, r io.Reader, wa
 
 	_ = WriteEvent(w, Event{Type: "audio-stop"})
 	if s.log != nil {
-		s.log.Printf("utterance end: %d bytes (%.2fs) peak_rms=%.4f", totalBytes, time.Since(start).Seconds(), peakRMS)
+		s.log.Printf("utterance end: %d bytes (%.2fs) peak_rms=%.4f ha_end=%v", totalBytes, time.Since(start).Seconds(), peakRMS, haDone)
 	}
-	s.setState(StateThinking, 0)
+	// Home Assistant may already be answering (speaking) or done (idle).
+	s.setStateIf(StateListening, StateThinking)
 	return nil
 }
 

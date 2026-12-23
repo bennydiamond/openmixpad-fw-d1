@@ -372,10 +372,15 @@ are. Single windows of the same build differ by up to about 10%, so small differ
 The CPU percentage falls less than the work, because of the lower clock. The longer a page with a scrolling title stays
 open the more the text cache fix should save, but that was not compared between the builds.
 
+The light card and the compact dimmer card filled their level through the same rounded clip, with a flat colour instead
+of a gradient. There it cost nothing measurable; why is not known. They share the drawing of the other cards since
+`e66a016`, and their level is a gradient since `68c1075`. On a page with two 1u lights on and an animated weather card,
+mean of four 8 s windows, in the same unit: 431 with the clip, 433 without it, 439 with the gradient (the unchanged page:
+550, 548, 551).
+
 Still open:
 - The full redraw of the screen on every animated frame, about half of a core on the raster thread. The runner's partial
   repaint (`USE_DIRTY_REGION_MANAGEMENT`) is off because it flickers (sony/flutter-embedded-linux issue 334).
-- The same kind of rounded clip in `light_widget.dart` and `main.dart`. [Code review]
 
 ### Next steps, in order
 

@@ -18,16 +18,23 @@ void main() {
 
     // Bottom sheet starts off-screen (bottom: -320).
     expect(tester.getTopLeft(find.text(t('main.quick_settings'))).dy, greaterThan(320));
+    bool sheetTicks() => TickerMode.of(tester.element(find.text(t('main.quick_settings'))));
+    expect(sheetTicks(), isFalse, reason: 'a closed sheet does not animate');
 
     // Swipe up from bottom edge (y = 312 -> 262) to open Quick Settings.
     await tester.dragFrom(const Offset(130, 312), const Offset(0, -50));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text(t('main.quick_settings'))).dy, lessThan(40));
+    expect(sheetTicks(), isTrue, reason: 'an open sheet animates');
 
     // Swipe down anywhere on Quick Settings (y = 100 -> 180) to dismiss it.
     await tester.dragFrom(const Offset(130, 100), const Offset(0, 80));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sheetTicks(), isTrue, reason: 'it animates while it slides out');
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text(t('main.quick_settings'))).dy, greaterThan(320));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(sheetTicks(), isFalse, reason: 'and stops once it is closed');
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));
@@ -46,6 +53,8 @@ void main() {
 
     // Top shade starts off-screen (top: -320).
     expect(tester.getBottomLeft(find.text(t('main.notifications'))).dy, lessThan(0));
+    bool shadeTicks() => TickerMode.of(tester.element(find.text(t('main.notifications'))));
+    expect(shadeTicks(), isFalse, reason: 'a closed shade does not animate');
 
     // Swipe down from top edge (y = 8 -> 68) to open Notifications.
     await tester.dragFrom(const Offset(130, 8), const Offset(0, 60));
@@ -53,11 +62,16 @@ void main() {
     expect(tester.getBottomLeft(find.text(t('main.notifications'))).dy, greaterThan(0));
     expect(find.byKey(const Key('notif_ha_status_icon')), findsOneWidget);
     expect(find.byKey(const Key('notif_wifi_status_icon')), findsOneWidget);
+    expect(shadeTicks(), isTrue, reason: 'an open shade animates');
 
     // Swipe up anywhere on Notifications (y = 200 -> 120) to dismiss it.
     await tester.dragFrom(const Offset(130, 200), const Offset(0, -80));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(shadeTicks(), isTrue, reason: 'it animates while it slides out');
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(find.text(t('main.notifications'))).dy, lessThan(0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(shadeTicks(), isFalse, reason: 'and stops once it is closed');
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));

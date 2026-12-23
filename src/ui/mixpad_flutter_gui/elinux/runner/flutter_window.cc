@@ -14,6 +14,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -480,31 +481,16 @@ void FlutterWindow::OnDestroy() {
 }
 
 void FlutterWindow::Run() {
-  // Main loop.
-  auto next_flutter_event_time =
-      std::chrono::steady_clock::time_point::clock::now();
-  while (flutter_view_controller_->view()->DispatchEvent()) {
-    // Wait until the next event (capped to 4 ms during active video playback
-    // and 16 ms when idle so input and external texture frames are never
-    // delayed by long Dart timers).
-    {
-      auto wait_duration =
-          std::max(std::chrono::nanoseconds(0),
-                   next_flutter_event_time -
-                       std::chrono::steady_clock::time_point::clock::now());
-      bool video_playing =
-          video_shm_ &&
-          (__atomic_load_n(&video_shm_->playing, __ATOMIC_ACQUIRE) != 0);
-      auto max_wait = video_playing ? std::chrono::nanoseconds(4000000)
-                                    : std::chrono::nanoseconds(16000000);
-      wait_duration = std::min(wait_duration, max_wait);
-      if (wait_duration > std::chrono::nanoseconds(0)) {
-        std::this_thread::sleep_for(
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                wait_duration));
-      }
-    }
+  // Exported by our build of the display backend (elinux/backend/patches/0006), not by the simulator's.
+  using WaitForEventProc = bool (*)(FlutterDesktopViewRef, int64_t);
+  const auto wait_for_event = reinterpret_cast<WaitForEventProc>(
+      dlsym(RTLD_DEFAULT, "FlutterDesktopViewWaitForEvent"));
+  const auto registrar =
+      flutter_view_controller_->engine()->GetRegistrarForPlugin("MixpadVideo");
+  const auto view =
+      registrar ? FlutterDesktopPluginRegistrarGetView(registrar) : nullptr;
 
+  while (flutter_view_controller_->view()->DispatchEvent()) {
     if (video_shm_ && texture_registrar_ && video_texture_id_ >= 0) {
       uint32_t seq =
           __atomic_load_n(&video_shm_->frame_seq, __ATOMIC_ACQUIRE);
@@ -515,26 +501,22 @@ void FlutterWindow::Run() {
       }
     }
 
-    // Processes any pending events in the Flutter engine, and returns the
-    // number of nanoseconds until the next scheduled event (or max, if none).
-    auto wait_duration = flutter_view_controller_->engine()->ProcessMessages();
-    {
-      auto next_event_time = std::chrono::steady_clock::time_point::max();
-      if (wait_duration != std::chrono::nanoseconds::max()) {
-        next_event_time =
-            std::min(next_event_time,
-                     std::chrono::steady_clock::time_point::clock::now() +
-                         wait_duration);
-      } else {
-        // Wait for the next frame if no events.
-        auto frame_rate = flutter_view_controller_->view()->GetFrameRate();
-        next_event_time = std::min(
-            next_event_time,
-            std::chrono::steady_clock::time_point::clock::now() +
-                std::chrono::milliseconds(
-                    static_cast<int>(std::trunc(1000000.0 / frame_rate))));
-      }
-      next_flutter_event_time = next_event_time;
+    // Runs the engine's due tasks and returns the time until the next one.
+    const auto until_next_task =
+        flutter_view_controller_->engine()->ProcessMessages();
+
+    // The player process announces its frames only in shared memory, so they are polled for: often while it
+    // plays, and now and then to notice that it has started.
+    const bool video_playing =
+        video_shm_ &&
+        __atomic_load_n(&video_shm_->playing, __ATOMIC_ACQUIRE) != 0;
+    const std::chrono::nanoseconds video_poll =
+        std::chrono::milliseconds(video_playing ? 4 : 100);
+    const auto wait = std::clamp(until_next_task, std::chrono::nanoseconds(0),
+                                 video_poll);
+    if (!view || !wait_for_event || !wait_for_event(view, wait.count())) {
+      std::this_thread::sleep_for(
+          std::min<std::chrono::nanoseconds>(wait, std::chrono::milliseconds(16)));
     }
   }
 }

@@ -113,6 +113,10 @@ func TestWyomingRoundTripDescribeUtteranceAndTTS(t *testing.T) {
 	_ = WriteEvent(conn, Event{Type: "audio-start", Data: map[string]any{"rate": 22050, "width": 2, "channels": 1}})
 	_ = WriteEvent(conn, Event{Type: "audio-chunk", Payload: make([]byte, 882)})
 	_ = WriteEvent(conn, Event{Type: "audio-stop"})
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if ev, err := ReadEvent(r); err != nil || ev.Type != "played" {
+		t.Fatalf("expected played after the reply, got %+v err=%v", ev, err)
+	}
 
 	// Wait briefly for sink to close WAV.
 	deadline := time.Now().Add(2 * time.Second)

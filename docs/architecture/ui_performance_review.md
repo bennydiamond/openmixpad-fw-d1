@@ -344,6 +344,39 @@ forked it) and timed by each loop's own and reaped children's CPU, 60 s windows,
   needs a real Wi-Fi outage) and most of the UI watchdog, whose `pidof` calls look for processes that are normally
   absent, which a known pid cannot answer.
 
+**18. A fan's card and a scrolling title cost more per frame than they had to. Fixed after the review: `5494662`,
+`c04ffa8`, `aadc5e0`; the full redraw remains open. [Measured]**
+Every animated frame redraws the whole screen, whichever cards are shown. On top of that, a profile of the raster thread
+(`perf_event` samples, 2026-12-23) and a trace of the widgets in a test showed three avoidable costs:
+- The level drawn behind a fan's card used a rounded clip, for which Skia rebuilt a mask on every frame: 12-14% of the
+  drawing time, 0.3% since the shape itself is drawn. Cover and valve cards use the same code.
+- A scrolling title stopped at a different fraction of a pixel on every frame. Skia's text cache kept an entry for each
+  and searched them all, so the search grew from 1.3 to 3.3% of the drawing time in two minutes, and to about 13% on a
+  page left open for long. The text now moves on quarters of a device pixel, and the search stays at 0.1-0.2%. That
+  this is the text cache is inferred from the engine's machine code: its symbols are stripped.
+- The title, and the icon of the 2u and 3u fan cards, were rebuilt on every frame under a `LayoutBuilder`, which made it
+  lay out and record the card around them again. A `RepaintBoundary` does not prevent that. Both now move when they are
+  painted (guidelines §4.6).
+
+Work of the UI process in millions of cycles a second (CPU time × average clock, because the governor lowers the clock
+when there is less to do), mean of three 8 s windows per page:
+
+| Page | Before, all / raster / UI thread | After, all / raster / UI thread |
+| :--- | :--- | :--- |
+| 2u fan on, 1u vacuum | 642 / 391 / 157 | 524 / 344 / 116 |
+| 1u fan on with a scrolling title, weather, lawn mower | 682 / 421 / 176 | 568 / 381 / 135 |
+| 2u weather, lawn mower (nothing changed) | 544 | 547 |
+
+Before and after were measured about eight hours apart on the same day; the unchanged page shows how comparable they
+are. Single windows of the same build differ by up to about 10%, so small differences between two builds mean nothing.
+The CPU percentage falls less than the work, because of the lower clock. The longer a page with a scrolling title stays
+open the more the text cache fix should save, but that was not compared between the builds.
+
+Still open:
+- The full redraw of the screen on every animated frame, about half of a core on the raster thread. The runner's partial
+  repaint (`USE_DIRTY_REGION_MANAGEMENT`) is off because it flickers (sony/flutter-embedded-linux issue 334).
+- The same kind of rounded clip in `light_widget.dart` and `main.dart`. [Code review]
+
 ### Next steps, in order
 
 1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).

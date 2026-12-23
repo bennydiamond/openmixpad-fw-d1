@@ -112,7 +112,7 @@ void main() {
 
     expect(find.text('Backup Manager Next Scheduled Run'), findsOneWidget);
     expect(find.text('2026-11-19T04:00:00+00:00'), findsOneWidget);
-    expect(find.byType(ClipRect), findsAtLeastNWidgets(2));
+    expect(find.byType(Flow), findsAtLeastNWidgets(2));
   });
 
   testWidgets('sensor widget shows allowlist warning when entity is removed from HA allowlist', (tester) async {

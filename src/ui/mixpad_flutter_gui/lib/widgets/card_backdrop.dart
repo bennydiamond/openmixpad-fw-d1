@@ -98,9 +98,10 @@ void paintProportionalBackdrop(
         ? Rect.fromLTWH(0, 0, (size.width * frac).clamp(0.0, size.width), size.height)
         : (fromTop ? Rect.fromLTWH(0, 0, size.width, h) : Rect.fromLTWH(0, size.height - h, size.width, h));
     canvas.save();
-    canvas.clipRRect(rrect, doAntiAlias: false);
-    canvas.drawRect(
-      fillRect,
+    // The rounded shape in a rectangular clip, not the reverse: Skia redraws the mask of a rounded clip every frame.
+    canvas.clipRect(fillRect);
+    canvas.drawRRect(
+      rrect,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topLeft,

@@ -303,7 +303,22 @@ person acts on is still read every frame or pushed as an event. With no console 
 | Garbage collector, CPU seconds a minute | 0.35 s | 0.21 s |
 
 With a console open the saving should be larger (one sensor frame instead of two, and the console's small JSON
-replies no longer compressed); that was not measured.
+replies no longer compressed); that was not measured against the build before.
+
+What a console tab costs, measured on 2026-12-24 with Home Assistant connected (two 30 s windows, percentage of one core;
+the row marked * is two 20 s windows):
+
+| Console tab | Page on the LCD | `mixpad_webd` | Programs it starts |
+| :--- | :--- | :--- | :--- |
+| Closed * | 0 | 2.1%, 2.35% | |
+| Dimmer settings | 0 (not recorded, inferred from `mixpad_uid`'s CPU) | 2.9%, 3.3% | 0.5%, 0.6% |
+| Closed | 1 | 5.7%, 5.4% | 0.6%, 0.6% |
+| Screen | 1 | 8.1%, 8.0% | 4.1%, 4.0% |
+
+So a tab costs about 1% of a core on the dimmer settings and about 6% on the Screen page, which fetches about 60 KB of
+screenshots a second while it is visible. The page on the LCD matters as much: page 1 costs `mixpad_webd` about 3.4%
+more than page 0 and receives 48 KB a second over Wi-Fi, which is what one live camera card receives (the cause was not
+confirmed). Compare figures only between runs with the same page on the LCD.
 
 Every sensor frame also ran `wpa_cli signal_poll` as a child process for the Wi-Fi signal. Since `8c33e15` the signal
 is read every 30 s. Over two 60 s windows each, no console open:
@@ -403,8 +418,9 @@ animations excludes (guidelines §3), or a cheaper path through Skia and the dri
 
 ### Next steps, in order
 
-1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).
-2. The delay from a touch to the next frame on a slider (finding 15), with the dimmer in `dimmer` mode.
+The owner considers the performance good enough as of 2026-12-24, so nothing here is planned. If the work resumes:
+
+1. The delay from a touch to the next frame on a slider (finding 15), with the dimmer in `dimmer` mode.
 
 ---
 

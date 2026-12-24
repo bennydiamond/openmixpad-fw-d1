@@ -56,6 +56,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Boot-loop detection, when a boot is healthy, Recovery and Safe Mode at boot, factory reset (web, recovery page, button held at boot) | [`boot_loop_recovery_and_factory_reset.md`](../../docs/architecture/boot_loop_recovery_and_factory_reset.md) |
 | Settings backup and restore: the items, the archive, the web console and recovery page flows, applying at boot | [`settings_backup_and_restore.md`](../../docs/architecture/settings_backup_and_restore.md) |
 | Boot splash replacement | [`rockchip_boot_splash_replacement.md`](../../docs/architecture/rockchip_boot_splash_replacement.md) |
+| Stock Orvibo HomeAI OTA pipeline, zip handling, and `RKFW`/`RKAF` `.img` structure | [`homeai_ota_process.md`](../../docs/reverse_engineering/homeai_ota_process.md) |
 | How the vendor firmware works (reverse engineering) | [`docs/reverse_engineering/`](../../docs/reverse_engineering/) |
 
 When two documents disagree, the owner wins and the other is wrong: fix it, do not add a third copy.

@@ -343,6 +343,9 @@ ${STAGE_LIST}__ITEMS__
 EOF
 cat <<'EOF'
 if [ "$RESTART" -eq 1 ]; then
+    # The SSH session runs at nice -15 and `nice -n` adds to the inherited value, so the launches below need a shell at 0,
+    # as at boot. BusyBox renice sets the value when given without -n.
+    renice 0 -p $$ >/dev/null
     printf '%s\n' "$$" > /tmp/update_active.pid
 fi
 

@@ -134,12 +134,14 @@ costs about 45%. Which device raises them was not identified.
 
 ### Open findings
 
-**9. After a dev deploy the UI runs at nice −15. Open. [Measured]**
+**9. After a dev deploy the UI ran at nice −15. Fixed after the review: `5822cc9`. [Measured]**
 `deploy/dev-push.sh` restarts the UI from an SSH session, and the SSH server runs at nice −15 (`S50dropbear`), so the
-UI inherits −15: BusyBox `nice -n 0` adds 0 to the inherited value instead of setting it, and `proc_limits.sh`
+UI inherited −15: BusyBox `nice -n 0` adds 0 to the inherited value instead of setting it, and `proc_limits.sh`
 renices only the main thread back to 0. The UI's
-other threads stay above the daemons' priority until the next boot. Figures taken after a dev deploy therefore do
-not match a device that booted normally.
+other threads stayed above the daemons' priority until the next boot, so figures taken after a dev deploy did not match
+a device that booted normally. The deploy shell now sets itself to nice 0 before it launches anything, which covers the
+daemons it restarts too. On 2026-12-24, after a dev deploy of the UI, all its threads were at nice 0, as after a boot;
+the daemons were not redeployed.
 
 **10. Every new snapshot sent every entity to the UI, which rebuilt from its root. Fixed after the review: `48c4fce`.
 [Measured] and [Code review]**
@@ -402,8 +404,7 @@ animations excludes (guidelines §3), or a cheaper path through Skia and the dri
 ### Next steps, in order
 
 1. Measure `mixpad_webd` with a console tab open after `ab0ed60` (finding 16).
-2. Make the dev deploy start the UI at nice 0 (finding 9), so that measurements match a booted device.
-3. The delay from a touch to the next frame on a slider (finding 15), with the dimmer in `dimmer` mode.
+2. The delay from a touch to the next frame on a slider (finding 15), with the dimmer in `dimmer` mode.
 
 ---
 

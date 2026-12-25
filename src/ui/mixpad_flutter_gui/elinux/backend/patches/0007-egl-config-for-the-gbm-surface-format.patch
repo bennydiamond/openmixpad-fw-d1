@@ -1,0 +1,69 @@
+diff --color -ru a/src/flutter/shell/platform/linux_embedded/surface/context_egl.cc b/src/flutter/shell/platform/linux_embedded/surface/context_egl.cc
+--- a/src/flutter/shell/platform/linux_embedded/surface/context_egl.cc
++++ b/src/flutter/shell/platform/linux_embedded/surface/context_egl.cc
+@@ -4,11 +4,54 @@
+ 
+ #include "flutter/shell/platform/linux_embedded/surface/context_egl.h"
+ 
++#if defined(DISPLAY_BACKEND_TYPE_DRM_GBM)
++#include <gbm.h>
++
++#include <vector>
++#endif
++
+ #include "flutter/shell/platform/linux_embedded/logger.h"
+ #include "flutter/shell/platform/linux_embedded/surface/egl_utils.h"
+ 
+ namespace flutter {
+ 
++#if defined(DISPLAY_BACKEND_TYPE_DRM_GBM)
++namespace {
++
++// The window surface is ARGB8888 (NativeWindowDrmGbm::CreateGbmSurface), and
++// Mesa refuses a config of another format. eglChooseConfig() may well put one
++// first: it sorts deeper colors, such as XRGB2101010, before 8-bit ones. When
++// no config names its format, the first one is kept.
++EGLConfig ChooseConfigForGbmSurface(EGLDisplay display,
++                                    const EGLint* attribs,
++                                    EGLConfig first) {
++  EGLint count = 0;
++  if (eglChooseConfig(display, attribs, nullptr, 0, &count) != EGL_TRUE ||
++      count <= 0) {
++    return first;
++  }
++  std::vector<EGLConfig> configs(count);
++  if (eglChooseConfig(display, attribs, configs.data(), count, &count) !=
++      EGL_TRUE) {
++    return first;
++  }
++  configs.resize(count);
++  for (const EGLint format : {GBM_FORMAT_ARGB8888, GBM_FORMAT_XRGB8888}) {
++    for (const auto config : configs) {
++      EGLint visual = 0;
++      if (eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &visual) ==
++              EGL_TRUE &&
++          visual == format) {
++        return config;
++      }
++    }
++  }
++  return first;
++}
++
++}  // namespace
++#endif
++
+ ContextEgl::ContextEgl(std::unique_ptr<EnvironmentEgl> environment,
+                        bool enable_impeller,
+                        EGLint egl_surface_type)
+@@ -80,6 +123,10 @@
+                         << get_egl_error_cause();
+       return;
+     }
++#if defined(DISPLAY_BACKEND_TYPE_DRM_GBM)
++    config_ = ChooseConfigForGbmSurface(environment_->Display(), attribs,
++                                        config_);
++#endif
+   }
+ 
+   if (config_count == 0 || config_ == nullptr) {

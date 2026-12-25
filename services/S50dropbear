@@ -31,7 +31,10 @@ start_early_remote_access() {
     fi
 
     # 3. Bind persistent Dropbear host keys
-    mkdir -p /etc/dropbear /var/run/dropbear
+    # Create /var/run/dropbear first (on tmpfs /run) because /etc/dropbear is a
+    # symlink -> /var/run/dropbear on read-only SquashFS/overlay.
+    mkdir -p /var/run/dropbear
+    [ -e /etc/dropbear ] || mkdir -p /etc/dropbear 2>/dev/null
     if [ -d /oem/dropbear ]; then
         if ! mount | grep -q 'on /run/dropbear '; then
             mount --bind /oem/dropbear /var/run/dropbear 2>/dev/null

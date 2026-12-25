@@ -5,11 +5,42 @@
 
 WATCHDOG_PID_FILE="/var/run/remote_watchdog.pid"
 
-# The SoC's hardware watchdog (a 30 s window: "start" arms it, "kick" feeds it, "stop" disarms it).
-HW_WATCHDOG=/dev/orb-watchdog
+# The SoC's hardware watchdog, with a 30 s window. The stock kernel has its own device, driven by the words "start",
+# "kick" and "stop". Our kernel (base_image/) has the standard one: opening it arms it, any write feeds it, and it only
+# disarms when the last thing written before closing is "V". Tests set both paths.
+HW_WATCHDOG=${HW_WATCHDOG:-/dev/orb-watchdog}
+STD_WATCHDOG=${STD_WATCHDOG:-/dev/watchdog}
 # While this file exists the watchdog is left disarmed (maintenance, or a way out of a reboot loop: create it
 # from the SSH window after a boot, with /oem remounted read-write).
 HW_WATCHDOG_OFF=/oem/watchdog.off
+
+# The keepalive loop holds the standard watchdog open on descriptor 9. What the loop starts must not inherit it (9>&-):
+# a process that kept it open would keep the watchdog armed after the loop is gone.
+wdt_arm() {
+    if [ -e "$HW_WATCHDOG" ]; then
+        echo start > "$HW_WATCHDOG" 2>/dev/null
+    else
+        # In a subshell first: a failed `exec` redirection ends the shell.
+        [ -e "$STD_WATCHDOG" ] && ( : > "$STD_WATCHDOG" ) 2>/dev/null && exec 9> "$STD_WATCHDOG"
+    fi
+}
+
+wdt_kick() {
+    if [ -e "$HW_WATCHDOG" ]; then
+        echo kick > "$HW_WATCHDOG" 2>/dev/null
+    else
+        echo k >&9
+    fi 2>/dev/null
+}
+
+wdt_disarm() {
+    if [ -e "$HW_WATCHDOG" ]; then
+        echo stop > "$HW_WATCHDOG" 2>/dev/null
+    elif [ -e "$STD_WATCHDOG" ]; then
+        exec 9>&-
+        printf V > "$STD_WATCHDOG" 2>/dev/null
+    fi
+}
 
 start_early_remote_access() {
     # 1. Apply persistent root shadow override (password: mixpad)
@@ -129,45 +160,42 @@ NETD
         }
 
         while true; do
-            sleep 5
+            sleep 5 9>&-
             tick=$((tick + 1))
             # Hardware watchdog first, before anything in the tick that could be slow. Arm it on the first
             # tick, kick it on every one (6 kicks per 30 s window).
-            if [ -e "$HW_WATCHDOG" ]; then
+            if [ -e "$HW_WATCHDOG" ] || [ -e "$STD_WATCHDOG" ]; then
                 if [ -e "$HW_WATCHDOG_OFF" ]; then
                     if [ "$wdt_armed" -eq 1 ]; then
-                        echo stop > "$HW_WATCHDOG" 2>/dev/null
+                        wdt_disarm
                         wdt_armed=0
                     fi
                 else
-                    if [ "$wdt_armed" -eq 0 ]; then
-                        echo start > "$HW_WATCHDOG" 2>/dev/null
-                        wdt_armed=1
-                    fi
-                    echo kick > "$HW_WATCHDOG" 2>/dev/null
+                    [ "$wdt_armed" -eq 1 ] || { wdt_arm && wdt_armed=1; }
+                    [ "$wdt_armed" -eq 0 ] || wdt_kick
                 fi
             fi
             respawned=0
             # The loop runs at nice -15 with OOM score -1000 (set when it starts), which what it starts inherits.
             if ! dropbear_listening; then
-                /usr/sbin/dropbear -R -B -p 22 2>/dev/null
+                /usr/sbin/dropbear -R -B -p 22 2>/dev/null 9>&-
                 respawned=1
             fi
             if ! alive "$inetd_pid" inetd || ! alive "$adbd_pid" adbd; then
                 scan_remote
                 if [ -z "$inetd_pid" ]; then
-                    /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
+                    /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null 9>&-
                     respawned=1
                 fi
                 if [ -z "$adbd_pid" ]; then
-                    /etc/init.d/S50usbdevice start >/dev/null 2>&1
+                    /etc/init.d/S50usbdevice start >/dev/null 2>&1 9>&-
                     respawned=1
                 fi
             fi
             if [ "$respawned" -eq 1 ] || [ "$tick" -ge 12 ]; then
                 tick=0
                 if [ -x /oem/proc_limits.sh ]; then
-                    nice -n 15 /oem/proc_limits.sh protect
+                    nice -n 15 /oem/proc_limits.sh protect 9>&-
                 else
                     for p in $(pidof dropbear inetd adbd); do
                         renice -15 -p "$p" >/dev/null 2>&1
@@ -192,7 +220,7 @@ stop_remote_access() {
         rm -f "$WATCHDOG_PID_FILE"
     fi
     # Nobody is kicking the hardware watchdog any more: disarm it (start re-arms it).
-    [ -e "$HW_WATCHDOG" ] && echo stop > "$HW_WATCHDOG" 2>/dev/null
+    wdt_disarm
     killall dropbear inetd 2>/dev/null
 }
 

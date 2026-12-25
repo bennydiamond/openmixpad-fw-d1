@@ -49,13 +49,14 @@
 #include <libavutil/pixdesc.h>
 #include <alsa/asoundlib.h>
 
+#include "ffmpeg_compat.h"
+
 /* Rockchip RGA C API (from librga.so.2, verified against libavcodec.so rkmppdec) */
 extern int c_RkRgaInit(void);
 extern int c_RkRgaBlit(void *src, void *dst, void *lut);
 
 #define RK_FORMAT_RGBA_8888    0x0000
 #define RK_FORMAT_YCbCr_420_SP 0x0a00 /* NV12 */
-#define RK_PIX_FMT_DRM_PRIME   181    /* AV_PIX_FMT_DRM_PRIME in FFmpeg 4.1 */
 #define MIXPAD_VIDEO_ZOOM_FACTOR 2.0f /* Max hardware source-crop zoom (capped to screen height) */
 
 typedef struct {
@@ -82,7 +83,7 @@ typedef struct {
     int color_space_mode; /* +76 */
     int scale_mode;       /* +80 */
     int mmuFlag;          /* +84 */
-    uint8_t _pad[600];    /* pad to >= 680 bytes (0x2a8) */
+    uint8_t _pad[MIXPAD_RGA_INFO_SIZE - 88];
 } rga_info_t;
 
 /* Fixed pre-allocated packet ring buffer (zero steady-state malloc) */
@@ -244,13 +245,7 @@ static void *audio_thread_main(void *arg) {
         if (avcodec_send_packet(w->ctx, pkt) == 0) {
             while (!g_stop_requested && avcodec_receive_frame(w->ctx, aframe) == 0) {
                 if (!swr) {
-                    uint64_t in_ch_layout = aframe->channel_layout ? aframe->channel_layout :
-                                            (uint64_t)av_get_default_channel_layout(w->ctx->channels);
-                    swr = swr_alloc_set_opts(NULL,
-                                             AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, alsa_rate,
-                                             (int64_t)in_ch_layout, (enum AVSampleFormat)aframe->format,
-                                             w->ctx->sample_rate, 0, NULL);
-                    if (swr) swr_init(swr);
+                    swr = mixpad_swr_stereo(aframe, w->ctx, alsa_rate);
                 }
                 if (!swr || !audio_out_buf) continue;
 
@@ -332,17 +327,11 @@ static int rga_scale_drm_prime_to_rgba(const AVFrame *frame,
                                        int dst_fd, uint8_t *dst_slot, int dst_wstride,
                                        int src_x, int src_y, int src_crop_w, int src_crop_h,
                                        int dst_x, int dst_y, int dst_w, int dst_h) {
-    const uint8_t *desc = frame->data[0];
-    if (!desc) return -1;
+    mixpad_drm_plane_t plane;
+    if (mixpad_drm_plane(frame, &plane) < 0) return -1;
 
-    /* AVDRMFrameDescriptor offsets verified from libavcodec.so 0x569e50..0x569ed8 */
-    int dma_fd = *(const int *)(desc + 8);
-    int64_t hor_stride64 = *(const int64_t *)(desc + 168);
-    int64_t uv_offset64  = *(const int64_t *)(desc + 184);
-    if (dma_fd < 0 || hor_stride64 <= 0) return -1;
-
-    int hor_stride = (int)hor_stride64;
-    int ver_stride = (uv_offset64 > 0) ? (int)(uv_offset64 / hor_stride64) : ((frame->height + 15) & ~15);
+    int hor_stride = plane.stride;
+    int ver_stride = (plane.uv_offset > 0) ? plane.uv_offset / plane.stride : ((frame->height + 15) & ~15);
     if (src_crop_w <= 0 || src_crop_h <= 0) return -1;
 
     rga_info_t src;
@@ -350,7 +339,7 @@ static int rga_scale_drm_prime_to_rgba(const AVFrame *frame,
     memset(&src, 0, sizeof(src));
     memset(&dst, 0, sizeof(dst));
 
-    src.fd = dma_fd;
+    src.fd = plane.fd;
     src.mmuFlag = 1;
     src.rect.xoffset = src_x;
     src.rect.yoffset = src_y;
@@ -558,7 +547,7 @@ static void *video_thread_main(void *arg) {
                     back_slot = (cur_slot == 0) ? 1u : 0u;
                     uint8_t *dst_buf = g_shm->slots[back_slot];
 
-                    if (g_dmabuf_ok && w->rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME) {
+                    if (g_dmabuf_ok && w->rga_ok && frame->format == MIXPAD_PIX_FMT_DRM_PRIME) {
                         if (clear_back_slots > 0) {
                             if (g_dmabuf_maps[back_slot]) {
                                 memset(g_dmabuf_maps[back_slot], 0, (size_t)g_dmabuf_size);
@@ -581,7 +570,7 @@ static void *video_thread_main(void *arg) {
                             memset(dst_buf, 0, MIXPAD_VIDEO_SLOT_SZ);
                             clear_back_slots--;
                         }
-                        if (w->rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME) {
+                        if (w->rga_ok && frame->format == MIXPAD_PIX_FMT_DRM_PRIME) {
                             if (rga_scale_drm_prime_to_rgba(frame, -1, dst_buf, MIXPAD_VIDEO_W,
                                                             src_x, src_y, src_crop_w, src_crop_h,
                                                             dst_x, dst_y, dst_w, dst_h) == 0) {
@@ -590,7 +579,7 @@ static void *video_thread_main(void *arg) {
                         }
                     }
 
-                    if (!scaled && frame->format != RK_PIX_FMT_DRM_PRIME) {
+                    if (!scaled && frame->format != MIXPAD_PIX_FMT_DRM_PRIME) {
                         if (!sws_ctx || frame->format != last_src_fmt) {
                             if (sws_ctx) sws_freeContext(sws_ctx);
                             last_src_fmt = frame->format;
@@ -891,7 +880,7 @@ int mixpad_media_player_main(int argc, char **argv) {
 
     AVDictionary *opts = NULL;
     av_dict_set(&opts, "rtsp_transport", "tcp", 0);
-    av_dict_set(&opts, "stimeout", "5000000", 0);
+    av_dict_set(&opts, MIXPAD_RTSP_TIMEOUT, "5000000", 0);
     av_dict_set(&opts, "rw_timeout", "5000000", 0);
     av_dict_set(&opts, "probesize", "1000000", 0);
     av_dict_set(&opts, "analyzeduration", "1500000", 0);
@@ -917,9 +906,9 @@ int mixpad_media_player_main(int argc, char **argv) {
         return 1;
     }
 
-    AVCodec *v_codec = NULL;
+    mixpad_codec_t v_codec = NULL;
     int v_stream_idx = audio_only ? -1 : av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, &v_codec, 0);
-    AVCodec *a_codec = NULL;
+    mixpad_codec_t a_codec = NULL;
     int a_stream_idx = av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_AUDIO, -1, v_stream_idx, &a_codec, 0);
 
     if (v_stream_idx < 0 && a_stream_idx < 0) {
@@ -943,11 +932,11 @@ int mixpad_media_player_main(int argc, char **argv) {
     int rga_ok = 0;
     if (v_stream_idx >= 0) {
         AVStream *v_stream = fmt_ctx->streams[v_stream_idx];
-        AVCodecParameters *v_par = *(AVCodecParameters **)(((uint8_t *)v_stream) + 216);
+        AVCodecParameters *v_par = mixpad_codecpar(v_stream);
         if (v_par) {
-            uint32_t v_codec_id = ((uint32_t *)v_par)[1];
+            uint32_t v_codec_id = mixpad_codec_id(v_par);
             int use_rkmpp = 0;
-            AVCodec *mpp = NULL;
+            mixpad_codec_t mpp = NULL;
             if (v_codec_id == AV_CODEC_ID_H264) mpp = avcodec_find_decoder_by_name("h264_rkmpp");
             else if (v_codec_id == AV_CODEC_ID_HEVC) mpp = avcodec_find_decoder_by_name("hevc_rkmpp");
             else if (v_codec_id == AV_CODEC_ID_VP8) mpp = avcodec_find_decoder_by_name("vp8_rkmpp");
@@ -962,8 +951,7 @@ int mixpad_media_player_main(int argc, char **argv) {
                 v_ctx = avcodec_alloc_context3(v_codec);
                 if (v_ctx && avcodec_parameters_to_context(v_ctx, v_par) == 0) {
                     if (use_rkmpp) {
-                        /* Request zero-copy AV_PIX_FMT_DRM_PRIME (181) at offset 136 of AVCodecContext */
-                        *(int *)(((uint8_t *)v_ctx) + 136) = RK_PIX_FMT_DRM_PRIME;
+                        mixpad_request_drm_prime(v_ctx);
                     }
                     if (avcodec_open2(v_ctx, v_codec, NULL) == 0) {
                         if (use_rkmpp && c_RkRgaInit() == 0) {
@@ -986,9 +974,9 @@ int mixpad_media_player_main(int argc, char **argv) {
     snd_pcm_t *pcm = NULL;
     if (a_stream_idx >= 0) {
         AVStream *a_stream = fmt_ctx->streams[a_stream_idx];
-        AVCodecParameters *a_par = *(AVCodecParameters **)(((uint8_t *)a_stream) + 216);
+        AVCodecParameters *a_par = mixpad_codecpar(a_stream);
         if (a_par) {
-            uint32_t a_codec_id = ((uint32_t *)a_par)[1];
+            uint32_t a_codec_id = mixpad_codec_id(a_par);
             if (!a_codec && a_codec_id) {
                 a_codec = avcodec_find_decoder((enum AVCodecID)a_codec_id);
             }

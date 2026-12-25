@@ -30,6 +30,7 @@
 #include <libavutil/pixdesc.h>
 #include <alsa/asoundlib.h>
 
+#include "../../ui/mixpad_flutter_gui/elinux/runner/ffmpeg_compat.h"
 #include "player.h"
 
 static uint8_t *g_drm_map = NULL;
@@ -41,7 +42,6 @@ static player_commit_fn g_commit_fn = NULL;
 /* Rockchip RGA C API (from librga.so.2, verified against libavcodec.so rkmppdec) */
 #define RK_FORMAT_BGRA_8888    0x0300
 #define RK_FORMAT_YCbCr_420_SP 0x0a00 /* NV12 */
-#define RK_PIX_FMT_DRM_PRIME   181    /* AV_PIX_FMT_DRM_PRIME in FFmpeg 4.1 */
 
 typedef struct {
     int xoffset;
@@ -67,7 +67,7 @@ typedef struct {
     int color_space_mode;
     int scale_mode;
     int mmuFlag;
-    uint8_t _pad[600];
+    uint8_t _pad[MIXPAD_RGA_INFO_SIZE - 88];
 } player_rga_info_t;
 
 typedef int (*player_rga_init_fn)(void);
@@ -89,23 +89,17 @@ static int player_rga_init(void) {
 static int rga_blit_drm_prime_to_drm(const AVFrame *frame,
                                      int dst_x, int dst_y, int dst_w, int dst_h) {
     if (!g_rga_blit || !g_drm_map) return -1;
-    const uint8_t *desc = frame->data[0];
-    if (!desc) return -1;
+    mixpad_drm_plane_t plane;
+    if (mixpad_drm_plane(frame, &plane) < 0) return -1;
 
-    /* AVDRMFrameDescriptor offsets verified from libavcodec.so 0x569e50..0x569ed8 */
-    int dma_fd = *(const int *)(desc + 8);
-    int64_t hor_stride64 = *(const int64_t *)(desc + 168);
-    int64_t uv_offset64  = *(const int64_t *)(desc + 184);
-    if (dma_fd < 0 || hor_stride64 <= 0) return -1;
-
-    int hor_stride = (int)hor_stride64;
-    int ver_stride = (uv_offset64 > 0) ? (int)(uv_offset64 / hor_stride64) : ((frame->height + 15) & ~15);
+    int hor_stride = plane.stride;
+    int ver_stride = (plane.uv_offset > 0) ? plane.uv_offset / plane.stride : ((frame->height + 15) & ~15);
 
     player_rga_info_t src, dst;
     memset(&src, 0, sizeof(src));
     memset(&dst, 0, sizeof(dst));
 
-    src.fd = dma_fd;
+    src.fd = plane.fd;
     src.mmuFlag = 1;
     src.rect.width = frame->width;
     src.rect.height = frame->height;
@@ -182,7 +176,7 @@ static void *playback_thread_main(void *arg) {
     AVFormatContext *fmt_ctx = NULL;
     AVDictionary *opts = NULL;
     av_dict_set(&opts, "rtsp_transport", "tcp", 0);
-    av_dict_set(&opts, "stimeout", "5000000", 0); /* 5s socket timeout */
+    av_dict_set(&opts, MIXPAD_RTSP_TIMEOUT, "5000000", 0); /* 5s socket timeout */
 
     if (avformat_open_input(&fmt_ctx, path, NULL, &opts) < 0) {
         syslog(LOG_ERR, "Failed to open media input: %s", path);
@@ -201,10 +195,10 @@ static void *playback_thread_main(void *arg) {
         return NULL;
     }
 
-    AVCodec *v_codec = NULL;
+    mixpad_codec_t v_codec = NULL;
     int v_stream_idx = av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, &v_codec, 0);
 
-    AVCodec *a_codec = NULL;
+    mixpad_codec_t a_codec = NULL;
     int a_stream_idx = av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_AUDIO, -1, -1, &a_codec, 0);
 
     if (v_stream_idx < 0) {
@@ -217,7 +211,7 @@ static void *playback_thread_main(void *arg) {
 
     /* 1. Setup Video Decoder (Prioritize Rockchip MPP hardware decoders) */
     AVStream *v_stream = fmt_ctx->streams[v_stream_idx];
-    AVCodecParameters *v_par = *(AVCodecParameters **)(((uint8_t *)v_stream) + 216);
+    AVCodecParameters *v_par = mixpad_codecpar(v_stream);
 
     if (!v_par) {
         syslog(LOG_ERR, "Video codec parameters missing");
@@ -228,8 +222,8 @@ static void *playback_thread_main(void *arg) {
     }
 
     int use_rkmpp = 0;
-    uint32_t v_codec_id = ((uint32_t *)v_par)[1];
-    AVCodec *mpp = NULL;
+    uint32_t v_codec_id = mixpad_codec_id(v_par);
+    mixpad_codec_t mpp = NULL;
     if (v_codec_id == AV_CODEC_ID_H264) mpp = avcodec_find_decoder_by_name("h264_rkmpp");
     else if (v_codec_id == AV_CODEC_ID_HEVC) mpp = avcodec_find_decoder_by_name("hevc_rkmpp");
     else if (v_codec_id == AV_CODEC_ID_VP8) mpp = avcodec_find_decoder_by_name("vp8_rkmpp");
@@ -259,8 +253,7 @@ static void *playback_thread_main(void *arg) {
         return NULL;
     }
     if (use_rkmpp) {
-        /* Request zero-copy AV_PIX_FMT_DRM_PRIME (181) at offset 136 of AVCodecContext */
-        *(int *)(((uint8_t *)v_ctx) + 136) = RK_PIX_FMT_DRM_PRIME;
+        mixpad_request_drm_prime(v_ctx);
     }
     if (avcodec_open2(v_ctx, v_codec, NULL) < 0) {
         syslog(LOG_ERR, "Failed to open video decoder %s", v_codec->name);
@@ -281,8 +274,8 @@ static void *playback_thread_main(void *arg) {
 
     if (a_stream_idx >= 0) {
         AVStream *a_stream = fmt_ctx->streams[a_stream_idx];
-        AVCodecParameters *a_codecpar = *(AVCodecParameters **)(((uint8_t *)a_stream) + 216);
-        uint32_t a_codec_id = a_codecpar ? ((uint32_t *)a_codecpar)[1] : 0;
+        AVCodecParameters *a_codecpar = mixpad_codecpar(a_stream);
+        uint32_t a_codec_id = a_codecpar ? mixpad_codec_id(a_codecpar) : 0;
         if (!a_codec && a_codec_id) {
             a_codec = avcodec_find_decoder((enum AVCodecID)a_codec_id);
         }
@@ -296,15 +289,6 @@ static void *playback_thread_main(void *arg) {
                 if (err >= 0) {
                     snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
                                        alsa_channels, alsa_rate, 1, 100000); /* 100ms latency */
-
-                    uint64_t in_ch_layout = a_ctx->channel_layout ? a_ctx->channel_layout :
-                                            av_get_default_channel_layout(a_ctx->channels);
-
-                    swr = swr_alloc_set_opts(NULL,
-                                             AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, alsa_rate,
-                                             in_ch_layout, a_ctx->sample_fmt, a_ctx->sample_rate,
-                                             0, NULL);
-                    if (swr) swr_init(swr);
                     syslog(LOG_INFO, "Audio initialized: %s -> ALSA %dHz stereo", a_codec->name, alsa_rate);
                 } else {
                     syslog(LOG_WARNING, "Failed to open ALSA PCM: %s", snd_strerror(err));
@@ -385,7 +369,7 @@ static void *playback_thread_main(void *arg) {
                             memset(g_drm_map + (y * g_drm_pitch), 0, g_drm_w * 4);
                         }
 
-                        if (!(rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME)) {
+                        if (!(rga_ok && frame->format == MIXPAD_PIX_FMT_DRM_PRIME)) {
                             sws_ctx = sws_getContext(last_src_w, last_src_h, (enum AVPixelFormat)last_src_fmt,
                                                      dst_w, dst_h, AV_PIX_FMT_BGRA,
                                                      SWS_FAST_BILINEAR, NULL, NULL, NULL);
@@ -395,7 +379,7 @@ static void *playback_thread_main(void *arg) {
                     /* Scale & color convert directly into the target DRM pitch-aligned address */
                     if (g_drm_map) {
                         int scaled = 0;
-                        if (rga_ok && frame->format == RK_PIX_FMT_DRM_PRIME) {
+                        if (rga_ok && frame->format == MIXPAD_PIX_FMT_DRM_PRIME) {
                             if (rga_blit_drm_prime_to_drm(frame, dst_x, dst_y, dst_w, dst_h) == 0) {
                                 scaled = 1;
                             } else if (!sws_ctx && frame->data[0]) {
@@ -444,13 +428,7 @@ static void *playback_thread_main(void *arg) {
                     if (g_stop_requested) break;
 
                     if (!swr) {
-                        uint64_t in_ch_layout = aframe->channel_layout ? aframe->channel_layout :
-                                                av_get_default_channel_layout(a_ctx->channels);
-                        swr = swr_alloc_set_opts(NULL,
-                                                 AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, alsa_rate,
-                                                 in_ch_layout, aframe->format, a_ctx->sample_rate,
-                                                 0, NULL);
-                        if (swr) swr_init(swr);
+                        swr = mixpad_swr_stereo(aframe, a_ctx, alsa_rate);
                     }
                     if (!swr) continue;
 

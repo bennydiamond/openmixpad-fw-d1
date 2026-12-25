@@ -48,6 +48,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Screen priorities and `mixpad_drm_view` commands | the header of [`mixpad_drm_view.c`](../../src/drivers/mixpad_drm_view/mixpad_drm_view.c) |
 | The stock Orvibo system, what was removed and kept, and why | [`lean_system_and_boot.md`](../../docs/reverse_engineering/lean_system_and_boot.md) |
 | Making a stock device ready for our software (the install procedure) | [`provisioning_and_hardening.md`](../../docs/architecture/provisioning_and_hardening.md) |
+| Regaining SSH on a factory-stock device over the air (laptop softAP + spoofed Orvibo OTA), the step before provisioning | [`stock_ota_takeover.md`](../../docs/architecture/stock_ota_takeover.md); tool in [`stock-takeover/`](../../stock-takeover/) |
 | Process tiers, CPU and memory limits, the remote-access watchdog | [`process_priorities_and_resource_limits.md`](../../docs/architecture/process_priorities_and_resource_limits.md) |
 | Wi-Fi failover, captive portal, BLE provisioning, static IP | [`wifi_recovery_and_provisioning.md`](../../docs/architecture/wifi_recovery_and_provisioning.md) |
 | D-Bus services, button gestures, dimmer coordination | [`dbus_daemons_and_ipc.md`](../../docs/architecture/dbus_daemons_and_ipc.md) |

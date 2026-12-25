@@ -1,6 +1,6 @@
 #!/bin/sh
 # /etc/power-key.sh (Overlaid via /overlay/upper/etc/power-key.sh)
-# Shell event handler for physical button (/dev/input/event3 KEY_F2 or input-event-daemon)
+# Shell event handler for physical button (KEY_F2 through btn_listener.sh, or input-event-daemon)
 # Action: 7-9 rapid presses (<= 2s gap, 2s settle) -> Emergency Wi-Fi AP | 10+ rapid presses -> 3-min Web UI Password Recovery | 30s continuous hold -> Reboot
 
 ACTION=$1

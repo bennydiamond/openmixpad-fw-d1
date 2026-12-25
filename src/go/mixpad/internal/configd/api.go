@@ -11,6 +11,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"mixpad/internal/busutil"
+	"mixpad/internal/inputdev"
 )
 
 const (
@@ -180,7 +181,7 @@ func (d *Daemon) OnReady(conn *dbus.Conn) error {
 
 	if d.o.ApplySystem {
 		go d.runDisplayScheduler(conn.Context().Done())
-		go d.runTouchWakeMonitor(conn.Context().Done(), "/dev/input/event1")
+		go d.runTouchWakeMonitor(conn.Context().Done(), inputdev.Touch())
 	}
 	return nil
 }

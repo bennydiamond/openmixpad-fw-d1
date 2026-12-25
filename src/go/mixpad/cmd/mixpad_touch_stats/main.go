@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"mixpad/internal/inputdev"
 )
 
 // Linux input_event struct (64-bit kernel: 24 bytes, 32-bit: 16 bytes).
@@ -44,7 +46,7 @@ const (
 )
 
 func main() {
-	devFlag := flag.String("dev", "/dev/input/event1", "Input event device path")
+	devFlag := flag.String("dev", inputdev.Touch(), "Input event device path")
 	intervalFlag := flag.Duration("interval", 1*time.Second, "Stats aggregation interval")
 	flag.Parse()
 

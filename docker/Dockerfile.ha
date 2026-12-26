@@ -16,9 +16,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ARG HA_TEST_HARNESS=0.13.375
 ARG RUFF=0.17.5
+# The harness does not pin Home Assistant's Bluetooth library, and a newer major one breaks the tests. Move it
+# together with the harness.
+ARG HABLUETOOTH=7.2.0
 RUN pip install --no-cache-dir \
         "pytest-homeassistant-custom-component==${HA_TEST_HARNESS}" \
-        "ruff==${RUFF}"
+        "ruff==${RUFF}" \
+        "habluetooth==${HABLUETOOTH}"
 
 RUN mkdir -p /home/dev && chmod 777 /home/dev
 ENV HOME=/home/dev \

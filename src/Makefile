@@ -7,14 +7,8 @@ ROOTFS ?= $(abspath ../sysroot)
 FULL_ROOTFS ?= $(ROOTFS)
 HAVE_FULL_ROOTFS := $(wildcard $(FULL_ROOTFS)/rom/usr/lib/libavcodec.so)
 
-CFLAGS ?= -Wall -Wextra -O2 -std=gnu11 \
-    -Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
-    -Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
-    -Ilib/liborbdimmer/include
-CXXFLAGS ?= -Wall -Wextra -O2 -std=c++11 \
-    -Ilib/ember-host -Ilib/ember-host/include -Ilib/ember-host/node-handlers \
-    -Ilib/ember-host/iot_net/serialbus/engine/platform_control/dimmer \
-    -Ilib/liborbdimmer/include
+CFLAGS ?= -Wall -Wextra -O2 -std=gnu11
+CXXFLAGS ?= -Wall -Wextra -O2 -std=c++11
 
 # Headers of the host's dev packages (libdrm, glib, alsa, ffmpeg). Natively they are searched with -I;
 # the build container (docker/run.sh) searches them after the cross toolchain's own libc headers
@@ -26,25 +20,7 @@ HOSTINC = $(HOST_INC_FLAG) /usr/include $(if $(HOST_INC_ARCH),$(HOST_INC_FLAG) $
 # Static libc startup helpers, for a toolchain whose crt1.o needs them (see docker/run.sh).
 LIBC_NONSHARED ?=
 
-# Libraries
-SRCS_EMBER_C = lib/ember-host/node-handlers/dimmer_forD.c
-SRCS_EMBER_CXX = \
-    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer_uart.cpp \
-    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer_protocol.cpp \
-    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer_func.cpp \
-    lib/ember-host/iot_net/serialbus/engine/platform_control/dimmer/serialbus_interface_dimmer.cpp
-
-OBJS_EMBER = $(SRCS_EMBER_C:.c=.o) $(SRCS_EMBER_CXX:.cpp=.o)
-
-SRCS_ORBDIMMER = lib/liborbdimmer/dimmer_curves.c
-OBJS_ORBDIMMER = $(SRCS_ORBDIMMER:.c=.o)
-
-LIB_EMBER = lib/ember-host/libember_dimmer.a
-LIB_ORBDIMMER = lib/liborbdimmer/liborbdimmer.a
-
 # Drivers Targets
-CLI_TARGET = drivers/mixpad_dimmer_cli/mixpad_dimmer_cli
-DEMO_TARGET = drivers/mixpad_dimmer_cli/dimmer_demo
 AUDIO_TARGET = drivers/mixpad_audio/mixpad_mic_stream
 SENSOR_TARGET = drivers/mixpad_light_sensor/mixpad_light_sensor
 TOUCH_TARGET = drivers/mixpad_touch/mixpad_touch_monitor
@@ -62,7 +38,7 @@ RECOVERY_LCD_TARGET = recovery/mixpad_recovery_lcd
 RECOVERY_UPDATER_TARGET = recovery/mixpad_updater
 RECOVERY_WEB_TARGET = recovery/mixpad_recovery_web
 
-DRIVERS_CORE = $(CLI_TARGET) $(DEMO_TARGET) $(SENSOR_TARGET) $(TOUCH_TARGET) $(BACKLIGHT_TARGET) $(FB_TARGET)
+DRIVERS_CORE = $(SENSOR_TARGET) $(TOUCH_TARGET) $(BACKLIGHT_TARGET) $(FB_TARGET)
 DRIVERS_FULL = $(AUDIO_TARGET) $(DRM_TARGET)
 DRIVERS = $(DRIVERS_CORE) $(if $(HAVE_FULL_ROOTFS),$(DRIVERS_FULL))
 DAEMONS = $(BTN_TARGET) $(BLE_IMPROV_TARGET) $(PORTAL_TARGET)
@@ -70,20 +46,8 @@ RECOVERY = $(RECOVERY_LCD_TARGET) $(RECOVERY_UPDATER_TARGET) $(RECOVERY_WEB_TARG
 
 daemons: $(DAEMONS)
 
-all: update-tool $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS) $(DAEMONS) $(RECOVERY) wakeword
+all: update-tool $(DRIVERS) $(DAEMONS) $(RECOVERY) wakeword
 	@$(if $(HAVE_FULL_ROOTFS),,echo "note: skipped $(notdir $(DRIVERS_FULL)): their ALSA and ffmpeg libraries are not in $(FULL_ROOTFS)")
-
-$(LIB_EMBER): $(OBJS_EMBER)
-	ar rcs $@ $^
-
-$(LIB_ORBDIMMER): $(OBJS_ORBDIMMER)
-	ar rcs $@ $^
-
-$(CLI_TARGET): drivers/mixpad_dimmer_cli/mixpad_dimmer_cli.o $(LIB_EMBER) $(LIB_ORBDIMMER)
-	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
-
-$(DEMO_TARGET): drivers/mixpad_dimmer_cli/main_demo.o $(LIB_EMBER) $(LIB_ORBDIMMER)
-	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
 
 daemons/mixpad_btn_daemon/mixpad_btn_daemon.o: daemons/mixpad_btn_daemon/mixpad_btn_daemon.c FORCE_COMPONENT_VERSION | update-tool
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_btn_daemon)"' -c $< -o $@
@@ -398,7 +362,7 @@ deploy: update-package
 	../deploy/push.sh "$(DEVICE)" ../$(UPDATE_OUT_DIR)/mixpad-update.tar.gz
 
 clean:
-	rm -f $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER)
+	rm -f
 	rm -f drivers/*/*.o daemons/*/*.o recovery/*.o
 	rm -f $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)
 	rm -f $(GO_BUILD_DIR)/mixpad_configd $(GO_BUILD_DIR)/mixpad_dimmerd $(GO_BUILD_DIR)/mixpad_buttond $(GO_BUILD_DIR)/mixpad_dimmer_coordinator $(GO_BUILD_DIR)/mixpad_energyd $(GO_BUILD_DIR)/mixpad_webd $(GO_BUILD_DIR)/mixpad_dimmer $(GO_BUILD_DIR)/mixpad_thermald $(GO_BUILD_DIR)/mixpad_uid $(GO_BUILD_DIR)/mixpad_btd $(GO_BUILD_DIR)/mixpad_voiced $(GO_BUILD_DIR)/mixpad_update $(BTPROXY_TARGET)
@@ -408,7 +372,7 @@ clean:
 
 # One path per line: what this Makefile generates (scripts/clean.sh deletes the untracked ones).
 print-generated:
-	@printf '%s\n' $(abspath $(OBJS_EMBER) $(OBJS_ORBDIMMER) $(LIB_EMBER) $(LIB_ORBDIMMER) $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)) \
+	@printf '%s\n' $(abspath $(DRIVERS_CORE) $(DRIVERS_FULL) $(DAEMONS) $(RECOVERY)) \
 	    $(UPDATE_TOOL) $(addprefix $(GO_BUILD_DIR)/,$(GO_COMPONENTS)) $(GO_BUILD_DIR)/mixpad_update $(BTPROXY_TARGET)
 
 FORCE_COMPONENT_VERSION:

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// PL7211 registers (see docs/reverse_engineering/dimmer_subsystem.md).
+// PL7211 registers.
 const (
 	regDspCtrl    = 0x3802 // DSP core enable (0x00 off, 0x80 run)
 	regLatchCtrl  = 0x3803 // brightness latch (0x58 unlatch, 0xD8 commit)

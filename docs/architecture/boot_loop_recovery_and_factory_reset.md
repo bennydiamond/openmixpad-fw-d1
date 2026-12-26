@@ -11,7 +11,7 @@ mechanisms owned elsewhere and links to them instead of repeating them:
   [`software_updates.md`](software_updates.md);
 - the button gestures (7 presses, 10 presses): [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) and
   [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md);
-- the partitions and the stock boot: [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md).
+- the partitions and the stock boot: `lean_system_and_boot.md` (private research notes).
 
 ## 1. Why: the boot loop of 2026-11-29
 

@@ -46,7 +46,6 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | :--- | :--- |
 | Chips, pinout, display, touch, audio, Bluetooth | [`docs/hardware/`](../../docs/hardware/) |
 | Screen priorities and `mixpad_drm_view` commands | the header of [`mixpad_drm_view.c`](../../src/drivers/mixpad_drm_view/mixpad_drm_view.c) |
-| The stock Orvibo system, what was removed and kept, and why | [`lean_system_and_boot.md`](../../docs/reverse_engineering/lean_system_and_boot.md) |
 | Making a stock device ready for our software (the install procedure) | [`provisioning_and_hardening.md`](../../docs/architecture/provisioning_and_hardening.md) |
 | Regaining SSH on a factory-stock device over the air (laptop softAP + spoofed Orvibo OTA) and one-shot provisioning | [`stock_ota_takeover.md`](../../docs/architecture/stock_ota_takeover.md); standalone tool in `mixpad-provisioner` |
 | Process tiers, CPU and memory limits, the remote-access watchdog | [`process_priorities_and_resource_limits.md`](../../docs/architecture/process_priorities_and_resource_limits.md) |
@@ -57,8 +56,6 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Boot-loop detection, when a boot is healthy, Recovery and Safe Mode at boot, factory reset (web, recovery page, button held at boot) | [`boot_loop_recovery_and_factory_reset.md`](../../docs/architecture/boot_loop_recovery_and_factory_reset.md) |
 | Settings backup and restore: the items, the archive, the web console and recovery page flows, applying at boot | [`settings_backup_and_restore.md`](../../docs/architecture/settings_backup_and_restore.md) |
 | Boot splash replacement | [`rockchip_boot_splash_replacement.md`](../../docs/architecture/rockchip_boot_splash_replacement.md) |
-| Stock Orvibo HomeAI OTA pipeline, zip handling, and `RKFW`/`RKAF` `.img` structure | [`homeai_ota_process.md`](../../docs/reverse_engineering/homeai_ota_process.md) |
-| How the vendor firmware works (reverse engineering) | [`docs/reverse_engineering/`](../../docs/reverse_engineering/) |
 
 When two documents disagree, the owner wins and the other is wrong: fix it, do not add a third copy.
 

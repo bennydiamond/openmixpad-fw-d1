@@ -174,8 +174,8 @@ The extracted 'out/' folder contains:
 
 STEP 3: Generate the Custom Replacement Bitmap & Repack
 -------------------------------------------------------------
-Run the integrated 3-stage splash generator:
-  python3 src/drivers/mixpad_drm_view/build_boot_splash.py
+The generated bitmaps are committed (`assets/screens/logo.bmp`, `logo_kernel.bmp`). The generator that made them
+(`build_boot_splash.py`) needs the stock device tree and is kept in the maintainer's private research repository.
 
 This script:
   1. Renders Stage 1 "U-Boot" -> assets/screens/logo.bmp (BI_RLE8, 4994 bytes, 10 sectors)

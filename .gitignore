@@ -17,10 +17,6 @@ build/mixpad-update
 build/update/
 build/flutter_gui
 build/full/
-src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli
-src/drivers/mixpad_dimmer_cli/mixpad_dimmer_cli_static
-src/drivers/mixpad_dimmer_cli/dimmer_demo
-src/drivers/mixpad_dimmer_cli/dimmer_demo_static
 src/daemons/mixpad_btn_daemon/mixpad_btn_daemon
 src/daemons/mixpad_ble_improv/mixpad_ble_improv
 src/drivers/mixpad_audio/mixpad_mic_stream

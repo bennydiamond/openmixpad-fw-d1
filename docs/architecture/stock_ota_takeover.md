@@ -24,7 +24,7 @@ OTA takeover mechanism.
 ## 1. Why this is possible at all
 
 Every property this exploits is already documented in
-[`homeai_ota_process.md`](../reverse_engineering/homeai_ota_process.md) (the owner of the stock OTA
+`homeai_ota_process.md` (private research notes) (the owner of the stock OTA
 pipeline). Nothing here is a new vulnerability discovery; it is the natural consequence of that
 pipeline's design, used on a device we own.
 
@@ -64,7 +64,7 @@ D1 is a 512 MB model and our package simply does not contain that file, so the p
 The tool is two Docker services plus a device-side payload. Each shape is a direct consequence of the
 mechanism above.
 
-### 3.1 `softap` — hostapd + dnsmasq ([`stock-takeover/softap/`](../../stock-takeover/softap/))
+### 3.1 `softap` — hostapd + dnsmasq (`stock-takeover/softap/` (private research notes))
 
 A stock device with no SSH is only reachable over Wi-Fi, and only through Orvibo's own pairing flow.
 We make the laptop the network the device joins, so we control DNS and routing:
@@ -105,9 +105,9 @@ controller (UniFi and similar) when the real network is managed, which denies on
 power the real AP off when it isn't — rather than add RF-level denial (deauth/jamming) to the tool,
 which would affect devices beyond the one target and is out of scope here.
 
-### 3.2 `api` — a small Python server, not nginx ([`stock-takeover/api/server.py`](../../stock-takeover/api/server.py))
+### 3.2 `api` — a small Python server, not nginx (`api/server.py` in `mixpad-provisioner`)
 
-[`update-server/`](../../update-server/) serves static files with nginx because its updater fetches a
+The project's own update server, which static files with nginx because its updater fetches a
 fixed descriptor URL. The stock updater is different: it `GET`s `getAppUpgradeInfo` with a query
 string and expects a **computed** JSON reply that differs by `source` (§2). That needs logic, so it is
 a ~200-line stdlib Python server (no third-party dependencies) that:
@@ -130,7 +130,7 @@ a ~200-line stdlib Python server (no third-party dependencies) that:
 It sets `status=1` (not `2`, which the device rejects as unpublished, §2) and a configurable
 `remindType` (default `1` = suggest, so nothing installs without a deliberate tap on the panel).
 
-### 3.3 The payload — our own `do_upgrade_oem` ([`stock-takeover/payload/do_upgrade_oem`](../../stock-takeover/payload/do_upgrade_oem))
+### 3.3 The payload — our own `do_upgrade_oem` (`stock-takeover/payload/do_upgrade_oem` (private research notes))
 
 The package is a gzip tar with one top-level executable, `do_upgrade_oem`, which the device runs as
 root (§1). It replaces Orvibo's installer entirely and does the minimum to regain access, mirroring
@@ -160,8 +160,7 @@ It is deliberately **reversible**: it removes nothing. Undo by deleting `/oem/dr
 ## 4. What this is not
 
 - **Not a converted-device updater.** Once the device is converted, updates go through
-  [`software_updates.md`](software_updates.md) and the C recovery suite, served by
-  [`update-server/`](../../update-server/). This tool is only the first break-in; do not point a
+  [`software_updates.md`](software_updates.md) and the C recovery suite. This tool is only the first break-in; do not point a
   converted device at it.
 - **Not a partition flasher.** It never writes `recovery`, `rootfs`, `uboot`, `boot` or the GPT. If
   you need to reflash those, that is the kernel channel and the Rockchip path in
@@ -174,10 +173,10 @@ It is deliberately **reversible**: it removes nothing. Undo by deleting `/oem/dr
 **Yes — the payload and the builder are ready; the archive is produced on demand and is intentionally
 not committed.**
 
-- The device-side installer ([`payload/do_upgrade_oem`](../../stock-takeover/payload/do_upgrade_oem))
-  and the builder ([`build-package.sh`](../../stock-takeover/build-package.sh)) are committed.
+- The device-side installer (`payload/do_upgrade_oem.in`)
+  and the builder (`scripts/build.sh`) are in `mixpad-provisioner`.
 - Running `./build-package.sh` produces `packages/HomeAI_OS_takeover_OTA.tar.gz`. That archive is
-  git-ignored (like the built packages under `update-server/`), because it is a build artifact whose
+  git-ignored because it is a build artifact whose
   checksum the server recomputes anyway — there is nothing to gain from committing it, and it carries
   a baked-in admin key.
 - The OTA API has been verified on the host: the kernel channel returns `506`, the app channel returns
@@ -189,7 +188,7 @@ ECDSA key auth and reboot persistence — is field-verified against real hardwar
 
 ## 6. Procedure: re-enabling SSH on a stock device
 
-Full operational detail is in [`stock-takeover/README.md`](../../stock-takeover/README.md). In
+Full operational detail is in `stock-takeover/README.md` (private research notes). In
 summary:
 
 1. **Build the package** and bring the stack up on the laptop:
@@ -248,7 +247,7 @@ fallback (`mixpad`). `/userdata/takeover.log` ended with the "done" line. The in
    it sends as the pre-computed integer `versionCode=40106882`), the dotted string lost the comparison,
    and the panel reported "already the latest version" and never downloaded — even though the server had
    answered `code:0`. The server now sends `data.version` as the integer `90909999` (`_version_code()`
-   in [`server.py`](../../stock-takeover/api/server.py)) and `data.versionName` as the dotted string for
+   in `server.py` (private research notes)) and `data.versionName` as the dotted string for
    display. After this change the same device downloaded and installed. This is the field-confirmed
    correction to the `data.version` note in section 3.2.
 
@@ -263,7 +262,7 @@ fallback (`mixpad`). `/userdata/takeover.log` ended with the "done" line. The in
      `S21mountall.sh` mounts `/overlay` — so `rcS` only ever executes filenames that already exist in
      SquashFS `/rom/etc/init.d/`.
 
-   The fix in [`do_upgrade_oem`](../../stock-takeover/payload/do_upgrade_oem) keeps the overlay at
+   The fix in `do_upgrade_oem` (private research notes) keeps the overlay at
    `/etc/init.d/S50dropbear` (which exists in `/rom/etc/init.d/`), commits it with `sync` +
    `mount -o remount,ro /overlay`, and starts a lightweight 5-second background respawn loop (mirroring
    [`services/S50dropbear`](../../services/S50dropbear) without the hardware watchdog, which stock

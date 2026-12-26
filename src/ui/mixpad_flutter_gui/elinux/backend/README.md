@@ -7,7 +7,7 @@ The display backend, `libflutter_elinux_gbm.so`, is built from Sony's open-sourc
 applies the patches in [`patches/`](patches/) in name order, and builds the result. The clone is never modified.
 
 The plan and the reasons are in
-[`docs/architecture/own_flutter_backend_plan.md`](../../../../docs/architecture/own_flutter_backend_plan.md).
+[`docs/architecture/own_flutter_backend_plan.md`](../../../../../docs/architecture/own_flutter_backend_plan.md).
 
 | Patch | What it changes | Why |
 | :--- | :--- | :--- |

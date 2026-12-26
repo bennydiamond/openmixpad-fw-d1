@@ -98,7 +98,7 @@ In daily development and use on one real device.
 | Wi-Fi recovery hotspot, captive portal, BLE provisioning | Working |
 | Thermal watchdog, process priority tiers, updates, recovery suite | Working |
 | Taking over a stock device over the air ([FAQ](#faq)) | Verified once, on one device |
-| Our own operating system image ([`base_image/`](base_image/README.md)) | In development, never run on a device |
+| Our own operating system image (kept in a separate repository) | In development, never run on a device |
 | Two-way intercom on the video screen | Planned |
 | Bluetooth audio sink, multi-room audio | Planned |
 
@@ -120,12 +120,8 @@ Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
   password is a default documented in
   [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Change it if
   others share your network.
-- **The SSH key in the documentation is public.** The private key in
-  [`dimmer_subsystem.md`](docs/reverse_engineering/dimmer_subsystem.md) is left there as a reference from
-  early work on taking over the device. It matches [`mixpad_d1_ecdsa.pub`](mixpad_d1_ecdsa.pub), which the
-  [takeover](docs/architecture/stock_ota_takeover.md) still installs, so anyone who can reach such a device over
-  the network can log in as root. Never expose it to the internet, and replace the key in
-  `/oem/ssh_keys/authorized_keys` with your own if you do not trust everyone on your network.
+- **Use your own SSH key.** [`mixpad_d1_ecdsa.pub`](mixpad_d1_ecdsa.pub) is the maintainer's public key. Put yours in
+  `/oem/ssh_keys/authorized_keys` instead: the provisioner can generate one.
 - **Flashing is at your own risk.** The recovery suite is built to keep the device reachable, but this
   is unofficial firmware on mains-connected hardware. Read the recovery docs before touching the update
   path.
@@ -140,7 +136,7 @@ Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
 **Why not just build a new Buildroot image for this device?**
 Two reasons. Writing a whole image with Rockchip's tools means opening the device and soldering onto it,
 while the goal is to install without taking the dimmer off the wall. And although an image of our own is
-[being developed](base_image/README.md), trying it is risky without a spare unit to experiment on: a bad
+being developed, trying it is risky without a spare unit to experiment on: a bad
 image could leave the only device unusable. The MixPad D1 is most likely discontinued, so spares will
 only get harder to find. So the firmware reuses the system the device ships with (same kernel, root
 filesystem and system libraries) and adds its software on top. The root filesystem image is never
@@ -207,8 +203,7 @@ scripts/status.sh --device root@192.168.1.60 --identity ~/.ssh/other_key
 ```
 
 The device accepts the public keys listed in `/oem/ssh_keys/authorized_keys`; setting that up is
-described in [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md)
-(*Persistent Root Access & SSH Keys*). Check it with `ssh -i <key> root@<address>`.
+described in [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Check it with `ssh -i <key> root@<address>`.
 
 ## Using it
 
@@ -340,11 +335,9 @@ Detail lives in [`docs/`](docs/), not here.
 | Boot loops and factory reset (design) | [`boot_loop_recovery_and_factory_reset.md`](docs/architecture/boot_loop_recovery_and_factory_reset.md) |
 | Settings backup and restore (design) | [`settings_backup_and_restore.md`](docs/architecture/settings_backup_and_restore.md) |
 | Thermal control | [`thermal_watchdog_and_governor.md`](docs/architecture/thermal_watchdog_and_governor.md) |
-| The stock Orvibo system: what ran on it, what we removed and kept, and why | [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md) |
 | Converting a stock device: remote access, hardening, the install procedure | [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md) |
 | Boot splash replacement | [`rockchip_boot_splash_replacement.md`](docs/architecture/rockchip_boot_splash_replacement.md) |
 | Chips, pinout, display, touch, audio | [`docs/hardware/`](docs/hardware/) |
-| How the vendor firmware works | [`docs/reverse_engineering/`](docs/reverse_engineering/) |
 | UI performance reviews: what was measured, fixed and left open, review by review | [`ui_performance_review.md`](docs/architecture/ui_performance_review.md) |
 | Process tiers, CPU and memory limits, the remote-access watchdog | [`process_priorities_and_resource_limits.md`](docs/architecture/process_priorities_and_resource_limits.md) |
 | Working on a real device (rules for people and agents) | [`skills/mixpad-os/SKILL.md`](skills/mixpad-os/SKILL.md) |

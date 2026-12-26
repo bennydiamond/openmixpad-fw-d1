@@ -18,7 +18,7 @@ func CurveID(s string) (int, bool) {
 
 // MapCurve converts a brightness percentage (1..100) into a PL7211 conduction
 // step inside the window [minStep..maxStep] using the stock Orvibo lookup tables
-// (same algorithm as liborbdimmer Dimmer_MapCurve, extended with a ceiling).
+// (same algorithm as the stock firmware's curve mapping, extended with a ceiling).
 // brightnessPct <= 0 returns 0 (fully off).
 func MapCurve(curve int, brightnessPct int, minStep, maxStep uint16) uint16 {
 	if brightnessPct <= 0 {

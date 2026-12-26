@@ -21,11 +21,9 @@ granted here:
   golang.org/x/sys, google.golang.org/protobuf and filippo.io/edwards25519 (BSD 3-Clause, The Go Authors),
   github.com/godbus/dbus/v5 (BSD 2-Clause), and github.com/go-ole/go-ole and github.com/saltosystems/winrt-go
   (MIT; Windows only, not part of the device binary).
-- docs/reverse_engineering/pl7211_dsp_firmware.bin: firmware of the power-metering chip, the property of
-  its vendor, kept for interoperability research.
-- ota_analysis/app_oem_update.bin and ota_analysis/docker/app_oem_update.bin: Orvibo's stock update
-  package, the property of Orvibo, kept for interoperability research.
-- Anything else extracted from the stock firmware for interoperability research (for example the symbol and
-  string dumps under ember_host_8088_analysis/, device trees, and excerpts quoted in the reverse-engineering
-  notes) stays the property of its owners and under their terms. The analysis and notes written about
-  that material are covered by the license above.
+- The firmware of the power-metering chip, embedded as data in src/go/mixpad/internal/pl7211/dsp_blob.go and
+  src/go/mixpad_dimmer/dsp_blob.go (and so in the binaries built from them): the property of its vendor, included
+  for interoperability.
+- Anything else extracted from the stock firmware for interoperability (for example the dimming curve tables and
+  excerpts quoted in the notes) stays the property of its owners and under their terms. The notes written about that
+  material are covered by the license above.

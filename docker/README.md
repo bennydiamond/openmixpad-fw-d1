@@ -127,7 +127,5 @@ time (about 2.4 GB). When the harness moves to a newer Home Assistant, change th
   that has not been tried: the aarch64 cross compiler package and the Flutter host tools may
   not exist for arm64 Linux.
 
-- `drivers/mixpad_dimmer_cli` (`mixpad_dimmer_cli`, `dimmer_demo`) links with the toolchain's own
-  libc (2.31) instead of the device's. They are bench tools and are not part of any package.
 - `player.c` (`mixpad_drm_view`) compiles against Ubuntu's ffmpeg 4.2 headers; the device has 4.4
   (same major ABI).

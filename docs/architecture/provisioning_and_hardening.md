@@ -1,7 +1,7 @@
 # Orvibo MixPad D1: Provisioning & Hardening Guide
 **Making a stock device ready for our own software: remote access that cannot be lost, Wi-Fi recovery, and a minimal system**
 
-> **Read first:** [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md). It describes the
+> **Read first:** `lean_system_and_boot.md` (private research notes). It describes the
 > device as it ships (the stock Orvibo system, what ran on it, what we removed and kept, and why). This
 > guide is its follow-up: it describes all the work done to turn that system into the shape our software
 > expects.
@@ -34,7 +34,7 @@ already installed in a wall does not have to be removed.
 ## 2. Storage layout
 
 The partitions and what the stock system keeps on them are described in
-[`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md) (section 1.1). The chips,
+`lean_system_and_boot.md` (private research notes) (section 1.1). The chips,
 pinout, buses and device nodes (SoC, Wi-Fi/Bluetooth, the PL7211 dimmer and its reset line, the button,
 the microphone privacy line, the debug console) are described in
 [`docs/hardware/`](../hardware/), starting with
@@ -50,7 +50,7 @@ The project uses one ECDSA key pair, kept in the repository root: `mixpad_d1_ecd
 `mixpad_d1_ecdsa.pub` (public). The scripts in `scripts/` use it by default (`SSH_IDENTITY_FILE` in
 `scripts/local.env`), and the initial deploy will install its public key on a device. It is an
 **ECDSA `nistp256`** key, the type the device's Dropbear accepts (see Step 4.2). The private key is also
-printed in [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md) (appendix, Step 4),
+printed in `lean_system_and_boot.md` (private research notes) (appendix, Step 4),
 so it can be recreated if the file is missing. Set its permissions before use:
 
 ```bash
@@ -83,7 +83,7 @@ ssh root@<DEVICE_IP>
 
 ### Step 4.1: Fix DHCP Client Identification (Eliminate IP Hopping)
 
-Stock firmware generates an ephemeral DUID-LLT timestamp on every reboot in `/tmp/dhcpcd.duid`, causing DHCP servers like Kea or ISC to assign random dynamic IPs instead of your static reservation. The full root cause is in [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md) (section 1.4).
+Stock firmware generates an ephemeral DUID-LLT timestamp on every reboot in `/tmp/dhcpcd.duid`, causing DHCP servers like Kea or ISC to assign random dynamic IPs instead of your static reservation. The full root cause is in `lean_system_and_boot.md` (private research notes) (section 1.4).
 
 We persist a clean `/etc/dhcpcd.conf` via the persistent OverlayFS:
 
@@ -263,7 +263,7 @@ section 4.4.
 ### Step 4.7: Clean Up Stock Orvibo Bloatware & Logs (`/oem`, `/userdata` & `/orb_data`)
 
 > [!WARNING]
-> This step **cannot be undone from the device**: it deletes `/oem/orb_start.sh` and the stock applications, so the rollback in [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md) no longer works afterwards. What is removed and kept, and why, is cataloged in section 4 of that document. Take a backup first if you may want the stock software back.
+> This step **cannot be undone from the device**: it deletes `/oem/orb_start.sh` and the stock applications, so the rollback in `lean_system_and_boot.md` (private research notes) no longer works afterwards. What is removed and kept, and why, is cataloged in section 4 of that document. Take a backup first if you may want the stock software back.
 
 Stock `/oem` (103 MB) ships at **95% capacity** (only 5.4 MB free), `/userdata` (183 MB) accumulates over **137 MB** of Orvibo `zlog` and SQLite telemetry logs, and `/orb_data` (42 MB) holds **26 MB** of factory demo MP3 songs.
 
@@ -321,7 +321,7 @@ under development, and it may be removed later.
 ### 5.2 Thermal and CPU cores
 
 The stock firmware solved the thermal problem of the sealed wall box by taking two of the four cores
-offline (see [`lean_system_and_boot.md`](../reverse_engineering/lean_system_and_boot.md), sections 2.1 and
+offline (see `lean_system_and_boot.md` (private research notes), sections 2.1 and
 2.2). We kept that choice at first, then reversed it:
 
 - **Superseded (2026-11-09) — all four cores now stay online**: `/oem/system_init.sh` no longer offlines cores 2 and 3. With two cores the Flutter touch UI could not hold its frame rate: during a slider drag its UI, raster and Mali driver threads queued behind the daemons and Wi-Fi kernel threads (40 fps on two cores vs 54 fps on four, CPU quota removed in both cases). The `interactive` governor is still selected, so idle behavior (408 MHz) is unchanged, and thermal protection is left to the kernel `soc-thermal` zone (`power_allocator`, passive trips at 70 °C and 85 °C, critical at 115 °C).

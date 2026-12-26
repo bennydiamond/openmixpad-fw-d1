@@ -175,7 +175,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 ---
 
 ### 2.4 Dimming Curve Mapping (`Curve` → `RawConductionStep`)
-Curves are 257-entry `uint16_t` lookup tables: indices `0..5` are recovered from the stock firmware ([`dimmer_curves.c`](../../src/lib/liborbdimmer/dimmer_curves.c), mirrored in [`curves.go`](../../src/go/mixpad/internal/pl7211/curves.go)), and indices `6..7` add analytic quadratic (`square`) and `exponential` tables. The daemon reuses the existing `Dimmer_MapCurve()` algorithm, extended with a `MaxBrightnessStep` ceiling (the stock routine hard-codes the ceiling at `1024`):
+Curves are 257-entry `uint16_t` lookup tables: indices `0..5` are recovered from the stock firmware ([`curves.go`](../../src/go/mixpad/internal/pl7211/curves.go)), and indices `6..7` add analytic quadratic (`square`) and `exponential` tables. The daemon reuses the existing `Dimmer_MapCurve()` algorithm, extended with a `MaxBrightnessStep` ceiling (the stock routine hard-codes the ceiling at `1024`):
 
 1. Convert percent to the table index: $b_{255} = \text{round}(B \times 255 / 100)$, with $B \in [1..100]$ (so $b_{255} \ge 3$).
 2. Look up $c = \text{curve}[b_{255}]$, $c_{min} = \text{curve}[1]$, $c_{max} = \text{curve}[255]$.

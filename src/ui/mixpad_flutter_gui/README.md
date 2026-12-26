@@ -19,7 +19,7 @@ camera and intercom plugin. Nothing loads it: our runner never does, and the fiv
 (`libPPCS_API`, `libguiservice`, `libplatform`, `libvicenter_service`, `libzlog`) were deleted from the device, so
 it cannot load as it stands. The Orvibo runner itself was replaced by the one in [`elinux/runner/`](elinux/runner/).
 What the stock pieces were and did is in
-[`docs/reverse_engineering/orvibo_flutter_runner_and_libs.md`](../../../docs/reverse_engineering/orvibo_flutter_runner_and_libs.md);
+`docs/reverse_engineering/orvibo_flutter_runner_and_libs.md` (private research notes);
 how and why they were replaced, with measurements, is in
 [`docs/architecture/own_flutter_runner_plan.md`](../../../docs/architecture/own_flutter_runner_plan.md).
 

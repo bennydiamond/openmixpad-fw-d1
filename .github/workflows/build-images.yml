@@ -1,4 +1,5 @@
 # Builds the three Docker images the project's scripts use (docker/Dockerfile: the build image;
+#
 # docker/Dockerfile.simulator: the UI simulator; docker/Dockerfile.ha: the Home Assistant integration)
 # and publishes them to GitHub Container Registry.
 #

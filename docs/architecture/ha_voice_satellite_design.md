@@ -52,7 +52,7 @@ When the wake word triggers (and **Voice-reactive screen** is enabled), the Flut
 - **Follow night mode (LCD takeover):** Toggle (`on` / `off`)
 - **Voice satellite master volume:** Slider (`0..100%`) applied to TTS/response playback while in Voice Satellite mode (independent of background music volume)
 - **Wake word & sensitivity:** Bundled Apache-2.0 models (`okay_nabu`, `hey_jarvis`, `hey_mycroft` in `/oem/wakewords/`) + Web UI `.tflite` upload/delete (`/userdata/wakewords/`), model selector, and sensitivity/threshold (`0.0..1.0`)
-- **Wyoming listening port & mDNS:** Configurable TCP port (default `10700`, range `1024..65535`, rejecting reserved/in-use ports `80`, `443`, `8080`, `6053`, etc.) advertised via `_wyoming._tcp` as `<hostname> Voice`
+- **Wyoming listening port & mDNS:** Configurable TCP port (default `10700`, range `1024..65535`, rejecting reserved/in-use ports `80`, `443`, `8080`, `6053`, etc.) advertised via `_wyoming._tcp` as `<hostname> Voice`. The port is open and advertised only while Voice Satellite is enabled; disabling it closes any connection and withdraws the advertisement
 - **End-of-command silence timeout (VAD):** Duration (`0.5s..3.0s`) to keep listening after speech stops before finalizing the utterance, plus max listening timeout
 - **Wake confirmation chime & media ducking:** Optional wake chime and listening-time background media volume ducking toggles
 

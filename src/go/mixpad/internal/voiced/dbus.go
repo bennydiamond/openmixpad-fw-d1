@@ -64,6 +64,7 @@ type Daemon struct {
 
 	listenMu     sync.Mutex
 	listenCancel context.CancelFunc
+	listenWG     sync.WaitGroup
 	listenPort   int
 	parentCtx    context.Context
 }
@@ -140,7 +141,7 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 			return configd.WatchNamespace(conn, "voice", l, func(v map[string]string, _ bool) {
 				st := parseVoiceSettings(v)
 				d.srv.UpdateSettings(st)
-				d.syncListener(st.Port)
+				d.syncListener(st)
 				d.syncWakeLoop(st)
 			})
 		},
@@ -148,12 +149,11 @@ func NewDaemon(cfg Config, bus string, l *log.Logger) *Daemon {
 	return d
 }
 
-// Run starts the Wyoming TCP listener, mDNS responder, and D-Bus service until ctx is cancelled.
+// Run serves D-Bus until ctx is cancelled. The Wyoming listener and its mDNS responder follow the voice settings.
 func (d *Daemon) Run(ctx context.Context) error {
 	d.listenMu.Lock()
 	d.parentCtx = ctx
 	d.listenMu.Unlock()
-	d.syncListener(10700)
 	defer d.stopListener()
 	defer d.syncWakeLoop(VoiceSettings{})
 	go d.svc.Run(ctx)
@@ -163,48 +163,62 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 func (d *Daemon) stopListener() {
 	d.listenMu.Lock()
-	if d.listenCancel != nil {
-		d.listenCancel()
-		d.listenCancel = nil
-	}
-	d.listenMu.Unlock()
+	defer d.listenMu.Unlock()
+	d.stopListenerLocked()
 }
 
-func (d *Daemon) syncListener(port int) {
+// stopListenerLocked returns once the port is free and the mDNS goodbye is sent, so that a restart cannot race them.
+func (d *Daemon) stopListenerLocked() {
+	if d.listenCancel == nil {
+		return
+	}
+	d.listenCancel()
+	d.listenCancel = nil
+	d.listenWG.Wait()
+}
+
+// syncListener keeps the satellite reachable and advertised only while it is enabled, so that Home Assistant does not
+// discover a disabled one.
+func (d *Daemon) syncListener(st VoiceSettings) {
+	port := st.Port
 	if port < 1024 || port > 65535 {
 		port = 10700
 	}
 	d.listenMu.Lock()
+	defer d.listenMu.Unlock()
 	parent := d.parentCtx
 	if parent == nil || parent.Err() != nil {
-		d.listenMu.Unlock()
+		return
+	}
+	if !st.Enabled {
+		d.stopListenerLocked()
+		d.listenPort = port
+		d.muPortNotify()
 		return
 	}
 	if d.listenCancel != nil && d.listenPort == port {
-		d.listenMu.Unlock()
 		return
 	}
-	if d.listenCancel != nil {
-		d.listenCancel()
-		d.listenCancel = nil
-	}
+	d.stopListenerLocked()
 	lctx, cancel := context.WithCancel(parent)
 	d.listenCancel = cancel
 	d.listenPort = port
 	d.muPortNotify()
-	d.listenMu.Unlock()
 
 	d.srv.mu.Lock()
 	d.srv.cfg.ListenAddr = fmt.Sprintf(":%d", port)
 	d.srv.mu.Unlock()
 
 	ready := make(chan struct{})
+	d.listenWG.Add(2)
 	go func() {
+		defer d.listenWG.Done()
 		if err := d.srv.ListenReady(lctx, ready); err != nil && lctx.Err() == nil && d.log != nil {
 			d.log.Printf("voiced listen :%d: %v", port, err)
 		}
 	}()
 	go func() {
+		defer d.listenWG.Done()
 		select {
 		case <-ready:
 			RunWyomingMDNS(lctx, d.srv.cfg.Name, port, d.log)

@@ -333,6 +333,8 @@ func (s *VoiceServer) StreamUtterance(pcm []byte, wakeWord string) error {
 
 func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
+	// Unblocks the read below when the listener is stopped.
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	s.mu.Lock()
 	isPrimary := false
 	if s.clientConn == nil {

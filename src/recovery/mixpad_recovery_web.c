@@ -1345,11 +1345,15 @@ static int run_curl_download(const char *url, const char *dest_path, char *err, 
             dup2(err_fd, STDERR_FILENO);
             if (err_fd > STDERR_FILENO) close(err_fd);
         }
-        char *const argv[] = {
+        char *argv[16] = {
             (char *)curl_bin, "--fail", "--location", "--silent", "--show-error",
             "--connect-timeout", "10", "--max-filesize", max_sz_str,
-            "--output", (char *)dest_path, (char *)url, NULL
+            "--output", (char *)dest_path, (char *)url,
         };
+        if (access(PKG_CA_BUNDLE, R_OK) == 0) {
+            argv[12] = "--cacert";
+            argv[13] = PKG_CA_BUNDLE;
+        }
         execv(curl_bin, argv);
         _exit(127);
     }

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -36,6 +38,26 @@ const (
 	installedState = "/userdata/update-manifest.json"
 	recoveryPrefix = "/orb_data/recovery/"
 )
+
+// The device's CA bundle, left by the stock firmware. Its /etc/ssl/certs is empty, so without this no HTTPS update
+// server can be verified. A variable for the tests.
+var deviceCABundle = "/oem/config/cacert.pem"
+
+// updateTransport trusts the system's certificate authorities and, where there is one, the device's bundle.
+func updateTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	pem, err := os.ReadFile(deviceCABundle)
+	if err != nil {
+		return transport
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	pool.AppendCertsFromPEM(pem)
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return transport
+}
 
 type Manifest struct {
 	FormatVersion int         `json:"format_version,omitempty"`
@@ -860,7 +882,8 @@ func downloadPackage(rawURL string) (string, error) {
 		return "", err
 	}
 	client := &http.Client{
-		Timeout: 10 * time.Minute,
+		Timeout:   10 * time.Minute,
+		Transport: updateTransport(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("too many update server redirects")
@@ -911,7 +934,8 @@ func CheckReleaseURL(releaseURL string) (ReleaseMetadata, error) {
 		return ReleaseMetadata{}, err
 	}
 	client := &http.Client{
-		Timeout: 15 * time.Second,
+		Timeout:   15 * time.Second,
+		Transport: updateTransport(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("too many release metadata redirects")

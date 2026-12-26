@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"log"
 	"net/http"
@@ -427,4 +428,32 @@ func rewritePayload(t *testing.T, input, output, targetEntry string, replacement
 	if err := in.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCheckReleaseTrustsTheDeviceCABundle(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version":"2026.12.1","package_url":"package.tar.gz"}`))
+	}))
+	defer server.Close()
+	bundle := filepath.Join(t.TempDir(), "cacert.pem")
+	original := deviceCABundle
+	defer func() { deviceCABundle = original }()
+	deviceCABundle = bundle
+
+	if _, err := CheckReleaseURL(server.URL + "/release.json"); err == nil {
+		t.Fatal("an unknown certificate authority was accepted")
+	}
+
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if err := os.WriteFile(bundle, certificate, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CheckReleaseURL(server.URL + "/release.json"); err != nil {
+		t.Fatalf("CheckReleaseURL with the bundle: %v", err)
+	}
+	file, err := downloadPackage(server.URL + "/package.tar.gz")
+	if err != nil {
+		t.Fatalf("downloadPackage with the bundle: %v", err)
+	}
+	_ = os.Remove(file)
 }

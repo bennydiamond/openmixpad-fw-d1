@@ -12,6 +12,8 @@
 #define PKG_RECOVERY_PREFIX     "/orb_data/recovery/"
 #define PKG_RECOVERY_NEXT_DIR   "/orb_data/recovery.next/"
 #define PKG_RELEASE_STAMP_PATH  "/oem/release_stamp" /* present => complete release snapshot */
+/* For curl: the device's /etc/ssl/certs is empty, and this bundle from the stock firmware is what it can verify with. */
+#define PKG_CA_BUNDLE           "/oem/config/cacert.pem"
 
 typedef struct {
     char path[256];

@@ -969,10 +969,14 @@ static int cmd_install_url(const char *url, const char *expected_sha256, const c
     const char *dl_path = "/tmp/update.tar.gz";
     write_status_json(status_path, "downloading", 0, "Downloading update package", NULL, "");
 
-    char *const argv[] = {
+    char *argv[12] = {
         (char *)curl_bin, "--fail", "--location", "--silent", "--show-error",
-        "--output", (char *)dl_path, (char *)url, NULL
+        "--output", (char *)dl_path, (char *)url,
     };
+    if (access(PKG_CA_BUNDLE, R_OK) == 0) {
+        argv[8] = "--cacert";
+        argv[9] = PKG_CA_BUNDLE;
+    }
     if (run_command_wait(argv) != 0) {
         fprintf(stderr, "Download failed from %s\n", url);
         write_status_json(status_path, "failed", 0, "Download failed", "curl download failed", "");

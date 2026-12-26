@@ -68,3 +68,6 @@ build/e2e/
 
 src/ui/mixpad_flutter_gui/test/l10n_fit_config.json
 build/i18n_fit/
+
+# The base image build (openmixpad-bsp-d1) puts the programs it compiles here
+build/base_image/

@@ -12,6 +12,7 @@ x-common: &common
   working_dir: ${MIXPAD_ROOT}
   volumes: &common-volumes
     - ${MIXPAD_ROOT}:${MIXPAD_ROOT}
+    - ${MIXPAD_GITDIR}:${MIXPAD_GITDIR}
     - ${MIXPAD_PUB_CACHE}:${MIXPAD_PUB_CACHE}
     - ${MIXPAD_GOMODCACHE}:${MIXPAD_GOMODCACHE}
     - home:/home/dev
@@ -56,6 +57,7 @@ services:
       WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-wayland-0}
     volumes:
       - ${MIXPAD_ROOT}:${MIXPAD_ROOT}
+      - ${MIXPAD_GITDIR}:${MIXPAD_GITDIR}
       - ${MIXPAD_PUB_CACHE}:${MIXPAD_PUB_CACHE}
       - ${MIXPAD_GOMODCACHE}:${MIXPAD_GOMODCACHE}
       - home-simulator:/home/dev

@@ -83,7 +83,10 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
-          for profile in full ui; do
+          previous="$(git tag --merged HEAD -l '20[0-9][0-9].*' | grep -vxF "$VERSION" | sort -V | tail -1 || true)"
+          profiles="$(deploy/release-profiles.sh "$previous")"
+          echo "previous release: ${previous:-none}; packages: $profiles"
+          for profile in $profiles; do
             out="build/update/$profile"
             name="openmixpad-$VERSION-$profile.tar.gz"
             cp "$out/mixpad-update.tar.gz" "dist/$name"

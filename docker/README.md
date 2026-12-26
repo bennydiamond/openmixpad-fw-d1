@@ -77,9 +77,11 @@ Packages settings, or nobody else can pull them.
 
 ## Releases
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds both update packages in this image and publishes
-them as a GitHub release, versioned like Home Assistant (`YYYY.M.PATCH`). Start it with `gh workflow run release.yml`
-for the next patch number of the month, or push a tag such as `2026.12.1`. It runs the tests and lint first.
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds the update packages in this image and publishes
+them as a GitHub release. It always publishes the `full` package, and the `ui` one only when everything that changed since
+the previous release is in it ([`release-profiles.sh`](../deploy/release-profiles.sh)). Releases are versioned like Home Assistant (`YYYY.M.PATCH`).
+Start it with `gh workflow run release.yml` for the next patch number of the month, or push a tag such as
+`2026.12.1`. It runs the tests and lint first.
 
 ## Simulator
 

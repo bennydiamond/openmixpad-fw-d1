@@ -124,7 +124,7 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 - **D-Bus Object Path**: `/org/mixpad/Dimmer`
 - **D-Bus Interface**: `org.mixpad.Dimmer`
 - **Hardware Interface**:
-  - **UART Port**: `/dev/ttyS5` (`115200` baud, `8N1` raw termios — matches `src/go/mixpad_dimmer/main.go`)
+  - **UART Port**: `/dev/ttyS5` (`115200` baud, `8N1` raw termios — matches `src/go/mixpad/internal/pl7211/`)
   - **Hardware Reset Pin**: `GPIO 104` (`/sys/class/gpio/gpio104/value`, active-low reset pulse)
   - **Embedded DSP Firmware**: 2048-byte Prolific PL7211 microcode image (`2024-03-05`, checkflag `0x2A`) uploaded to SRAM `0x2800–0x2FFF` in 16-byte DMA bursts (`0x3805 = 0x10`).
 
@@ -356,7 +356,7 @@ gdbus call --system --dest org.mixpad.DimmerCoordinator \
 
 | Concern | Decision | Rationale |
 | :--- | :--- | :--- |
-| **Language** | **Go**, static `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` binaries | Reuses the existing, hardware-validated PL7211 code in [`src/go/mixpad_dimmer/`](../../src/go/mixpad_dimmer) (`main.go` framing/registers, `curves.go`, `dsp_blob.go`). No dependency on the device's glibc 2.29 or `/rom` libraries. |
+| **Language** | **Go**, static `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` binaries | Reuses the existing, hardware-validated PL7211 code, now in [`src/go/mixpad/internal/pl7211/`](../../src/go/mixpad/internal/pl7211) (framing/registers, `curves.go`, `dsp_blob.go`). No dependency on the device's glibc 2.29 or `/rom` libraries. |
 | **D-Bus library** | [`github.com/godbus/dbus/v5`](https://github.com/godbus/dbus) (pure Go, includes `prop` and `introspect` helpers) | Implements the wire protocol directly against `/var/run/dbus/system_bus_socket` with no `libdbus-1` / `libgio-2.0` linkage. `prop.Properties` emits `PropertiesChanged` automatically. |
 | **Code layout** | The PL7211 driver is in `src/go/mixpad/internal/pl7211/`, shared by `mixpad_dimmerd` and the existing `mixpad_dimmer` CLI | Prevents two copies of the register protocol from drifting apart. |
 | **CLI control path** | `mixpad_dimmer` routes normal commands through `org.mixpad.DimmerCoordinator`; direct UART access requires explicit `--direct` | The coordinator is the shared control API; only dimmerd should own the UART (see §7). |

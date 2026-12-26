@@ -9,7 +9,6 @@ mixpad_d1_backup/
 *.so
 
 # Compiled executables
-src/go/mixpad_dimmer/mixpad_dimmer
 build/arm64/
 build/obj/
 src/daemons/mixpad_portal/mixpad_portal

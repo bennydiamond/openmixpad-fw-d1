@@ -1,7 +1,6 @@
 // Package pl7211 drives the Prolific PL7211 AC dimmer MCU found on the Orvibo
 // MixPad D1: UART framing, hardware reset, DSP microcode upload, output control
-// and telemetry. It is derived from the validated proof-of-concept CLI in
-// src/go/mixpad_dimmer.
+// and telemetry.
 package pl7211
 
 import (

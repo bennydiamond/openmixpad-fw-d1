@@ -43,6 +43,7 @@
 #define SAMPLE_RATE        16000
 #define CHANNELS_HW        4
 #define PERIOD_SIZE        256
+#define STDOUT_BATCH       (2 * PERIOD_SIZE) /* 32 ms; mixpad_voiced reads chunks of this size */
 #define MAX_CLIENTS        8
 
 /* Stream Modes */
@@ -137,7 +138,7 @@ static inline int16_t soft_limit(float sample) {
 }
 
 /* Open ALSA 4-channel PDM capture */
-static snd_pcm_t *alsa_open_capture(const char *dev_name) {
+static snd_pcm_t *alsa_open_capture(const char *dev_name, snd_pcm_uframes_t frames, snd_pcm_uframes_t buffer_size) {
     snd_pcm_t *handle = NULL;
     snd_pcm_hw_params_t *params = NULL;
     unsigned int rate = SAMPLE_RATE;
@@ -175,12 +176,10 @@ static snd_pcm_t *alsa_open_capture(const char *dev_name) {
         return NULL;
     }
 
-    snd_pcm_uframes_t frames = PERIOD_SIZE;
     if ((err = snd_pcm_hw_params_set_period_size_near(handle, params, &frames, 0)) < 0) {
         fprintf(stderr, "[ALSA Error] Set period size failed: %s\n", snd_strerror(err));
     }
 
-    snd_pcm_uframes_t buffer_size = 1024; /* 64 ms ring buffer for low latency */
     if ((err = snd_pcm_hw_params_set_buffer_size_near(handle, params, &buffer_size)) < 0) {
         fprintf(stderr, "[ALSA Error] Set buffer size failed: %s\n", snd_strerror(err));
     }
@@ -288,12 +287,14 @@ int main(int argc, char **argv) {
 
     snd_pcm_t *pcm = NULL;
     if (stdout_mode) {
-        pcm = alsa_open_capture(device);
+        pcm = alsa_open_capture(device, STDOUT_BATCH, 4 * STDOUT_BATCH);
         if (!pcm) return 1;
     }
     int16_t raw_4ch[PERIOD_SIZE * CHANNELS_HW];
 
     int16_t out_beam[PERIOD_SIZE];
+    int16_t batch[STDOUT_BATCH + PERIOD_SIZE];
+    size_t batched = 0;
     int16_t out_diff[PERIOD_SIZE];
     int16_t out_m1[PERIOD_SIZE];
     int16_t out_m2[PERIOD_SIZE];
@@ -379,7 +380,7 @@ int main(int argc, char **argv) {
 
                 if (pcm == NULL) {
                     printf("[Audio Engine] Activating hardware PDM capture on %s...\n", device);
-                    pcm = alsa_open_capture(device);
+                    pcm = alsa_open_capture(device, PERIOD_SIZE, 1024); /* 64 ms ring buffer for low latency */
                 }
             } else {
                 close(new_fd);
@@ -423,12 +424,25 @@ int main(int argc, char **argv) {
 
             /* Coherent sum (Broadside Beam) and Differential */
             float b_sum  = ((float)m1_raw + (float)m2_raw) * 0.5f;
-            float b_diff = ((float)m1_raw - (float)m2_raw) * 0.5f;
 
             /* 150 Hz High-Pass DC & Rumble Filter */
             float hp_b = b_sum - hp_in_b + hp_r * hp_out_b;
             hp_in_b = b_sum; hp_out_b = hp_b;
 
+            /* 2-Pole 4.5 kHz Low-Pass Filter (wipes out PDM digital hiss) */
+            lp1_b += (hp_b - lp1_b) * lp_alpha;
+            lp2_b += (lp1_b - lp2_b) * lp_alpha;
+
+            float abs_b = fabsf(lp2_b);
+            if (abs_b > beam_chunk_peak) beam_chunk_peak = abs_b;
+
+            /* Save filtered intermediate samples */
+            out_beam[i] = (int16_t)lp2_b;
+
+            /* Only HTTP clients can ask for the other three signals. */
+            if (stdout_mode) continue;
+
+            float b_diff = ((float)m1_raw - (float)m2_raw) * 0.5f;
             float hp_d = b_diff - hp_in_d + hp_r * hp_out_d;
             hp_in_d = b_diff; hp_out_d = hp_d;
 
@@ -437,10 +451,6 @@ int main(int argc, char **argv) {
 
             float hp_2 = (float)m2_raw - hp_in_2 + hp_r * hp_out_2;
             hp_in_2 = (float)m2_raw; hp_out_2 = hp_2;
-
-            /* 2-Pole 4.5 kHz Low-Pass Filter (wipes out PDM digital hiss) */
-            lp1_b += (hp_b - lp1_b) * lp_alpha;
-            lp2_b += (lp1_b - lp2_b) * lp_alpha;
 
             lp1_d += (hp_d - lp1_d) * lp_alpha;
             lp2_d += (lp1_d - lp2_d) * lp_alpha;
@@ -451,11 +461,6 @@ int main(int argc, char **argv) {
             lp1_2 += (hp_2 - lp1_2) * lp_alpha;
             lp2_2 += (lp1_2 - lp2_2) * lp_alpha;
 
-            float abs_b = fabsf(lp2_b);
-            if (abs_b > beam_chunk_peak) beam_chunk_peak = abs_b;
-
-            /* Save filtered intermediate samples */
-            out_beam[i] = (int16_t)lp2_b;
             out_diff[i] = (int16_t)lp2_d;
             out_m1[i]   = (int16_t)lp2_1;
             out_m2[i]   = (int16_t)lp2_2;
@@ -492,6 +497,7 @@ int main(int argc, char **argv) {
         /* Step 3: Apply Effective Gain + Soft Limiting */
         for (int i = 0; i < frames_read; i++) {
             out_beam[i] = soft_limit((float)out_beam[i] * effective_gain);
+            if (stdout_mode) continue;
             out_diff[i] = soft_limit((float)out_diff[i] * effective_gain);
             out_m1[i]   = soft_limit((float)out_m1[i]   * effective_gain);
             out_m2[i]   = soft_limit((float)out_m2[i]   * effective_gain);
@@ -509,8 +515,14 @@ int main(int argc, char **argv) {
         /* Broadcast frames to stdout or connected HTTP clients */
         int bytes_to_send = (int)frames_read * sizeof(int16_t);
         if (stdout_mode) {
-            if (write(STDOUT_FILENO, out_beam, (size_t)bytes_to_send) < 0) {
-                break;
+            memcpy(batch + batched, out_beam, (size_t)bytes_to_send);
+            batched += (size_t)frames_read;
+            if (batched >= STDOUT_BATCH) {
+                if (write(STDOUT_FILENO, batch, STDOUT_BATCH * sizeof(int16_t)) < 0) {
+                    break;
+                }
+                batched -= STDOUT_BATCH;
+                memmove(batch, batch + STDOUT_BATCH, batched * sizeof(int16_t));
             }
             continue;
         }

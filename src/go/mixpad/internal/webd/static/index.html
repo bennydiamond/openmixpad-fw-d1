@@ -6776,7 +6776,8 @@
       night_sleep_timeout_sec: String(timeoutSec),
       night_wake_on_button: document.getElementById('cfg_disp_night_wake_on_button').checked ? 'true' : 'false',
       auto_home_enabled: document.getElementById('cfg_disp_auto_home_enabled').checked ? 'true' : 'false',
-      lcd_deghoster: document.getElementById('cfg_disp_lcd_deghoster').checked ? 'true' : 'false',
+      // Not lcd_deghoster: its switch saves itself (toggleLcdDeghoster), and this form is not told when the deghoster
+      // starts or ends elsewhere (the device, Home Assistant, the 1-hour cutoff), so its checkbox may be stale.
       auto_home_timeout_sec: String(autoHomeSec),
       media_pause_timeout_sec: String(mediaPauseSec)
     }, label);
@@ -7103,6 +7104,17 @@
     }
   }
 
+  // Each capture makes the device grab its screen (a new mixpad_drm_view process), so a page nobody can see (another
+  // browser tab in front, the window minimised) asks for none. Coming back to the Screen tab shows a fresh capture at
+  // once and resumes the polling.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopScreenPolling();
+    } else if (document.getElementById('tab-screen')?.classList.contains('active')) {
+      startScreenPolling();
+    }
+  });
+
   // The device drops a capture until the touch UI has its first frame on the LCD (503, ui_starting): capturing the boot
   // logo before it panics the kernel. The page then says so in the LCD's place and asks again in a few seconds.
   let screenObjectUrl = null;
@@ -7115,7 +7127,7 @@
   function scheduleScreenRefresh(delayMs) {
     const autoEl = document.getElementById('screenAutoRefresh');
     const isTabActive = document.getElementById('tab-screen')?.classList.contains('active');
-    if (autoEl && autoEl.checked && isTabActive) {
+    if (autoEl && autoEl.checked && isTabActive && !document.hidden) {
       clearTimeout(screenRefreshTimer);
       screenRefreshTimer = setTimeout(() => refreshScreenMirror(false), delayMs);
     }
@@ -8161,7 +8173,7 @@
     appInitialized = true;
     fetchFullState();
     loadThermalStatus();
-    setInterval(loadThermalStatus, 4000);
+    setInterval(loadThermalStatus, 10000);
     loadBluetoothStatus();
     setInterval(loadBluetoothStatus, 5000);
     loadVoiceStatus();

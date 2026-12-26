@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'models/ble_proxy_status.dart';
@@ -10,14 +11,19 @@ import 'models/ha_notification.dart';
 import 'models/layout_config.dart';
 import 'models/wifi_setup.dart';
 import 'services/ha_entity_popup.dart';
+import 'services/display_state.dart';
+import 'services/ha_entity_store.dart';
 import 'services/hardware_service.dart';
 import 'services/offscreen_render.dart';
+import 'services/popup_cover.dart';
 import 'services/popup_navigation.dart';
 import 'services/ui_ipc_service.dart';
 import 'services/video_state.dart';
 import 'widgets/dimmer_slider.dart';
 import 'widgets/camera_video_overlay_bar.dart';
+import 'widgets/card_backdrop.dart';
 import 'widgets/ha_notification_popup.dart';
+import 'widgets/tickers_while_shown.dart';
 import 'widgets/tile_slot_view.dart';
 import 'widgets/switch_mode_button.dart';
 import 'widgets/marquee_text.dart';
@@ -42,6 +48,13 @@ const Size kPagePreviewSize = Size(170, 320);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Every picture the UI shows is a small file that gets a new name when its content changes (a hash in the name), so
+  // a replaced one is never asked for again. Flutter's default cache (100 MiB, 1000 images) kept them all as GPU
+  // textures: about 160 MB after a few minutes of a camera card. Camera snapshots bypass the cache (SnapshotLoader);
+  // this bounds what is left (avatars, album art, notification pictures).
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 32
+    ..maximumSizeBytes = 8 << 20;
   // Frame timings arrive once the engine has rasterised a frame, so the first batch means our picture has replaced the
   // boot logo on the LCD (see UiIpcService.markOnScreen).
   void onFirstFrames(List<ui.FrameTiming> _) {
@@ -69,6 +82,7 @@ class MixPadApp extends StatelessWidget {
     return MaterialApp(
       title: 'MixPad D1',
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [popupCoverObserver],
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: Colors.black,
         primaryColor: const Color(0xFFFF9500),
@@ -79,7 +93,7 @@ class MixPadApp extends StatelessWidget {
           listenable: _topDrawerBus,
           builder: (context, _) => Stack(
             children: [
-              if (child != null) child,
+              if (child != null) PauseWhileAsleep(child: child),
               if (_topDrawerBus.buildDrawers != null) ..._topDrawerBus.buildDrawers!(context),
             ],
           ),
@@ -120,8 +134,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   // Layout Configuration
   late UiLayout _layout;
   late PageConfig _mainPage;
-  Map<String, HaEntityState> _haEntities = {};
-  final ValueNotifier<Map<String, HaEntityState>> _haEntitiesNotifier = ValueNotifier(const {});
+  // Entity updates go to the cards that show them (see HaEntityStore), not through this screen's setState.
+  final HaEntityStore _haStore = HaEntityStore();
+  Map<String, HaEntityState> get _haEntities => _haStore.entities;
+  ValueListenable<Map<String, HaEntityState>> get _haEntitiesNotifier => _haStore.all;
 
   // Live Frame Diagnostics
   double _fps = 60.0;
@@ -627,10 +643,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           setState(() {
             _haAssociated = assoc;
             _haConnected = conn;
-            if (!conn) {
-              _haEntities = const {};
-              _haEntitiesNotifier.value = const {};
-            }
+            if (!conn) _haStore.clear();
           });
           if (!conn && mounted) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -835,14 +848,14 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         if (target == 'ha_entity_states' || cmd == 'ha_entity_states') {
           final rawEntities = params['entities'];
           if (rawEntities is Map<String, dynamic>) {
-            final parsed = <String, HaEntityState>{};
-            rawEntities.forEach((k, v) {
-              if (v is Map<String, dynamic>) {
-                parsed[k] = HaEntityState.fromJson(v);
-              }
-            });
-            setState(() => _haEntities = parsed);
-            _haEntitiesNotifier.value = parsed;
+            final removed = params['removed'];
+            final changed = params['partial'] == true
+                ? _haStore.merge(rawEntities, removed is List ? removed.whereType<String>() : const [])
+                : _haStore.apply(rawEntities);
+            // The drawers read entities only for a notification's linked entity.
+            if (changed.isNotEmpty && _haNotifications.isNotEmpty) _topDrawerBus.notify();
+            // The video overlay's height depends on which of its bundle's entities exist.
+            if (changed.isNotEmpty && _videoActive && _cameraBundles.containsKey(_mediaEntityId)) setState(() {});
           }
           return;
         }
@@ -964,7 +977,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     _glowOffImage?.dispose();
     _brightnessNotifier.dispose();
     _voiceAmplitudeNotifier.dispose();
-    _haEntitiesNotifier.dispose();
+    _haStore.dispose();
     _localMediaEntityNotifier.dispose();
     HardwareService.instance.dispose();
     UiIpcService.instance.stop();
@@ -1240,6 +1253,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       final active = _videoActive;
       WidgetsBinding.instance.addPostFrameCallback((_) => videoActiveNotifier.value = active);
     }
+    // Pause the animations while the display is asleep (see PauseWhileAsleep), from the frame after the veil changes.
+    if (displayAsleepNotifier.value != _displayAsleep) {
+      final asleep = _displayAsleep;
+      WidgetsBinding.instance.addPostFrameCallback((_) => displayAsleepNotifier.value = asleep);
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: Listener(
@@ -1280,7 +1298,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         },
         child: Stack(
           children: [
-            AbsorbPointer(
+            // The pages stop animating while an opened popup or the video player hides them.
+            ValueListenableBuilder<bool>(
+              valueListenable: popupCoverObserver.covered,
+              builder: (context, covered, child) => TickerMode(enabled: !covered && !_videoActive, child: child!),
+              child: AbsorbPointer(
               absorbing: _displayAsleep || _absorbingWakeTap,
               child: Stack(
                 children: [
@@ -1318,10 +1340,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       pageConfig: pageCfg,
                       mainSwitchBuilder: _buildMainWidget,
                       localMediaBuilder: _buildLocalMediaWidget,
-                      haEntities: _haEntities,
                       haConnected: _haConnected,
-                      haEntitiesListenable: _haEntitiesNotifier,
                       cameraBundles: _cameraBundles,
+                      store: _haStore,
                     );
               // Pages 1..N: return home (page 0) on swipe up
               return GestureDetector(
@@ -1503,6 +1524,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 ],
               ),
             ),
+            ),
             if (_displayAsleep)
               const Positioned.fill(
                 key: Key('display_sleep_veil'),
@@ -1673,9 +1695,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                           left: 0,
                           right: 0,
                           bottom: 0,
-                          child: CameraVideoOverlayBar(
+                          child: ValueListenableBuilder<Map<String, HaEntityState>>(
+                            valueListenable: _haStore.all,
+                            builder: (context, haEntities, _) => CameraVideoOverlayBar(
                             bundle: _cameraBundles[_mediaEntityId]!,
-                            haEntities: _haEntities,
+                            haEntities: haEntities,
                             haConnected: _haConnected,
                             onAction: (entityId, service) {
                               final dot = entityId.indexOf('.');
@@ -1687,6 +1711,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                 const {},
                               );
                             },
+                          ),
                           ),
                         ),
                     ],
@@ -1895,10 +1920,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       pageConfig: _mainPage,
       mainSwitchBuilder: _buildMainWidget,
       localMediaBuilder: _buildLocalMediaWidget,
-      haEntities: _haEntities,
       haConnected: _haConnected,
-      haEntitiesListenable: _haEntitiesNotifier,
       cameraBundles: _cameraBundles,
+      store: _haStore,
     );
   }
 
@@ -2442,6 +2466,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     UiIpcService.instance.sendNotifyOpen(id);
   }
 
+  static const Duration _drawerSlide = Duration(milliseconds: 260);
+
   /// Top-layer drawers rendered above the Navigator so they overlay popups too; mutually exclusive.
   List<Widget> _buildTopDrawers(BuildContext context) {
     final bool showNotif = _showNotifications && !_showSettings;
@@ -2449,43 +2475,57 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     final activeNotif = _activeNotification();
     return [
       AnimatedPositioned(
-        duration: const Duration(milliseconds: 260),
+        duration: _drawerSlide,
         curve: Curves.easeOutCubic,
         top: showNotif ? 0 : -320,
         left: 0,
         right: 0,
         height: 320,
-        child: IgnorePointer(
-          ignoring: !showNotif,
-          child: Material(
-            type: MaterialType.transparency,
-            child: _buildNotificationShade(),
+        child: PauseWhileAsleep(
+          child: TickersWhileShown(
+            shown: showNotif,
+            slideOut: _drawerSlide,
+            child: IgnorePointer(
+              ignoring: !showNotif,
+              child: Material(
+                type: MaterialType.transparency,
+                child: _buildNotificationShade(),
+              ),
+            ),
           ),
         ),
       ),
       if (activeNotif != null)
         Positioned.fill(
-          child: HaNotificationPopup(
-            notification: activeNotif,
-            onMinimize: _minimizeActiveNotification,
-            onDismiss: () => _dismissNotification(activeNotif.id),
-            onAction: (actionId) => _triggerNotificationAction(activeNotif.id, actionId),
-            haEntities: _haEntities,
-            haConnected: _haConnected,
+          child: PauseWhileAsleep(
+            child: HaNotificationPopup(
+              notification: activeNotif,
+              onMinimize: _minimizeActiveNotification,
+              onDismiss: () => _dismissNotification(activeNotif.id),
+              onAction: (actionId) => _triggerNotificationAction(activeNotif.id, actionId),
+              haEntities: _haEntities,
+              haConnected: _haConnected,
+            ),
           ),
         ),
       AnimatedPositioned(
-        duration: const Duration(milliseconds: 260),
+        duration: _drawerSlide,
         curve: Curves.easeOutCubic,
         bottom: showSettings ? 0 : -320,
         left: 0,
         right: 0,
         height: 320,
-        child: IgnorePointer(
-          ignoring: !showSettings,
-          child: Material(
-            type: MaterialType.transparency,
-            child: _buildQuickSettingsSheet(),
+        child: PauseWhileAsleep(
+          child: TickersWhileShown(
+            shown: showSettings,
+            slideOut: _drawerSlide,
+            child: IgnorePointer(
+              ignoring: !showSettings,
+              child: Material(
+                type: MaterialType.transparency,
+                child: _buildQuickSettingsSheet(),
+              ),
+            ),
           ),
         ),
       ),
@@ -3367,13 +3407,12 @@ class _CompactDimmerBackdropPainter extends CustomPainter {
 
     if (isPowered && fillFraction > 0) {
       final fillHeight = (size.height * fillFraction.clamp(0.0, 1.0)).clamp(0.0, size.height);
-      canvas.save();
-      canvas.clipRRect(rrect, doAntiAlias: false);
-      canvas.drawRect(
+      paintCardPart(
+        canvas,
+        rrect,
         Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
-        Paint()..color = accentColor,
+        lightLevelPaint(rect, accentColor),
       );
-      canvas.restore();
     }
 
     final Color activeBorder = accentColor == const Color(0xFFFF9500)

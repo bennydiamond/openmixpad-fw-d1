@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/layout_config.dart';
@@ -123,19 +124,21 @@ Duration fanSpinPeriod(Map<String, dynamic> attrs) {
   return Duration(milliseconds: (2200 - pct / 100 * 1700).round().clamp(500, 2200));
 }
 
-/// Turns [child] once every [period] while [spinning] (clockwise, or the other way when [reverse]), and stands still (at rest, no animation running) otherwise.
+/// Turns [child], a square of [size], once every [period] while [spinning] (clockwise, or the other way when [reverse]), and stands still (at rest, no animation running) otherwise.
 /// A continuous animation keeps the screen redrawing and costs a large share of a core (see the performance
 /// guidelines): it runs only while the fan is on.
 class FanSpinner extends StatefulWidget {
   final bool spinning;
   final bool reverse; // turn the other way: counter-clockwise
   final Duration period;
+  final double size;
   final Widget child;
 
   const FanSpinner({
     Key? key,
     required this.spinning,
     required this.period,
+    required this.size,
     required this.child,
     this.reverse = false,
   }) : super(key: key);
@@ -175,9 +178,39 @@ class _FanSpinnerState extends State<FanSpinner> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     if (!widget.spinning) return widget.child;
-    final turns = widget.reverse ? ReverseAnimation(_controller) : _controller;
-    return RepaintBoundary(child: RotationTransition(turns: turns, child: widget.child));
+    return SizedBox.square(
+      dimension: widget.size,
+      child: Flow.unwrapped(
+        clipBehavior: Clip.none,
+        delegate: _SpinDelegate(_controller, reverse: widget.reverse),
+        children: [widget.child],
+      ),
+    );
   }
+}
+
+/// Turns the icon when it is painted, without a rebuild: a widget rebuilt under a [LayoutBuilder] makes it lay out again,
+/// with everything around it, on every frame.
+class _SpinDelegate extends FlowDelegate {
+  final Animation<double> turns;
+  final bool reverse;
+
+  _SpinDelegate(this.turns, {required this.reverse}) : super(repaint: turns);
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final center = context.size.center(Offset.zero);
+    final angle = (reverse ? -turns.value : turns.value) * 2 * math.pi;
+    context.paintChild(
+      0,
+      transform: Matrix4.translationValues(center.dx, center.dy, 0)
+        ..rotateZ(angle)
+        ..translate(-center.dx, -center.dy),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SpinDelegate oldDelegate) => turns != oldDelegate.turns || reverse != oldDelegate.reverse;
 }
 
 /// The fan's icon: the real fan icon Home Assistant sent (its MDI path), or the pinwheel when there is none, turning
@@ -204,6 +237,7 @@ class FanIcon extends StatelessWidget {
       spinning: fanIsOn(state),
       reverse: fanIsReverse(attrs),
       period: fanSpinPeriod(attrs),
+      size: size,
       child: LightIcon(
         key: const Key('fan_icon'),
         iconSvgPath: iconSvgPath,

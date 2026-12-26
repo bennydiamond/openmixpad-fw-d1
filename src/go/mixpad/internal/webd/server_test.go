@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1289,5 +1290,108 @@ func TestExecuteMediaCommandRewritesHAHLSURL(t *testing.T) {
 	}
 	if st.MediaEntityID != "camera.front_door" {
 		t.Fatalf("MediaEntityID = %q, want camera.front_door", st.MediaEntityID)
+	}
+}
+
+func TestCompressionSkipsImagesAndSmallBodies(t *testing.T) {
+	s := &Server{}
+	large := strings.Repeat(`{"entity":"sensor.x","state":"on"}`, 100)
+	cases := []struct {
+		name, contentType, body string
+		length                  bool
+		gzipped                 bool
+	}{
+		{"json", "application/json; charset=utf-8", large, false, true},
+		{"png", "image/png", large, true, false},
+		{"small with length", "application/json", `{"ok":true}`, true, false},
+		{"small without length", "application/json", `{"ok":true}`, false, false},
+		{"svg", "image/svg+xml", large, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := s.withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tc.contentType)
+				if tc.length {
+					w.Header().Set("Content-Length", strconv.Itoa(len(tc.body)))
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			// Twice, so the second response comes from a writer the pool reused.
+			for i := 0; i < 2; i++ {
+				req := httptest.NewRequest(http.MethodGet, "/x", nil)
+				req.Header.Set("Accept-Encoding", "gzip")
+				rr := httptest.NewRecorder()
+				h.ServeHTTP(rr, req)
+				body := rr.Body.Bytes()
+				if got := rr.Header().Get("Content-Encoding") == "gzip"; got != tc.gzipped {
+					t.Fatalf("gzipped = %v, want %v", got, tc.gzipped)
+				}
+				if tc.gzipped {
+					zr, err := gzip.NewReader(bytes.NewReader(body))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if body, err = io.ReadAll(zr); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if string(body) != tc.body {
+					t.Fatalf("body = %.40q, want %.40q", body, tc.body)
+				}
+			}
+		})
+	}
+}
+
+func TestCompressionFlushSendsAHeldBodyCompressed(t *testing.T) {
+	s := &Server{}
+	h := s.withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "first")
+		w.(http.Flusher).Flush()
+		_, _ = io.WriteString(w, " second")
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatal("a flushed body was not compressed")
+	}
+	zr, err := gzip.NewReader(rr.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := io.ReadAll(zr); string(body) != "first second" {
+		t.Fatalf("body = %q", body)
+	}
+}
+
+func TestSensorFramesAreSharedAndStopWithTheLastConnection(t *testing.T) {
+	old := sensorFrameInterval
+	sensorFrameInterval = 10 * time.Millisecond
+	defer func() { sensorFrameInterval = old }()
+
+	s := &Server{}
+	a, unsubA := s.subscribeSensors()
+	b, unsubB := s.subscribeSensors()
+	fa, fb := <-a, <-b
+	if fa == nil || fb == nil {
+		t.Fatal("no frame")
+	}
+	unsubA()
+	unsubB()
+	s.sensorMu.Lock()
+	stopped := s.sensors.stop == nil && len(s.sensors.subs) == 0
+	s.sensorMu.Unlock()
+	if !stopped {
+		t.Fatal("the collector still runs with no connection")
+	}
+	c, unsubC := s.subscribeSensors()
+	defer unsubC()
+	select {
+	case <-c:
+	case <-time.After(time.Second):
+		t.Fatal("no frame after a new connection")
 	}
 }

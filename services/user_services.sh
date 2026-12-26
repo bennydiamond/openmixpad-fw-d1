@@ -9,8 +9,9 @@ fi
 
 WATCHDOG_PID_FILE="/tmp/mixpad_ui_watchdog.pid"
 
+# The watchdog checks for mixpad_recovery_web itself, just before, and stops for good when it runs.
 is_update_or_recovery_active() {
-    if pidof mixpad_updater >/dev/null 2>&1 || pidof mixpad_recovery_web >/dev/null 2>&1; then
+    if pidof mixpad_updater >/dev/null 2>&1; then
         return 0
     fi
     # wifi_failover.sh writes its pid here while it runs the recovery hotspot: it owns the display and

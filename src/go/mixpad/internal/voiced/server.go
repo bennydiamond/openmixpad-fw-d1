@@ -87,6 +87,9 @@ type VoiceServer struct {
 	pipelineRun   bool
 	thinkingTimer *time.Timer
 	thinkingGen   uint64
+	// The utterance being streamed to Home Assistant, and whether Home Assistant has yet to hear its end.
+	utterance     uint64
+	utteranceOpen bool
 
 	ln net.Listener
 }
@@ -391,7 +394,10 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 		case "run-pipeline":
 			s.promoteConn(conn)
 			s.setState(StateListening, 0)
+		case "voice-stopped", "transcript", "synthesize":
+			s.endUtterance()
 		case "audio-start":
+			s.endUtterance()
 			s.promoteConn(conn)
 			rate := intFromAny(ev.Data["rate"], 22050)
 			width := intFromAny(ev.Data["width"], 2)
@@ -424,12 +430,15 @@ func (s *VoiceServer) handleConn(ctx context.Context, conn net.Conn) {
 				ttsActive = false
 				s.arbiter.ReleaseSpeaker(PriorityVoiceSession)
 			}
+			// Before the state goes idle: a session started after that must not be taken for the finished one.
+			_ = WriteEvent(conn, Event{Type: "played"})
 			if s.isEnabled() {
 				s.setState(StateIdle, 0)
 			} else {
 				s.setState(StateDisabled, 0)
 			}
 		case "error":
+			s.endUtterance()
 			msg := fmt.Sprint(ev.Data["text"])
 			s.log.Printf("wyoming error from peer: %s", msg)
 			if ttsActive {
@@ -460,6 +469,31 @@ func (s *VoiceServer) promoteConn(conn net.Conn) {
 	s.emitState(snap)
 }
 
+func (s *VoiceServer) beginUtterance() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.utterance++
+	s.utteranceOpen = true
+	return s.utterance
+}
+
+func (s *VoiceServer) endUtterance() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.utteranceOpen = false
+}
+
+// setListening shows the microphone level while Home Assistant has yet to hear the end of utterance id, and reports
+// whether it has yet to.
+func (s *VoiceServer) setListening(id uint64, rms float64) bool {
+	return s.setStateWhen(func() bool { return s.utteranceOpen && s.utterance == id }, StateListening, rms)
+}
+
+// setStateIf sets the state to st only while it is still from.
+func (s *VoiceServer) setStateIf(from, st SessionState) {
+	s.setStateWhen(func() bool { return s.state == from }, st, 0)
+}
+
 func (s *VoiceServer) isEnabled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -467,7 +501,16 @@ func (s *VoiceServer) isEnabled() bool {
 }
 
 func (s *VoiceServer) setState(st SessionState, amp float64) {
+	s.setStateWhen(nil, st, amp)
+}
+
+// setStateWhen sets the state if cond, checked under s.mu, holds (or is nil), and reports whether it did.
+func (s *VoiceServer) setStateWhen(cond func() bool, st SessionState, amp float64) bool {
 	s.mu.Lock()
+	if cond != nil && !cond() {
+		s.mu.Unlock()
+		return false
+	}
 	prev := s.state
 	s.state = st
 	s.amplitude = amp
@@ -516,6 +559,7 @@ func (s *VoiceServer) setState(st SessionState, amp float64) {
 		duckCB(wantDuck)
 	}
 	s.emitState(snap)
+	return true
 }
 
 func (s *VoiceServer) snapshotLocked() StatusSnapshot {

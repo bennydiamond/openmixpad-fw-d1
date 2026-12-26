@@ -44,6 +44,10 @@ type Manager struct {
 	nameMu     sync.Mutex
 	dimName    string
 	dimNameSet bool
+
+	thermalCache readingCache
+	loadCache    readingCache
+	wifiCache    readingCache
 }
 
 // NewManager creates an initialized Device Manager connected to D-Bus.
@@ -383,7 +387,7 @@ func (m *Manager) GetSensors() map[string]any {
 	energy := m.fetchEnergyMap()
 	disp := m.fetchDisplayMap()
 	btn := m.fetchButtonMap()
-	therm := m.fetchThermalMap()
+	therm := m.thermalCache.get(thermalReadInterval, m.fetchThermalMap)
 	micMuted := readMicHardwareMuted()
 
 	return map[string]any{
@@ -393,9 +397,17 @@ func (m *Manager) GetSensors() map[string]any {
 		"display":            formatDisplayEntity(disp),
 		"button":             btn,
 		"dimmer":             formatDimmerEntity(dim),
-		"system":             collectSystemMetrics(),
+		"system":             m.systemMetrics(),
 		"mic_hardware_muted": micMuted,
 	}
+}
+
+// systemMetrics is collectSystemMetrics with the Wi-Fi signal, load, memory and storage parts read at most every
+// wifiReadInterval and loadReadInterval.
+func (m *Manager) systemMetrics() map[string]any {
+	return mergeMaps(collectIdentityMetrics(),
+		m.wifiCache.get(wifiReadInterval, collectWiFiMetrics),
+		m.loadCache.get(loadReadInterval, collectLoadMetrics))
 }
 
 // GetState returns the full state snapshot for initial client sync.
@@ -405,14 +417,14 @@ func (m *Manager) GetState() map[string]any {
 	disp := m.fetchDisplayMap()
 	btn := m.fetchButtonMap()
 	cfgs := m.fetchConfigNamespaces()
-	therm := m.fetchThermalMap()
+	therm := m.thermalCache.get(thermalReadInterval, m.fetchThermalMap)
 	micMuted := readMicHardwareMuted()
 	formattedDim := formatDimmerEntity(dim)
 	dimIcon, dimIconSource := DimmerIconInfo(cfgs["dimmer"])
 	formattedDim["icon"] = dimIcon
 	formattedDim["icon_source"] = dimIconSource
 	formattedDisp := formatDisplayEntity(disp)
-	sys := collectSystemMetrics()
+	sys := m.systemMetrics()
 
 	deviceID, _ := sys["device_id"].(string)
 	hostname, _ := sys["hostname"].(string)
@@ -593,7 +605,9 @@ func (m *Manager) fetchEnergyMap() map[string]any {
 
 // GetThermal returns live thermal status and supervisor metrics.
 func (m *Manager) GetThermal() map[string]any {
-	return m.fetchThermalMap()
+	therm := m.fetchThermalMap()
+	m.thermalCache.put(therm)
+	return therm
 }
 
 func (m *Manager) fetchThermalMap() map[string]any {

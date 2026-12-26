@@ -1,0 +1,209 @@
+diff --git a/src/flutter/shell/platform/linux_embedded/flutter_elinux.cc b/src/flutter/shell/platform/linux_embedded/flutter_elinux.cc
+index 2d3587f..8156270 100644
+--- a/src/flutter/shell/platform/linux_embedded/flutter_elinux.cc
++++ b/src/flutter/shell/platform/linux_embedded/flutter_elinux.cc
+@@ -130,6 +130,11 @@ bool FlutterDesktopViewDispatchEvent(FlutterDesktopViewRef view) {
+   return ViewFromHandle(view)->DispatchEvent();
+ }
+ 
++bool FlutterDesktopViewWaitForEvent(FlutterDesktopViewRef view,
++                                    int64_t timeout_nanos) {
++  return ViewFromHandle(view)->WaitForEvent(timeout_nanos);
++}
++
+ int32_t FlutterDesktopViewGetFrameRate(FlutterDesktopViewRef view) {
+   return ViewFromHandle(view)->GetFrameRate();
+ }
+diff --git a/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.cc b/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.cc
+index 9775d20..a5d3802 100644
+--- a/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.cc
++++ b/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "flutter/shell/platform/linux_embedded/flutter_elinux_view.h"
+ 
++#include <poll.h>
++
++#include <cerrno>
+ #include <chrono>
+ #include <cmath>
+ 
+@@ -51,6 +54,18 @@ bool FlutterELinuxView::DispatchEvent() {
+   return binding_handler_->DispatchEvent();
+ }
+ 
++bool FlutterELinuxView::WaitForEvent(int64_t timeout_nanos) {
++  pollfd fds[] = {{binding_handler_->GetEventFd(), POLLIN, 0},
++                  {engine_->task_runner()->GetWakeFd(), POLLIN, 0}};
++  if (fds[0].fd < 0 || fds[1].fd < 0) {
++    return false;
++  }
++  const timespec timeout = {
++      static_cast<time_t>(timeout_nanos / 1000000000),
++      static_cast<long>(timeout_nanos % 1000000000)};
++  return ppoll(fds, 2, &timeout, nullptr) >= 0 || errno == EINTR;
++}
++
+ void FlutterELinuxView::SetEngine(std::unique_ptr<FlutterELinuxEngine> engine) {
+   engine_ = std::move(engine);
+ 
+diff --git a/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.h b/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.h
+index 08740ef..123c2af 100644
+--- a/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.h
++++ b/src/flutter/shell/platform/linux_embedded/flutter_elinux_view.h
+@@ -43,6 +43,10 @@ class FlutterELinuxView : public WindowBindingHandlerDelegate {
+   // you have to call this every time in the main loop.
+   bool DispatchEvent();
+ 
++  // Sleeps until there is a window event or a task posted by another thread, or
++  // until timeout_nanos has passed. False if the window cannot be waited on.
++  bool WaitForEvent(int64_t timeout_nanos);
++
+   // Configures the window instance with an instance of a running Flutter
+   // engine.
+   void SetEngine(std::unique_ptr<FlutterELinuxEngine> engine);
+diff --git a/src/flutter/shell/platform/linux_embedded/public/flutter_elinux.h b/src/flutter/shell/platform/linux_embedded/public/flutter_elinux.h
+index 2597aa4..d5e26df 100644
+--- a/src/flutter/shell/platform/linux_embedded/public/flutter_elinux.h
++++ b/src/flutter/shell/platform/linux_embedded/public/flutter_elinux.h
+@@ -161,6 +161,12 @@ FlutterDesktopViewControllerGetView(FlutterDesktopViewControllerRef controller);
+ 
+ FLUTTER_EXPORT bool FlutterDesktopViewDispatchEvent(FlutterDesktopViewRef view);
+ 
++// Sleeps until FlutterDesktopViewDispatchEvent or
++// FlutterDesktopEngineProcessMessages has something to do, for at most
++// timeout_nanos. Returns false at once if the window cannot be waited on.
++FLUTTER_EXPORT bool FlutterDesktopViewWaitForEvent(FlutterDesktopViewRef view,
++                                                   int64_t timeout_nanos);
++
+ // Returns the display frame rate by the given controller.
+ FLUTTER_EXPORT int32_t
+ FlutterDesktopViewGetFrameRate(FlutterDesktopViewRef view);
+diff --git a/src/flutter/shell/platform/linux_embedded/task_runner.cc b/src/flutter/shell/platform/linux_embedded/task_runner.cc
+index 8a5b617..b782da4 100644
+--- a/src/flutter/shell/platform/linux_embedded/task_runner.cc
++++ b/src/flutter/shell/platform/linux_embedded/task_runner.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "flutter/shell/platform/linux_embedded/task_runner.h"
+ 
++#include <sys/eventfd.h>
++#include <unistd.h>
++
+ #include <atomic>
+ #include <iostream>
+ #include <utility>
+@@ -13,10 +16,17 @@ namespace flutter {
+ TaskRunner::TaskRunner(std::thread::id main_thread_id,
+                        CurrentTimeProc get_current_time,
+                        const TaskExpiredCallback& on_task_expired)
+-    : main_thread_id_(main_thread_id),
++    : wake_fd_(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)),
++      main_thread_id_(main_thread_id),
+       get_current_time_(get_current_time),
+       on_task_expired_(std::move(on_task_expired)) {}
+ 
++TaskRunner::~TaskRunner() {
++  if (wake_fd_ >= 0) {
++    close(wake_fd_);
++  }
++}
++
+ bool TaskRunner::RunsTasksOnCurrentThread() const {
+   return std::this_thread::get_id() == main_thread_id_;
+ }
+@@ -43,9 +53,17 @@ void TaskRunner::EnqueueTask(Task task) {
+ 
+   std::lock_guard<std::mutex> lock(task_queue_mutex_);
+   task_queue_.push(task);
++  if (wake_fd_ >= 0 && !RunsTasksOnCurrentThread()) {
++    eventfd_write(wake_fd_, 1);
++  }
+ }
+ 
+ std::chrono::nanoseconds TaskRunner::ProcessTasks() {
++  // Before the queue is read, so that a task posted from here on wakes again.
++  if (wake_fd_ >= 0) {
++    eventfd_t posted;
++    eventfd_read(wake_fd_, &posted);
++  }
+   const TaskTimePoint now = TaskTimePoint::clock::now();
+ 
+   std::vector<Task> expired_tasks;
+diff --git a/src/flutter/shell/platform/linux_embedded/task_runner.h b/src/flutter/shell/platform/linux_embedded/task_runner.h
+index 9b88d3d..6f9146f 100644
+--- a/src/flutter/shell/platform/linux_embedded/task_runner.h
++++ b/src/flutter/shell/platform/linux_embedded/task_runner.h
+@@ -29,7 +29,7 @@ class TaskRunner {
+   TaskRunner(std::thread::id main_thread_id,
+              CurrentTimeProc get_current_time,
+              const TaskExpiredCallback& on_task_expired);
+-  ~TaskRunner() = default;
++  ~TaskRunner();
+ 
+   // Returns if the current thread is the UI thread.
+   bool RunsTasksOnCurrentThread() const;
+@@ -54,6 +54,10 @@ class TaskRunner {
+   // Process a Flutter engine tasks.
+   std::chrono::nanoseconds ProcessTasks();
+ 
++  // Readable once another thread has posted a task, until ProcessTasks() runs.
++  // -1 if it could not be created.
++  int GetWakeFd() const { return wake_fd_; }
++
+  private:
+   typedef std::variant<FlutterTask, TaskClosure> TaskVariant;
+ 
+@@ -79,6 +83,7 @@ class TaskRunner {
+   TaskTimePoint TimePointFromFlutterTime(
+       uint64_t flutter_target_time_nanos) const;
+ 
++  int wake_fd_ = -1;
+   std::thread::id main_thread_id_;
+   CurrentTimeProc get_current_time_;
+   TaskExpiredCallback on_task_expired_;
+diff --git a/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h b/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h
+index fa1fb9e..2d0b03f 100644
+--- a/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h
++++ b/src/flutter/shell/platform/linux_embedded/window/elinux_window_drm.h
+@@ -145,6 +145,11 @@ class ELinuxWindowDrm : public ELinuxWindow, public WindowBindingHandler {
+     return true;
+   }
+ 
++#if !defined(USE_LIBSYSTEMD) && defined(MIXPAD_UV_SHIM)
++  // |FlutterWindowBindingHandler|
++  int GetEventFd() const override { return main_loop_.epoll_fd; }
++#endif
++
+   // |FlutterWindowBindingHandler|
+   bool CreateRenderSurface(int32_t width,
+                            int32_t height,
+diff --git a/src/flutter/shell/platform/linux_embedded/window/uv_shim/uv.h b/src/flutter/shell/platform/linux_embedded/window/uv_shim/uv.h
+index 0b0e2ff..5521671 100644
+--- a/src/flutter/shell/platform/linux_embedded/window/uv_shim/uv.h
++++ b/src/flutter/shell/platform/linux_embedded/window/uv_shim/uv.h
+@@ -12,6 +12,9 @@
+ 
+ #include <cerrno>
+ 
++// Tells the shim from the real libuv, whose loop has no epoll_fd.
++#define MIXPAD_UV_SHIM 1
++
+ enum {
+   UV_READABLE = 1,
+   UV_WRITABLE = 2,
+diff --git a/src/flutter/shell/platform/linux_embedded/window_binding_handler.h b/src/flutter/shell/platform/linux_embedded/window_binding_handler.h
+index 34499df..766e705 100644
+--- a/src/flutter/shell/platform/linux_embedded/window_binding_handler.h
++++ b/src/flutter/shell/platform/linux_embedded/window_binding_handler.h
+@@ -33,6 +33,10 @@ class WindowBindingHandler {
+   // you have to call this every time in the main loop.
+   virtual bool DispatchEvent() = 0;
+ 
++  // A descriptor that is readable while DispatchEvent() has something to do, or
++  // -1 if the window has none.
++  virtual int GetEventFd() const { return -1; }
++
+   // Create a surface.
+   // @param[in] width_px         Physical width of the surface.
+   // @param[in] height_px        Physical height of the surface.

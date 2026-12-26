@@ -44,16 +44,29 @@ set_proc_priority() {
     oom_adj="$3"
     [ -z "$pid" ] && return 1
 
-    # BusyBox renice: with -n the value is ADDED to the current nice (so every run lowered it again, down to -20); without it, it is set.
-    renice "$nice_val" -p "$pid" >/dev/null 2>&1
+    # The 19th field of /proc/PID/stat is the nice value: renice only when it differs, since `protect` runs every minute.
+    cur_nice=""
+    read -r _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ cur_nice _ < "/proc/$pid/stat" 2>/dev/null
+    if [ "$cur_nice" != "$nice_val" ]; then
+        # BusyBox renice: with -n the value is ADDED to the current nice (so every run lowered it again, down to -20); without it, it is set.
+        renice "$nice_val" -p "$pid" >/dev/null 2>&1
+    fi
     if [ -f "/proc/$pid/oom_score_adj" ]; then
         echo "$oom_adj" > "/proc/$pid/oom_score_adj" 2>/dev/null
     fi
 }
 
-# script_pids NAME...: the PIDs of running shell scripts. pidof cannot do it: BusyBox pidof matches the program (sh), never
-# the script, so `pidof wifi_failover.sh` is always empty. This looks for "/NAME" as the script argument in the command line.
+# script_pids NAME.sh...: the PIDs of running shell scripts. pidof cannot do it: BusyBox pidof matches the program (sh),
+# never the script, so `pidof wifi_failover.sh` is always empty. This looks for "/NAME.sh" as the script argument in the
+# command line. pgrep scans /proc in one process; the loop below, which starts one `tr` per process, is kept for a system
+# without it.
 script_pids() {
+    if command -v pgrep >/dev/null 2>&1; then
+        for name in "$@"; do
+            pgrep -f "^(/bin/)?sh /.*/${name%.sh}\\.sh( |\$)"
+        done
+        return 0
+    fi
     for proc in /proc/[0-9]*; do
         cmd=$({ tr '\0' ' ' < "$proc/cmdline"; } 2>/dev/null)
         for name in "$@"; do

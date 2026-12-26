@@ -275,7 +275,7 @@ We remove the obsolete Orvibo applications, gateway binaries, cloud scripts, sto
 ```bash
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /oem && \
   rm -rf /oem/app /oem/ember-host /oem/thirdparty /oem/dimmer_demo /oem/mixpad_dimmer_cli \
-         /oem/orb_start.sh /oem/orb_start.sh.bak /oem/bt_server_init.sh /oem/wifi_monitor.sh \
+         /oem/orb_start.sh /oem/orb_start.sh.bak /oem/third_start.sh /oem/bt_server_init.sh /oem/wifi_monitor.sh \
          /oem/zlog_convert.sh /oem/zlog_convert_monitor.sh /oem/data_collection.sh \
          /oem/upload_log.sh /oem/upload_log_new.sh /oem/snapshot.sh /oem/factory_start.sh \
          /oem/file_convert.sh /oem/mixpad_gui_start.sh /oem/orb_crontab.sh /oem/orb_disk_monitor.sh \
@@ -284,10 +284,15 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /oem && \
   find /oem/config -mindepth 1 -maxdepth 1 ! -name 'cacert.pem' -exec rm -rf {} + && \
   rm -rf /userdata/log /userdata/orvibo-host /userdata/orvibo-vifamily /userdata/orvibo-gui \
          /userdata/orvibo-matterApp /userdata/orvibo-monitor /userdata/config/blackboard.ini \
-         /userdata/config/blackboard.ini_bak /userdata/physical_model /userdata/hardware \
+         /userdata/config/blackboard.ini_bak /userdata/config/blackboard_tmp.ini \
+         /userdata/config/control_stat_database.json /userdata/config/control_stat_database_n.json \
+         /userdata/config/session_info.json /userdata/config/start_uping_info.ini \
+         /userdata/physical_model /userdata/hardware \
          /userdata/crontab /userdata/data_collect /userdata/data_collection /userdata/res \
          /userdata/system /userdata/system_update_tmp /userdata/tmp_update_pack \
-         /userdata/update_rst.txt /userdata/factoryResult.json /userdata/factoryPcbaResult.json && \
+         /userdata/update_rst.txt /userdata/factoryResult.json /userdata/factoryPcbaResult.json \
+         /userdata/.monitorAppReboot.flag /userdata/.monitorSysReboot.flag \
+         /userdata/app_oem_update.bin /userdata/takeover.log && \
   rm -rf /orb_data/local_music && \
   sync && mount -o remount,ro /oem"
 ```
@@ -335,7 +340,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/etc/dbus-1/system.d/org.mixpad.conf`** *(via `/overlay`)* | [`services/dbus/org.mixpad.conf`](../../services/dbus/org.mixpad.conf) | Authorizes `org.mixpad.Config`, `org.mixpad.Dimmer`, `org.mixpad.DimmerCoordinator`, and `org.mixpad.Button` ownership, daemon-to-daemon calls/signals, and local consumer access. Install through the merged `/etc` path and reload D-Bus policy. |
 | **`/etc/dhcpcd.conf`** *(via `/overlay`)* | Generated in Step 4.1 | Forces `clientid` (hardware MAC Option 61) instead of ephemeral `duid` to prevent DHCP lease hopping. |
 | **`/etc/dhcpcd.duid`** *(via `/overlay`)* | Symlink $\rightarrow$ `/userdata/cfg/dhcpcd.duid` | Prevents `S41dhcpcd` from symlinking `/etc/dhcpcd.duid` to volatile `/tmp/dhcpcd.duid`. |
-| **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](../../services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`) and Telnet (`23` via `/tmp/telnet_sh.sh` `dd bs=27 count=1` + `socat` PTY), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear`, `inetd`, and USB `adbd` (one process scan per tick; `proc_limits.sh protect` only after a respawn or once a minute). |
+| **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](../../services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`) and Telnet (`23` via `/tmp/telnet_sh.sh` `dd bs=27 count=1` + `socat` PTY), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear`, `inetd`, and USB `adbd` (no process started per tick but `sleep`; `proc_limits.sh protect` only after a respawn or once a minute). |
 | **`/etc/init.d/S98_lunch_init`** *(via `/overlay`)* | [`services/S98_lunch_init`](../../services/S98_lunch_init) | Replaces Orvibo's `S98_lunch_init` and `orb_start.sh`: sets the panic-reboot sysctls (the hardware watchdog is armed by `S50dropbear`'s loop instead), enables DRM LCD (`card0-DSI-1`), configures 30 MB `zram0` swap, runs `/oem/acodec-gain.sh`, sets VM writeback sysctls, validates `/oem/system_init.sh` (`-s`, `-x`, `/bin/sh -n`, `run_system_init`), and calls `/oem/system_init.sh start` (falling back to `/orb_data/recovery/` if missing or invalid). |
 | **`/etc/power-key.sh`** *(via `/overlay`)* | [`services/power-key.sh`](../../services/power-key.sh) | Physical button handler: 7 rapid presses ($\le 2\text{s}$ gap) $\rightarrow$ triggers `/oem/wifi_failover.sh ap`; 30s continuous hold $\rightarrow$ background `sync` (3 s at most), then `reboot -f`. |
 | **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). |
@@ -372,15 +377,17 @@ To ensure a fresh device can never lose remote access mid-provisioning even if p
    - Write `/etc/dhcpcd.conf` (`clientid`) and symlink `/etc/dhcpcd.duid -> /userdata/cfg/dhcpcd.duid`.
    - Copy `services/S01logging` to `/etc/init.d/S01logging` (`chmod 755`). *(Note: at boot, `S01` runs before `S21mountall.sh` mounts `/overlay`, so the stock SquashFS `/rom/etc/init.d/S01logging` starts a temporary `syslogd`; once `mixpad_configd` starts at `S98`, `/overlay` is mounted and `mixpad_configd` invokes `/etc/init.d/S01logging restart`, which cleans up the early `S01` `syslogd` and relaunches `syslogd` with `/tmp/hostname` and `/tmp/syslogd.env`.)*
    - Copy `services/S50dropbear` directly to `/etc/init.d/S50dropbear` (`chmod 755`) and run `/etc/init.d/S50dropbear restart` immediately so SSH (Port 22), Telnet (Port 23), and the 5s keepalive watchdog are active before touching anything else.
-   - Copy `services/dbus/org.mixpad.conf` to `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path, then reload with `dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig`. Needed once: later `full` update packages ship the policy in `/oem/dbus/` and `system_init.sh` copies it at boot ([`software_updates.md`](software_updates.md)).
-5. **Copy Core Supervisors & Dimmer Daemons to `/oem`**:
-   - Copy `proc_limits.sh`, `btn_listener.sh`, `wifi_failover.sh`, `system_init.sh`, `user_services.sh`, `mixpad_configd`, `mixpad_dimmerd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, and `mixpad_dimmer` to `/oem/` (`chmod 755` on binaries/scripts).
-6. **Copy the Recovery Programs to `/oem`** (their screen images are built into `mixpad_drm_view`):
-   - Copy `mixpad_portal`, `mixpad_ble_improv`, `mixpad_btn_daemon` and `mixpad_drm_view` (`chmod 755`) to `/oem/`. Nothing we install goes to `/userdata/`.
-7. **Apply `power-key.sh` & `S98_lunch_init` Overlays (`/etc/...` via `/overlay`)**:
+   - Copy `services/dbus/org.mixpad.conf` to `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path and remove stock `/etc/dbus-1/system.d/com.orvibo.mixpadc.conf`, then reload with `dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig`. Needed once: later `full` update packages ship the policy in `/oem/dbus/` and `system_init.sh` copies it at boot ([`software_updates.md`](software_updates.md)).
+5. **Stop Stock Daemons & Purge Stock Orvibo Bloatware First (Disk Space Requirement)**:
+   - Stock `/oem` ships at ~90% full (~11 MB free), while our full stack needs ~67 MB on `/oem` and ~43 MB on `/userdata`. After Step 4 has locked in `S50dropbear` remote access, stop the stock Orvibo daemons (leaving `dropbear`, `inetd`, `adbd`, `wpa_supplicant`, `dhcpcd`, `dbus-daemon` untouched) and execute the cleanup commands across `/oem`, `/userdata`, and `/orb_data` (Step 4.7).
+6. **Bootstrap `/orb_data/recovery/` & Install One-Time `/oem` Scripts + Chime**:
+   - Run `deploy/bootstrap.sh` to install `mixpad_updater`, `mixpad_recovery_web`, and `mixpad_recovery_lcd` into `/orb_data/recovery/`.
+   - Copy the six one-time `/oem/*.sh` scripts not carried by update packages: `proc_limits.sh`, `btn_listener.sh`, `power-key.sh`, `thermal_supervisor.sh`, `apply_network.sh`, and `pw_recovery.sh` (`chmod 755`).
+   - Copy `assets/sounds/provisioning_success.wav` to `/userdata/audio/provisioning_success.wav` if not already present.
+7. **Apply the `full` Update Package**:
+   - Run `/orb_data/recovery/mixpad_updater apply --package /tmp/mixpad-update.tar.gz --no-services --no-reboot` to atomically install all 40 package components and write `/userdata/update-manifest.json`.
+8. **Apply `power-key.sh` & `S98_lunch_init` Overlays, Lock Partitions (`ro`), and Reboot**:
    - Copy `services/power-key.sh` to `/etc/power-key.sh` and `services/S98_lunch_init` to `/etc/init.d/S98_lunch_init` (`chmod 755`) **only after** `/oem/system_init.sh` and `/oem/user_services.sh` are already in place on `/oem`.
-8. **Purge Stock Orvibo Bloatware, Lock Partitions (`ro`), and Reboot**:
-   - Execute the cleanup commands across `/oem`, `/userdata`, and `/orb_data` (Step 4.7).
    - Run `sync && mount -o remount,ro /overlay && mount -o remount,ro /oem && reboot`.
 
 ### 7.1 `S01logging`: changed from stock, and carried only by provisioning
@@ -505,11 +512,13 @@ Test the Prolific PL7211 mixed-signal AC dimmer MCU directly over `/dev/ttyS5` @
 
 ---
 
-## 9. Automated host deployment bundle
+## 9. Automated one-shot provisioning (`mixpad-provisioner`)
 
-> The recovery suite part of this is automated by `scripts/deploy.sh bootstrap`, and day-to-day
-> pushes by `scripts/deploy.sh`. Converting a *stock* device (steps 4.1 to 4.7 above) is still manual:
-> there is no one-step installer yet.
+> The entire initial takeover + one-shot conversion (Steps 4.1–4.7, recovery suite bootstrap, and
+> `full` update package installation) is automated by the companion standalone repository
+> **`mixpad-provisioner`** (`scripts/init.sh`, `scripts/build.sh`, `scripts/run.sh`), which includes
+> `mixpad_rea` as a git submodule. Once a device is provisioned, `mixpad-provisioner` is no longer
+> needed and ongoing updates use `scripts/deploy.sh` from `mixpad_rea` directly.
 
 To provision a fresh MixPad D1 from your workstation in one pass:
 

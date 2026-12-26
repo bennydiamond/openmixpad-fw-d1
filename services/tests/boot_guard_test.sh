@@ -22,7 +22,8 @@ check() {
 
 # A stub mixpad_updater: records its arguments, answers `boot begin` with an exit code, a reason and what is
 # pending, `factory-reset --run` with run_rc and `restore --run` with restore_rc (each with an error line
-# when it fails).
+# when it fails). Both --run commands first wait, up to 5 s, for the screen shown meanwhile to have started, as it has
+# on the device long before the work ends: a stub that ended at once would race the background screen.
 stub_guard() {
     dir=$1 rc=$2 reason=$3 run_rc=${4:-0} pending=${5:-} restore_rc=${6:-0}
     mkdir -p "$dir"
@@ -35,11 +36,21 @@ if [ "\$1 \$2" = "boot begin" ]; then
     echo "pending=$pending"
     exit $rc
 fi
+wait_screen() {
+    [ -x "$dir/mixpad_recovery_lcd" ] || return 0
+    tries=0
+    while ! grep -q "^lcd .*--state \$1\$" "$tmp/calls" && [ \$tries -lt 100 ]; do
+        tries=\$((tries + 1))
+        sleep 0.05
+    done
+}
 if [ "\$1 \$2" = "factory-reset --run" ]; then
+    wait_screen ERASING
     [ "$run_rc" -eq 0 ] || echo "error=cannot erase /userdata/cfg/ui.json: I/O error"
     exit $run_rc
 fi
 if [ "\$1 \$2" = "restore --run" ]; then
+    wait_screen RESTORING
     [ "$restore_rc" -eq 0 ] || echo "error=the archive is damaged"
     exit $restore_rc
 fi

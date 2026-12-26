@@ -24,6 +24,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Rules for AI agents, conventions | [`AGENTS.md`](../../AGENTS.md) |
 | UI design guidelines: gestures, popups, the swipe rules (from the edge, with no end), the anti-clutter pattern | [`ui_design_guidelines.md`](../../docs/architecture/ui_design_guidelines.md) |
 | Flutter UI performance rules and measurements | [`flutter_ui_performance_guidelines.md`](../../docs/architecture/flutter_ui_performance_guidelines.md) |
+| UI performance reviews: measurements, fixes and open findings, by date | [`ui_performance_review.md`](../../docs/architecture/ui_performance_review.md) |
 | Replacing Orvibo's Flutter runner with our own (plan and progress) | [`own_flutter_runner_plan.md`](../../docs/architecture/own_flutter_runner_plan.md) |
 | Moving the UI to a newer Flutter (limits, measurements, plan and progress) | [`flutter_upgrade_plan.md`](../../docs/architecture/flutter_upgrade_plan.md) |
 | Web console, REST and WebSocket API, the Home Assistant integration (how to install and use it, the association, the update intervals) and what is still planned | [`web_api_and_ha_integration.md`](../../docs/architecture/web_api_and_ha_integration.md) |
@@ -47,6 +48,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Screen priorities and `mixpad_drm_view` commands | the header of [`mixpad_drm_view.c`](../../src/drivers/mixpad_drm_view/mixpad_drm_view.c) |
 | The stock Orvibo system, what was removed and kept, and why | [`lean_system_and_boot.md`](../../docs/reverse_engineering/lean_system_and_boot.md) |
 | Making a stock device ready for our software (the install procedure) | [`provisioning_and_hardening.md`](../../docs/architecture/provisioning_and_hardening.md) |
+| Regaining SSH on a factory-stock device over the air (laptop softAP + spoofed Orvibo OTA) and one-shot provisioning | [`stock_ota_takeover.md`](../../docs/architecture/stock_ota_takeover.md); standalone tool in `mixpad-provisioner` |
 | Process tiers, CPU and memory limits, the remote-access watchdog | [`process_priorities_and_resource_limits.md`](../../docs/architecture/process_priorities_and_resource_limits.md) |
 | Wi-Fi failover, captive portal, BLE provisioning, static IP | [`wifi_recovery_and_provisioning.md`](../../docs/architecture/wifi_recovery_and_provisioning.md) |
 | D-Bus services, button gestures, dimmer coordination | [`dbus_daemons_and_ipc.md`](../../docs/architecture/dbus_daemons_and_ipc.md) |
@@ -55,6 +57,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Boot-loop detection, when a boot is healthy, Recovery and Safe Mode at boot, factory reset (web, recovery page, button held at boot) | [`boot_loop_recovery_and_factory_reset.md`](../../docs/architecture/boot_loop_recovery_and_factory_reset.md) |
 | Settings backup and restore: the items, the archive, the web console and recovery page flows, applying at boot | [`settings_backup_and_restore.md`](../../docs/architecture/settings_backup_and_restore.md) |
 | Boot splash replacement | [`rockchip_boot_splash_replacement.md`](../../docs/architecture/rockchip_boot_splash_replacement.md) |
+| Stock Orvibo HomeAI OTA pipeline, zip handling, and `RKFW`/`RKAF` `.img` structure | [`homeai_ota_process.md`](../../docs/reverse_engineering/homeai_ota_process.md) |
 | How the vendor firmware works (reverse engineering) | [`docs/reverse_engineering/`](../../docs/reverse_engineering/) |
 
 When two documents disagree, the owner wins and the other is wrong: fix it, do not add a third copy.

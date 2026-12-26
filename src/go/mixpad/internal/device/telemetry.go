@@ -485,6 +485,11 @@ func collectStorageMetrics() (map[string]any, []map[string]any) {
 
 // collectSystemMetrics returns overall system health, storage, and wireless telemetry.
 func collectSystemMetrics() map[string]any {
+	return mergeMaps(collectIdentityMetrics(), collectWiFiMetrics(), collectLoadMetrics())
+}
+
+// collectIdentityMetrics returns the time and network part of the system metrics.
+func collectIdentityMetrics() map[string]any {
 	var uptimeSec int64
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
 		fields := strings.Fields(string(b))
@@ -495,6 +500,82 @@ func collectSystemMetrics() map[string]any {
 		}
 	}
 
+	ip, mac, netmask := readNetworkDetails()
+	gw := readDefaultGateway()
+	dns := readDNSServers()
+	hostname, _ := os.Hostname()
+	if hostname == "" {
+		hostname = "mixpad-d1"
+	}
+
+	cleanMac := strings.ToLower(strings.ReplaceAll(mac, ":", ""))
+	deviceID := "mixpad_d1_" + cleanMac
+	if cleanMac == "" {
+		deviceID = "mixpad_d1"
+	}
+
+	tz := systime.DetectTimezone("", "")
+	nowLocal := systime.CurrentTime("", tz)
+
+	return map[string]any{
+		"hostname":    hostname,
+		"uptime_sec":  uptimeSec,
+		"time_iso":    nowLocal.Format(time.RFC3339),
+		"date":        nowLocal.Format("2006-01-02"),
+		"time":        nowLocal.Format("15:04:05"),
+		"time_hhmm":   nowLocal.Format("15:04"),
+		"timezone":    tz,
+		"offset":      nowLocal.Format("-07:00"),
+		"ntp_running": systime.IsNTPRunning(),
+		"ip_addr":     ip,
+		"mac_addr":    mac,
+		"netmask":     netmask,
+		"gateway":     gw,
+		"dns":         dns,
+		"device_id":   deviceID,
+	}
+}
+
+// collectWiFiMetrics returns the Wi-Fi part of the system metrics: the network the device is connected to and the
+// signal.
+func collectWiFiMetrics() map[string]any {
+	rssi, qual, speed := readWiFiStats()
+	ssid := ""
+	if out, err := exec.Command("wpa_cli", "-i", "wlan0", "status").Output(); err == nil {
+		ssid = connectedSSID(out)
+	}
+	return map[string]any{
+		"ssid":                 ssid,
+		"wifi_rssi_dbm":        rssi,
+		"wifi_signal_pct":      qual,
+		"wifi_link_quality":    qual,
+		"wifi_link_speed_mbps": speed,
+	}
+}
+
+// connectedSSID is the network name in `wpa_cli status` output, or "" unless the link is up (wpa_state=COMPLETED).
+func connectedSSID(status []byte) string {
+	ssid, completed := "", false
+	for _, line := range strings.Split(string(status), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "wpa_state":
+			completed = v == "COMPLETED"
+		case "ssid":
+			ssid = unescapeSSID(v)
+		}
+	}
+	if !completed {
+		return ""
+	}
+	return ssid
+}
+
+// collectLoadMetrics returns the load, CPU usage, memory and storage part of the system metrics.
+func collectLoadMetrics() map[string]any {
 	var load1, load5, load15 float64
 	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
 		load1, load5, load15 = parseLoadAvg(string(b))
@@ -525,58 +606,33 @@ func collectSystemMetrics() map[string]any {
 		memUsedPct = roundFloat(float64(memTotalMB-memAvailMB)*100.0/float64(memTotalMB), 1)
 	}
 
-	ip, mac, netmask := readNetworkDetails()
-	gw := readDefaultGateway()
-	dns := readDNSServers()
-	rssi, qual, speed := readWiFiStats()
-	hostname, _ := os.Hostname()
-	if hostname == "" {
-		hostname = "mixpad-d1"
-	}
-
-	cleanMac := strings.ToLower(strings.ReplaceAll(mac, ":", ""))
-	deviceID := "mixpad_d1_" + cleanMac
-	if cleanMac == "" {
-		deviceID = "mixpad_d1"
-	}
-
 	diskSummary, storageList := collectStorageMetrics()
-	tz := systime.DetectTimezone("", "")
-	nowLocal := systime.CurrentTime("", tz)
+	return map[string]any{
+		"load_avg_1m":   roundFloat(load1, 2),
+		"load_avg_5m":   roundFloat(load5, 2),
+		"load_avg_15m":  roundFloat(load15, 2),
+		"cpu_usage_pct": cpuUsagePct,
+		"mem_total_mb":  memTotalMB,
+		"mem_avail_mb":  memAvailMB,
+		"mem_used_pct":  memUsedPct,
+		"disk_total_mb": diskSummary["disk_total_mb"],
+		"disk_avail_mb": diskSummary["disk_avail_mb"],
+		"disk_used_mb":  diskSummary["disk_used_mb"],
+		"disk_used_pct": diskSummary["disk_used_pct"],
+		"storage":       storageList,
+	}
+}
 
-	out := map[string]any{
-		"hostname":             hostname,
-		"uptime_sec":           uptimeSec,
-		"time_iso":             nowLocal.Format(time.RFC3339),
-		"date":                 nowLocal.Format("2006-01-02"),
-		"time":                 nowLocal.Format("15:04:05"),
-		"time_hhmm":            nowLocal.Format("15:04"),
-		"timezone":             tz,
-		"offset":               nowLocal.Format("-07:00"),
-		"ntp_running":          systime.IsNTPRunning(),
-		"load_avg_1m":          roundFloat(load1, 2),
-		"load_avg_5m":          roundFloat(load5, 2),
-		"load_avg_15m":         roundFloat(load15, 2),
-		"cpu_usage_pct":        cpuUsagePct,
-		"mem_total_mb":         memTotalMB,
-		"mem_avail_mb":         memAvailMB,
-		"mem_used_pct":         memUsedPct,
-		"ip_addr":              ip,
-		"mac_addr":             mac,
-		"netmask":              netmask,
-		"gateway":              gw,
-		"dns":                  dns,
-		"wifi_rssi_dbm":        rssi,
-		"wifi_signal_pct":      qual,
-		"wifi_link_quality":    qual,
-		"wifi_link_speed_mbps": speed,
-		"ssid":                 "my-wifi-iot",
-		"device_id":            deviceID,
-		"disk_total_mb":        diskSummary["disk_total_mb"],
-		"disk_avail_mb":        diskSummary["disk_avail_mb"],
-		"disk_used_mb":         diskSummary["disk_used_mb"],
-		"disk_used_pct":        diskSummary["disk_used_pct"],
-		"storage":              storageList,
+func mergeMaps(maps ...map[string]any) map[string]any {
+	n := 0
+	for _, m := range maps {
+		n += len(m)
+	}
+	out := make(map[string]any, n)
+	for _, m := range maps {
+		for k, v := range m {
+			out[k] = v
+		}
 	}
 	return out
 }

@@ -230,7 +230,7 @@ String lightActiveEffect(HaEntityState ent) {
   return raw;
 }
 
-/// Paints the faint color-tinted card backdrop (always visible) plus a solid bottom-up brightness fill
+/// Paints the faint color-tinted card backdrop (always visible) plus a gradient bottom-up brightness fill
 /// matching `_CompactDimmerBackdropPainter` (without anti-aliased clipping or blur).
 class RemoteLightBackdropPainter extends CustomPainter {
   final bool isPowered;
@@ -263,16 +263,15 @@ class RemoteLightBackdropPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // Solid same-color bottom-up fill represents live brightness percentage.
+    // The bottom-up fill represents live brightness percentage.
     if (isPowered && fillFraction > 0) {
       final fillHeight = (size.height * fillFraction.clamp(0.0, 1.0)).clamp(0.0, size.height);
-      canvas.save();
-      canvas.clipRRect(rrect, doAntiAlias: false);
-      canvas.drawRect(
+      paintCardPart(
+        canvas,
+        rrect,
         Rect.fromLTWH(0, size.height - fillHeight, size.width, fillHeight),
-        Paint()..color = tintColor,
+        lightLevelPaint(rect, tintColor),
       );
-      canvas.restore();
     }
 
     final Color activeBorder = tintColor == _kLightAmber

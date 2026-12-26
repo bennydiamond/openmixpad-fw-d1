@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
@@ -7,7 +9,18 @@ import 'package:mixpad_flutter_gui/l10n/strings.dart';
 
 void main() {
   // The turning part around the fan icon (the page has other rotating things, so look only at this one).
-  final spinner = find.ancestor(of: find.byKey(const Key('fan_icon')), matching: find.byType(RotationTransition));
+  final spinner = find.ancestor(of: find.byKey(const Key('fan_icon')), matching: find.byType(Flow));
+
+  // The angle the icon is drawn at, in turns, and how far it is from an earlier one (less than half a turn away).
+  double turns(WidgetTester tester) {
+    final m = tester.renderObject(find.byKey(const Key('fan_icon'))).getTransformTo(null);
+    return math.atan2(m.entry(1, 0), m.entry(0, 0)) / (2 * math.pi);
+  }
+
+  double turnedSince(WidgetTester tester, double before) {
+    final d = turns(tester) - before;
+    return d - d.roundToDouble();
+  }
 
   // A simple square standing in for the MDI fan path Home Assistant sends.
   const square = 'M4 4h16v16H4z';
@@ -121,14 +134,12 @@ void main() {
   });
 
   testWidgets('the icon turns while the fan is on, faster at a higher speed, and stands still when it is off', (tester) async {
-    double turns() => tester.widget<RotationTransition>(spinner).turns.value;
-
     for (final size in [WidgetSize.small, WidgetSize.medium, WidgetSize.large]) {
       await tester.pumpWidget(cardHost(size, makeFan(attrs: {'percentage': 100})));
       await tester.pump();
-      final start = turns();
+      final start = turns(tester);
       await tester.pump(const Duration(milliseconds: 100));
-      expect(turns(), isNot(start), reason: 'turning at $size');
+      expect(turnedSince(tester, start).abs(), greaterThan(0.01), reason: 'turning at $size');
       expect(tester.takeException(), isNull);
     }
 
@@ -136,9 +147,9 @@ void main() {
     Future<double> after(int pct) async {
       await tester.pumpWidget(cardHost(WidgetSize.medium, makeFan(attrs: {'percentage': pct})));
       await tester.pump();
-      final t0 = turns();
+      final t0 = turns(tester);
       await tester.pump(const Duration(milliseconds: 200));
-      return turns() - t0;
+      return turnedSince(tester, t0);
     }
 
     expect(await after(100), greaterThan(await after(33)));
@@ -242,14 +253,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the turning icon does not repaint what is around it', (tester) async {
+    final surroundings = _CountingPainter();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomPaint(
+            painter: surroundings,
+            child: LayoutBuilder(
+              builder: (context, box) => const Center(
+                child: FanIcon(iconSvgPath: square, state: 'on', attrs: {}, color: Colors.white, size: 40),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    final start = turns(tester);
+    final paints = surroundings.paints;
+
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(turnedSince(tester, start), greaterThan(0.1));
+    expect(surroundings.paints, paints);
+  });
+
   testWidgets('a reversed fan turns the other way', (tester) async {
-    double turns() => tester.widget<RotationTransition>(spinner).turns.value;
     Future<double> movedIn100ms(String direction) async {
       await tester.pumpWidget(cardHost(WidgetSize.medium, makeFan(attrs: {'percentage': 50, 'direction': direction})));
       await tester.pump();
-      final before = turns();
+      final before = turns(tester);
       await tester.pump(const Duration(milliseconds: 100));
-      return turns() - before;
+      return turnedSince(tester, before);
     }
 
     expect(await movedIn100ms('forward'), greaterThan(0), reason: 'clockwise: the angle grows');
@@ -397,4 +435,14 @@ void main() {
       expect(find.byKey(const Key('fan_backdrop_paint')), findsNothing, reason: '${ent.state} ${ent.attributes}');
     }
   });
+}
+
+class _CountingPainter extends CustomPainter {
+  int paints = 0;
+
+  @override
+  void paint(Canvas canvas, Size size) => paints++;
+
+  @override
+  bool shouldRepaint(_CountingPainter oldDelegate) => false;
 }

@@ -31,7 +31,10 @@ start_early_remote_access() {
     fi
 
     # 3. Bind persistent Dropbear host keys
-    mkdir -p /etc/dropbear /var/run/dropbear
+    # Create /var/run/dropbear first (on tmpfs /run) because /etc/dropbear is a
+    # symlink -> /var/run/dropbear on read-only SquashFS/overlay.
+    mkdir -p /var/run/dropbear
+    [ -e /etc/dropbear ] || mkdir -p /etc/dropbear 2>/dev/null
     if [ -d /oem/dropbear ]; then
         if ! mount | grep -q 'on /run/dropbear '; then
             mount --bind /oem/dropbear /var/run/dropbear 2>/dev/null
@@ -75,12 +78,56 @@ NETD
         kill -9 $(cat "$WATCHDOG_PID_FILE" 2>/dev/null) 2>/dev/null
     fi
     (
-        # Each pidof walks all of /proc, and this loop runs above the UI's priority,
-        # so it is kept to one process-table scan per 5 s tick. Priorities are
-        # re-applied when something was respawned and otherwise once a minute
-        # (the old every-tick `protect` cost ~0.3 s of CPU every 5 s).
+        # The loop runs above the UI's priority, so a tick starts no process but `sleep`: it reads the pid of
+        # the listening dropbear from its pid file, and the known pids of inetd and adbd, and checks them in
+        # /proc/PID/stat with the shell's own `read`. Only a check that fails leads to a look at the listening
+        # sockets or a scan of /proc (also with `read`), and to a respawn. Priorities are re-applied when
+        # something was respawned and otherwise once a minute, at nice 0 (the old every-tick `protect` cost
+        # ~0.3 s of CPU every 5 s).
         tick=0
         wdt_armed=0
+        inetd_pid="" adbd_pid=""
+
+        # alive PID NAME: PID is a running NAME, not a zombie.
+        alive() {
+            [ -n "$1" ] && [ -r "/proc/$1/stat" ] || return 1
+            read -r _ a_comm a_state _ < "/proc/$1/stat" 2>/dev/null || return 1
+            [ "$a_comm" = "($2)" ] && [ "$a_state" != Z ]
+        }
+
+        # port_listening HEXPORT: a socket listens on that TCP port (IPv4 or IPv6).
+        port_listening() {
+            for f in /proc/net/tcp /proc/net/tcp6; do
+                while read -r _ l_local _ l_state _; do
+                    [ "$l_state" = 0A ] && case "$l_local" in *:"$1") return 0 ;; esac
+                done < "$f"
+            done 2>/dev/null
+            return 1
+        }
+
+        # The listening dropbear is the one in its pid file. Its SSH sessions are forks of it with the same
+        # name, and init adopts them when it dies, so neither the name nor the parent tells them apart; a
+        # session left running must not keep a dead listener from being respawned. A pid file that is stale or
+        # missing is checked against the socket itself, port 22 (0x0016).
+        dropbear_listening() {
+            d_pid=""
+            read -r d_pid < /var/run/dropbear.pid 2>/dev/null
+            alive "$d_pid" dropbear && return 0
+            port_listening 0016
+        }
+
+        scan_remote() {
+            inetd_pid="" adbd_pid=""
+            for d in /proc/[0-9]*; do
+                read -r s_pid s_comm s_state _ < "$d/stat" 2>/dev/null || continue
+                [ "$s_state" = Z ] && continue
+                case "$s_comm" in
+                    "(inetd)") inetd_pid="$s_pid" ;;
+                    "(adbd)") adbd_pid="$s_pid" ;;
+                esac
+            done
+        }
+
         while true; do
             sleep 5
             tick=$((tick + 1))
@@ -101,32 +148,39 @@ NETD
                 fi
             fi
             respawned=0
-            procs=" $(ps -e -o comm= 2>/dev/null | tr '\n' ' ') "
-            case "$procs" in *" dropbear "*) ;; *)
-                nice -n -15 /usr/sbin/dropbear -R -B -p 22 2>/dev/null
-                respawned=1 ;;
-            esac
-            case "$procs" in *" inetd "*) ;; *)
-                nice -n -15 /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
-                respawned=1 ;;
-            esac
-            case "$procs" in *" adbd "*) ;; *)
-                /etc/init.d/S50usbdevice start >/dev/null 2>&1
-                respawned=1 ;;
-            esac
+            # The loop runs at nice -15 with OOM score -1000 (set when it starts), which what it starts inherits.
+            if ! dropbear_listening; then
+                /usr/sbin/dropbear -R -B -p 22 2>/dev/null
+                respawned=1
+            fi
+            if ! alive "$inetd_pid" inetd || ! alive "$adbd_pid" adbd; then
+                scan_remote
+                if [ -z "$inetd_pid" ]; then
+                    /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
+                    respawned=1
+                fi
+                if [ -z "$adbd_pid" ]; then
+                    /etc/init.d/S50usbdevice start >/dev/null 2>&1
+                    respawned=1
+                fi
+            fi
             if [ "$respawned" -eq 1 ] || [ "$tick" -ge 12 ]; then
                 tick=0
                 if [ -x /oem/proc_limits.sh ]; then
-                    /oem/proc_limits.sh protect
+                    nice -n 15 /oem/proc_limits.sh protect
                 else
                     for p in $(pidof dropbear inetd adbd); do
-                        renice -n -15 -p "$p" >/dev/null 2>&1
+                        renice -15 -p "$p" >/dev/null 2>&1
                         echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null
                     done
                 fi
             fi
         done
     ) &
+    # The loop's own priority (Tier 0): it must keep kicking the hardware watchdog while the rest starves.
+    # BusyBox renice sets the value when given without -n.
+    renice -15 -p $! >/dev/null 2>&1
+    echo -1000 > "/proc/$!/oom_score_adj" 2>/dev/null
     echo $! > "$WATCHDOG_PID_FILE"
 
     echo "S50dropbear: Early SSH (22), Telnet (23) & Keepalive Watchdog active." > /dev/kmsg 2>/dev/null

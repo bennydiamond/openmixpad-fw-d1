@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Go: the version go.mod asks for. GOPROXY stays off in the Makefile, so modules come from the
 # host's module cache.
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 # The toolchain matches the architecture the image is built for (dpkg names it amd64 or arm64, as Go does).
 RUN arch="$(dpkg --print-architecture)" \
     && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" | tar -C /usr/local -xz

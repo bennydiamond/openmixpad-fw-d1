@@ -249,7 +249,7 @@ same day (§12.1).
   `scripts/build.sh btproxy` for it alone. A change to how the fork builds then stays in the fork.
 - **Pure Go, built by our container, without network** (a project rule): no cgo anywhere, `CGO_ENABLED=0`, static,
   4.3 MB for arm64; its Go modules vendored on the `mixpad` branch (`go mod vendor`, all MIT or BSD) and built with
-  `-mod=vendor GOPROXY=off`. Same Go version as ours (1.27.4). Two builds of a commit are identical byte for byte.
+  `-mod=vendor GOPROXY=off`. Built with our Go toolchain. Two builds of a commit are identical byte for byte.
 - **Its version** is `<upstream release>-mixpad+<fork commit>` (`0.10.0-mixpad+e3cf205`), set through upstream's own
   `main.version`; `UPSTREAM_VERSION` in `Makefile.mixpad` is raised when a newer upstream release is merged. It shows
   in btproxy's log, its status and its metrics.

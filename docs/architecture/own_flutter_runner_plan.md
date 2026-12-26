@@ -7,7 +7,7 @@ this repository, so that nothing from the stock UI stack remains on the device (
 video plugin, see Phase 5).
 
 This document owns the plan and its progress. What the Orvibo runner and libraries are is in
-`orvibo_flutter_runner_and_libs.md` (private research notes); how the
+`orvibo_flutter_runner_and_libs.md` ([private research repository](https://github.com/bennydiamond/openmixpad-d1-research)); how the
 UI runs today is in [`src/ui/mixpad_flutter_gui/README.md`](../../src/ui/mixpad_flutter_gui/README.md).
 Tick a box only when the step is done and verified; add a dated note under it when something unexpected
 turns up.

@@ -24,7 +24,7 @@ OTA takeover mechanism.
 ## 1. Why this is possible at all
 
 Every property this exploits is already documented in
-`homeai_ota_process.md` (private research notes) (the owner of the stock OTA
+`homeai_ota_process.md` ([private research repository](https://github.com/bennydiamond/openmixpad-d1-research)) (the owner of the stock OTA
 pipeline). Nothing here is a new vulnerability discovery; it is the natural consequence of that
 pipeline's design, used on a device we own.
 
@@ -64,7 +64,7 @@ D1 is a 512 MB model and our package simply does not contain that file, so the p
 The tool is two Docker services plus a device-side payload. Each shape is a direct consequence of the
 mechanism above.
 
-### 3.1 `softap` — hostapd + dnsmasq (`stock-takeover/softap/` (private research notes))
+### 3.1 `softap` — hostapd + dnsmasq (`softap/` in `mixpad-provisioner`)
 
 A stock device with no SSH is only reachable over Wi-Fi, and only through Orvibo's own pairing flow.
 We make the laptop the network the device joins, so we control DNS and routing:
@@ -130,7 +130,7 @@ a ~200-line stdlib Python server (no third-party dependencies) that:
 It sets `status=1` (not `2`, which the device rejects as unpublished, §2) and a configurable
 `remindType` (default `1` = suggest, so nothing installs without a deliberate tap on the panel).
 
-### 3.3 The payload — our own `do_upgrade_oem` (`stock-takeover/payload/do_upgrade_oem` (private research notes))
+### 3.3 The payload — our own `do_upgrade_oem` (`payload/do_upgrade_oem.in` in `mixpad-provisioner`)
 
 The package is a gzip tar with one top-level executable, `do_upgrade_oem`, which the device runs as
 root (§1). It replaces Orvibo's installer entirely and does the minimum to regain access, mirroring
@@ -188,7 +188,7 @@ ECDSA key auth and reboot persistence — is field-verified against real hardwar
 
 ## 6. Procedure: re-enabling SSH on a stock device
 
-Full operational detail is in `stock-takeover/README.md` (private research notes). In
+Full operational detail is in `mixpad-provisioner`'s `README.md`. In
 summary:
 
 1. **Build the package** and bring the stack up on the laptop:
@@ -247,7 +247,7 @@ fallback (`mixpad`). `/userdata/takeover.log` ended with the "done" line. The in
    it sends as the pre-computed integer `versionCode=40106882`), the dotted string lost the comparison,
    and the panel reported "already the latest version" and never downloaded — even though the server had
    answered `code:0`. The server now sends `data.version` as the integer `90909999` (`_version_code()`
-   in `server.py` (private research notes)) and `data.versionName` as the dotted string for
+   in `api/server.py` in `mixpad-provisioner`) and `data.versionName` as the dotted string for
    display. After this change the same device downloaded and installed. This is the field-confirmed
    correction to the `data.version` note in section 3.2.
 
@@ -262,7 +262,7 @@ fallback (`mixpad`). `/userdata/takeover.log` ended with the "done" line. The in
      `S21mountall.sh` mounts `/overlay` — so `rcS` only ever executes filenames that already exist in
      SquashFS `/rom/etc/init.d/`.
 
-   The fix in `do_upgrade_oem` (private research notes) keeps the overlay at
+   The fix in `payload/do_upgrade_oem.in` (`mixpad-provisioner`) keeps the overlay at
    `/etc/init.d/S50dropbear` (which exists in `/rom/etc/init.d/`), commits it with `sync` +
    `mount -o remount,ro /overlay`, and starts a lightweight 5-second background respawn loop (mirroring
    [`services/S50dropbear`](../../services/S50dropbear) without the hardware watchdog, which stock

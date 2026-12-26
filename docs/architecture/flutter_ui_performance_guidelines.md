@@ -205,7 +205,7 @@ Home Assistant entities live in `HaEntityStore` (`lib/services/ha_entity_store.d
 These are not Flutter rules, but breaking any of them makes correct Flutter code look slow. All **[Measured]**.
 
 - **No CPU quota on `mixpad_gui`.** A 50% quota throttled the UI in more than half of all 100 ms periods during a drag. `proc_limits.sh` keeps the UI out of the `userland` cgroup. Check: none of the thread IDs in `ls /proc/$(pidof mixpad_gui)/task` may appear in `/dev/cgroup/cpu/userland/tasks`.
-- **All four cores online.** With two, the UI/raster/Mali threads wait behind daemons and Wi-Fi kernel threads. Check: `cat /sys/devices/system/cpu/online` → `0-3`. This is bench-validated only for temperature (~52 °C); see the warning in `lean_system_and_boot.md` (private research notes).
+- **All four cores online.** With two, the UI/raster/Mali threads wait behind daemons and Wi-Fi kernel threads. Check: `cat /sys/devices/system/cpu/online` → `0-3`. This is bench-validated only for temperature (~52 °C); see the warning in `lean_system_and_boot.md` ([private research repository](https://github.com/bennydiamond/openmixpad-d1-research)).
 - **Daemons must be quiet during interaction.** A daemon that does a D-Bus round-trip per `StateChanged` multiplies every UI command into dozens of calls. See [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) §7.3.
 - **No periodic shell work above the UI's priority.** A supervisor loop running `pidof` chains every 5 s cost 23–37% of a core for about a second each time and showed up as a rhythmic hitch.
 - **GPU drivers are not the lever.** The GPU is under 10% utilised; updating Mali/EGL libraries would not have helped any of the problems found so far.

@@ -262,8 +262,8 @@ in_lint() {
 	return $rc
 }
 
-# Deletes what the build generates. Tracked files are always kept (the repository carries some
-# built binaries), and nothing outside the build outputs is touched.
+# Deletes what the build generates. Tracked files are always kept, and nothing outside the build
+# outputs is touched.
 in_clean() {
 	local dry=0 f
 	case "${1:-}" in --dry-run) dry=1 ;; "") ;; *) die "unknown clean option: $1" ;; esac

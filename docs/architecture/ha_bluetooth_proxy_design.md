@@ -253,8 +253,8 @@ same day (§12.1).
 - **Its version** is `<upstream release>-mixpad+<fork commit>` (`0.10.0-mixpad+e3cf205`), set through upstream's own
   `main.version`; `UPSTREAM_VERSION` in `Makefile.mixpad` is raised when a newer upstream release is merged. It shows
   in btproxy's log, its status and its metrics.
-- **The binary is tracked**, `build/arm64/btproxy`, like the other binaries in `build/arm64/` (owner, 2026-12-06):
-  a rebuild that changes it is committed with the submodule move that caused it, never with an unrelated feature.
+- **The binary is not tracked**: `scripts/build.sh` builds `build/arm64/btproxy` from the submodule, like the other
+  binaries.
 - **Tested by `scripts/test.sh go`**, through the fork's `test` target: `gofmt`, `go vet`, and upstream's tests that
   need no cgo or radio (with the `nobluez` and `nonoise` tags too). `go test -race`, which upstream also runs, needs
   cgo and a native C compiler, which our container does not have. The tests we add for the HCI scan backend (command

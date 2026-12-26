@@ -10,7 +10,9 @@ mixpad_d1_backup/
 
 # Compiled executables
 src/go/mixpad_dimmer/mixpad_dimmer
-build/arm64/mixpad_update
+build/arm64/
+build/obj/
+src/daemons/mixpad_portal/mixpad_portal
 build/mixpad-update
 build/update/
 build/flutter_gui

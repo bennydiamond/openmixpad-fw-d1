@@ -54,8 +54,8 @@ anything that writes to the device until they ask for it.
   or link against the host's libc), no network at build time, the pinned Flutter and Dart versions,
   and BusyBox `ash` on the device are listed in [`README.md`](README.md) (*Developing*), with their
   reasons in [`docker/README.md`](docker/README.md).
-- **`build/arm64/*` and `src/daemons/mixpad_portal/mixpad_portal` are tracked binaries.** A rebuild
-  modifies them. Do not include incidental rebuilds in a feature commit.
+- **Built binaries are not tracked.** Do not commit them: build with `scripts/build.sh`, and releases are built
+  by CI ([`docker/README.md`](docker/README.md), *Releases*).
 - **One owner per fact.** Before writing something down, find the document that owns the topic and
   put it there; elsewhere, link to it. When documents disagree, the owner wins.
 

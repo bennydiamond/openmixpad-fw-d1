@@ -68,13 +68,6 @@ jobs:
           scripts/test.sh
           scripts/lint.sh
 
-      # The build rewrites the binaries the repository tracks and adds others next to them. Without
-      # this, every component and the package would be labelled "dirty".
-      - name: Keep build outputs out of the version labels
-        run: |
-          git ls-files -z build/arm64 src/daemons/mixpad_portal/mixpad_portal | xargs -0 git update-index --assume-unchanged
-          printf '%s\n' 'build/arm64/' 'build/obj/' >> .git/info/exclude
-
       - name: Build
         run: scripts/build.sh --version "${{ steps.version.outputs.version }}"
 

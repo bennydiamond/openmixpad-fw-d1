@@ -9,8 +9,7 @@
 #   scripts/clean.sh --images    also remove the Docker images (scripts/init.sh rebuilds them)
 #   scripts/clean.sh --all       all of the above
 #
-# Files tracked by git are never removed (the repository carries some built binaries), and neither
-# are your own Go module and pub caches, the Flutter SDK in tools/, or the device sysroot.
+# Files tracked by git are never removed, and neither are your own Go module and pub caches, the Flutter SDK in tools/, or the device sysroot.
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"

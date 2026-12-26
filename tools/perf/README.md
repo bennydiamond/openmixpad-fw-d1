@@ -132,7 +132,7 @@ cat /sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state     # ticks spen
 ```
 
 ### Touch panel rate
-`mixpad_touch_stats` (in `build/arm64/`) prints report rate and jitter while you drag. Expected: about 96 Hz, 10 ms spacing.
+`mixpad_touch_stats` (`scripts/shell.sh docker/run.sh make go-mixpad_touch_stats` builds it into `build/arm64/`; the same for `mixpad_dbus_stats`) prints report rate and jitter while you drag. Expected: about 96 Hz, 10 ms spacing.
 
 ### Screenshot (to confirm a change did not alter pixels)
 ```sh

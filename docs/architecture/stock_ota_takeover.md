@@ -16,7 +16,7 @@ document is how you get that shell on a device that still runs stock Orvibo soft
 without a serial console or opening the enclosure: you make the stock updater install a package of
 ours. Once SSH is in, the hardening guide takes over.
 
-The standalone operational tool (which includes `mixpad_rea` as a git submodule and also automates
+The standalone operational tool (which includes `openmixpad-fw-d1` as a git submodule and also automates
 the full one-shot provisioning in `scripts/init.sh`, `scripts/build.sh`, and `scripts/run.sh`) lives
 in the companion [**`mixpad-provisioner`**](https://github.com/bennydiamond/mixpad-provisioner) repository. This document owns the *why* behind the stock
 OTA takeover mechanism.

@@ -517,8 +517,8 @@ Test the Prolific PL7211 mixed-signal AC dimmer MCU directly over `/dev/ttyS5` @
 > The entire initial takeover + one-shot conversion (Steps 4.1–4.7, recovery suite bootstrap, and
 > `full` update package installation) is automated by the companion standalone repository
 > [**`mixpad-provisioner`**](https://github.com/bennydiamond/mixpad-provisioner) (`scripts/init.sh`, `scripts/build.sh`, `scripts/run.sh`), which includes
-> `mixpad_rea` as a git submodule. Once a device is provisioned, `mixpad-provisioner` is no longer
-> needed and ongoing updates use `scripts/deploy.sh` from `mixpad_rea` directly.
+> `openmixpad-fw-d1` as a git submodule. Once a device is provisioned, `mixpad-provisioner` is no longer
+> needed and ongoing updates use `scripts/deploy.sh` from `openmixpad-fw-d1` directly.
 
 To provision a fresh MixPad D1 from your workstation in one pass:
 

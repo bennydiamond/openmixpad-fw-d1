@@ -117,7 +117,7 @@ func DescribeInfoEvent(name, area, wakeWord string) Event {
 				"version":     "0.1.0",
 				"attribution": map[string]any{
 					"name": "OpenMixPad",
-					"url":  "https://github.com/bennydiamond/mixpad_rea",
+					"url":  "https://github.com/bennydiamond/openmixpad-fw-d1",
 				},
 				"has_vad":               true,
 				"max_active_wake_words": 1,

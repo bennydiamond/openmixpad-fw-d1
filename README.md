@@ -175,7 +175,7 @@ Flutter all live in a container. To run what you build, you also need a MixPad D
 you can `ssh` into as root with a key.
 
 ```bash
-git clone --recurse-submodules https://github.com/bennydiamond/mixpad_rea && cd mixpad_rea
+git clone --recurse-submodules https://github.com/bennydiamond/openmixpad-fw-d1 && cd openmixpad-fw-d1
 scripts/init.sh                  # gets the build images and the SDKs (a few minutes, ~1 GB)
 $EDITOR scripts/local.env        # your device's address and ssh key (see "Your device" below)
 

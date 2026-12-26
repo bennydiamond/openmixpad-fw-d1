@@ -3,7 +3,7 @@
 **Goal:** run the touch UI on a Flutter newer than 3.0.4 (Dart 2.17), built entirely from this repository's tooling,
 without breaking any of the device's hard limits. This follows [`own_flutter_backend_plan.md`](own_flutter_backend_plan.md),
 which built the display backend from source on 3.0.4 and left "moving to a newer Flutter" as a separate project. This
-document owns that project and its progress. **Status: adopted (2026-11-15).** The stack on `main` and on the device is Flutter 3.27.1; the 3.0.4 stack is kept on the branch `flutter-3.0.4` and as a copy on the device (see *Rolling back to 3.0.4*). Tick a box only when the step is done and verified. The work was done on the
+document owns that project and its progress. **Status: adopted (2026-11-15).** The stack on `main` and on the device is Flutter 3.27.1; the 3.0.4 stack is in the repository's history and as a copy on the device (see *Rolling back to 3.0.4*). Tick a box only when the step is done and verified. The work was done on the
 branch `flutter-upgrade`, merged into `main` once the new stack ran on the device.
 
 ## Why we upgraded, and what it gave us
@@ -25,8 +25,8 @@ much more complex, so the cost of moving only goes up. We did not upgrade for sp
 **Why 3.27.1.** It is the newest version with a flutter-elinux release, and every limit we could check passes
 (`docker/flutter-compat.sh`). 3.24.5 and 3.22.3 were the fallbacks if it had failed on the device; it did not.
 
-**Decision (2026-11-15).** Keep 3.27.1 as the stack although the frame measurements are neutral. Keep the branch
-`flutter-3.0.4` (pushed to origin) and a copy of the 3.0.4 stack on the device, so going back is cheap (*Rolling back to
+**Decision (2026-11-15).** Keep 3.27.1 as the stack although the frame measurements are neutral. Keep a copy
+of the 3.0.4 stack on the device, so going back is cheap (*Rolling back to
 3.0.4* below). Not done before adopting it: a several-hour memory run.
 
 ## The hard limits, and what we measured (2026-11-15)
@@ -121,7 +121,7 @@ What worked for 3.0.4 to 3.27.1, in order. Most steps are in the build container
    `scripts/deploy.sh mixpad_flutter_gui mixpad_flutter_runner mixpad_flutter_engine mixpad_flutter_backend`. Measure against
    the old stack with `tools/perf/perf_capture.sh -p 0` (injected drag) and `-p 0 -f 12` (real finger; swap the stacks between
    runs and repeat, one run varies by more than the versions differ), and look at the screen: text, touch, fonts.
-9. **Adopt or back out:** update the pins and every document that names the version, keep a branch of the previous stack.
+9. **Adopt or back out:** update the pins and every document that names the version, note the last commit of the previous stack.
 
 ## Rolling back to 3.0.4
 
@@ -139,15 +139,15 @@ ssh root@<DEVICE_IP> 'cd /userdata/flutter_gui && for f in libapp.so libflutter_
 `user_services.sh` starts the UI again. This copy is not part of any update package: installing a package built from `main`
 puts 3.27.1 back, and it is not in the repository, so a device that has had its `/userdata` reset no longer has it.
 
-**From source:** the branch `flutter-3.0.4` is `main` as it was just before the upgrade (commit `1676231`): the 3.0.4 pins in
+**From source:** commit `5c0be4c` is `main` as it was just before the upgrade: the 3.0.4 pins in
 `docker/run.sh`, the old backend patches, the old runner CMake.
 
-1. `git checkout flutter-3.0.4`.
+1. `git checkout 5c0be4c`.
 2. Switch the SDK. `tools/` is not in git. `docker/run.sh` only clones the SDK when `tools/flutter-elinux` is absent, so move
    the 3.27.1 one away first. On the machine that made the upgrade the 3.0.4 SDK is kept as `tools/flutter-elinux-3.0.4`:
    `mv tools/flutter-elinux tools/flutter-elinux-3.27.1 && mv tools/flutter-elinux-3.0.4 tools/flutter-elinux`. On another
    machine, `mv tools/flutter-elinux tools/flutter-elinux-3.27.1` and run `scripts/init.sh` (it clones and pins 3.0.4).
-3. `scripts/build.sh flutter` (builds `libapp.so`, the runner and the backend from the branch's pins; the stack stamp makes it rebuild after the SDK swap).
+3. `scripts/build.sh flutter` (builds `libapp.so`, the runner and the backend from that commit's pins; the stack stamp makes it rebuild after the SDK swap).
 4. `scripts/deploy.sh mixpad_flutter_gui mixpad_flutter_runner mixpad_flutter_engine mixpad_flutter_backend`.
 
 To go forward again: `git checkout main`, swap the SDK directories back, and repeat steps 3 and 4.

@@ -26,11 +26,13 @@ does, its status and limits, the commands and the repository layout.
 
 ### If the person asks how to install this on their device
 
-A device that still runs the stock Orvibo software is converted by hand: there is no one-step
-installer. Point them to [`README.md`](README.md) (*FAQ*), then to
+A device that still runs the stock Orvibo software is converted with the companion
+[`mixpad-provisioner`](https://github.com/bennydiamond/mixpad-provisioner) repository, or by hand. Point
+them to [`README.md`](README.md) (*FAQ*), then to
+[`stock_ota_takeover.md`](docs/architecture/stock_ota_takeover.md) (getting SSH),
 [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md) (what the stock system is)
 and [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md) (the procedure).
-Read those two for this question, and for no other. `scripts/deploy.sh bootstrap` only installs the
+Read those for this question, and for no other. `scripts/deploy.sh bootstrap` only installs the
 recovery suite, and `scripts/deploy.sh` only updates a device that is already converted. Do not run
 anything that writes to the device until they ask for it.
 

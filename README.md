@@ -114,12 +114,18 @@ Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
   After that, everything goes over SSH (see [Your device](#your-device)).
 - **Telnet is an unsecured backdoor.** The emergency console on port 23 is always on and takes no
   password: anyone on your network can get a root shell. It is there to keep the device recoverable
-  while this is still being developed, and it may be removed later. Keep the device on a trusted
-  network, and do not expose it to the internet.
+  while this is still being developed, and will probably be closed once the project is mature enough.
+  Keep the device on a trusted network, and do not expose it to the internet.
 - **SSH accepts a password as well as keys.** The scripts here use a key, but the device's root
   password is a default documented in
   [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Change it if
   others share your network.
+- **The SSH key in the documentation is public.** The private key in
+  [`dimmer_subsystem.md`](docs/reverse_engineering/dimmer_subsystem.md) is left there as a reference from
+  early work on taking over the device. It matches [`mixpad_d1_ecdsa.pub`](mixpad_d1_ecdsa.pub), which the
+  [takeover](docs/architecture/stock_ota_takeover.md) still installs, so anyone who can reach such a device over
+  the network can log in as root. Never expose it to the internet, and replace the key in
+  `/oem/ssh_keys/authorized_keys` with your own if you do not trust everyone on your network.
 - **Flashing is at your own risk.** The recovery suite is built to keep the device reachable, but this
   is unofficial firmware on mains-connected hardware. Read the recovery docs before touching the update
   path.

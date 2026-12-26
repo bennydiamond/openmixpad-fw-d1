@@ -18,7 +18,7 @@ ours. Once SSH is in, the hardening guide takes over.
 
 The standalone operational tool (which includes `mixpad_rea` as a git submodule and also automates
 the full one-shot provisioning in `scripts/init.sh`, `scripts/build.sh`, and `scripts/run.sh`) lives
-in the companion **`mixpad-provisioner`** repository. This document owns the *why* behind the stock
+in the companion [**`mixpad-provisioner`**](https://github.com/bennydiamond/mixpad-provisioner) repository. This document owns the *why* behind the stock
 OTA takeover mechanism.
 
 ## 1. Why this is possible at all

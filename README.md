@@ -6,14 +6,17 @@ The D1 is a wall dimmer with a small touch screen, built around a Rockchip RK332
 the box it depends on Orvibo's cloud. This project replaces that software with daemons, drivers and a
 touch UI that run entirely on the device, so it works offline.
 
-You control the dimmer from the device itself (touch screen and physical button), from the embedded
-web console, or over its REST and WebSocket API. The goal is to integrate it into **Home Assistant**
-through a custom integration (planned). Sensor and health data can also be sent to outside collection
-systems, such as a Prometheus scraper or a remote syslog server.
+You control it from the device itself (touch screen and physical button), from its web console, from
+**Home Assistant** through the [OpenMixPad integration](https://github.com/bennydiamond/openmixpad-ha),
+or over its REST and WebSocket API. The touch screen also controls and shows your other Home Assistant
+entities, so the dimmer becomes a small room panel.
 
 <p align="center">
   <img src="docs/images/bench.webp" alt="A MixPad D1 running the touch UI benchmark page, showing the slider, frame rate and GPU timings" width="300">
 </p>
+
+**See it:** the [screen gallery](docs/gallery.md) (cards, popups and animations) and the
+[web interface](docs/web_interface.md) (LCD UI editor and web console).
 
 It started as a reverse-engineering effort. The notes from it are in [`docs/`](docs/), and the code
 here is a clean-room implementation rather than a copy of the vendor's.
@@ -31,50 +34,75 @@ REA authors for the tooling.
 
 ## What it does
 
+For pictures, see the [screen gallery](docs/gallery.md) and the [web interface](docs/web_interface.md).
+
+### On the wall
+
 - **Dimming.** Drives the PL7211 dimmer chip directly: on/off, brightness, fades and dimming curves, with
-  AC voltage, power and fault readings.
-- **Touch UI.** A Flutter interface on the 170x320 screen, with a slider mode and a single-button
-  *switch mode*.
+  AC voltage, power, energy and fault readings. A single-button *switch mode* suits loads that must not be
+  dimmed.
+- **Touch UI.** A Flutter interface on the 170x320 screen: pages of 1u, 2u and 3u cards, popups,
+  animated icons, a notification drawer and Quick Settings.
 - **Physical button.** Single, double and triple click, hold-to-ramp, and a hardware gesture for
   emergency recovery.
-- **Ambient light sensor.** The STK3311 light sensor is read continuously and exposed as a sensor
-  endpoint (illuminance in lux), so it can feed automations or external systems.
-- **Web console and API.** A web UI plus a REST API and a WebSocket stream to control the dimmer and
-  display and to read state and sensors (voltage, power, light, SoC temperature, Wi-Fi signal).
-- **Data export.** A Prometheus `/metrics` endpoint to scrape, and optional forwarding of logs to a remote
-  syslog server. These only send data out; they do not control the device.
+- **Night mode and display care.** Scheduled dimming or screen-off, automatic brightness from the light
+  sensor, return to the main page, and an LCD anti-retention cycle.
+
+### With Home Assistant
+
+- **The device in Home Assistant.** The dimmer and screen as lights, the speaker as a `media_player`, the
+  sensors with their own update intervals, the front button as an event, and a subset of the settings.
+- **Your entities on the screen.** You choose which entities the device may read, and which it may also
+  control: lights, switches, covers, valves, climate, fans, humidifiers, water heaters, locks, alarms,
+  vacuums, lawn mowers, media players, to-do lists, timers, helpers and more. Others are shown read only:
+  sensors, weather, people, calendars, air quality and locations. Nothing is exposed until you choose it.
+- **Cameras and video.** Snapshots on cards, live video with hardware decoding, zoom and pan, and overlay
+  buttons on the video (a porch light or a door release next to the doorbell camera).
+- **Notifications.** Home Assistant sends alerts to the screen, with severities, chimes, images and action
+  buttons.
+- **Voice satellite.** Wake word detection on the device and Home Assistant's Assist over Wyoming, with
+  screens that react to the voice. Custom wake word models can be uploaded.
+- **Bluetooth proxy.** The device relays nearby Bluetooth Low Energy devices to Home Assistant, using
+  [our fork of btproxy](https://github.com/bennydiamond/btproxy-mixpad), with blocking and filtering in
+  the web console.
+
+### Set up and look after
+
+- **Web console.** Settings, a live mirror of the screen, and an editor for the pages and cards that
+  previews each card as the device will draw it, including colours by value or state.
+- **Languages.** The screen and the web console speak English or French, following Home Assistant or set
+  by hand.
+- **API and data export.** A REST and WebSocket API, a Prometheus `/metrics` endpoint, and optional
+  forwarding of logs to a remote syslog server.
 - **Wi-Fi recovery.** If Wi-Fi is lost, or on request, the device opens a setup hotspot with a captive
   portal and a Bluetooth LE (Improv Wi-Fi) provisioning service.
 - **Thermal protection.** A watchdog keeps the device below a temperature ceiling inside the wall box.
-- **Safe updates.** A small C updater installs SHA-256-checked packages and keeps a permanent recovery
-  suite, so a bad update should not lock you out.
-- **Always-on remote access.** SSH (port 22, with a key or a password) and an emergency telnet console (port 23) start
-  early in boot, before the rest of the system, and a watchdog restarts them within seconds if they die.
-  They also run at the highest priority and are protected from the out-of-memory killer, so you can
-  still get in when something else has gone wrong.
+- **Updates and recovery.** SHA-256-checked packages installed by a small C updater with a permanent
+  recovery suite, boot-loop detection, factory reset, and settings backup and restore.
+- **Remote access.** SSH and an emergency telnet console start early in boot and are restarted if they
+  die, so you can still get in when something else has gone wrong.
 - **No cloud.** Nothing here talks to Orvibo.
 
 ## Status
 
+In daily development and use on one real device.
+
 | Area | State |
 | :--- | :--- |
 | Dimmer, touch UI, button, display, backlight, light sensor | Working |
-| Web console, REST/WebSocket API, Prometheus metrics | Working |
+| Web console, LCD UI editor, REST/WebSocket API, Prometheus metrics | Working |
+| Home Assistant integration and entities on the screen ([how to install](docs/architecture/web_api_and_ha_integration.md)) | Working; no network discovery, long-run behaviour not yet observed |
+| Cameras, video and media player | Working |
+| Notifications and voice satellite | Working |
+| Bluetooth proxy | Working for advertisements; connections started by Home Assistant not yet tested with a real device |
 | Wi-Fi recovery hotspot, captive portal, BLE provisioning | Working |
-| Thermal watchdog, process priority tiers, SSH hardening | Working |
-| Update packages: SHA-256-checked archives, pushed over SSH, uploaded in the web console, or fetched from a release URL after you confirm; each component has its own version | Working |
-| Update failsafe: a permanent recovery suite (updater, emergency web interface, on-screen status) that lives on its own dedicated partition and is replaced in two slots, and an interrupted update puts the device into Recovery Mode on the next boot | Working |
-| Home Assistant integration (`integrations/home_assistant`, a submodule; see [`web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md) §4 for how to install it): the dimmer and screen lights, sensors with per-sensor update intervals, the button as an event, a subset of the settings, and an association between a device and its Home Assistant shown by a pill in the web console. Tried on a real device with a real Home Assistant (`scripts/ha.sh check`); no discovery or encryption yet | In progress |
-| Home Assistant entities on the touch screen, to control: lights and dimmers (RGB, colour temp, effects), switches/toggles, buttons/scenes/scripts, covers, valves, climates, fans, humidifiers, water heaters, locks, alarms (keypad-free), vacuums, lawn mowers, to-do lists, timers, counters, sirens, remotes, updates, numbers, selects, and dates/times | Working |
-| Home Assistant values on the touch screen, to read only: sensors, binary sensors, weather, climate (with target temp), locks, covers, alarms, vacuums, lawn mowers, people (zone name only, never coordinates), media players (what is playing, with album art), calendars (the current or next event, browsable), to-do lists (the open items), fans, humidifiers, water heaters, valves, air quality sensors, and single values (numbers, selects, text, dates and times, buttons and events, update availability, sirens, remotes, camera and image snapshots, geo locations (the distance, never coordinates), and the helpers) | Working |
-| Speaker and video player as a `media_player` (TTS, chimes, Music Assistant, and hardware-decoded HLS/RTSP/HTTP video streams with up to 2x RGA source-crop zoom and horizontal pan) | Working |
-| Two-way intercom on the camera/video overlay (large bottom Push-to-Talk / Intercom button overlaid on the video feed, streaming dual PDM MEMS microphone audio back to Home Assistant / `go2rtc`) | Planned |
-| Bluetooth audio sink and BLE proxy | Planned |
+| Thermal watchdog, process priority tiers, updates, recovery suite | Working |
+| Taking over a stock device over the air ([FAQ](#faq)) | Verified once, on one device |
+| Our own operating system image ([`base_image/`](base_image/README.md)) | In development, never run on a device |
+| Two-way intercom on the video screen | Planned |
+| Bluetooth audio sink, multi-room audio | Planned |
 
-How updates and recovery work is in [`software_updates.md`](docs/architecture/software_updates.md) and
-[`deploy/README.md`](deploy/README.md).
-
-Remaining planned items and open TODOs are tracked in [`docs/TODO.md`](docs/TODO.md).
+Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
 
 ## Limitations
 
@@ -82,8 +110,8 @@ Remaining planned items and open TODOs are tracked in [`docs/TODO.md`](docs/TODO
   PCB `V70X`, running Orvibo's latest official software update. The original software version (the one
   with the adb shell still open) has not been tried, and its libraries may differ from the ones in
   `sysroot/`. Other Orvibo hardware will probably not work unchanged.
-- **You need root over SSH.** Installing this means getting a key onto the device; there is no
-  one-click installer (see the [FAQ](#faq)). See [Your device](#your-device).
+- **Installing takes some care.** It needs a Linux laptop and a few manual steps (see the [FAQ](#faq)).
+  After that, everything goes over SSH (see [Your device](#your-device)).
 - **Telnet is an unsecured backdoor.** The emergency console on port 23 is always on and takes no
   password: anyone on your network can get a root shell. It is there to keep the device recoverable
   while this is still being developed, and it may be removed later. Keep the device on a trusted
@@ -104,26 +132,35 @@ Remaining planned items and open TODOs are tracked in [`docs/TODO.md`](docs/TODO
 ## FAQ
 
 **Why not just build a new Buildroot image for this device?**
-Because the end goal is to install this without taking the dimmer off the wall. Flashing a new Buildroot
-image through Rockchip's tools means opening the device and soldering onto it. So this project reuses the
-Buildroot system the device already ships with (the same kernel, root filesystem and system libraries)
-and adds its own software on top, over SSH. The root filesystem image is never rewritten.
+Two reasons. Writing a whole image with Rockchip's tools means opening the device and soldering onto it,
+while the goal is to install without taking the dimmer off the wall. And although an image of our own is
+[being developed](base_image/README.md), trying it is risky without a spare unit to experiment on: a bad
+image could leave the only device unusable. The MixPad D1 is most likely discontinued, so spares will
+only get harder to find. So the firmware reuses the system the device ships with (same kernel, root
+filesystem and system libraries) and adds its software on top. The root filesystem image is never
+rewritten.
 
-**Is there a fully software-only way to take over a stock device?**
-Not yet; finding one is the goal. Today a stock device is converted by hand over SSH (or the UART
-console), following the procedure below, and there is no one-step installer. Orvibo's official OTA update
-process is being looked into as a way to make the first step software-only too.
+**Is there a software-only way to take over a stock device?**
+Yes. The stock updater does not check signatures, so a laptop can act as the device's Wi-Fi access point
+and update server and have it install SSH, with nothing to open or solder. This has been verified on one
+real device that was already set up on a home network; the path for a factory-reset device is
+experimental. [mixpad-provisioner](https://github.com/bennydiamond/mixpad-provisioner) does all of it for you; how it works:
+[`stock_ota_takeover.md`](docs/architecture/stock_ota_takeover.md).
 
 **How do I convert a stock device?**
-Read [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_and_boot.md) for what the stock
-system is and what gets removed or kept, then follow
-[`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md) for the procedure.
-Once a device is converted, `scripts/deploy.sh` keeps it up to date.
+Use [**mixpad-provisioner**](https://github.com/bennydiamond/mixpad-provisioner), a companion repository
+with this one as a submodule. It takes over the device as above, backs up what it is about to change, and
+installs the firmware in one pass. It needs a Linux laptop with Docker and a Wi-Fi adapter that can be an
+access point. To do it by hand instead, see
+[`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Once a device is
+converted, `scripts/deploy.sh` keeps it up to date and the provisioner is no longer needed.
 
 **Can I go back to the stock software?**
-Only before the cleanup step of the procedure, which deletes the stock applications from the device. The
-rollback is described in `lean_system_and_boot.md`; after the cleanup, restoring Orvibo's software would
-need a copy of it from elsewhere.
+Not with a tested tool. Before it modifies anything, [the provisioner](https://github.com/bennydiamond/mixpad-provisioner) copies the partitions it will change
+(`/oem`, `/userdata`, `/orb_data` and the overlay) to your computer, with checksums and notes on restoring
+them. Restoring that backup has never been tried, and the optional boot splash replacement writes outside
+those partitions. A revert command for the provisioner would be a welcome contribution. Keep the backup:
+it is the only copy of your device's stock software.
 
 ## Getting started
 
@@ -173,13 +210,16 @@ described in [`lean_system_and_boot.md`](docs/reverse_engineering/lean_system_an
   <img src="docs/images/web_ui_sample.webp" alt="The web console: live dimmer control, sensor readings and the dimmer and coordinator settings" width="800">
 </p>
 
-Once running, the device serves its web console on `http://<device-ip>/`. The API is documented in
+What it looks like: [web interface](docs/web_interface.md).
+
+Once running, the device serves its web console on `https://<device-ip>/`, with a certificate of its own
+that your browser will ask you to accept (plain HTTP redirects there). The API is documented in
 [`web_api_and_ha_integration.md`](docs/architecture/web_api_and_ha_integration.md).
 
 ```bash
-curl http://<device-ip>/api/info        # device and version
-curl http://<device-ip>/api/sensors     # voltage, power, light, temperature
-curl http://<device-ip>/metrics         # Prometheus
+curl -k https://<device-ip>/api/info        # device and version
+curl -k https://<device-ip>/api/sensors     # voltage, power, light, temperature
+curl -k https://<device-ip>/metrics         # Prometheus
 ```
 
 Pressing the front button seven times in a row opens the recovery hotspot (`MixPad-D1-Recovery`).
@@ -276,6 +316,7 @@ Things worth knowing before you start:
 | `scripts/`, `docker/`, `sysroot/` | The project's tooling, build container, and device libraries to link against |
 | `docs/` | Documentation (below) |
 | `tools/perf/` | UI performance tooling |
+| `tools/gallery/` | Takes the pictures of the [screen gallery](docs/gallery.md) and the [web interface](docs/web_interface.md) page |
 
 ## Documentation
 

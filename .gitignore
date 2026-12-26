@@ -35,11 +35,12 @@ src/recovery/mixpad_recovery_web
 src/ui/mixpad_flutter_gui/.dart_tool/
 src/ui/mixpad_flutter_gui/build/
 
-# Local tools and SDKs (everything under tools/ except the tracked perf tooling)
+# Local tools and SDKs (everything under tools/ except the tooling listed below)
 tools/*
 !tools/perf/
 !tools/soak/
 !tools/i18n/
+!tools/gallery/
 tools/soak/runs/
 tools/perf/bin/
 tools/perf/captures/

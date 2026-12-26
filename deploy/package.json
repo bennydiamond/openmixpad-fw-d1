@@ -17,7 +17,7 @@
     { "source": "assets/wakewords/okay_nabu.tflite", "path": "/oem/wakewords/okay_nabu.tflite", "mode": 420, "component": "mixpad_voiced", "version": "0.1.1", "profiles": ["full"] },
     { "source": "assets/wakewords/hey_jarvis.tflite", "path": "/oem/wakewords/hey_jarvis.tflite", "mode": 420, "component": "mixpad_voiced", "version": "0.1.1", "profiles": ["full"] },
     { "source": "assets/wakewords/hey_mycroft.tflite", "path": "/oem/wakewords/hey_mycroft.tflite", "mode": 420, "component": "mixpad_voiced", "version": "0.1.1", "profiles": ["full"] },
-    { "source": "build/arm64/btproxy", "path": "/oem/btproxy", "mode": 493, "component": "btproxy", "version": "0.10.0", "profiles": ["full"] },
+    { "source": "build/arm64/btproxy", "path": "/oem/btproxy", "mode": 493, "component": "btproxy", "version": "0.12.0-beta1", "profiles": ["full"] },
     { "source": "src/daemons/mixpad_ble_improv/mixpad_ble_improv", "path": "/oem/mixpad_ble_improv", "mode": 493, "component": "mixpad_ble_improv", "version": "0.1.1", "profiles": ["full"] },
     { "source": "assets/sounds/improv_identify.wav", "path": "/oem/audio/improv_identify.wav", "mode": 420, "component": "mixpad_ble_improv", "version": "0.1.1", "profiles": ["full"] },
     { "source": "src/daemons/mixpad_btn_daemon/mixpad_btn_daemon", "path": "/oem/mixpad_btn_daemon", "mode": 493, "component": "mixpad_btn_daemon", "version": "0.2.0", "profiles": ["full"] },

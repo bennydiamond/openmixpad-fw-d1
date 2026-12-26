@@ -1,6 +1,6 @@
 # Builds the update packages in the build container and publishes them as a GitHub release.
 #
-# Versions follow Home Assistant's calendar scheme, YYYY.M.PATCH (2026.12.0, then 2026.12.1, ...).
+# Versions follow Home Assistant's calendar scheme: YYYY.M.PATCH (2026.12.0, then 2026.12.1, ...).
 #
 # Run it from the Actions tab (or `gh workflow run release.yml`): with no version it takes the next
 # free patch number of the current month. The tag is created only once the build and checks pass.

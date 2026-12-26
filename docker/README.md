@@ -54,7 +54,8 @@ How it plugs into the repo:
 ## Published images
 
 [`.github/workflows/build-images.yml`](../.github/workflows/build-images.yml) builds the three images on
-GitHub and publishes them to `ghcr.io/bennydiamond/mixpad-build`, `.../mixpad-simulator` and `.../mixpad-ha`
+GitHub and publishes them to `ghcr.io/bennydiamond/openmixpad-fw-d1-build`, `.../openmixpad-fw-d1-simulator` and
+`.../openmixpad-fw-d1-ha`
 (linux/amd64 only). Pull requests only build. Tags on each published image:
 
 | Tag | Meaning |

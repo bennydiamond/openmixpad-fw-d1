@@ -102,7 +102,7 @@ pull_image() {
 	local service="$1" image="$2" want="$3" ref
 	[ "${MIXPAD_PULL:-1}" != 0 ] || return 1
 	[ "$(docker info --format '{{.Architecture}}' 2>/dev/null)" = x86_64 ] || return 1
-	ref="$MIXPAD_REGISTRY/mixpad-$service:dockerfile-$want"
+	ref="$MIXPAD_REGISTRY/openmixpad-fw-d1-$service:dockerfile-$want"
 	docker pull --quiet --platform linux/amd64 "$ref" >/dev/null 2>&1 || return 1
 	[ "$(image_label "$ref")" = "$want" ] || return 1
 	docker tag "$ref" "$image"

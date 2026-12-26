@@ -75,6 +75,12 @@ other architectures, no network, and a Dockerfile change that has not been publi
 images. The first publication creates the packages as private: make them public in the repository's
 Packages settings, or nobody else can pull them.
 
+## Releases
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds both update packages in this image and publishes
+them as a GitHub release, versioned like Home Assistant (`YYYY.M.PATCH`). Start it with `gh workflow run release.yml`
+for the next patch number of the month, or push a tag such as `2026.12.1`. It runs the tests and lint first.
+
 ## Simulator
 
 `scripts/simulator.sh` builds an x64 debug bundle from a copy of the app in memory (the device

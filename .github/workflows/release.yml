@@ -1,0 +1,100 @@
+# Builds the update packages in the build container and publishes them as a GitHub release.
+#
+# Versions follow Home Assistant's calendar scheme, YYYY.M.PATCH (2026.12.0, then 2026.12.1, ...).
+#
+# Run it from the Actions tab (or `gh workflow run release.yml`): with no version it takes the next
+# free patch number of the current month. The tag is created only once the build and checks pass.
+# Pushing a tag such as 2026.12.1 releases that commit under that version.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "YYYY.M.PATCH (empty: next patch of the current month)"
+        required: false
+  push:
+    tags: ["20[0-9][0-9].*"]
+
+permissions:
+  contents: write
+  packages: read
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Version
+        id: version
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT" ]; then
+            version="$INPUT"
+          else
+            month="$(date -u +%Y.%-m)"
+            last="$(git tag -l "$month.*" | sed -n "s/^${month//./\\.}\.\([0-9]*\)$/\1/p" | sort -n | tail -1)"
+            version="$month.$(( ${last:--1} + 1 ))"
+          fi
+          [[ "$version" =~ ^20[0-9]{2}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)$ ]] || { echo "not YYYY.M.PATCH: $version"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" != tag ] && git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "tag $version already exists"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up the build environment
+        run: scripts/init.sh
+
+      - name: Test and lint
+        run: |
+          scripts/test.sh
+          scripts/lint.sh
+
+      # The build rewrites the binaries the repository tracks and adds others next to them. Without
+      # this, every component and the package would be labelled "dirty".
+      - name: Keep build outputs out of the version labels
+        run: |
+          git ls-files -z build/arm64 src/daemons/mixpad_portal/mixpad_portal | xargs -0 git update-index --assume-unchanged
+          printf '%s\n' 'build/arm64/' 'build/obj/' >> .git/info/exclude
+
+      - name: Build
+        run: scripts/build.sh --version "${{ steps.version.outputs.version }}"
+
+      - name: Check and collect the packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          for profile in full ui; do
+            out="build/update/$profile"
+            name="openmixpad-$VERSION-$profile.tar.gz"
+            cp "$out/mixpad-update.tar.gz" "dist/$name"
+            jq --arg url "$name" '.package_url = $url' "$out/mixpad-update.json" > "dist/openmixpad-$VERSION-$profile.json"
+          done
+          grep -qx "commit=$(git rev-parse --short=12 HEAD)" build/update/release_stamp ||
+            { echo "the build is not of a clean checkout:"; cat build/update/release_stamp; git status --porcelain; exit 1; }
+          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes

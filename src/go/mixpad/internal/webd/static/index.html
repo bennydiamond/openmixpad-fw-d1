@@ -1333,6 +1333,7 @@
       <div class="pill" id="pillVoice" onclick="switchTab('voice')" style="cursor:pointer;" title="Voice Satellite"><span class="dot"></span><span id="pillVoiceText">Voice: Off</span></div>
       <div class="pill" id="pillThermal" onclick="switchTab('thermal')" style="cursor:pointer;" title="Click to view Thermal Watchdog &amp; Governor"><span class="dot" id="pillThermalDot"></span><span id="pillThermalText">SoC: --&deg;C</span></div>
       <div class="pill err" id="pillMute" style="display:none; cursor:pointer;" onclick="toggleMediaMute()" title="Speaker is muted — click to unmute"><span class="dot"></span><span>Muted</span></div>
+      <div class="pill warn" id="pillUpdate" style="display:none; cursor:pointer;" onclick="switchTab('update')" title="Click to view Software Update"><span class="dot"></span><span id="pillUpdateText">Update available</span></div>
       <div class="pill" id="pillMem">RAM -- MB</div>
     </div>
   </div>
@@ -2981,6 +2982,20 @@
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
+        <div class="card-title">Update channel</div>
+        <div class="card-subtitle" id="updateChannelText" style="margin-bottom:12px;">This device is checking for official releases only.</div>
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>Enable beta update channel</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_sys_update_beta" onchange="saveUpdateBeta(this)" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
         <div class="card-title">Upload an update package</div>
         <div class="card-subtitle" style="margin-bottom:12px;">Choose a <code>.tar.gz</code> package. File SHA-256 checksums are verified before staging; it will not be installed until you confirm.</div>
         <div id="uploadChooser">
@@ -3862,6 +3877,9 @@
       document.getElementById('cfg_sys_ntp_enabled').checked = cfg.system.ntp_enabled !== 'false';
       setVal('cfg_sys_ntp_servers', cfg.system.ntp_servers || '');
       setVal('cfg_sys_device_name', cfg.system.device_name || '');
+      document.getElementById('cfg_sys_update_beta').checked = cfg.system.update_beta === 'true';
+      showUpdateChannel();
+      checkNewRelease();
     }
     if (cfg.homeassistant) {
       renderHaSensorTable();
@@ -4345,6 +4363,86 @@
     document.getElementById('btnCancelCheck').disabled = !available;
   }
 
+
+  async function saveUpdateBeta(box) {
+    try {
+      await apiPost('/api/config/system', { update_beta: box.checked ? 'true' : 'false' });
+      showToast('Setting saved');
+    } catch (e) {
+      box.checked = !box.checked;
+      showToast(e.message, true);
+    }
+    showUpdateChannel();
+    checkNewRelease();
+  }
+
+  function showUpdateChannel() {
+    document.getElementById('updateChannelText').textContent = document.getElementById('cfg_sys_update_beta').checked
+      ? 'This device is checking for official releases and for beta and pre-releases, which are less tested.'
+      : 'This device is checking for official releases only.';
+  }
+
+  // The header pill for a newer firmware release. The browser asks GitHub, not the device; without internet
+  // access the pill stays hidden. Without a token GitHub allows 60 requests an hour, so the answer is kept.
+  const RELEASES_URL = 'https://api.github.com/repos/bennydiamond/openmixpad-fw-d1/releases?per_page=30';
+  const RELEASES_MAX_AGE_MS = 3 * 3600 * 1000;
+
+  async function fetchReleases() {
+    try {
+      const kept = JSON.parse(localStorage.getItem('mixpadReleases'));
+      if (Date.now() - kept.at < RELEASES_MAX_AGE_MS) return kept.list;
+    } catch (e) { /* nothing kept yet */ }
+    const res = await fetch(RELEASES_URL);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const list = (await res.json()).map(r => ({ tag: r.tag_name, published: r.published_at, pre: r.prerelease, draft: r.draft }));
+    try { localStorage.setItem('mixpadReleases', JSON.stringify({ at: Date.now(), list })); } catch (e) { /* private mode */ }
+    return list;
+  }
+
+  // [year, month, patch, stage, number] of 2026.12.3, 2026.12.3-beta.1 or -rc.1; null for anything else.
+  function releaseKey(version) {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?$/.exec(version || '');
+    if (!m) return null;
+    return [+m[1], +m[2], +m[3], m[4] ? (m[4] === 'rc' ? 1 : 0) : 2, +(m[5] || 0)];
+  }
+
+  function compareKeys(a, b) {
+    const i = a.findIndex((n, at) => n !== b[at]);
+    return i < 0 ? 0 : a[i] - b[i];
+  }
+
+  // The version to announce, or null. The rules are those of the Home Assistant update entity.
+  function newerRelease(installed, releases, beta) {
+    const best = releases
+      .filter(r => !r.draft && (beta || !r.pre) && releaseKey(r.tag))
+      .sort((a, b) => compareKeys(releaseKey(b.tag), releaseKey(a.tag)))[0];
+    if (!best) return null;
+    // A package built outside the release workflow is labelled with its build time, in UTC.
+    const built = /^(\d{4})\.(\d\d)\.(\d\d)-(\d\d)(\d\d)(\d\d)$/.exec(installed || '');
+    if (built) {
+      const at = Date.UTC(built[1], built[2] - 1, built[3], built[4], built[5], built[6]);
+      return Date.parse(best.published) > at ? best.tag.replace(/^v/, '') : null;
+    }
+    const current = releaseKey(installed);
+    return current && compareKeys(releaseKey(best.tag), current) > 0 ? best.tag.replace(/^v/, '') : null;
+  }
+
+  async function checkNewRelease() {
+    const pill = document.getElementById('pillUpdate');
+    try {
+      const status = await (await fetch('/api/update/status')).json();
+      const beta = document.getElementById('cfg_sys_update_beta').checked;
+      const version = newerRelease(status.current_version, await fetchReleases(), beta);
+      pill.style.display = version ? '' : 'none';
+      if (version) {
+        document.getElementById('pillUpdateText').textContent =
+          version.includes('-') ? `Beta update: ${version}` : `Update: ${version}`;
+      }
+    } catch (e) {
+      pill.style.display = 'none';
+    }
+  }
+  setInterval(checkNewRelease, RELEASES_MAX_AGE_MS);
 
   async function loadUpdateStatus() {
     try {

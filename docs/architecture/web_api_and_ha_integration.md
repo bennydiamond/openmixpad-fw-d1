@@ -370,6 +370,8 @@ The integration is its own repository, [bennydiamond/openmixpad-ha](https://gith
 
 To try the integration on a PC, `scripts/ha.sh up` runs a throwaway Home Assistant (sign in as `dev`, password `mixpad-dev`) with the integration mounted, and `scripts/ha.sh check` adds the device to it through the real config flow and exercises it. `scripts/test.sh ha` runs the tests against a fake device.
 
+**Firmware releases offered.** The firmware update entity offers the latest stable release. With **Enable beta update channel** on (web console, *Software Update*; `system.update_beta`, `false` by default) it offers the highest published version, beta and release candidate pre-releases included. Turning it off never downgrades. A release URL pasted into the web console is not filtered. The console's header shows a pill when the channel has a newer release than the installed package: the browser asks GitHub itself (kept for 3 hours), so the device makes no request, and a browser without internet access shows no pill. How pre-releases are published is in [`docker/README.md`](../../docker/README.md) (*Releases*).
+
 ### 4.2 What it provides
 
 Every entity id starts with the device name (4.3), for example `light.cuisine` and `sensor.cuisine_voltage`.

@@ -523,11 +523,12 @@ func TestGzipAndETagAndDiskWebRoot(t *testing.T) {
 	if !strings.Contains(string(body), `id="tab-update"`) || !strings.Contains(string(body), `onclick="switchTab('update')">Software Update</button>`) {
 		t.Fatal("software update page or its tab button is missing")
 	}
-	// The header no longer has a pill for it, nor one for the time (both have their own tab).
-	for _, gone := range []string{`id="pillUpdate"`, `id="pillTime"`} {
-		if strings.Contains(string(body), gone) {
-			t.Fatalf("the header still has %s", gone)
-		}
+	// The header's update pill starts hidden: the page shows it only for a newer release. There is no time pill.
+	if !strings.Contains(string(body), `id="pillUpdate" style="display:none;`) {
+		t.Fatal("the header's update pill is missing or shown by default")
+	}
+	if strings.Contains(string(body), `id="pillTime"`) {
+		t.Fatal(`the header still has id="pillTime"`)
 	}
 
 	// 2. Conditional 304 Not Modified via ETag

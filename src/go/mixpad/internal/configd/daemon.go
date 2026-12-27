@@ -123,7 +123,7 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"system": {
 		File: "system.json",
-		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name", "web_password_hash"},
+		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name", "web_password_hash", "update_beta"},
 		Defaults: func() map[string]string {
 			return map[string]string{
 				"timezone":          systime.DetectTimezone("", ""),
@@ -131,6 +131,7 @@ var namespaces = map[string]NamespaceSpec{
 				"ntp_servers":       systime.DefaultNTPServers,
 				"device_name":       "", // empty: the device names itself from its Wi-Fi MAC (device.EffectiveDeviceName)
 				"web_password_hash": "",
+				"update_beta":       "false", // Home Assistant offers beta and rc firmware only when "true"
 			}
 		},
 		Validate: validateSystem,
@@ -747,6 +748,9 @@ func validateSystem(m map[string]string) error {
 	}
 	if m["ntp_enabled"] != "true" && m["ntp_enabled"] != "false" {
 		return invalid("system.ntp_enabled must be true|false")
+	}
+	if m["update_beta"] != "true" && m["update_beta"] != "false" {
+		return invalid("system.update_beta must be true|false")
 	}
 	if err := validateDeviceName(m["device_name"]); err != nil {
 		return err

@@ -84,6 +84,10 @@ the previous release is in it ([`release-profiles.sh`](../deploy/release-profile
 Start it with `gh workflow run release.yml` for the next patch number of the month, or push a tag such as
 `2026.12.1`. It runs the tests and lint first.
 
+For a beta or release candidate, give the version with its suffix: `gh workflow run release.yml -f version=2026.12.3-beta.1`
+(or `-rc.1`). It is published as a GitHub pre-release, so Home Assistant offers it only for devices whose *Follow beta
+releases* setting is on. The stable release that follows is `2026.12.3`, which those devices are offered too.
+
 ## Simulator
 
 `scripts/simulator.sh` builds an x64 debug bundle from a copy of the app in memory (the device

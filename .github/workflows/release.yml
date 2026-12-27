@@ -2,6 +2,7 @@
 #
 #
 # Versions follow Home Assistant's calendar scheme: YYYY.M.PATCH (2026.12.0, then 2026.12.1, ...).
+# A -beta.N or -rc.N suffix (2026.12.3-beta.1) publishes a pre-release, offered only to devices that follow them.
 #
 # Run it from the Actions tab (or `gh workflow run release.yml`): with no version it takes the next
 # free patch number of the current month. The tag is created only once the build and checks pass.
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "YYYY.M.PATCH (empty: next patch of the current month)"
+        description: "YYYY.M.PATCH[-beta.N|-rc.N] (empty: next stable patch of the current month)"
         required: false
   push:
     tags: ["20[0-9][0-9].*"]
@@ -48,7 +49,8 @@ jobs:
             last="$(git tag -l "$month.*" | sed -n "s/^${month//./\\.}\.\([0-9]*\)$/\1/p" | sort -n | tail -1)"
             version="$month.$(( ${last:--1} + 1 ))"
           fi
-          [[ "$version" =~ ^20[0-9]{2}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)$ ]] || { echo "not YYYY.M.PATCH: $version"; exit 1; }
+          [[ "$version" =~ ^20[0-9]{2}\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)(-(beta|rc)\.[1-9][0-9]*)?$ ]] ||
+            { echo "not YYYY.M.PATCH[-beta.N|-rc.N]: $version"; exit 1; }
           if [ "$GITHUB_REF_TYPE" != tag ] && git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
             echo "tag $version already exists"; exit 1
           fi
@@ -77,7 +79,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
-          previous="$(git tag --merged HEAD -l '20[0-9][0-9].*' | grep -vxF "$VERSION" | sort -V | tail -1 || true)"
+          # The last stable release: pre-releases are never the base of a comparison.
+          previous="$(git tag --merged HEAD -l '20[0-9][0-9].*' | grep -v -- - | grep -vxF "$VERSION" | sort -V | tail -1 || true)"
+          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
           profiles="$(deploy/release-profiles.sh "$previous")"
           echo "previous release: ${previous:-none}; packages: $profiles"
           for profile in $profiles; do
@@ -94,4 +98,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+        run: |
+          flags=()
+          [[ "$VERSION" != *-* ]] || flags+=(--prerelease --latest=false)
+          [ -z "$PREVIOUS" ] || flags+=(--notes-start-tag "$PREVIOUS")
+          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes "${flags[@]}"

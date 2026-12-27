@@ -117,6 +117,9 @@ Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
   [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Change it: with
   it, anyone on your network can get a root shell. Keep the device on a trusted network, and do not expose
   it to the internet.
+- **Security relies on a trusted home network.** Some traffic is not encrypted (voice, and pictures and video from Home
+  Assistant), and the setup hotspot has no password. The [security audit](docs/security_audit_2026-12-27.md) lists the known
+  problems, fixed or not, and what to do if you do not trust every device on your network.
 - **Use your own SSH key.** [`mixpad_d1_ecdsa.pub`](mixpad_d1_ecdsa.pub) is the maintainer's public key. Put yours in
   `/oem/ssh_keys/authorized_keys` instead: the provisioner can generate one.
 - **Flashing is at your own risk.** The recovery suite is built to keep the device reachable, but this
@@ -326,6 +329,7 @@ Detail lives in [`docs/`](docs/), not here.
 | Camera video on the LCD: FFmpeg 4.1 limits, the HLS proxy, delay, a newer FFmpeg, two-way audio plan | [`camera_video_and_two_way_audio.md`](docs/architecture/camera_video_and_two_way_audio.md) |
 | Wi-Fi failover, captive portal, BLE provisioning | [`wifi_recovery_and_provisioning.md`](docs/architecture/wifi_recovery_and_provisioning.md) |
 | The Home Assistant Bluetooth proxy (design) | [`ha_bluetooth_proxy_design.md`](docs/architecture/ha_bluetooth_proxy_design.md) |
+| Security: the known problems, what is fixed and what is accepted | [`security_audit_2026-12-27.md`](docs/security_audit_2026-12-27.md), and the design in [`secure_communication.md`](docs/architecture/secure_communication.md) |
 | Updates and recovery | [`software_updates.md`](docs/architecture/software_updates.md), [`deploy/README.md`](deploy/README.md) |
 | Boot loops and factory reset (design) | [`boot_loop_recovery_and_factory_reset.md`](docs/architecture/boot_loop_recovery_and_factory_reset.md) |
 | Settings backup and restore (design) | [`settings_backup_and_restore.md`](docs/architecture/settings_backup_and_restore.md) |

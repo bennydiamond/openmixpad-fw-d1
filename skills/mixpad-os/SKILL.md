@@ -51,6 +51,7 @@ relevant, tell the person it exists so they can ask for it to be loaded.
 | Process tiers, CPU and memory limits, the remote-access watchdog | [`process_priorities_and_resource_limits.md`](../../docs/architecture/process_priorities_and_resource_limits.md) |
 | Wi-Fi failover, captive portal, BLE provisioning, static IP | [`wifi_recovery_and_provisioning.md`](../../docs/architecture/wifi_recovery_and_provisioning.md) |
 | D-Bus services, button gestures, dimmer coordination | [`dbus_daemons_and_ipc.md`](../../docs/architecture/dbus_daemons_and_ipc.md) |
+| Security: known problems, their status, what the owner accepted | [`security_audit_2026-12-27.md`](../../docs/security_audit_2026-12-27.md); the design is in [`secure_communication.md`](../../docs/architecture/secure_communication.md) |
 | Thermal control | [`thermal_watchdog_and_governor.md`](../../docs/architecture/thermal_watchdog_and_governor.md) |
 | Update packages, integrity, recovery suite, interrupted updates | [`software_updates.md`](../../docs/architecture/software_updates.md); operator commands in [`deploy/README.md`](../../deploy/README.md) |
 | Boot-loop detection, when a boot is healthy, Recovery and Safe Mode at boot, factory reset (web, recovery page, button held at boot) | [`boot_loop_recovery_and_factory_reset.md`](../../docs/architecture/boot_loop_recovery_and_factory_reset.md) |

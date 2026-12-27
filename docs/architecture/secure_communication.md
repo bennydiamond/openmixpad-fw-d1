@@ -37,6 +37,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 - **Device (`mixpad_webd`)**: On startup, `EnsureTLSCert` loads `/userdata/cfg/tls.crt` and `/userdata/cfg/tls.key` (`0600`), or generates a 10-year ECDSA P-256 self-signed certificate on first boot.
 - **Home Assistant (`openmixpad`)**:
   - During initial setup (`config_flow.py`), `async_fetch_cert_sha256` performs a Trust-On-First-Use (TOFU) TLS handshake on `:443` and records the leaf certificate's SHA-256 digest in `entry.data["cert_sha256"]`. If TLS fails, the setup stops: it never falls back to HTTP, which would send the password in clear.
+  - When no password was entered and the device has none (`password_set` in `GET /api/auth/status`), a second step offers to set one (`POST /api/auth/password`), and warns that without it anyone on the network can use the web console and the API. Left empty, the device stays open: that is the user's choice.
   - Every subsequent `https://` and `wss://` connection verifies the server certificate against `aiohttp.Fingerprint(bytes.fromhex(cert_sha256))`, preventing both passive LAN sniffing and active MITM certificate substitution.
 
 ---

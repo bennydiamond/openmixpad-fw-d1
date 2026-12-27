@@ -39,6 +39,7 @@
 #include <sys/wait.h>
 #include <syslog.h>
 #include "../mixpad_network_config.h"
+#include "../mixpad_wifi_credentials.h"
 
 #define PORT 80
 #define BUFFER_SIZE 4096
@@ -743,6 +744,14 @@ static void handle_client(int client_fd) {
             get_url_param(body, "dns", dns_val, sizeof(dns_val));
 
             int is_static = (strcmp(dhcp_val, "false") == 0 && strlen(ip_val) > 0);
+
+            if (!mixpad_wifi_text_ok(decoded_ssid, strlen(decoded_ssid)) ||
+                !mixpad_wifi_text_ok(decoded_pass, strlen(decoded_pass))) {
+                log_kmsg("Refused Wi-Fi credentials with control characters");
+                send_json(client_fd, "{\"status\":\"error\",\"message\":\"The network name and the password cannot contain line breaks or control characters.\"}");
+                close(client_fd);
+                return;
+            }
 
             if (strlen(decoded_ssid) > 0) {
                 char msg[256];

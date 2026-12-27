@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"mixpad/internal/devname"
 	"mixpad/internal/persistconf"
@@ -271,6 +272,10 @@ func (m *Manager) ConnectWiFi(ssid, password string) error {
 	}
 	if len(password) > 64 {
 		return fmt.Errorf("password length exceeds 64 characters")
+	}
+	// A line break would add settings of the sender's choice to wpa_supplicant.conf.
+	if strings.ContainsFunc(ssid+password, unicode.IsControl) {
+		return fmt.Errorf("the SSID and the password cannot contain line breaks or control characters")
 	}
 
 	// Escape double-quotes and backslashes for wpa_supplicant.conf syntax

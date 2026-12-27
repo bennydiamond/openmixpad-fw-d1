@@ -212,6 +212,8 @@ in_test() {
 		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/setup_names_test" \
 			"$ROOT/src/drivers/mixpad_drm_view/tests/setup_names_test.c" \
 			"$ROOT/src/drivers/mixpad_drm_view/setup_names.c" && "$out/setup_names_test" ) || rc=1
+		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/wifi_credentials_test" \
+			"$ROOT/src/daemons/tests/wifi_credentials_test.c" && "$out/wifi_credentials_test" ) || rc=1
 		# The recovery page against the real updater, both built for the container, on a fixture root.
 		local r="$ROOT/src/recovery"
 		( cc -Wall -Wextra -Werror -O1 -std=gnu11 -o "$out/mixpad_updater" "$r/mixpad_updater.c" \

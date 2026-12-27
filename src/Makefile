@@ -150,10 +150,10 @@ $(BLE_IMPROV_TARGET): daemons/mixpad_ble_improv/mixpad_ble_improv.o
 	  -Wl,-rpath-link=$(ROOTFS)/rom/usr/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-daemons/mixpad_ble_improv/mixpad_ble_improv.o: daemons/mixpad_ble_improv/mixpad_ble_improv.c daemons/mixpad_network_config.h FORCE_COMPONENT_VERSION | update-tool
+daemons/mixpad_ble_improv/mixpad_ble_improv.o: daemons/mixpad_ble_improv/mixpad_ble_improv.c daemons/mixpad_network_config.h daemons/mixpad_wifi_credentials.h FORCE_COMPONENT_VERSION | update-tool
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_ble_improv)"' $(HOSTINC) $(HOST_INC_FLAG) /usr/include/glib-2.0 $(HOST_INC_FLAG) $(GLIB_ARCH_INC) -c $< -o $@
 
-daemons/mixpad_portal/mixpad_portal.o: daemons/mixpad_portal/mixpad_portal.c daemons/mixpad_network_config.h FORCE_COMPONENT_VERSION | update-tool
+daemons/mixpad_portal/mixpad_portal.o: daemons/mixpad_portal/mixpad_portal.c daemons/mixpad_network_config.h daemons/mixpad_wifi_credentials.h FORCE_COMPONENT_VERSION | update-tool
 	$(CC) $(CFLAGS) -DMIXPAD_VERSION='"$(call COMPONENT_VERSION,mixpad_portal)"' -c $< -o $@
 
 $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o

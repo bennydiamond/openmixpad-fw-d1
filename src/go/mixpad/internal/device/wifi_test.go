@@ -1,6 +1,7 @@
 package device
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -65,5 +66,14 @@ func TestParseGatewayHex(t *testing.T) {
 	}
 	if parseGatewayHex("invalid") != "" {
 		t.Errorf("expected empty string for invalid hex, got %q", parseGatewayHex("invalid"))
+	}
+}
+
+func TestConnectWiFiRefusesControlCharacters(t *testing.T) {
+	for _, c := range [][2]string{{"Home\n}", "secret 1"}, {"Home", "x\"\nkey=1"}, {"Home", "secret\r1"}, {"Ho\x00me", ""}} {
+		err := (&Manager{}).ConnectWiFi(c[0], c[1])
+		if err == nil || !strings.Contains(err.Error(), "control characters") {
+			t.Errorf("ConnectWiFi(%q, %q) = %v, want a refusal", c[0], c[1], err)
+		}
 	}
 }

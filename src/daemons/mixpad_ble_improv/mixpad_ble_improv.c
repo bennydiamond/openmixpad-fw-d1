@@ -32,6 +32,7 @@
 #include <gio/gio.h>
 #include <glib.h>
 #include "../mixpad_network_config.h"
+#include "../mixpad_wifi_credentials.h"
 
 #define BLE_RECOVERY_LOCK       "/tmp/ble_recovery_lock"
 
@@ -569,28 +570,12 @@ static void handle_rpc_command(const uint8_t *data, size_t len) {
         return;
     }
 
-    /* Format: [0x01, data_len, ssid_len, ...ssid, pass_len, ...pass, (optional checksum)] */
-    if (len < 3) {
+    char ssid[MIXPAD_WIFI_SSID_SIZE];
+    char pass[MIXPAD_WIFI_PASS_SIZE];
+    if (mixpad_parse_improv_wifi(data, len, ssid, pass) != 0) {
+        log_kmsg("RPC: Wi-Fi settings refused (malformed, too long, or with control characters)");
         set_error(ERROR_INVALID_RPC);
         return;
-    }
-
-    uint8_t ssid_len = data[2];
-    if (3 + (size_t)ssid_len > len) {
-        set_error(ERROR_INVALID_RPC);
-        return;
-    }
-
-    char ssid[65] = {0};
-    memcpy(ssid, &data[3], ssid_len);
-
-    size_t pass_idx = 3 + ssid_len;
-    char pass[65] = {0};
-    if (pass_idx < len) {
-        uint8_t pass_len = data[pass_idx];
-        if (pass_idx + 1 + pass_len <= len) {
-            memcpy(pass, &data[pass_idx + 1], pass_len);
-        }
     }
 
     char logbuf[160];

@@ -19,6 +19,24 @@ void main() {
     expect(tiers.silent.map((e) => e.id).toList(), ['n1']);
   });
 
+  testWidgets('the update notice names Home Assistant only while it is connected', (tester) async {
+    tester.view.physicalSize = const Size(170, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const notice = HaNotification(id: 'update', title: '', message: '', updateVersion: '2026.12.3');
+    Widget popup(bool connected) => MaterialApp(
+      home: HaNotificationPopup(notification: notice, onMinimize: () {}, onDismiss: () {}, haConnected: connected),
+    );
+    final text = find.textContaining('Home Assistant');
+
+    await tester.pumpWidget(popup(true));
+    expect(text, findsOneWidget);
+    await tester.pumpWidget(popup(false));
+    expect(text, findsNothing);
+    expect(find.textContaining('web console'), findsOneWidget);
+  });
+
   testWidgets('HaNotificationPopup renders title/message, minimizes, dismisses, and answers swipes', (tester) async {
     tester.view.physicalSize = const Size(170, 320);
     tester.view.devicePixelRatio = 1.0;

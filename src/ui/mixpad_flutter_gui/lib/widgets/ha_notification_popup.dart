@@ -244,7 +244,7 @@ class _HaNotificationDrawerRowState extends State<HaNotificationDrawerRow> {
                     style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 MarqueeText(
-                  text: notification.message,
+                  text: notification.messageFor(haConnected: widget.haConnected),
                   style: TextStyle(
                     color: hasTitle ? Colors.white70 : Colors.white,
                     fontSize: hasTitle ? 11 : 12,
@@ -493,7 +493,7 @@ class HaNotificationPopup extends StatelessWidget {
                             const SizedBox(height: 8),
                           ],
                           Text(
-                            notification.message,
+                            notification.messageFor(haConnected: haConnected),
                             key: const Key('ha_notification_popup_message'),
                             style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.35),
                           ),

@@ -72,7 +72,12 @@ class HaNotification {
        _message = message;
 
   String get title => updateVersion.isEmpty ? _title : t('update.notice_title');
-  String get message => updateVersion.isEmpty ? _message : t('update.notice_message', {'version': updateVersion});
+  String get message => messageFor(haConnected: false);
+
+  /// The message to show: the update notice offers Home Assistant only while it is connected.
+  String messageFor({required bool haConnected}) => updateVersion.isEmpty
+      ? _message
+      : t(haConnected ? 'update.notice_message_ha' : 'update.notice_message', {'version': updateVersion});
 
   static HaNotificationSeverity parseSeverity(String? raw) {
     switch ((raw ?? '').trim().toLowerCase()) {

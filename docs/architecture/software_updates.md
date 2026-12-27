@@ -124,7 +124,8 @@ counts as newer when it was published after that time.
   **Beta update: X** and opens **Software Update**, which offers **Download & Install**. The touch screen's notification
   drawer lists **Update available** with the version, last and silent (no popup or sound). Dismissing it hides that
   version until the device restarts or the check is turned off; a newer one shows again. Turning the check off, or a
-  channel change that leaves nothing newer, removes it. Nothing is installed from the screen.
+  channel change that leaves nothing newer, removes it. Nothing is installed from the screen; its message names
+  Home Assistant only while it is connected.
 
 ### Installing from the web console
 

@@ -19,6 +19,7 @@ const (
 	syslogAppliedPath   = "/tmp/syslogd.applied"
 	hostnameTmpPath     = "/tmp/hostname"
 	recoverySSIDTmpPath = "/tmp/recovery_ssid" // read by wifi_failover.sh when it opens the hotspot
+	improvNameTmpPath   = "/tmp/improv_name"   // likewise
 	s01LoggingScript    = "/etc/init.d/S01logging"
 	backlightBrightPath = "/sys/class/backlight/backlight/brightness"
 	backlightPowerPath  = "/sys/class/backlight/backlight/bl_power"
@@ -91,9 +92,13 @@ func (d *Daemon) applyIdentityAndLogging() {
 		}
 	}
 	_ = os.WriteFile(hostnameTmpPath, []byte(hostname+"\n"), 0644)
-	ssid := devname.RecoverySSID(all["system"]["recovery_ssid"], hostname)
-	if err := os.WriteFile(recoverySSIDTmpPath+".tmp", []byte(ssid+"\n"), 0644); err == nil {
-		_ = os.Rename(recoverySSIDTmpPath+".tmp", recoverySSIDTmpPath)
+	for path, name := range map[string]string{
+		recoverySSIDTmpPath: devname.RecoverySSID(all["system"]["recovery_ssid"], hostname),
+		improvNameTmpPath:   devname.ImprovName(all["system"]["improv_name"], hostname),
+	} {
+		if err := os.WriteFile(path+".tmp", []byte(name+"\n"), 0644); err == nil {
+			_ = os.Rename(path+".tmp", path)
+		}
 	}
 
 	args := BuildSyslogdArgs(all["syslog"])

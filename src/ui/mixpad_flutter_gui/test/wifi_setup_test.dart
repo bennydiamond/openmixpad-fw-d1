@@ -12,6 +12,7 @@ Map<String, dynamic> msg(String mode, {bool page = true, bool configured = true,
       'configured': configured,
       'network': configured ? 'my-wifi-iot' : '',
       'ap_ssid': 'MixPad-D1-Recovery',
+      'improv_name': 'Kitchen',
       'ap_ip': '10.201.126.1',
       'next_probe': nextProbe,
       'hotspot_in': hotspotIn,
@@ -135,7 +136,7 @@ void main() {
       expect(find.text('Setup hotspot open'), findsOneWidget);
       expect(find.text('Join the network MixPad-D1-Recovery'), findsOneWidget);
       expect(find.text('then open 10.201.126.1'), findsOneWidget);
-      expect(find.text('or use Bluetooth: MixPad-D1-Improv'), findsOneWidget);
+      expect(find.text('or use Bluetooth: Kitchen'), findsOneWidget);
       expect(find.text('Next try of my-wifi-iot in 2:15'), findsOneWidget);
       await tester.tap(find.byKey(const Key('wifi_try_now')));
       expect(tried, 1);
@@ -317,11 +318,11 @@ void main() {
 
     testWidgets('BleImprovIdentifyOverlay shows star, label, and dismisses on tap', (tester) async {
       var dismissed = 0;
-      await tester.pumpWidget(host(BleImprovIdentifyOverlay(onDismiss: () => dismissed++)));
+      await tester.pumpWidget(host(BleImprovIdentifyOverlay(name: 'Kitchen', onDismiss: () => dismissed++)));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const Key('ble_improv_identify_overlay')), findsOneWidget);
       expect(find.byIcon(Icons.star_rounded), findsOneWidget);
-      expect(find.text('MixPad-D1-Improv'), findsOneWidget);
+      expect(find.text('Kitchen'), findsOneWidget);
       await tester.tap(find.byKey(const Key('ble_improv_identify_overlay')));
       expect(dismissed, 1);
       expect(tester.takeException(), isNull);

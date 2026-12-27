@@ -38,19 +38,24 @@ BLE_ACTIVE=${BLE_ACTIVE:-/tmp/ble_provisioning_active}
 PORTAL_CHIME_FLAG=${PORTAL_CHIME_FLAG:-/tmp/wifi_portal_chime}
 VIEWER_MULTI=${VIEWER_MULTI:-/tmp/wifi_viewer_multi}  # present while mixpad_drm_view shows the recovery, connecting and connected images
 RECOVERY_SSID_FILE=${RECOVERY_SSID_FILE:-/tmp/recovery_ssid}  # the hotspot's name, written by mixpad_configd
+IMPROV_NAME_FILE=${IMPROV_NAME_FILE:-/tmp/improv_name}        # the name of BLE Improv, likewise
 BT_OWNER_FILE=${BT_OWNER_FILE:-/tmp/bt_owner}  # who else holds the Bluetooth radio: "btproxy <pid>" (mixpad_btd), or empty
 
-# The hotspot must open even when mixpad_configd never ran: it then has a fixed name.
-set_recovery_ssid() {
+# The hotspot must open even when mixpad_configd never ran: it then has fixed names.
+# IMPROV_NAME is exported for mixpad_ble_improv and mixpad_portal.
+set_setup_names() {
     RECOVERY_SSID=$(head -n 1 "$RECOVERY_SSID_FILE" 2>/dev/null)
     [ -n "$RECOVERY_SSID" ] || RECOVERY_SSID="MixPad-D1-Recovery"
+    IMPROV_NAME=$(head -n 1 "$IMPROV_NAME_FILE" 2>/dev/null)
+    [ -n "$IMPROV_NAME" ] || IMPROV_NAME="MixPad-D1-Improv"
+    export IMPROV_NAME
 }
-set_recovery_ssid
+set_setup_names
 
-# At boot mixpad_configd may still be starting: gives it up to 10 s to write the hotspot's name.
-wait_recovery_ssid() {
+# At boot mixpad_configd may still be starting: gives it up to 10 s to write the names.
+wait_setup_names() {
     tries=0
-    while [ ! -s "$RECOVERY_SSID_FILE" ] && [ "$tries" -lt 10 ]; do
+    while { [ ! -s "$RECOVERY_SSID_FILE" ] || [ ! -s "$IMPROV_NAME_FILE" ]; } && [ "$tries" -lt 10 ]; do
         sleep 1
         tries=$((tries + 1))
     done
@@ -308,7 +313,7 @@ start_silent_ap() {
 enter_hotspot() {
     prev=${CURRENT_MODE:-}
     enter_mode "$1"
-    set_recovery_ssid # only here: the name stays the one on the air if the device is renamed meanwhile
+    set_setup_names # only here: the names stay the ones on the air if the device is renamed meanwhile
     publish_state
     if [ "$1" = FULL_AP ]; then
         start_full_ap "$prev"
@@ -632,8 +637,8 @@ publish_state() {
     esac
     configured=0
     wifi_configured && configured=1
-    printf 'mode=%s\nsince=%s\npage=%s\nconfigured=%s\nnetwork=%s\nap_ssid=%s\nap_ip=%s\nnext_probe=%s\nhotspot_in=%s\nclient=%s\n' \
-        "$mode" "$MODE_SINCE" "$page" "$configured" "$(configured_ssid)" "$RECOVERY_SSID" "$RECOVERY_IP" \
+    printf 'mode=%s\nsince=%s\npage=%s\nconfigured=%s\nnetwork=%s\nap_ssid=%s\nimprov_name=%s\nap_ip=%s\nnext_probe=%s\nhotspot_in=%s\nclient=%s\n' \
+        "$mode" "$MODE_SINCE" "$page" "$configured" "$(configured_ssid)" "$RECOVERY_SSID" "$IMPROV_NAME" "$RECOVERY_IP" \
         "$next_probe" "$hotspot_in" "$AP_CLIENT" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
 }
 
@@ -810,7 +815,7 @@ hciconfig hci0 down 2>/dev/null
 if ! wifi_configured; then
     # A new or reset device: the setup hotspot at once, with the touch UI kept.
     log_msg "No Wi-Fi configured: opening the setup hotspot"
-    wait_recovery_ssid
+    wait_setup_names
     enter_hotspot SILENT_AP
 # Only re-initialize station daemons if neither wpa_supplicant nor dhcpcd is running
 # (At early boot, S36load_wifi_modules and S41dhcpcd have already launched them)

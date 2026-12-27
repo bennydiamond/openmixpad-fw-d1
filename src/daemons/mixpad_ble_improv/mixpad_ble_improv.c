@@ -304,8 +304,24 @@ static void evict_competing_bt_processes(void) {
     closedir(proc_dir);
 }
 
+/* The advertised name. A scan response holds 31 bytes, 2 of them for the length and the type of the name. */
+#define IMPROV_NAME_MAX 29
+static char g_improv_name[IMPROV_NAME_MAX + 1] = "MixPad-D1-Improv";
+
+/* The 32 parameter bytes of LE Set Scan Response Data as hex: total length, then the Complete Local Name (type 0x09). */
+static void scan_response_hex(char out[32 * 3 + 1]) {
+    uint8_t data[32] = {0};
+    size_t len = strlen(g_improv_name);
+    data[0] = (uint8_t)(len + 2);
+    data[1] = (uint8_t)(len + 1);
+    data[2] = 0x09;
+    memcpy(data + 3, g_improv_name, len);
+    for (int i = 0; i < 32; i++) sprintf(out + i * 3, "%02x ", data[i]);
+}
+
 static void apply_hci_ble_advertising(uint8_t state) {
-    char cmd[720];
+    char cmd[1024], scan_rsp[32 * 3 + 1];
+    scan_response_hex(scan_rsp);
     /*
      * Program the RTL8723DS BLE controller directly via HCI so that:
      * 0. Disable any competing BLE scan (0x08|0x000c = LE Set Scan Enable -> 0x00)
@@ -315,8 +331,7 @@ static void apply_hci_ble_advertising(uint8_t state) {
      *    - Flags (3B): 02 01 06 (LE General Discoverable, BR/EDR Not Supported)
      *    - Service Data 0x4677 (10B): 09 16 77 46 <state> 01 00 00 00 00
      *    - 128-bit Improv UUID (18B): 11 07 00 80 26 78 74 27 63 46 72 22 28 62 68 77 46 00
-     * 4. Scan Response Data (18 bytes):
-     *    - Complete Local Name (18B): 11 09 "MixPad-D1-Improv"
+     * 4. Scan Response Data: Complete Local Name (g_improv_name)
      * 5. Re-enable LE Advertising (0x01)
      */
     snprintf(cmd, sizeof(cmd),
@@ -328,11 +343,9 @@ static void apply_hci_ble_advertising(uint8_t state) {
              "1f 02 01 06 "
              "09 16 77 46 %02x 01 00 00 00 00 "
              "11 07 00 80 26 78 74 27 63 46 72 22 28 62 68 77 46 00 >/dev/null 2>&1; "
-             "/usr/bin/hcitool -i hci0 cmd 0x08 0x0009 "
-             "12 11 09 4d 69 78 50 61 64 2d 44 31 2d 49 6d 70 72 6f 76 "
-             "00 00 00 00 00 00 00 00 00 00 00 00 00 >/dev/null 2>&1; "
+             "/usr/bin/hcitool -i hci0 cmd 0x08 0x0009 %s>/dev/null 2>&1; "
              "/usr/bin/hcitool -i hci0 cmd 0x08 0x000a 01 >/dev/null 2>&1",
-             state);
+             state, scan_rsp);
     system(cmd);
 }
 
@@ -898,7 +911,9 @@ static void on_adv_registered(GObject *source_object, GAsyncResult *res, gpointe
             g_timeout_add(1000, retry_register_adv, NULL);
         }
     } else {
-        log_kmsg("BLE Advertisement 'MixPad-D1-Improv' active (Improv UUID: ...-8000).");
+        char b[128];
+        snprintf(b, sizeof(b), "BLE Advertisement '%s' active (Improv UUID: ...-8000).", g_improv_name);
+        log_kmsg(b);
         g_variant_unref(result);
     }
 
@@ -973,10 +988,10 @@ static gboolean register_with_bluez_idle(gpointer user_data) {
 static gboolean power_on_and_register(gpointer user_data) {
     (void)user_data;
 
-    /* Power on hci0 and enable discoverability with name 'MixPad-D1-Improv' ONLY while daemon runs */
+    /* Power on hci0 and enable discoverability ONLY while daemon runs */
     system("hciconfig hci0 up 2>/dev/null; hciconfig hci0 piscan 2>/dev/null");
     set_adapter_property("Powered", g_variant_new_boolean(TRUE));
-    set_adapter_property("Alias", g_variant_new_string("MixPad-D1-Improv"));
+    set_adapter_property("Alias", g_variant_new_string(g_improv_name));
     set_adapter_property("DiscoverableTimeout", g_variant_new_uint32(0));
     set_adapter_property("Discoverable", g_variant_new_boolean(TRUE));
 
@@ -998,6 +1013,8 @@ int main(int argc, char **argv) {
         return 0;
     }
     memset(&g_daemon, 0, sizeof(g_daemon));
+    const char *name = getenv("IMPROV_NAME"); /* set by wifi_failover.sh */
+    if (name && *name) snprintf(g_improv_name, sizeof(g_improv_name), "%.*s", IMPROV_NAME_MAX, name);
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     for (int i = 1; i < argc; i++) {

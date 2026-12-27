@@ -23,6 +23,7 @@ type WiFiSetup struct {
 	Configured bool   // a network is configured
 	Network    string // its name
 	APSSID     string // the setup hotspot
+	ImprovName string // the Bluetooth setup
 	APIP       string
 	NextProbe  int  // seconds until the next try of the network (silent_ap), -1 when none
 	HotspotIn  int  // seconds until the setup hotspot opens (lost), -1 when none
@@ -55,6 +56,8 @@ func ParseWiFiSetup(text string) (WiFiSetup, bool) {
 			w.Network = v
 		case "ap_ssid":
 			w.APSSID = v
+		case "improv_name":
+			w.ImprovName = v
 		case "ap_ip":
 			w.APIP = v
 		case "next_probe":
@@ -79,16 +82,17 @@ func ReadWiFiSetup(path string) (WiFiSetup, bool) {
 
 func (w WiFiSetup) message() map[string]any {
 	return map[string]any{
-		"cmd":        "wifi_setup",
-		"mode":       w.Mode,
-		"page":       w.Page,
-		"configured": w.Configured,
-		"network":    w.Network,
-		"ap_ssid":    w.APSSID,
-		"ap_ip":      w.APIP,
-		"next_probe": w.NextProbe,
-		"hotspot_in": w.HotspotIn,
-		"client":     w.Client,
+		"cmd":         "wifi_setup",
+		"mode":        w.Mode,
+		"page":        w.Page,
+		"configured":  w.Configured,
+		"network":     w.Network,
+		"ap_ssid":     w.APSSID,
+		"improv_name": w.ImprovName,
+		"ap_ip":       w.APIP,
+		"next_probe":  w.NextProbe,
+		"hotspot_in":  w.HotspotIn,
+		"client":      w.Client,
 	}
 }
 

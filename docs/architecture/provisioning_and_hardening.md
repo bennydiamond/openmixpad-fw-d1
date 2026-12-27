@@ -178,7 +178,7 @@ Later versions of the script arrive with the `full` update packages ([`software_
 > **Kernel Mode Switching & Scan Cache Constraints (`nl80211`)**:
 > 1. The Realtek RTL8723DS driver will fail with `-EBUSY` if `wlan0` is `UP` when `hostapd` launches. Additionally, bringing `wlan0` down flushes the kernel's `cfg80211` BSS scan table, and synchronous `iw dev wlan0 scan` can block indefinitely in `__skb_recv_datagram`.
 > 2. Therefore, `wifi_failover.sh` pre-caches visible 2.4 GHz networks to `/tmp/wifi_scan_cache.txt` using non-blocking `iw dev wlan0 scan trigger` + `sleep 2` + `iw dev wlan0 scan dump` before bringing `wlan0` down, then launches `hostapd`, assigns `10.201.126.1/24`, starts `dnsmasq` (with wildcard Captive Portal DNS `address=/#/10.201.126.1` and DHCP Option 114), and spawns `/oem/mixpad_portal` and `/oem/mixpad_ble_improv`.
-> 3. In Station Mode, `wifi_failover.sh` explicitly brings `hci0` `DOWN` (`hciconfig hci0 down`) so Bluetooth is completely off and undiscoverable during normal operation, while `mixpad_ble_improv` brings `hci0` `UP` (`MixPad-D1-Improv`) and evicts any competing Bluetooth socket holders (`evict_competing_bt_processes()`) only while Recovery Mode is active.
+> 3. In Station Mode, `wifi_failover.sh` explicitly brings `hci0` `DOWN` (`hciconfig hci0 down`) so Bluetooth is completely off and undiscoverable during normal operation, while `mixpad_ble_improv` brings `hci0` `UP` and evicts any competing Bluetooth socket holders (`evict_competing_bt_processes()`) only while Recovery Mode is active.
 
 Deploy [`services/wifi_failover.sh`](../../services/wifi_failover.sh) to `/oem/wifi_failover.sh`:
 ```bash
@@ -348,7 +348,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/userdata/cfg/*.json`** & **`*.json.bak`** | Managed by `mixpad_configd` | Versioned persistent settings (`dimmer.json`, `dimmer_coordinator.json`, `button.json`, `display.json`, `network.json`, `mqtt.json`, `syslog.json`); config access is serialized using stable `.lock` sidecars. |
 | **`/oem/mixpad_drm_view`** | [`src/drivers/mixpad_drm_view/`](../../src/drivers/mixpad_drm_view) | DRM dumb-buffer raw frame renderer (`/dev/dri/card0`, 704B stride) used by `wifi_failover.sh` (recovery, connecting and connected images) and `pw_recovery.sh` (password recovery image) in `show` mode. The five still images are built into it from [`assets/screens/`](../../assets/screens) (`builtin:home_assistant`, the default, `builtin:recovery`, `builtin:connecting`, `builtin:connected` and `builtin:pw_recovery`), so there are no image files to install; it is a component of the update package. |
 | **`/oem/mixpad_portal`** | [`src/daemons/mixpad_portal/`](../../src/daemons/mixpad_portal) | Port 80 HTTP Captive Portal daemon with RSSI-sorted 2.4 GHz SSID scan dropdown. |
-| **`/oem/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon (`MixPad-D1-Improv`) with competing BT process eviction. |
+| **`/oem/mixpad_ble_improv`** | [`src/daemons/mixpad_ble_improv/`](../../src/daemons/mixpad_ble_improv) | WebBluetooth / Home Assistant Improv Wi-Fi GATT daemon with competing BT process eviction. |
 | **`/oem/mixpad_btn_daemon`** | [`src/daemons/mixpad_btn_daemon/`](../../src/daemons/mixpad_btn_daemon) | The 30-second hold failsafe: a real-time, memory-locked, OOM -1000 program that reads the button and reboots the device itself. Started by `system_init.sh`. See [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md) (button layers) and the process document ("The 30-second button hold"). |
 
 ---
@@ -409,7 +409,7 @@ Execute this verification sequence on the provisioned unit:
 flowchart TD
     A["Boot into Station Mode (my-wifi-iot)"] --> B["Verify SSH & Static IP (192.168.1.231) & hci0 DOWN"]
     B --> C["Press Button 7 Times Rapidly"]
-    C --> D["Verify SoftAP (hostname-Recovery @ 10.201.126.1) & BLE (MixPad-D1-Improv)"]
+    C --> D["Verify SoftAP (hostname-Recovery @ 10.201.126.1) & BLE (hostname)"]
     D --> E["Provision via Captive Portal (http://10.201.126.1/) or BLE Improv"]
     E --> F["Verify Chime Plays, Screen Reverts to HA Standby, & hci0 DOWN"]
     F --> G["Press & Hold Button for 30 Seconds"]
@@ -439,7 +439,7 @@ hciconfig hci0                       # Shows: DOWN
    - Select your SSID, enter the passphrase, and submit.
 4. **Option B — Improv Wi-Fi via BLE**:
    - Open Chrome (`https://www.improv-wifi.com`) or the **Home Assistant Companion App**.
-   - Select **`MixPad-D1-Improv`**, enter Wi-Fi credentials, and submit.
+   - Select the device (its hostname by default), enter Wi-Fi credentials, and submit.
 5. Verify the MixPad plays the confirmation chime, connects to your primary Wi-Fi (`192.168.1.231`), shuts `hci0` `DOWN`, and returns the LCD to the Home Assistant standby screen.
 
 ### Test 3: Hardware Reboot (30-Second Hold)

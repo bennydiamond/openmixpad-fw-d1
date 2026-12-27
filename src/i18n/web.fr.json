@@ -1071,11 +1071,14 @@
   "Upload failed": "Échec de l'importation",
   "okay_nabu": "okay_nabu",
   "OpenMixPad-XXXXXX-Recovery": "OpenMixPad-XXXXXX-Recovery",
-  "Recovery Hotspot": "Point d’accès de secours",
+  "Recovery Hotspot & Bluetooth Setup": "Point d’accès de secours et configuration Bluetooth",
+  "Bluetooth setup name (Improv)": "Nom de la configuration Bluetooth (Improv)",
+  "up to 29 characters, no accents": "jusqu’à 29 caractères, sans accents",
+  "The name shown by the Bluetooth setup (Improv), which is on at the same time as the hotspot. Leave it empty to use the name shown in the field, which is the device’s hostname. A change applies the next time the hotspot opens.": "Le nom affiché par la configuration Bluetooth (Improv), active en même temps que le point d’accès. Laissez le champ vide pour utiliser le nom affiché dans le champ, soit le nom d’hôte de l’appareil. Un changement s’applique à la prochaine ouverture du point d’accès.",
   "Recovery hotspot name (SSID)": "Nom du point d’accès de secours (SSID)",
   "up to 32 characters, no accents": "jusqu’à 32 caractères, sans accents",
-  "Save Hotspot Name": "Enregistrer le nom du point d’accès",
-  "Recovery hotspot name saved": "Nom du point d’accès de secours enregistré",
-  "Failed to save the hotspot name": "Impossible d’enregistrer le nom du point d’accès",
+  "Save Names": "Enregistrer les noms",
+  "Recovery names saved": "Noms de secours enregistrés",
+  "Failed to save the recovery names": "Impossible d’enregistrer les noms de secours",
   "The name of the open Wi-Fi network the device creates when it has no Wi-Fi, or after 7 presses of the button. Join it to set the device up. Leave it empty to use the name shown in the field, which is the device’s hostname followed by -Recovery. A change applies the next time the hotspot opens.": "Le nom du réseau Wi-Fi ouvert que l’appareil crée quand il n’a pas de Wi-Fi, ou après 7 pressions du bouton. Connectez-vous-y pour configurer l’appareil. Laissez le champ vide pour utiliser le nom affiché dans le champ, soit le nom d’hôte de l’appareil suivi de -Recovery. Un changement s’applique à la prochaine ouverture du point d’accès."
 }

@@ -2,9 +2,9 @@
 """
 make_recovery_image.py - Generates the 170x320 Recovery Screen for Orvibo MixPad D1
 Outputs:
-  - assets/screens/recovery_screen.raw (32bpp BGRA, built into mixpad_drm_view), with an empty box for the hotspot's
-    name: every device has its own, and hotspot_label.c writes it when the image is shown
-  - assets/screens/recovery_screen.png (what the screen looks like, with an example name)
+  - assets/screens/recovery_screen.raw (32bpp BGRA, built into mixpad_drm_view), with empty boxes for the names of
+    the hotspot and of BLE Improv: every device has its own, and setup_names.c writes them when the image is shown
+  - assets/screens/recovery_screen.png (what the screen looks like, with example names)
 """
 
 import os
@@ -12,22 +12,22 @@ import re
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 170, 320
-SSID_BOX = (14, 57, W - 15, 78)  # hotspot_label.c writes the name in it
-EXAMPLE_SSID = "OpenMixPad-123456-Recovery"
+SSID_BOX = (14, 57, W - 15, 78)  # setup_names.c writes the names in these
+IMPROV_BOX = (14, 148, W - 15, 169)
 FONT_HEADER = "src/recovery/font5x7.h"
 
 
-def draw_example_ssid(img):
-    """The example name as hotspot_label.c draws it: two lines, broken after the last hyphen that fits."""
+def draw_example_names(img):
+    """Example names, as setup_names.c draws them."""
     glyphs = [[int(v, 16) for v in m] for m in
               re.findall(r"\{" + ", ".join([r"(0x\w\w)"] * 5) + r"\}", open(FONT_HEADER).read())]
-    cut = EXAMPLE_SSID.rindex("-", 0, 23) + 1
-    for text, y in ((EXAMPLE_SSID[:cut], 59), (EXAMPLE_SSID[cut:], 69)):
+    for text, y, color in (("OpenMixPad-123456-", 59, (255, 204, 0)), ("Recovery", 69, (255, 204, 0)),
+                           ("OpenMixPad-123456", 155, (100, 180, 255))):
         for i, char in enumerate(text):
             for col, bits in enumerate(glyphs[ord(char) - 0x20]):
                 for row in range(7):
                     if bits & (1 << row):
-                        img.putpixel((16 + i * 6 + col, y + row), (255, 204, 0))
+                        img.putpixel((16 + i * 6 + col, y + row), color)
 
 
 def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw="assets/screens/recovery_screen.raw"):
@@ -83,8 +83,7 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
     draw.text((16, 137), "OR USE BLE IMPROV:", fill=(140, 160, 190), font=f_card_label)
     
     # BLE Pill
-    draw.rounded_rectangle([(14, 149), (W-15, 167)], radius=4, fill=(32, 42, 60))
-    draw.text((22, 153), "MixPad-D1-Improv", fill=(100, 180, 255), font=f_highlight)
+    draw.rounded_rectangle(IMPROV_BOX, radius=4, fill=(32, 42, 60))
 
     draw.text((16, 172), "Home Assistant / Chrome", fill=(180, 195, 215), font=f_sub)
     draw.text((16, 185), "WebBluetooth setup ready", fill=(110, 125, 145), font=f_sub)
@@ -112,7 +111,7 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
     with open(out_raw, "wb") as f:
         f.write(raw_bytes)
 
-    draw_example_ssid(img)
+    draw_example_names(img)
     img.save(out_png)
 
     print(f"Generated {out_png} ({os.path.getsize(out_png)} bytes) and {out_raw} ({len(raw_bytes)} bytes)")

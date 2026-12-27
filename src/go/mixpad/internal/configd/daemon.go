@@ -124,7 +124,7 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"system": {
 		File: "system.json",
-		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name", "recovery_ssid", "web_password_hash", "update_beta", "update_check"},
+		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name", "recovery_ssid", "improv_name", "web_password_hash", "update_beta", "update_check"},
 		Defaults: func() map[string]string {
 			return map[string]string{
 				"timezone":          systime.DetectTimezone("", ""),
@@ -132,6 +132,7 @@ var namespaces = map[string]NamespaceSpec{
 				"ntp_servers":       systime.DefaultNTPServers,
 				"device_name":       "", // empty: the device names itself from its Wi-Fi MAC (device.EffectiveDeviceName)
 				"recovery_ssid":     "", // empty: <hostname>-Recovery (devname.RecoverySSID)
+				"improv_name":       "", // empty: the hostname (devname.ImprovName)
 				"web_password_hash": "",
 				"update_beta":       "false",
 				"update_check":      "false", // Home Assistant offers beta and rc firmware only when "true"
@@ -761,7 +762,10 @@ func validateSystem(m map[string]string) error {
 	if err := validateDeviceName(m["device_name"]); err != nil {
 		return err
 	}
-	if err := validateRecoverySSID(m["recovery_ssid"]); err != nil {
+	if err := validateSetupName("system.recovery_ssid", m["recovery_ssid"], devname.MaxSSID); err != nil {
+		return err
+	}
+	if err := validateSetupName("system.improv_name", m["improv_name"], devname.MaxImprovName); err != nil {
 		return err
 	}
 	if err := systime.ValidateNTPServers(m["ntp_servers"]); err != nil {
@@ -912,16 +916,16 @@ func validateDeviceName(name string) error {
 	return nil
 }
 
-// validateRecoverySSID accepts the empty string (the hotspot is then named after the device) or 1..32 printable ASCII
-// characters: the recovery screen, which shows the name to join, has no other glyphs.
-func validateRecoverySSID(name string) error {
+// validateSetupName accepts the empty string (the default is then made from the hostname) or a name of printable ASCII
+// characters: the recovery screen, which shows the names of the hotspot and of the Bluetooth setup, has no other glyphs.
+func validateSetupName(key, name string, maxLen int) error {
 	name = strings.TrimSpace(name)
-	if len(name) > devname.MaxSSID {
-		return invalid("system.recovery_ssid must be at most %d characters", devname.MaxSSID)
+	if len(name) > maxLen {
+		return invalid("%s must be at most %d characters", key, maxLen)
 	}
 	for _, r := range name {
 		if r < ' ' || r > '~' {
-			return invalid("system.recovery_ssid must contain only unaccented letters, digits, spaces and common symbols")
+			return invalid("%s must contain only unaccented letters, digits, spaces and common symbols", key)
 		}
 	}
 	return nil

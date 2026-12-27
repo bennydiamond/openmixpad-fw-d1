@@ -1062,23 +1062,37 @@ func TestResettingTheSystemSettingsKeepsThePassword(t *testing.T) {
 	}
 }
 
-// The recovery hotspot's name (system.recovery_ssid): empty for the default, or what fits in an SSID and on the LCD.
-func TestRecoverySSIDSetting(t *testing.T) {
-	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
-	if sys, _ := d.GetNamespace("system"); sys["recovery_ssid"] != "" {
-		t.Fatalf("recovery_ssid should default to empty, got %q", sys["recovery_ssid"])
+// The names of the recovery hotspot and of the Bluetooth setup: empty for the default, or what fits in an SSID or an
+// advertisement and on the LCD.
+func TestSetupNameSettings(t *testing.T) {
+	for key, maxLen := range map[string]int{"recovery_ssid": 32, "improv_name": 29} {
+		t.Run(key, func(t *testing.T) {
+			d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
+			if name, ok := mustNamespace(t, d, "system")[key]; !ok || name != "" {
+				t.Fatalf("should exist and default to empty, got %q (present: %v)", name, ok)
+			}
+			for _, good := range []string{"Kitchen setup (D1)", strings.Repeat("a", maxLen), ""} {
+				if err := d.Set("system", map[string]string{key: good}); err != nil {
+					t.Errorf("%q was refused: %v", good, err)
+				}
+			}
+			for _, bad := range []string{strings.Repeat("a", maxLen+1), "Kitchen\nwpa=2", "Cuisine d’été"} {
+				if err := d.Set("system", map[string]string{key: bad}); err == nil {
+					t.Errorf("%q was accepted", bad)
+				}
+			}
+			if name := mustNamespace(t, d, "system")[key]; name != "" {
+				t.Fatalf("a refused name changed the setting: %q", name)
+			}
+		})
 	}
-	for _, good := range []string{"Kitchen setup (D1)", strings.Repeat("a", 32), ""} {
-		if err := d.Set("system", map[string]string{"recovery_ssid": good}); err != nil {
-			t.Errorf("%q was refused: %v", good, err)
-		}
+}
+
+func mustNamespace(t *testing.T, d *Daemon, ns string) map[string]string {
+	t.Helper()
+	vals, err := d.GetNamespace(ns)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []string{strings.Repeat("a", 33), "Kitchen\nwpa=2", "Cuisine d’été"} {
-		if err := d.Set("system", map[string]string{"recovery_ssid": bad}); err == nil {
-			t.Errorf("%q was accepted", bad)
-		}
-	}
-	if sys, _ := d.GetNamespace("system"); sys["recovery_ssid"] != "" {
-		t.Fatalf("a refused name changed the setting: %q", sys["recovery_ssid"])
-	}
+	return vals
 }

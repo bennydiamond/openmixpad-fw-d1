@@ -10,9 +10,6 @@ import 'marquee_text.dart';
 /// the small icon on page 0 of a device with no Wi-Fi, and the row of the notification drawer. They only show what
 /// `wifi_failover.sh` reports and pass the two buttons back; the state lives in `main.dart`.
 
-/// The BLE Improv name the hotspot advertises (`mixpad_ble_improv`).
-const String kImprovName = 'MixPad-D1-Improv';
-
 typedef WifiClock = DateTime Function();
 
 const Color _amber = Color(0xFFFF9500);
@@ -193,7 +190,7 @@ class _WifiSetupPageState extends State<WifiSetupPage> {
       if (!s.configured) lines.add(_line(t('wifi.new_device'), color: Colors.white, weight: FontWeight.w600));
       lines.add(_line(t('wifi.join_network', {'ssid': s.apSsid}), color: Colors.white));
       lines.add(_line(t('wifi.open_address', {'ip': s.apIp}), color: Colors.white));
-      lines.add(_line(t('wifi.or_bluetooth', {'name': kImprovName})));
+      lines.add(_line(t('wifi.or_bluetooth', {'name': s.improvName})));
       final next = left(s.nextProbe);
       if (s.configured && s.client) {
         lines.add(const SizedBox(height: 6));
@@ -438,7 +435,10 @@ class _WifiSetupShadeRowState extends State<WifiSetupShadeRow> {
 class BleImprovIdentifyOverlay extends StatefulWidget {
   final VoidCallback? onDismiss;
 
-  const BleImprovIdentifyOverlay({super.key, this.onDismiss});
+  const BleImprovIdentifyOverlay({super.key, required this.name, this.onDismiss});
+
+  /// The name BLE Improv advertises.
+  final String name;
 
   @override
   State<BleImprovIdentifyOverlay> createState() => _BleImprovIdentifyOverlayState();
@@ -504,10 +504,10 @@ class _BleImprovIdentifyOverlayState extends State<BleImprovIdentifyOverlay> wit
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                kImprovName,
+              Text(
+                widget.name,
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: Colors.white70,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,

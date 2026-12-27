@@ -90,3 +90,15 @@ func TestRecoverySSID(t *testing.T) {
 		})
 	}
 }
+
+func TestImprovName(t *testing.T) {
+	for _, c := range []struct{ userSet, hostname, want string }{
+		{"", "OpenMixPad-123456", "OpenMixPad-123456"},
+		{" My mixpad ", "Cuisine", "My mixpad"},
+		{"", "abcdefghijklmnopqrstuvwxyzab-defg", "abcdefghijklmnopqrstuvwxyzab"},
+	} {
+		if got := ImprovName(c.userSet, c.hostname); got != c.want || len(got) > MaxImprovName {
+			t.Errorf("ImprovName(%q, %q) = %q, want %q", c.userSet, c.hostname, got, c.want)
+		}
+	}
+}

@@ -101,9 +101,12 @@ func (m *Manager) GetWiFiStatus() map[string]any {
 		"key_mgmt":    "",
 	}
 
-	// The recovery hotspot's name while the user has not set one: the Wi-Fi tab shows it as the placeholder.
+	// The names of the recovery hotspot and of the Bluetooth setup while the user has not set any: the Wi-Fi tab shows
+	// them as the placeholders.
 	sys, _ := m.GetConfigNamespace("system")
-	res["default_recovery_ssid"] = devname.DefaultRecoverySSID(devname.HostnameOf(sys["device_name"], devname.WifiMAC()))
+	hostname := devname.HostnameOf(sys["device_name"], devname.WifiMAC())
+	res["default_recovery_ssid"] = devname.DefaultRecoverySSID(hostname)
+	res["default_improv_name"] = devname.DefaultImprovName(hostname)
 
 	ip, mac, netmask := readNetworkDetails()
 	res["ip"] = ip

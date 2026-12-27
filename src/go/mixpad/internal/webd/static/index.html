@@ -1958,7 +1958,7 @@
       <!-- Recovery hotspot -->
       <div class="card-header" style="margin-top:20px; padding-top:18px; border-top:1px solid var(--border);">
         <div>
-          <div class="card-title" style="font-size:15px;">Recovery Hotspot</div>
+          <div class="card-title" style="font-size:15px;">Recovery Hotspot &amp; Bluetooth Setup</div>
         </div>
       </div>
 
@@ -1970,10 +1970,18 @@
           </label>
           <input type="text" id="cfg_sys_recovery_ssid" maxlength="32" placeholder="OpenMixPad-XXXXXX-Recovery" autocomplete="off" />
         </div>
+
+        <div class="field" style="grid-column: 1 / -1;">
+          <label>
+            <span class="label-text">Bluetooth setup name (Improv) <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">The name shown by the Bluetooth setup (Improv), which is on at the same time as the hotspot. Leave it empty to use the name shown in the field, which is the device&rsquo;s hostname. A change applies the next time the hotspot opens.</span></span></span>
+            <span class="hint">up to 29 characters, no accents</span>
+          </label>
+          <input type="text" id="cfg_sys_improv_name" maxlength="29" placeholder="OpenMixPad-XXXXXX" autocomplete="off" />
+        </div>
       </div>
 
       <div class="actions-bar" style="margin-top:14px; justify-content:flex-end;">
-        <button class="btn btn-primary" onclick="saveRecoverySSID()">Save Hotspot Name</button>
+        <button class="btn btn-primary" onclick="saveSetupNames()">Save Names</button>
       </div>
     </div>
 
@@ -3284,12 +3292,15 @@
     }
   }
 
-  async function saveRecoverySSID() {
+  async function saveSetupNames() {
     try {
-      await apiPost('/api/config/system', { recovery_ssid: document.getElementById('cfg_sys_recovery_ssid').value.trim() });
-      showToast('Recovery hotspot name saved');
+      await apiPost('/api/config/system', {
+        recovery_ssid: document.getElementById('cfg_sys_recovery_ssid').value.trim(),
+        improv_name: document.getElementById('cfg_sys_improv_name').value.trim()
+      });
+      showToast('Recovery names saved');
     } catch(e) {
-      showToast(e.message || 'Failed to save the hotspot name', true);
+      showToast(e.message || 'Failed to save the recovery names', true);
     }
   }
 
@@ -3313,6 +3324,8 @@
       appState.wifi = st;
       const hotspotEl = document.getElementById('cfg_sys_recovery_ssid');
       if (hotspotEl && st.default_recovery_ssid) hotspotEl.placeholder = st.default_recovery_ssid;
+      const improvEl = document.getElementById('cfg_sys_improv_name');
+      if (improvEl && st.default_improv_name) improvEl.placeholder = st.default_improv_name;
       const isConn = st.connected && st.wpa_state === 'COMPLETED';
 
       const dot = document.getElementById('wifiStatusDot');
@@ -3928,6 +3941,7 @@
       setVal('cfg_sys_ntp_servers', cfg.system.ntp_servers || '');
       setVal('cfg_sys_device_name', cfg.system.device_name || '');
       setVal('cfg_sys_recovery_ssid', cfg.system.recovery_ssid || '');
+      setVal('cfg_sys_improv_name', cfg.system.improv_name || '');
       document.getElementById('cfg_sys_update_beta').checked = cfg.system.update_beta === 'true';
       document.getElementById('cfg_sys_update_check').checked = cfg.system.update_check === 'true';
       showUpdateChannel();

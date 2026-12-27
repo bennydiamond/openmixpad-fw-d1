@@ -2532,6 +2532,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
       if (_improvIdentifyActive)
         Positioned.fill(
           child: BleImprovIdentifyOverlay(
+            name: _wifiSetup.improvName,
             onDismiss: () {
               _improvIdentifyTimer?.cancel();
               if (mounted) setState(() => _improvIdentifyActive = false);

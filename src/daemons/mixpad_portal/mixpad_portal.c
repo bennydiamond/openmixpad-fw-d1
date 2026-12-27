@@ -354,6 +354,7 @@ static void trigger_sta_reconnect(void) {
 }
 
 /* Responsive dark-mode HTML Portal */
+#define IMPROV_NAME_MARK "@IMPROV_NAME@"
 static const char *PORTAL_HTML =
 "<!DOCTYPE html>\n"
 "<html lang=\"en\">\n"
@@ -459,7 +460,7 @@ static const char *PORTAL_HTML =
 "  </div>\n"
 "\n"
 "  <div class=\"footer\">\n"
-"    BLE Provisioning: <b>MixPad-D1-Improv</b><br>\n"
+"    BLE Provisioning: <b>" IMPROV_NAME_MARK "</b><br>\n"
 "    Emergency SSH: <code>ssh root@10.201.126.1</code>\n"
 "  </div>\n"
 "</div>\n"
@@ -622,6 +623,30 @@ static void send_html(int client_fd, const char *html) {
     (void)write(client_fd, html, len);
 }
 
+/* The page, with the Bluetooth name (IMPROV_NAME, set by wifi_failover.sh) in place of its mark. */
+static void send_portal(int client_fd) {
+    const char *name = getenv("IMPROV_NAME");
+    if (!name || !*name) name = "MixPad-D1-Improv";
+    char escaped[64 * 6 + 1];
+    size_t n = 0;
+    for (; *name && n + 7 < sizeof(escaped); name++) {
+        if (strchr("<>&\"'", *name)) n += (size_t)snprintf(escaped + n, sizeof(escaped) - n, "&#%d;", *name);
+        else escaped[n++] = *name;
+    }
+    escaped[n] = '\0';
+
+    const char *mark = strstr(PORTAL_HTML, IMPROV_NAME_MARK);
+    size_t size = strlen(PORTAL_HTML) + sizeof(escaped);
+    char *page = malloc(size);
+    if (!mark || !page) {
+        send_html(client_fd, PORTAL_HTML);
+    } else {
+        snprintf(page, size, "%.*s%s%s", (int)(mark - PORTAL_HTML), PORTAL_HTML, escaped, mark + strlen(IMPROV_NAME_MARK));
+        send_html(client_fd, page);
+    }
+    free(page);
+}
+
 /* Send HTTP 200 with JSON */
 static void send_json(int client_fd, const char *json) {
     char header[256];
@@ -681,7 +706,7 @@ static void handle_client(int client_fd) {
 
     /* 2. Web Root */
     if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0) {
-        send_html(client_fd, PORTAL_HTML);
+        send_portal(client_fd);
         close(client_fd);
         return;
     }

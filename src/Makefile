@@ -103,7 +103,7 @@ $(FB_TARGET): drivers/mixpad_drm_view/mixpad_fb.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o drivers/mixpad_drm_view/embedded_images.o drivers/mixpad_drm_view/grab.o drivers/mixpad_drm_view/hotspot_label.o
+$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o drivers/mixpad_drm_view/embedded_images.o drivers/mixpad_drm_view/grab.o drivers/mixpad_drm_view/setup_names.o
 	$(CC) $(CFLAGS) -o $@ $^ \
 	  $(FULL_ROOTFS)/rom/usr/lib/libavformat.so \
 	  $(FULL_ROOTFS)/rom/usr/lib/libavcodec.so \
@@ -128,7 +128,7 @@ drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_vi
 drivers/mixpad_drm_view/grab.o: drivers/mixpad_drm_view/grab.c drivers/mixpad_drm_view/grab.h
 	$(CC) $(CFLAGS) $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
 
-drivers/mixpad_drm_view/hotspot_label.o: drivers/mixpad_drm_view/hotspot_label.c drivers/mixpad_drm_view/hotspot_label.h recovery/font5x7.h
+drivers/mixpad_drm_view/setup_names.o: drivers/mixpad_drm_view/setup_names.c drivers/mixpad_drm_view/setup_names.h recovery/font5x7.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # The still images are built into the viewer (assets/screens/*.raw, included by the assembler).

@@ -54,9 +54,9 @@
 #include <drm_fourcc.h>
 
 #include "embedded_images.h"
-#include "hotspot_label.h"
 #include "player.h"
 #include "grab.h"
+#include "setup_names.h"
 
 #define DRM_CARD            "/dev/dri/card0"
 #define WIDTH               170
@@ -230,13 +230,20 @@ static void player_commit_callback(void) {
 }
 
 /* Pitch-aware blit of one frame. The image is copied over the whole frame, so that the screen never shows a cleared
- * frame in between: a swap of one image for another does not flicker. hotspot, when not NULL, is written into it. */
-static int blit_buffer(app_drm_ctx_t *ctx, const unsigned char *data, size_t len, const char *hotspot) {
+ * frame in between: a swap of one image for another does not flicker. with_names writes the names of the setup hotspot and of
+ * BLE Improv into it (the recovery image). */
+static int blit_buffer(app_drm_ctx_t *ctx, const unsigned char *data, size_t len, int with_names) {
     uint32_t row_bytes = WIDTH * 4;
     uint8_t *img = calloc(HEIGHT, row_bytes);
     if (!img) return -1;
     memcpy(img, data, len < (size_t)HEIGHT * row_bytes ? len : (size_t)HEIGHT * row_bytes);
-    if (hotspot) hotspot_label_draw((uint32_t *)(void *)img, hotspot);
+    if (with_names) {
+        char ssid[SETUP_NAME_MAX + 1] = "MixPad-D1-Recovery", improv[SETUP_NAME_MAX + 1] = "MixPad-D1-Improv";
+        setup_name_read(WIFI_STATE_FILE, "ap_ssid", ssid);
+        setup_name_read(WIFI_STATE_FILE, "improv_name", improv);
+        setup_draw_ssid((uint32_t *)(void *)img, ssid);
+        setup_draw_improv((uint32_t *)(void *)img, improv);
+    }
 
     for (uint32_t y = 0; y < HEIGHT; y++) {
         memcpy((uint8_t *)ctx->map + (y * ctx->pitch), img + (size_t)y * row_bytes, row_bytes);
@@ -256,12 +263,7 @@ static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
             fprintf(stderr, "No built-in image called %s\n", filepath);
             return -1;
         }
-        if (strcmp(filepath, PATH_RECOVERY_RAW) == 0) {
-            char ssid[HOTSPOT_SSID_MAX + 1];
-            hotspot_ssid_read(WIFI_STATE_FILE, ssid);
-            return blit_buffer(ctx, img, len, ssid);
-        }
-        return blit_buffer(ctx, img, len, NULL);
+        return blit_buffer(ctx, img, len, strcmp(filepath, PATH_RECOVERY_RAW) == 0);
     }
 
     FILE *f = fopen(filepath, "rb");
@@ -277,7 +279,7 @@ static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
     }
     size_t got = fread(buf, 1, want, f);
     fclose(f);
-    int r = blit_buffer(ctx, buf, got, NULL);
+    int r = blit_buffer(ctx, buf, got, 0);
     free(buf);
     return r;
 }

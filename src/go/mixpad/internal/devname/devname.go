@@ -14,6 +14,9 @@ const FallbackHostname = "mixpad-d1"
 // MaxSSID is the longest Wi-Fi network name, in bytes.
 const MaxSSID = 32
 
+// MaxImprovName is the longest name a Bluetooth LE scan response holds (31 bytes, 2 of them for its length and type).
+const MaxImprovName = 29
+
 const recoverySuffix = "-Recovery"
 
 // Effective is the name the device goes by: what the user typed (system.device_name), or, when that is empty,
@@ -87,6 +90,19 @@ func HostnameOf(userSet, mac string) string {
 	return FallbackHostname
 }
 
+// ImprovName is the name of the Bluetooth setup (Improv): what the user typed (system.improv_name), or the hostname.
+func ImprovName(userSet, hostname string) string {
+	if name := strings.TrimSpace(userSet); name != "" {
+		return name
+	}
+	return DefaultImprovName(hostname)
+}
+
+// DefaultImprovName is the hostname, cut to what a Bluetooth advertisement has room for.
+func DefaultImprovName(hostname string) string {
+	return cutHostname(hostname, MaxImprovName)
+}
+
 // RecoverySSID is the name of the recovery hotspot: what the user typed (system.recovery_ssid), or the default name.
 func RecoverySSID(userSet, hostname string) string {
 	if name := strings.TrimSpace(userSet); name != "" {
@@ -97,10 +113,14 @@ func RecoverySSID(userSet, hostname string) string {
 
 // DefaultRecoverySSID is the hostname, cut to what an SSID leaves room for, and "-Recovery".
 func DefaultRecoverySSID(hostname string) string {
-	if room := MaxSSID - len(recoverySuffix); len(hostname) > room {
-		hostname = strings.TrimRight(hostname[:room], "-")
+	return cutHostname(hostname, MaxSSID-len(recoverySuffix)) + recoverySuffix
+}
+
+func cutHostname(hostname string, room int) string {
+	if len(hostname) > room {
+		return strings.TrimRight(hostname[:room], "-")
 	}
-	return hostname + recoverySuffix
+	return hostname
 }
 
 // transliterate covers the Latin-1 and the common Latin Extended-A letters, which is what people write names in.

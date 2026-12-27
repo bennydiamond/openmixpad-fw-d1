@@ -8,6 +8,7 @@ class WifiSetup {
     this.configured = true,
     this.network = '',
     this.apSsid = 'MixPad-D1-Recovery',
+    this.improvName = 'MixPad-D1-Improv',
     this.apIp = '10.201.126.1',
     this.nextProbe = -1,
     this.hotspotIn = -1,
@@ -26,6 +27,7 @@ class WifiSetup {
       configured: m['configured'] != false,
       network: m['network']?.toString() ?? '',
       apSsid: m['ap_ssid']?.toString() ?? 'MixPad-D1-Recovery',
+      improvName: m['improv_name']?.toString() ?? 'MixPad-D1-Improv',
       apIp: m['ap_ip']?.toString() ?? '10.201.126.1',
       nextProbe: secs(m['next_probe']),
       hotspotIn: secs(m['hotspot_in']),
@@ -41,6 +43,7 @@ class WifiSetup {
         configured: configured,
         network: network,
         apSsid: apSsid,
+        improvName: improvName,
         apIp: apIp,
         nextProbe: -1,
         hotspotIn: -1,
@@ -57,6 +60,9 @@ class WifiSetup {
   final bool configured;
   final String network;
   final String apSsid;
+
+  /// The name BLE Improv advertises: a person matches it exactly in their phone's scan.
+  final String improvName;
   final String apIp;
 
   /// Seconds until the next try of the network (silent_ap), or until the hotspot opens (lost); -1 when none.
@@ -82,13 +88,14 @@ class WifiSetup {
       other.configured == configured &&
       other.network == network &&
       other.apSsid == apSsid &&
+      other.improvName == improvName &&
       other.apIp == apIp &&
       other.nextProbe == nextProbe &&
       other.hotspotIn == hotspotIn &&
       other.client == client;
 
   @override
-  int get hashCode => Object.hash(known, mode, page, configured, network, apSsid, apIp, nextProbe, hotspotIn, client);
+  int get hashCode => Object.hash(known, mode, page, configured, network, apSsid, improvName, apIp, nextProbe, hotspotIn, client);
 }
 
 /// m:ss, for the countdowns.

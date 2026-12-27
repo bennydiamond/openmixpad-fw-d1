@@ -14,6 +14,9 @@ characters, and `-Recovery`, so that several devices can be told apart. `<hostna
 document. `mixpad_configd` writes the name to `/tmp/recovery_ssid`, and `wifi_failover.sh` reads it when the hotspot
 opens, so a change never renames a hotspot in use; without that file the name is `MixPad-D1-Recovery`.
 
+The name of the Bluetooth setup works the same way, in the same tab: `system.improv_name`, or the hostname, at most 29
+characters (a BLE scan response holds no more), through `/tmp/improv_name`, with `MixPad-D1-Improv` as the fallback.
+
 Both services are tied to the same dual-trigger failover architecture:
 1. **7 Rapid Physical Button Presses** (via `btn_listener.sh` / `/etc/power-key.sh`).
 2. **180-Second Continuous Wi-Fi Outage** (via `/oem/wifi_failover.sh`).
@@ -29,7 +32,7 @@ a device with no Wi-Fi, and a Wi-Fi setup page on the LCD.
 The daemon [`mixpad_ble_improv`](../../src/daemons/mixpad_ble_improv/mixpad_ble_improv.c) implements the official Improv Wi-Fi specification:
 
 * **Primary Service UUID**: `00467768-6228-2272-4663-277478268000`
-* **Advertised Local Name**: `MixPad-D1-Improv` (discoverable **only** while in Recovery Mode; `hci0` is brought `DOWN` and undiscoverable in normal Station Mode)
+* **Advertised Local Name**: the hostname, or the name the user chose (section 1; discoverable **only** while in Recovery Mode; `hci0` is brought `DOWN` and undiscoverable in normal Station Mode)
 
 | Characteristic | UUID | Permissions | Implemented Behavior |
 | :--- | :--- | :---: | :--- |
@@ -128,8 +131,8 @@ The daemon [`mixpad_ble_improv.c`](../../src/daemons/mixpad_ble_improv/mixpad_bl
        - `02 01 06`: Flags (`LE General Discoverable | BR/EDR Not Supported`)
        - `09 16 77 46 <state> 01 00 00 00 00`: Service Data for UUID `0x4677` (6 bytes: state + identify capability)
        - `11 07 00 80 26 78 74 27 63 46 72 22 28 62 68 77 46 00`: Complete 128-bit Service UUID `00467768-6228-2272-4663-277478268000`
-     - **LE Scan Response Data (`0x08|0x0009`, 18 bytes)**:
-       - `11 09 "MixPad-D1-Improv"`: Complete Local Name
+     - **LE Scan Response Data (`0x08|0x0009`)**:
+       - `<length> 09 <name>`: Complete Local Name
      - **LE Advertising Parameters (`0x08|0x0006`)**:
        - `100ms` interval (`0x00A0`), connectable undirected (`ADV_IND`), Classic BR/EDR inquiry scan disabled (`hciconfig hci0 noscan`).
 4. **Credential Extraction, Force-Revert to DHCP & Validation**:
@@ -179,13 +182,13 @@ On the MixPad D1, running `/oem/mixpad_ble_improv` logs:
 [mixpad_ble_improv] Starting MixPad D1 Improv Wi-Fi BLE Provisioning Daemon...
 [mixpad_ble_improv] Event loop running. Ready for incoming BLE provisioning connections.
 [mixpad_ble_improv] Improv GATT Service registered successfully with BlueZ.
-[mixpad_ble_improv] BLE Advertisement 'MixPad-D1-Improv' active (Improv UUID: ...-8000).
+[mixpad_ble_improv] BLE Advertisement 'OpenMixPad-123456' active (Improv UUID: ...-8000).
 ```
 
 ### Testing Onboarding from Phone or PC
 1. Open Google Chrome or Microsoft Edge at **[https://www.improv-wifi.com](https://www.improv-wifi.com)** or open the **Home Assistant Companion App** with Bluetooth enabled.
 2. Click **"Connect device to Wi-Fi"**.
-3. Select **`MixPad-D1-Improv`** in the Bluetooth scan list.
+3. Select the device (its hostname by default) in the Bluetooth scan list.
 4. Enter your Wi-Fi SSID and password, and click **Save / Connect**.
 5. The MixPad D1 connects to your Wi-Fi network, plays an audio confirmation chime, reverts the display to Home Assistant standby, shuts down `hci0` (`DOWN` / undiscoverable), and returns `http://192.168.1.xxx` to the client.
 
@@ -251,7 +254,7 @@ router is only down loses its UI for as long as the router is.
 ### 6.4 Between `wifi_failover.sh`, `mixpad_uid` and the UI
 
 - **State**: `wifi_failover.sh` writes `/tmp/wifi_setup_state` (RAM) at every change: `mode=`, `since=` (uptime),
-  `configured=0|1`, `ap_ssid=<hostname>-Recovery`, `ap_ip=10.201.126.1`, `next_probe=` (seconds, in `silent_ap`).
+  `configured=0|1`, `ap_ssid=<hostname>-Recovery`, `improv_name=<hostname>`, `ap_ip=10.201.126.1`, `next_probe=` (seconds, in `silent_ap`).
   `mixpad_uid` reads it in its existing 5-second poll (the one that already feeds the drawer's Wi-Fi icon) and
   sends it to the UI with the system status.
 - **Commands**: the UI sends `wifi_setup_full` (`mixpad_uid` creates `/tmp/wifi_force_ap`, as the 7 presses do)
@@ -284,7 +287,7 @@ router is only down loses its UI for as long as the router is.
 | Mode | The page shows |
 | :--- | :--- |
 | `lost` | *Not connected to <network>* and for how long; *The setup hotspot opens by itself in m:ss*; **Set up Wi-Fi now** (full mode, after a confirmation: *The screen shows the setup instructions until the device is set up, or 3 minutes without anyone connecting*) |
-| `silent_ap`, Wi-Fi configured | *Setup hotspot open: <hostname>-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*, or *Next try paused: a device is connected to the hotspot* while a client is associated (the supervisor publishes `client=1`); **Try my Wi-Fi now** (no full-mode button: the hotspot is already up) |
+| `silent_ap`, Wi-Fi configured | *Setup hotspot open: <hostname>-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, <hostname>)*; *Next try of <network> in m:ss*, or *Next try paused: a device is connected to the hotspot* while a client is associated (the supervisor publishes `client=1`); **Try my Wi-Fi now** (no full-mode button: the hotspot is already up) |
 | `silent_ap`, no Wi-Fi configured | The same hotspot and Bluetooth instructions, *This device has no Wi-Fi yet* |
 | `probe` | *Trying <network>…* with a progress bar, no buttons. The screen shows it the moment *Try my Wi-Fi now* is pressed (the supervisor also publishes `probe` before its blocking start of the station), and keeps it up to 8 s over a report that still says `silent_ap` |
 

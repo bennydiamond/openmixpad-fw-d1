@@ -12,12 +12,12 @@ import (
 
 // What wifi_failover.sh's publish_state writes.
 const silentAPState = "mode=silent_ap\nsince=4242\npage=1\nconfigured=1\nnetwork=my-wifi-iot\n" +
-	"ap_ssid=MixPad-D1-Recovery\nap_ip=10.201.126.1\nnext_probe=135\nhotspot_in=\n"
+	"ap_ssid=MixPad-D1-Recovery\nimprov_name=Kitchen\nap_ip=10.201.126.1\nnext_probe=135\nhotspot_in=\n"
 
 func TestParseWiFiSetup(t *testing.T) {
 	w, ok := ParseWiFiSetup(silentAPState)
 	want := WiFiSetup{Mode: "silent_ap", Page: true, Configured: true, Network: "my-wifi-iot",
-		APSSID: "MixPad-D1-Recovery", APIP: "10.201.126.1", NextProbe: 135, HotspotIn: -1}
+		APSSID: "MixPad-D1-Recovery", ImprovName: "Kitchen", APIP: "10.201.126.1", NextProbe: 135, HotspotIn: -1}
 	if !ok || w != want {
 		t.Fatalf("parsed %+v, %v; want %+v", w, ok, want)
 	}
@@ -89,7 +89,7 @@ func TestWiFiSetupReachesTheUI(t *testing.T) {
 	}
 	m := got[0]
 	if m["mode"] != "silent_ap" || m["page"] != true || m["network"] != "my-wifi-iot" || m["next_probe"] != float64(135) ||
-		m["ap_ssid"] != "MixPad-D1-Recovery" || m["hotspot_in"] != float64(-1) {
+		m["ap_ssid"] != "MixPad-D1-Recovery" || m["improv_name"] != "Kitchen" || m["hotspot_in"] != float64(-1) {
 		t.Fatalf("message %v", m)
 	}
 

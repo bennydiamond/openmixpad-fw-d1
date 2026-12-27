@@ -12,6 +12,7 @@ x-common: &common
   working_dir: ${MIXPAD_ROOT}
   volumes: &common-volumes
     - ${MIXPAD_ROOT}:${MIXPAD_ROOT}
+    - ${MIXPAD_GIT_DIR:-/dev/null}:${MIXPAD_GIT_DIR:-/dev/null}
     - ${MIXPAD_PUB_CACHE}:${MIXPAD_PUB_CACHE}
     - ${MIXPAD_GOMODCACHE}:${MIXPAD_GOMODCACHE}
     - home:/home/dev

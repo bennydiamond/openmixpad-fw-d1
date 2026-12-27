@@ -77,6 +77,10 @@ export_compose_env() {
 	export MIXPAD_PUB_CACHE="${PUB_CACHE:-$HOME/.pub-cache}"
 	export MIXPAD_GOMODCACHE="${GOMODCACHE:-$HOME/go/pkg/mod}"
 	mkdir -p "$MIXPAD_PUB_CACHE" "$MIXPAD_GOMODCACHE"
+	# In a submodule or a worktree the Git data is outside the repository; without it the container
+	# cannot read the commit that the component versions are made of.
+	export MIXPAD_GIT_DIR
+	MIXPAD_GIT_DIR="$(cd "$MIXPAD_ROOT" && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" && pwd)"
 	# The images depend on their sources only (the container takes the host's uid at run time).
 	export MIXPAD_IMAGE_HASH MIXPAD_SIMULATOR_HASH MIXPAD_HA_HASH
 	MIXPAD_IMAGE_HASH="$("$MIXPAD_ROOT/docker/image-hash.sh" build)"

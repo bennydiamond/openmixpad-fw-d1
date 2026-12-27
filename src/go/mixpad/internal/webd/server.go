@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
@@ -136,7 +135,9 @@ type Server struct {
 	sseActive atomic.Int64
 	startedAt time.Time
 
+	sessionMu       sync.Mutex
 	sessionSecret   []byte
+	sessionsEnded   chan struct{} // closed when the sessions end (endSessions)
 	pwRecoveryMu    sync.Mutex
 	pwRecoveryUntil time.Time
 	authFailMu      sync.Mutex
@@ -199,20 +200,17 @@ func New(ctx context.Context, o Options) (*Server, error) {
 		indexETag = `"` + hex.EncodeToString(sum[:8]) + `"`
 	}
 
-	sessionSecret := make([]byte, 32)
-	if _, err := rand.Read(sessionSecret); err != nil {
-		return nil, fmt.Errorf("init session secret: %w", err)
-	}
-
 	s := &Server{
-		o:             o,
-		dev:           dev,
-		mux:           http.NewServeMux(),
-		staticFS:      subFS,
-		indexETag:     indexETag,
-		clients:       make(map[chan sseEvent]struct{}),
-		startedAt:     time.Now(),
-		sessionSecret: sessionSecret,
+		o:         o,
+		dev:       dev,
+		mux:       http.NewServeMux(),
+		staticFS:  subFS,
+		indexETag: indexETag,
+		clients:   make(map[chan sseEvent]struct{}),
+		startedAt: time.Now(),
+	}
+	if err := s.endSessions(); err != nil {
+		return nil, fmt.Errorf("init session secret: %w", err)
 	}
 	if dev == nil || o.MediaBackend != nil || o.MediaStatePath != "" {
 		mediaStatePath := o.MediaStatePath
@@ -367,6 +365,9 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 						}
 					}
 					continue
+				}
+				if ev.Type == "config" {
+					ev.Data = sanitizeConfigEvent(ev.Data)
 				}
 				s.broadcast(ev.Type, ev.Data)
 			}
@@ -933,7 +934,7 @@ func (s *Server) collectState() map[string]any {
 	if s.dev == nil {
 		return map[string]any{}
 	}
-	st := s.dev.GetState()
+	st := sanitizeState(s.dev.GetState())
 	if st != nil {
 		st["ha"] = s.haStatus()
 		s.haNotifyMu.Lock()
@@ -990,6 +991,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
+	var ended <-chan struct{}
+	if !isLoopbackRequest(r) && !s.hasValidHAToken(r) {
+		ended = s.sessionsEndedChan()
+	}
+
 	ch := make(chan sseEvent, 32)
 	s.mu.Lock()
 	s.clients[ch] = struct{}{}
@@ -1010,6 +1016,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-ended:
 			return
 		case ev := <-ch:
 			if err := s.writeSSEBytes(w, flusher, ev.Event, ev.Data); err != nil {
@@ -1404,6 +1412,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if err := checkConfigWrite(ns, values); err != nil {
+			writeError(w, http.StatusForbidden, err.Error())
+			return
+		}
 		if err := s.dev.SetConfigNamespace(ns, values); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return

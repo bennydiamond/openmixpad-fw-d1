@@ -169,7 +169,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 
 | Method & Path | Description |
 | :--- | :--- |
-| `GET /api/info` (or `/api/device`) | Device discovery manifest (`device_id`, `device_name`, `ha_instance_id`, `ha_instance_name`, `hostname`, `manufacturer`, `model`, `mac_addr`, `ip_addr`, `ssid`, `capabilities`, `endpoints`). |
+| `GET /api/info` (or `/api/device`) | Device discovery manifest (`device_id`, `device_name`, `ha_instance_id`, `ha_instance_name`, `hostname`, `manufacturer`, `model`, `mac_addr`, `ip_addr`, `ssid`, `capabilities`, `endpoints`). Needs the password when one is set, like the rest of the API. |
 | `GET /api/sensors` | Normalized SI + raw hardware sensor readings (`power_meter`, `ambient_light`, `thermal`, `display`, `button`, `dimmer`, `mic_hardware_muted`, `system`). |
 | `GET /api/state` | Unified state snapshot across all domains (`device_id`, `model`, `sw_version`, `dimmer`, `display`, `button`, `thermal`, `energy`, `sensors`, `config`, `system`). |
 | `GET /api/dimmer` | Current dimmer light entity state (`state`, `brightness`, `output_brightness`, `icon`, `icon_source` `"home_assistant"` \| `"builtin"`, ...) + `power_meter` telemetry. |

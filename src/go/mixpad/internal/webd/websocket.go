@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mixpad/internal/device"
@@ -42,7 +43,7 @@ type wsConn struct {
 	// readTimeout is how long a read waits for the peer; zero means wsDefaultReadTimeout. A Home Assistant
 	// connection gets a shorter one (haReadTimeout) once it has said hello.
 	readTimeout time.Duration
-	haAuthed    bool
+	haAuthed    atomic.Bool // the reader sets it, the writer reads it when the sessions end
 }
 
 // wsDefaultReadTimeout is how long a connection may be silent before the device drops it (the web console reconnects).
@@ -314,7 +315,11 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	ws.haAuthed = s.hasValidHAToken(r)
+	ws.haAuthed.Store(s.hasValidHAToken(r))
+	var ended <-chan struct{}
+	if !isLoopbackRequest(r) {
+		ended = s.sessionsEndedChan()
+	}
 	defer ws.Close()
 	defer func() {
 		if s.ha.drop(ws) {
@@ -356,6 +361,12 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 				_ = ws.Close()
 				return
+			case <-ended:
+				if !ws.haAuthed.Load() {
+					_ = ws.Close()
+					return
+				}
+				ended = nil
 			case ev := <-ch:
 				var parsed any
 				if err := json.Unmarshal(ev.Data, &parsed); err == nil {
@@ -439,6 +450,9 @@ func (s *Server) executeWSCommand(cmd wsCommand) (any, error) {
 	if s.dev == nil {
 		return nil, errors.New("device unavailable")
 	}
+	if err := checkConfigWrite(cmd.Namespace, cmd.Settings); err != nil {
+		return nil, err
+	}
 	devCmd := device.WSCommand{
 		ID:               cmd.ID,
 		Cmd:              cmd.Cmd,
@@ -459,5 +473,12 @@ func (s *Server) executeWSCommand(cmd wsCommand) (any, error) {
 		NightModeEnabled: cmd.NightModeEnabled,
 		Page:             cmd.Page,
 	}
-	return s.dev.ExecuteWSCommand(devCmd)
+	res, err := s.dev.ExecuteWSCommand(devCmd)
+	switch v := res.(type) {
+	case map[string]string: // config.set, config.reset: the namespace's settings
+		res = sanitizeNamespace(cmd.Namespace, v)
+	case map[string]any: // get_state
+		res = sanitizeState(v)
+	}
+	return res, err
 }

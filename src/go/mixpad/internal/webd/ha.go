@@ -295,7 +295,7 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		if id == "" {
 			return nil, errors.New("ha.hello needs an instance_id")
 		}
-		if s.haToken() != "" && !ws.haAuthed {
+		if s.haToken() != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		s.ha.set(ws, id)
@@ -320,7 +320,7 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 			return nil, fmt.Errorf("this device is associated with another Home Assistant (%s)", who)
 		}
 		tok := s.haToken()
-		if cur == id && tok != "" && !ws.haAuthed {
+		if cur == id && tok != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		generated := ""
@@ -341,7 +341,7 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 				return nil, err
 			}
 		}
-		ws.haAuthed = true
+		ws.haAuthed.Store(true)
 		s.ha.set(ws, id)
 		s.broadcastHA()
 		st := s.haStatus()
@@ -354,21 +354,21 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		return s.haStatus(), nil
 
 	case "ha.entities":
-		if s.haToken() != "" && !ws.haAuthed {
+		if s.haToken() != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		s.replaceHAEntities(cmd.Entities)
 		return map[string]any{"count": len(cmd.Entities)}, nil
 
 	case "ha.entity_states":
-		if s.haToken() != "" && !ws.haAuthed {
+		if s.haToken() != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		s.mergeHAEntities(cmd.Entities)
 		return map[string]any{"count": len(cmd.Entities)}, nil
 
 	case "ha.locale":
-		if s.haToken() != "" && !ws.haAuthed {
+		if s.haToken() != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		if cmd.Locale == nil || strings.TrimSpace(cmd.Locale.Language) == "" {
@@ -384,13 +384,13 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		return map[string]any{"language": loc.Language}, nil
 
 	case "ha.stream":
-		if s.haToken() != "" && !ws.haAuthed {
+		if s.haToken() != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		return s.playCameraStream(cmd.EntityID, cmd.StreamURL, cmd.StreamError)
 
 	case "ha.action_result":
-		if s.haToken() != "" && !ws.haAuthed {
+		if s.haToken() != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		if s.dev != nil {
@@ -399,7 +399,7 @@ func (s *Server) handleHACommand(ws *wsConn, cmd wsCommand) (any, error) {
 		return map[string]any{"ok": true}, nil
 
 	case "ha.notify":
-		if s.haToken() != "" && !ws.haAuthed {
+		if s.haToken() != "" && !ws.haAuthed.Load() {
 			return nil, errors.New("unauthorized Home Assistant token")
 		}
 		msg := strings.TrimSpace(cmd.Message)

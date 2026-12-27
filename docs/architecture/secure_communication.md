@@ -36,7 +36,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 
 - **Device (`mixpad_webd`)**: On startup, `EnsureTLSCert` loads `/userdata/cfg/tls.crt` and `/userdata/cfg/tls.key` (`0600`), or generates a 10-year ECDSA P-256 self-signed certificate on first boot.
 - **Home Assistant (`openmixpad`)**:
-  - During initial setup (`config_flow.py`), `async_fetch_cert_sha256` performs a Trust-On-First-Use (TOFU) TLS handshake on `:443` and records the leaf certificate's SHA-256 digest in `entry.data["cert_sha256"]`.
+  - During initial setup (`config_flow.py`), `async_fetch_cert_sha256` performs a Trust-On-First-Use (TOFU) TLS handshake on `:443` and records the leaf certificate's SHA-256 digest in `entry.data["cert_sha256"]`. If TLS fails, the setup stops: it never falls back to HTTP, which would send the password in clear.
   - Every subsequent `https://` and `wss://` connection verifies the server certificate against `aiohttp.Fingerprint(bytes.fromhex(cert_sha256))`, preventing both passive LAN sniffing and active MITM certificate substitution.
 
 ---
@@ -64,9 +64,9 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 
 ## 5. Web UI Password Authentication & Physical Recovery
 
-- **Password Storage**: Stored as a salted **PBKDF2-HMAC-SHA256** hash (`100,000` iterations, `pbkdf2_sha256$...`) in `system.web_password_hash` (`/userdata/cfg/system.json`, `0600`). The hash is always stripped from `/api/config` responses, which expose only `web_password_set: true|false`.
+- **Password Storage**: Stored as a salted **PBKDF2-HMAC-SHA256** hash (`100,000` iterations, `pbkdf2_sha256$...`) in `system.web_password_hash` (`/userdata/cfg/system.json`, `0600`). Neither the hash nor `ha_token` leaves the device: configuration, state, events and command replies expose only `web_password_set: true|false`. The generic configuration API refuses to write either, and a reset of the system settings keeps the password.
 - **Sessions & Brute-Force Protection**:
-  - Password-only login (`POST /api/auth/login`) issues an HMAC-SHA256-signed `mixpad_session` cookie (`HttpOnly; Secure; SameSite=Lax`, 7-day TTL).
+  - Password-only login (`POST /api/auth/login`) issues an HMAC-SHA256-signed `mixpad_session` cookie (`HttpOnly; Secure; SameSite=Lax`, 7-day TTL). Setting, changing or removing the password, and the logout of a logged-in browser, end every session and close the live WebSocket and SSE connections, except those of the associated Home Assistant (it has its own token) and of the device itself. A login that checked no password (AP mode, physical recovery) gets no cookie.
   - Failed attempts on `/api/auth/login`, `/api/auth/password` (`current_password`), and HTTP Basic Auth trigger per-IP exponential cooldowns (`1s` $\rightarrow$ `30s` max), returning `429 Too Many Requests` with `Retry-After`.
 - **Recovery Paths**:
   - **AP Mode**: Authentication is bypassed while Wi-Fi Failsafe AP (`/tmp/wifi_recovery_ap.pid`) is active so the user can configure or reset the password in **System & Time**.

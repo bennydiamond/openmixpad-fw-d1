@@ -1223,6 +1223,9 @@ func (d *Daemon) ResetNamespace(ns string) error {
 		return invalid("unknown namespace %q", ns)
 	}
 	defaults := spec.Defaults()
+	if ns == "system" {
+		delete(defaults, "web_password_hash") // a reset of the settings must not open the web console
+	}
 	return d.setInternal(ns, defaults, true)
 }
 

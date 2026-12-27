@@ -326,7 +326,50 @@ func (s *Server) hasValidSession(r *http.Request) bool {
 	if err != nil || c == nil {
 		return false
 	}
-	return verifySessionToken(s.sessionSecret, c.Value, time.Now())
+	s.sessionMu.Lock()
+	secret := s.sessionSecret
+	s.sessionMu.Unlock()
+	return verifySessionToken(secret, c.Value, time.Now())
+}
+
+// setSessionCookie logs the browser in: only for a request whose password was checked.
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request) {
+	s.sessionMu.Lock()
+	secret := s.sessionSecret
+	s.sessionMu.Unlock()
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    signSessionToken(secret, time.Now().Add(sessionTTL).Unix()),
+		Path:     "/",
+		MaxAge:   int(sessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   r.TLS != nil,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// endSessions makes every session cookie invalid and closes the live connections (WebSocket, SSE) that were let in
+// before it, except those of the device itself and of the associated Home Assistant, which has its own token.
+func (s *Server) endSessions() error {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return err
+	}
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	s.sessionSecret = secret
+	if s.sessionsEnded != nil { // nil: a new server, which has no session yet
+		close(s.sessionsEnded)
+	}
+	s.sessionsEnded = make(chan struct{})
+	return nil
+}
+
+// sessionsEndedChan is closed by the next endSessions.
+func (s *Server) sessionsEndedChan() <-chan struct{} {
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	return s.sessionsEnded
 }
 
 func (s *Server) stopPWRecovery() {
@@ -368,6 +411,46 @@ func sanitizeNamespace(ns string, vals map[string]string) map[string]string {
 	return out
 }
 
+// sanitizeState removes the secrets of the "config" part of a state snapshot, which it changes in place.
+func sanitizeState(st map[string]any) map[string]any {
+	if cfg, ok := st["config"].(map[string]map[string]string); ok {
+		st["config"] = sanitizeConfigMap(cfg)
+	}
+	return st
+}
+
+// sanitizeConfigEvent returns the payload of a "config" event (namespace, settings) without its secrets. The payload is
+// shared by every subscriber of the device, so it is copied.
+func sanitizeConfigEvent(data any) any {
+	m, ok := data.(map[string]any)
+	if !ok {
+		return data
+	}
+	ns, _ := m["namespace"].(string)
+	vals, ok := m["settings"].(map[string]string)
+	if !ok {
+		return data
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	out["settings"] = sanitizeNamespace(ns, vals)
+	return out
+}
+
+// checkConfigWrite refuses the credentials on the generic configuration API: the password changes only through
+// /api/auth/password, which asks for the current one, and ha_token only through the association.
+func checkConfigWrite(ns string, values map[string]string) error {
+	if _, ok := values["web_password_hash"]; ok && ns == "system" {
+		return errors.New("the password is changed with /api/auth/password")
+	}
+	if _, ok := values["ha_token"]; ok && ns == "ha_link" {
+		return errors.New("ha_token is set by the Home Assistant association")
+	}
+	return nil
+}
+
 func sanitizeConfigMap(cfg map[string]map[string]string) map[string]map[string]string {
 	if cfg == nil {
 		return nil
@@ -384,7 +467,6 @@ func (s *Server) withWebAuth(next http.Handler) http.Handler {
 		p := r.URL.Path
 		if p == "/healthz" ||
 			p == "/api/health" ||
-			p == "/api/info" ||
 			p == "/api/locale" ||
 			strings.HasPrefix(p, "/api/i18n/web/") ||
 			p == "/i18n.js" ||
@@ -475,17 +557,9 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.clearAuthFailures(ip)
+		// Not on the setup hotspot or during a password recovery: access given without a password ends with them.
+		s.setSessionCookie(w, r)
 	}
-	tok := signSessionToken(s.sessionSecret, time.Now().Add(sessionTTL).Unix())
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    tok,
-		Path:     "/",
-		MaxAge:   int(sessionTTL.Seconds()),
-		HttpOnly: true,
-		Secure:   r.TLS != nil,
-		SameSite: http.SameSiteLaxMode,
-	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "authenticated": true})
 }
 
@@ -493,6 +567,13 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
+	}
+	// Only someone logged in may end the sessions: this path is open to everybody.
+	if s.hasValidSession(r) {
+		if err := s.endSessions(); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -548,17 +629,12 @@ func (s *Server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.stopPWRecovery()
+	if err := s.endSessions(); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if newHash != "" {
-		tok := signSessionToken(s.sessionSecret, time.Now().Add(sessionTTL).Unix())
-		http.SetCookie(w, &http.Cookie{
-			Name:     sessionCookie,
-			Value:    tok,
-			Path:     "/",
-			MaxAge:   int(sessionTTL.Seconds()),
-			HttpOnly: true,
-			Secure:   r.TLS != nil,
-			SameSite: http.SameSiteLaxMode,
-		})
+		s.setSessionCookie(w, r)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "password_set": newHash != ""})
 }

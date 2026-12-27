@@ -1047,3 +1047,17 @@ func TestVoiceNamespaceDefaultsAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestResettingTheSystemSettingsKeepsThePassword(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 20 * time.Millisecond})
+	if err := d.Set("system", map[string]string{"web_password_hash": "hash", "device_name": "Hall"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ResetNamespace("system"); err != nil {
+		t.Fatal(err)
+	}
+	sys, _ := d.GetNamespace("system")
+	if sys["web_password_hash"] != "hash" || sys["device_name"] == "Hall" {
+		t.Fatalf("after a reset: %v", sys)
+	}
+}

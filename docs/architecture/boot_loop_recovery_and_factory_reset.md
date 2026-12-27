@@ -56,7 +56,7 @@ gestures only start after this point in the boot.
 
 | Mechanism | Covers | Does not cover |
 | :--- | :--- | :--- |
-| `S50dropbear` (SSH, telnet, adb, hardware watchdog kicks) from about 7 s | Remote access in every boot, a hung system (reset after 30 s) | A loop of reboots: every reset just starts the next boot |
+| `S50dropbear` (SSH, adb, hardware watchdog kicks) from about 7 s | Remote access in every boot, a hung system (reset after 30 s) | A loop of reboots: every reset just starts the next boot |
 | `kernel.panic=10`, `panic_on_oops=1` | A dead kernel reboots by itself | The same, and it causes the loop when the panic repeats |
 | `user_services.sh` crash-loop rule | The UI or `mixpad_webd` dying 3 times within one boot → Recovery Mode | A crash that takes the whole system down, or any reboot |
 | `/orb_data/.update_in_progress` | An update that was interrupted → Recovery Mode at the next boot | Anything not caused by an update |
@@ -70,7 +70,7 @@ the boot that fails. Recovery Mode itself already exists and is reused unchanged
 
 **A boot attempt** starts when `system_init.sh` runs the boot guard (section 5), about 11 to 12 seconds
 after the kernel starts (measured: `S50dropbear` at 6.7 s, the watchdog armed at 11.7 s,
-`mixpad_btn_daemon` at 11.9 s). That is after SSH, telnet and the hardware watchdog are running, and
+`mixpad_btn_daemon` at 11.9 s). That is after SSH and the hardware watchdog are running, and
 before any program of ours that drives the display or the network: early enough to catch the panic of
 2026-11-29 (20.8 s), and late enough that remote access never depends on it.
 
@@ -268,7 +268,7 @@ wide margin.
 
 ```mermaid
 flowchart TD
-    A["S50dropbear (~7 s): SSH, telnet, adb, hardware watchdog"] --> B["S98_lunch_init: panic sysctls, LCD on, zram"]
+    A["S50dropbear (~7 s): SSH, adb, hardware watchdog"] --> B["S98_lunch_init: panic sysctls, LCD on, zram"]
     B --> C["system_init.sh priority 0: check remote access"]
     C --> D["priority 1: proc_limits init, governor, GPIO 104"]
     D --> G1["BOOT GUARD (~11 s)<br/>1. read pstore: how did the last boot end?<br/>2. only if it failed: save a crash report, failed++<br/>3. button held? boot gate screen"]
@@ -307,7 +307,7 @@ the web page are the existing ones; the page changes as follows.
 | *Try a normal start* | **New.** `POST /api/boot/retry`: sets the count to 4 and reboots. One failed boot brings the device straight back here |
 | *Factory reset* | **New**, see section 8.2 |
 
-SSH and telnet work as in every boot, since `S50` does not depend on the guard. From a shell,
+SSH works as in every boot, since `S50` does not depend on the guard. From a shell,
 `/orb_data/recovery/mixpad_updater boot status` shows the streak and the reports, and `boot reset` ends
 the streak.
 
@@ -454,7 +454,7 @@ a boot loop.
 
 **Where.** In the boot guard (section 5), right after pstore is read and before `mixpad_configd`,
 the 30-second hold daemon and the button listener start. That is about 12 seconds after the kernel starts.
-SSH, telnet and the hardware watchdog are already running. Nothing that reads the button is running yet,
+SSH and the hardware watchdog are already running. Nothing that reads the button is running yet,
 so the gate owns the button alone. It cannot trigger the 30-second reboot, the 7-press hotspot or the
 10-press password recovery by mistake.
 

@@ -28,7 +28,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 | `mixpad_portal` | `:80` | AP mode only (`10.201.126.1`) | Captive portal for initial Wi-Fi provisioning / recovery hotspot. |
 | `mixpad_recovery_web` | `:8080` / `:80` | Recovery mode only | Minimal C updater recovery server when `/orb_data/recovery/` is active after a failed OTA update. Plain HTTP on purpose: it is the last resort (no TLS library, no certificate from `/userdata`), it runs only while someone is at the device, and its factory reset asks for a confirmation. `:8080` is always bound; `:80` only when free. |
 
-*(Dropbear SSH and `telnetd` remain administrative/debug services separate from the application endpoints.)*
+*(Dropbear SSH on `:22` is an administrative service separate from the application endpoints. There is no telnet.)*
 
 ---
 

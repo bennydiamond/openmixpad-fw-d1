@@ -59,7 +59,7 @@ The daemon [`mixpad_ble_improv`](../../src/daemons/mixpad_ble_improv/mixpad_ble_
    • SSID: MixPad-D1-    • Name: MixPad-D1-     • Audio Chime Alert
      Recovery              Improv               • Play Setup Chime
    • IP: 10.201.126.1    • UUID: ...-8000
-   • DHCP / SSH / Telnet • State: 0x02 (Ready)
+   • DHCP / SSH          • State: 0x02 (Ready)
    • HTTP Captive Portal • Evicts competing BT
          │                     │
          └──────────┬──────────┘

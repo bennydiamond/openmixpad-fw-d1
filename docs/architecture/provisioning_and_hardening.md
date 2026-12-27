@@ -23,7 +23,7 @@ already installed in a wall does not have to be removed.
 
 ### Core Capabilities Installed:
 1. **Deterministic Static DHCP**: Eliminates DHCPv6 DUID timestamp cycling; forces standard hardware MAC Client ID (`Option 61`) so router/firewall static leases (OPNsense Kea, pfSense, ISC-DHCP) never hop IPs.
-2. **Resilient early-boot remote access** (`S50dropbear`): SSH on port 22 (ECDSA key, persistent host keys in `/oem/dropbear/`) and an emergency passwordless telnet console on port 23 (`inetd` plus `/tmp/telnet_sh.sh`) start right after `dhcpcd`, independent of `S98_lunch_init`, and a 5-second watchdog keeps them alive. The tiers, limits and the watchdog's rules are in [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md).
+2. **Resilient early-boot remote access** (`S50dropbear`): SSH on port 22 (ECDSA key, persistent host keys in `/oem/dropbear/`) starts right after `dhcpcd`, independent of `S98_lunch_init`, and a 5-second watchdog keeps it alive. The tiers, limits and the watchdog's rules are in [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md).
 3. **Button failover**: 7 rapid presses or a 180-second Wi-Fi outage open the recovery SoftAP, captive portal and BLE provisioning, and a 30-second hold reboots (`mixpad_btn_daemon`, with a shell timer as a second path). How that works is in [`wifi_recovery_and_provisioning.md`](wifi_recovery_and_provisioning.md); the button gestures are in [`dbus_daemons_and_ipc.md`](dbus_daemons_and_ipc.md).
 4. **Display**: the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`) renders straight to `/dev/dri/card0` (170×320 via GBM and Mali EGL) and gets its state through `mixpad_uid`. During failover `wifi_failover.sh` stops `mixpad_gui` and uses `mixpad_drm_view show` to display its built-in recovery image (`builtin:recovery`).
 5. **CPU, thermal and memory**: all four cores stay online with the `interactive` governor (see [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md)). Removing the stock Orvibo daemons frees about 425 MB of RAM; the system runs in about 34 MB.
@@ -131,7 +131,7 @@ your own device's MAC; the value above is only an example.
 
 ---
 
-### Step 4.2: Deploy Early-Boot Remote Access (`S50dropbear`), Dropbear Keys & Telnet PTY Wrapper
+### Step 4.2: Deploy Early-Boot Remote Access (`S50dropbear`) & Dropbear Keys
 
 The device's Dropbear is version 2019.78, which supports **ECDSA (`nistp256`)** and **RSA** keys only: Ed25519 keys are rejected with `Pubkey auth attempt with unknown algo`. Create the persistent directories with `chmod 700 /oem/ssh_keys /oem/dropbear`, and note that a root password override in `/oem/shadow.custom` (`root:<MD5 crypt hash>:10933:0:99999:7:::`, mode `600`) keeps password login available as a fallback (the default is `mixpad`; change it).
 
@@ -160,7 +160,7 @@ EOF
 chmod 600 /oem/ssh_keys/authorized_keys
 ```
 
-Deploy [`services/S50dropbear`](../../services/S50dropbear) directly through the merged `/etc/init.d/S50dropbear` path so SSH and Telnet come up at `S50` (before `S98_lunch_init` / `/oem/orb_start.sh` ever runs):
+Deploy [`services/S50dropbear`](../../services/S50dropbear) directly through the merged `/etc/init.d/S50dropbear` path so SSH comes up at `S50` (before `S98_lunch_init` / `/oem/orb_start.sh` ever runs):
 
 ```bash
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /overlay"
@@ -168,14 +168,7 @@ scp -i mixpad_d1_ecdsa services/S50dropbear root@<DEVICE_IP>:/etc/init.d/S50drop
 ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "chmod 755 /etc/init.d/S50dropbear && sync && mount -o remount,ro /overlay"
 ```
 
-> [!NOTE]
-> **Why `/tmp/telnet_sh.sh` Uses `dd bs=27 count=1` + `socat`**:
-> BusyBox on the MixPad D1 was compiled without `telnetd`, so port 23 is served via `inetd` (`23 stream tcp nowait root /tmp/telnet_sh.sh telnet_sh.sh`). When a standard `telnet <IP>` client connects to TCP port 23, it immediately transmits a 27-byte RFC 854 option negotiation burst (`ff fd 03 ... ff fb 22 ff fb 27 ...`) containing literal byte values `0x22` (`"`) and `0x27` (`'`). If `/bin/sh` reads that raw socket directly, it interprets those bytes as an unclosed quote string and traps the user at a `> ` continuation prompt, while client-side line mode echoes every typed character twice (`llss`).
->
-> `/tmp/telnet_sh.sh` solves both issues cleanly without custom binaries:
-> 1. `dd bs=27 count=1 >/dev/null 2>&1` swallows the initial 27-byte RFC 854 negotiation header sent by `telnet`.
-> 2. `exec /usr/bin/socat - EXEC:/bin/sh,pty,stderr,setsid,sigint,sane,echo=0,igncr=1` allocates a real pseudo-terminal (`pty`) with remote echo disabled (`echo=0`, preventing duplicated characters) and carriage returns stripped (`igncr=1`).
-> *(Note: Because the wrapper consumes the 27-byte Telnet negotiation header, connect using standard `telnet 192.168.1.231` rather than raw `nc`.)*
+Later versions of the script arrive with the `full` update packages ([`software_updates.md`](software_updates.md)).
 
 ---
 
@@ -303,7 +296,7 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /oem && \
 
 ### 5.1 Remote access first
 
-`/oem/third_start.sh` is invoked during boot by `S98_lunch_init` / `/oem/orb_start.sh`. We design it following the **Remote Access First** architectural principle: before any app or service runs, SSH, Telnet, credentials, and thermal safety are locked in place.
+`/oem/third_start.sh` is invoked during boot by `S98_lunch_init` / `/oem/orb_start.sh`. We design it following the **Remote Access First** architectural principle: before any app or service runs, SSH, credentials, and thermal safety are locked in place.
 
 > [!IMPORTANT]
 > **SquashFS `/root` Handling**:
@@ -311,12 +304,9 @@ ssh -i mixpad_d1_ecdsa root@<DEVICE_IP> "mount -o remount,rw /oem && \
 
 The early-boot overlay `S50dropbear` goes further than the first manual conversion did: it starts at boot
 step `S50`, right after `dhcpcd` and before `S98_lunch_init`, so remote access does not depend on anything
-that can fail later, and a 5-second watchdog respawns SSH, telnet and the USB `adbd` if they die. The
+that can fail later, and a 5-second watchdog respawns SSH and the USB `adbd` if they die. The
 watchdog's rules, and the five-tier priority and out-of-memory hierarchy that protects it, are in
 [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md).
-
-Telnet is deliberately unauthenticated: it is the last-resort console while the system is still
-under development, and it may be removed later.
 
 ### 5.2 Thermal and CPU cores
 
@@ -340,7 +330,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/etc/dbus-1/system.d/org.mixpad.conf`** *(via `/overlay`)* | [`services/dbus/org.mixpad.conf`](../../services/dbus/org.mixpad.conf) | Authorizes `org.mixpad.Config`, `org.mixpad.Dimmer`, `org.mixpad.DimmerCoordinator`, and `org.mixpad.Button` ownership, daemon-to-daemon calls/signals, and local consumer access. Install through the merged `/etc` path and reload D-Bus policy. |
 | **`/etc/dhcpcd.conf`** *(via `/overlay`)* | Generated in Step 4.1 | Forces `clientid` (hardware MAC Option 61) instead of ephemeral `duid` to prevent DHCP lease hopping. |
 | **`/etc/dhcpcd.duid`** *(via `/overlay`)* | Symlink $\rightarrow$ `/userdata/cfg/dhcpcd.duid` | Prevents `S41dhcpcd` from symlinking `/etc/dhcpcd.duid` to volatile `/tmp/dhcpcd.duid`. |
-| **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](../../services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`) and Telnet (`23` via `/tmp/telnet_sh.sh` `dd bs=27 count=1` + `socat` PTY), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear`, `inetd`, and USB `adbd` (no process started per tick but `sleep`; `proc_limits.sh protect` only after a respawn or once a minute). |
+| **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](../../services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear` and USB `adbd` (no process started per tick but `sleep`; `proc_limits.sh protect` only after a respawn or once a minute). Updated by the `full` package through `/oem/init.d/S50dropbear`. |
 | **`/etc/init.d/S98_lunch_init`** *(via `/overlay`)* | [`services/S98_lunch_init`](../../services/S98_lunch_init) | Replaces Orvibo's `S98_lunch_init` and `orb_start.sh`: sets the panic-reboot sysctls (the hardware watchdog is armed by `S50dropbear`'s loop instead), enables DRM LCD (`card0-DSI-1`), configures 30 MB `zram0` swap, runs `/oem/acodec-gain.sh`, sets VM writeback sysctls, validates `/oem/system_init.sh` (`-s`, `-x`, `/bin/sh -n`, `run_system_init`), and calls `/oem/system_init.sh start` (falling back to `/orb_data/recovery/` if missing or invalid). |
 | **`/etc/power-key.sh`** *(via `/overlay`)* | [`services/power-key.sh`](../../services/power-key.sh) | Physical button handler: 7 rapid presses ($\le 2\text{s}$ gap) $\rightarrow$ triggers `/oem/wifi_failover.sh ap`; 30s continuous hold $\rightarrow$ background `sync` (3 s at most), then `reboot -f`. |
 | **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). |
@@ -376,16 +366,16 @@ To ensure a fresh device can never lose remote access mid-provisioning even if p
 4. **Apply Early-Boot, Logging, DHCP & D-Bus Overlays (`/etc/...` via `/overlay`)**:
    - Write `/etc/dhcpcd.conf` (`clientid`) and symlink `/etc/dhcpcd.duid -> /userdata/cfg/dhcpcd.duid`.
    - Copy `services/S01logging` to `/etc/init.d/S01logging` (`chmod 755`). *(Note: at boot, `S01` runs before `S21mountall.sh` mounts `/overlay`, so the stock SquashFS `/rom/etc/init.d/S01logging` starts a temporary `syslogd`; once `mixpad_configd` starts at `S98`, `/overlay` is mounted and `mixpad_configd` invokes `/etc/init.d/S01logging restart`, which cleans up the early `S01` `syslogd` and relaunches `syslogd` with `/tmp/hostname` and `/tmp/syslogd.env`.)*
-   - Copy `services/S50dropbear` directly to `/etc/init.d/S50dropbear` (`chmod 755`) and run `/etc/init.d/S50dropbear restart` immediately so SSH (Port 22), Telnet (Port 23), and the 5s keepalive watchdog are active before touching anything else.
+   - Copy `services/S50dropbear` directly to `/etc/init.d/S50dropbear` (`chmod 755`) and run `/etc/init.d/S50dropbear restart` immediately so SSH (Port 22) and the 5s keepalive watchdog are active before touching anything else.
    - Copy `services/dbus/org.mixpad.conf` to `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path and remove stock `/etc/dbus-1/system.d/com.orvibo.mixpadc.conf`, then reload with `dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig`. Needed once: later `full` update packages ship the policy in `/oem/dbus/` and `system_init.sh` copies it at boot ([`software_updates.md`](software_updates.md)).
 5. **Stop Stock Daemons & Purge Stock Orvibo Bloatware First (Disk Space Requirement)**:
-   - Stock `/oem` ships at ~90% full (~11 MB free), while our full stack needs ~67 MB on `/oem` and ~43 MB on `/userdata`. After Step 4 has locked in `S50dropbear` remote access, stop the stock Orvibo daemons (leaving `dropbear`, `inetd`, `adbd`, `wpa_supplicant`, `dhcpcd`, `dbus-daemon` untouched) and execute the cleanup commands across `/oem`, `/userdata`, and `/orb_data` (Step 4.7).
+   - Stock `/oem` ships at ~90% full (~11 MB free), while our full stack needs ~67 MB on `/oem` and ~43 MB on `/userdata`. After Step 4 has locked in `S50dropbear` remote access, stop the stock Orvibo daemons (leaving `dropbear`, `adbd`, `wpa_supplicant`, `dhcpcd`, `dbus-daemon` untouched) and execute the cleanup commands across `/oem`, `/userdata`, and `/orb_data` (Step 4.7).
 6. **Bootstrap `/orb_data/recovery/` & Install One-Time `/oem` Scripts + Chime**:
    - Run `deploy/bootstrap.sh` to install `mixpad_updater`, `mixpad_recovery_web`, and `mixpad_recovery_lcd` into `/orb_data/recovery/`.
    - Copy the six one-time `/oem/*.sh` scripts not carried by update packages: `proc_limits.sh`, `btn_listener.sh`, `power-key.sh`, `thermal_supervisor.sh`, `apply_network.sh`, and `pw_recovery.sh` (`chmod 755`).
    - Copy `assets/sounds/provisioning_success.wav` to `/userdata/audio/provisioning_success.wav` if not already present.
 7. **Apply the `full` Update Package**:
-   - Run `/orb_data/recovery/mixpad_updater apply --package /tmp/mixpad-update.tar.gz --no-services --no-reboot` to atomically install all 40 package components and write `/userdata/update-manifest.json`.
+   - Run `/orb_data/recovery/mixpad_updater apply --package /tmp/mixpad-update.tar.gz --no-services --no-reboot` to atomically install all 41 package components and write `/userdata/update-manifest.json`.
 8. **Apply `power-key.sh` & `S98_lunch_init` Overlays, Lock Partitions (`ro`), and Reboot**:
    - Copy `services/power-key.sh` to `/etc/power-key.sh` and `services/S98_lunch_init` to `/etc/init.d/S98_lunch_init` (`chmod 755`) **only after** `/oem/system_init.sh` and `/oem/user_services.sh` are already in place on `/oem`.
    - Run `sync && mount -o remount,ro /overlay && mount -o remount,ro /oem && reboot`.

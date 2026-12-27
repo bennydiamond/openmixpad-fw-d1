@@ -11,7 +11,7 @@ The boot order itself is in [`provisioning_and_hardening.md`](provisioning_and_h
 ## The five tiers
 
 ```text
-TIER 0  Remote access          nice -15  OOM -1000   dropbear (SSH, 22), emergency telnet (23)
+TIER 0  Remote access          nice -15  OOM -1000   dropbear (SSH, 22)
 TIER 1  Hardware failsafe      nice -10  OOM -800    btn_listener.sh (mixpad_btn_daemon: real-time, OOM -1000, set by itself)
 TIER 2  Network supervisor     nice  -5  OOM -500    wifi_failover.sh
 TIER 3  Recovery services      nice   0  OOM    0    mixpad_portal (32 MB cap), mixpad_ble_improv (48 MB cap),
@@ -37,14 +37,14 @@ stay fast.
 
 ## Keeping remote access alive
 
-`services/S50dropbear` starts SSH and the emergency telnet console at boot step `S50`, right after
-`dhcpcd` and before `S98_lunch_init`, so they do not depend on anything that can fail later. It then
-runs a **5-second keepalive loop** that respawns Dropbear, telnet and the USB `adbd` if any is missing. The same loop arms and kicks the hardware watchdog (see "When the system hangs").
+`services/S50dropbear` starts SSH at boot step `S50`, right after
+`dhcpcd` and before `S98_lunch_init`, so it does not depend on anything that can fail later. It then
+runs a **5-second keepalive loop** that respawns Dropbear and the USB `adbd` if either is missing. The same loop arms and kicks the hardware watchdog (see "When the system hangs").
 
 - The loop itself runs at nice -15 with OOM score -1000, set by `S50dropbear` as it starts it, and what it
   respawns inherits both.
 - A tick starts no process but `sleep`: it checks the listening Dropbear (the pid in
-  `/var/run/dropbear.pid`), `inetd` and `adbd` by reading `/proc/PID/stat` with the shell's own `read`.
+  `/var/run/dropbear.pid`) and `adbd` by reading `/proc/PID/stat` with the shell's own `read`.
   Only when one fails does it look further (the sockets listening on port 22, or a scan of `/proc`, also
   with `read`) and respawn what is missing. Dropbear is checked through its pid file because its SSH
   sessions are forks with the same name, adopted by init when the listener dies: a session left running
@@ -54,9 +54,6 @@ runs a **5-second keepalive loop** that respawns Dropbear, telnet and the USB `a
 - Do not put per-tick `pidof` chains, process scans or `protect` back into the loop. It runs above the
   UI's priority, and doing so cost 23–37% of a core for about a second every 5 seconds, which showed up as
   periodic UI hitches.
-- Telnet is served through `inetd` and a small wrapper, because BusyBox on this device has no
-  `telnetd`. Why the wrapper reads 27 bytes first is explained in
-  [`provisioning_and_hardening.md`](provisioning_and_hardening.md) (Step 4.2).
 
 ## When the system hangs
 
@@ -65,7 +62,7 @@ What recovers the device when something stops, and how:
 | Failure | What recovers it |
 | :--- | :--- |
 | The UI, `mixpad_webd` or another daemon dies or hangs | The watchdog in `user_services.sh` restarts it; three quick failures send the device to Recovery Mode |
-| SSH or telnet dies | The keepalive loop above respawns it within 5 seconds |
+| SSH dies | The keepalive loop above respawns it within 5 seconds |
 | The UI uses too much memory | The kernel's OOM killer kills it first (it runs at `oom_score_adj` 200, see below) and the watchdog restarts it |
 | A kernel panic or oops | `kernel.panic=10` and `kernel.panic_on_oops=1` (set first thing in `S98_lunch_init`): the device reboots 10 seconds later |
 | A hang without a panic, or the loop below dying | The **hardware watchdog**: the SoC resets about 30 seconds after the last kick |

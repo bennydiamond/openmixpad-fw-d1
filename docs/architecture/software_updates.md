@@ -157,7 +157,11 @@ Packages are gzip-compressed POSIX ustar archives with strictly ordered entries:
      `/oem/dbus/org.mixpad.conf`, and `sync_dbus_policy` copies it to
      `/etc/dbus-1/system.d/org.mixpad.conf` through the merged path (with
      `/overlay` remounted read-write) and reloads the bus, only when it
-     differs. Installed updaters and `mixpad_webd` already in the field
+     differs. The remote access script goes to `/oem/init.d/S50dropbear`,
+     and `sync_remote_access` copies it to `/etc/init.d/S50dropbear` the
+     same way, then restarts it, which ends open SSH sessions once. It runs
+     before the boot guard, so also on a boot that ends in Recovery Mode.
+     Installed updaters and `mixpad_webd` already in the field
      reject any other destination, so this keeps every package installable.
 2. `recovery/0000`, `recovery/0001`, ... (when `recovery` is non-empty)
 3. `payload/0000`, `payload/0001`, ...

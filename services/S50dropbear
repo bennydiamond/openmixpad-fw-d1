@@ -1,7 +1,7 @@
 #!/bin/sh
 # /etc/init.d/S50dropbear (Overlaid via /overlay/upper/etc/init.d/S50dropbear)
-# Early-boot Remote Access initialization (SSH on port 22 + Telnet on port 23)
-# and 5-second Tier 0 Keepalive Watchdog.
+# Early-boot Remote Access initialization (SSH on port 22) and 5-second Tier 0 Keepalive Watchdog.
+# Update packages ship it as /oem/init.d/S50dropbear; system_init.sh copies it to /etc at boot.
 
 WATCHDOG_PID_FILE="/var/run/remote_watchdog.pid"
 
@@ -46,25 +46,12 @@ start_early_remote_access() {
     umask 077
     nice -n -15 /usr/sbin/dropbear -R -B -p 22 2>/dev/null
 
-    # 5. Start passwordless Telnet emergency console on port 23 at nice -15
-    cat << 'TELSH' > /tmp/telnet_sh.sh
-#!/bin/sh
-dd bs=27 count=1 >/dev/null 2>&1
-exec /usr/bin/socat - EXEC:/bin/sh,pty,stderr,setsid,sigint,sane,echo=0,igncr=1
-TELSH
-    chmod +x /tmp/telnet_sh.sh
-    cat << 'NETD' > /tmp/inetd.conf
-23 stream tcp nowait root /tmp/telnet_sh.sh telnet_sh.sh
-NETD
-    killall inetd 2>/dev/null
-    nice -n -15 /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
-
-    # 6. Apply OOM immunity (-1000) immediately
-    for p in $(pidof dropbear inetd adbd); do
+    # 5. Apply OOM immunity (-1000) immediately
+    for p in $(pidof dropbear adbd); do
         echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null
     done
 
-    # 7. Start 5-second Keepalive Watchdog (respawns SSH, Telnet & USB ADB if killed)
+    # 6. Start 5-second Keepalive Watchdog (respawns SSH & USB ADB if killed)
     #
     #    The same loop arms and feeds the SoC's hardware watchdog. It is the right owner because it is the one
     #    thing that proves the whole system is alive, not just one program: it starts at S50, before anything
@@ -77,16 +64,20 @@ NETD
     if [ -f "$WATCHDOG_PID_FILE" ]; then
         kill -9 $(cat "$WATCHDOG_PID_FILE" 2>/dev/null) 2>/dev/null
     fi
+    # Earlier versions of this script served a root shell without a password on port 23 (inetd), and their
+    # loop respawned it: close it once that loop is dead, when this version replaces one without a reboot.
+    killall inetd 2>/dev/null
+    rm -f /tmp/inetd.conf /tmp/telnet_sh.sh
     (
         # The loop runs above the UI's priority, so a tick starts no process but `sleep`: it reads the pid of
-        # the listening dropbear from its pid file, and the known pids of inetd and adbd, and checks them in
+        # the listening dropbear from its pid file, and the known pid of adbd, and checks them in
         # /proc/PID/stat with the shell's own `read`. Only a check that fails leads to a look at the listening
         # sockets or a scan of /proc (also with `read`), and to a respawn. Priorities are re-applied when
         # something was respawned and otherwise once a minute, at nice 0 (the old every-tick `protect` cost
         # ~0.3 s of CPU every 5 s).
         tick=0
         wdt_armed=0
-        inetd_pid="" adbd_pid=""
+        adbd_pid=""
 
         # alive PID NAME: PID is a running NAME, not a zombie.
         alive() {
@@ -116,15 +107,12 @@ NETD
             port_listening 0016
         }
 
-        scan_remote() {
-            inetd_pid="" adbd_pid=""
+        scan_adbd() {
+            adbd_pid=""
             for d in /proc/[0-9]*; do
                 read -r s_pid s_comm s_state _ < "$d/stat" 2>/dev/null || continue
                 [ "$s_state" = Z ] && continue
-                case "$s_comm" in
-                    "(inetd)") inetd_pid="$s_pid" ;;
-                    "(adbd)") adbd_pid="$s_pid" ;;
-                esac
+                [ "$s_comm" = "(adbd)" ] && adbd_pid="$s_pid"
             done
         }
 
@@ -153,12 +141,8 @@ NETD
                 /usr/sbin/dropbear -R -B -p 22 2>/dev/null
                 respawned=1
             fi
-            if ! alive "$inetd_pid" inetd || ! alive "$adbd_pid" adbd; then
-                scan_remote
-                if [ -z "$inetd_pid" ]; then
-                    /usr/sbin/inetd /tmp/inetd.conf 2>/dev/null
-                    respawned=1
-                fi
+            if ! alive "$adbd_pid" adbd; then
+                scan_adbd
                 if [ -z "$adbd_pid" ]; then
                     /etc/init.d/S50usbdevice start >/dev/null 2>&1
                     respawned=1
@@ -169,7 +153,7 @@ NETD
                 if [ -x /oem/proc_limits.sh ]; then
                     nice -n 15 /oem/proc_limits.sh protect
                 else
-                    for p in $(pidof dropbear inetd adbd); do
+                    for p in $(pidof dropbear adbd); do
                         renice -15 -p "$p" >/dev/null 2>&1
                         echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null
                     done
@@ -183,7 +167,7 @@ NETD
     echo -1000 > "/proc/$!/oom_score_adj" 2>/dev/null
     echo $! > "$WATCHDOG_PID_FILE"
 
-    echo "S50dropbear: Early SSH (22), Telnet (23) & Keepalive Watchdog active." > /dev/kmsg 2>/dev/null
+    echo "S50dropbear: Early SSH (22) & Keepalive Watchdog active." > /dev/kmsg 2>/dev/null
 }
 
 stop_remote_access() {
@@ -193,7 +177,7 @@ stop_remote_access() {
     fi
     # Nobody is kicking the hardware watchdog any more: disarm it (start re-arms it).
     [ -e "$HW_WATCHDOG" ] && echo stop > "$HW_WATCHDOG" 2>/dev/null
-    killall dropbear inetd 2>/dev/null
+    killall dropbear 2>/dev/null
 }
 
 case "$1" in

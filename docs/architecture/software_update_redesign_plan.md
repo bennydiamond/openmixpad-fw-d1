@@ -29,7 +29,7 @@
    - Update marker lives at `/orb_data/.update_in_progress` (`fsync`'d on create and remove), keeping `/userdata` strictly for user config/UI/data and isolating marker writes from payload extraction.
    - On boot (or runtime crash), if `/orb_data/.update_in_progress` exists **or** `mixpad_webd` / `mixpad_gui` fail health checks / crash-loop repeatedly, automatically enter `/orb_data/recovery/`.
 6. **Hardware Failsafes & `wifi_failover.sh` Coexistence**:
-   - Never gate or disable the 30s physical button hard reset (`btn_listener.sh` / `power-key.sh`), `wifi_failover.sh`, `dropbear`/`inetd`, `mixpad_dimmerd`, or `thermal_supervisor.sh`.
+   - Never gate or disable the 30s physical button hard reset (`btn_listener.sh` / `power-key.sh`), `wifi_failover.sh`, `dropbear`, `mixpad_dimmerd`, or `thermal_supervisor.sh`.
    - Do not reset PL7211 GPIO 104 during updates so room lighting state is preserved.
    - Use `/tmp/update_active.pid` (containing the updater's PID) only during the brief handoff between killing `mixpad_webd` and starting `recovery_web`. `wifi_failover.sh` checks **PID liveness** (`kill -0`) on `/tmp/update_active.pid` and `pidof` on the recovery web process so a crashed updater can never leave a stale lock that blocks Wi-Fi failover.
    - Port allocation: `recovery_web` binds `:8080` always (and `:80` when `mixpad_portal` is not active), so even if Wi-Fi drops into AP failover (`MixPad-D1-Recovery` / `mixpad_portal` on `:80`), recovery upload remains reachable on `http://10.201.126.1:8080`.
@@ -97,7 +97,7 @@
 - [x] Implement recovery two-slot self-update: stage `recovery/*` into `/orb_data/recovery.next/`, validate, hand off execution (`--recovery-handoff` `execv`), and promote `recovery` $\rightarrow$ `recovery.prev` / `recovery.next` $\rightarrow$ `recovery`.
 - [x] Implement update lifecycle orchestration (`src/recovery/mixpad_updater.c`, `67 KB` stripped ARM64 linking `libz.so.1` + `libc.so.6`):
   - Write `/tmp/update_active.pid`.
-  - Stop managed userland services (`mixpad_gui`, `mixpad_webd`, `mixpad_uid`, `mixpad_energyd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, `mixpad_configd`, `mixpad_thermald`) while keeping `dropbear`, `inetd`, `btn_listener.sh`, `wifi_failover.sh`, `thermal_supervisor.sh`, and only briefly stopping `mixpad_dimmerd` right before replacing `/oem/mixpad_dimmerd` (without resetting GPIO 104).
+  - Stop managed userland services (`mixpad_gui`, `mixpad_webd`, `mixpad_uid`, `mixpad_energyd`, `mixpad_buttond`, `mixpad_dimmer_coordinator`, `mixpad_configd`, `mixpad_thermald`) while keeping `dropbear`, `btn_listener.sh`, `wifi_failover.sh`, `thermal_supervisor.sh`, and only briefly stopping `mixpad_dimmerd` right before replacing `/oem/mixpad_dimmerd` (without resetting GPIO 104).
   - Launch `mixpad_recovery_lcd` + `mixpad_recovery_web`, then clear `/tmp/update_active.pid`.
   - Create `/orb_data/.update_in_progress` (fsync'd), remount `/oem` `rw`, run Pass 2, write `/userdata/update-manifest.json`, `sync`, remount `/oem` `ro`.
   - Release LCD/web ports, start normal services, and run **health gate** (`:8080/healthz` + `mixpad_gui` stability window).

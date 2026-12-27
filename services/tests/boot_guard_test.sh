@@ -304,8 +304,53 @@ EOF
         check "a failed copy: the old policy stays, no reload" \
             'grep -q newer "$DBUS_POLICY_DST" && ! grep -q ReloadConfig "$tmp/calls" && [ ! -e "$DBUS_POLICY_DST.tmp" ]'
     fi
+
+    # S50dropbear shipped in /oem reaches /etc/init.d, and is restarted, only when it changed and parses.
+    REMOTE_ACCESS_SRC="$tmp/oem/init.d/S50dropbear"
+    REMOTE_ACCESS_DST="$tmp/etc/init.d/S50dropbear"
+    mkdir -p "$tmp/oem/init.d" "$tmp/etc/init.d"
+    printf '#!/bin/sh\necho "old $1" >> "%s/calls"\n' "$tmp" > "$REMOTE_ACCESS_DST"
+    chmod 755 "$REMOTE_ACCESS_DST"
+    cp "$REMOTE_ACCESS_DST" "$tmp/S50.old"
+    printf '#!/bin/sh\necho "new $1" >> "%s/calls"\n' "$tmp" > "$tmp/S50.new"
+    echo '/dev/block/by-name/rootfs_data /overlay ext2 ro,relatime 0 0' > "$PROC_MOUNTS"
+
+    reset
+    sync_remote_access
+    check "no S50dropbear in /oem (an older package): nothing done" \
+        '[ ! -s "$tmp/calls" ] && cmp -s "$tmp/S50.old" "$REMOTE_ACCESS_DST"'
+
+    printf '#!/bin/sh\nif true; then\n' > "$REMOTE_ACCESS_SRC"
+    sync_remote_access
+    check "a script that does not parse is refused: the old one stays, not restarted" \
+        '[ ! -s "$tmp/calls" ] && cmp -s "$tmp/S50.old" "$REMOTE_ACCESS_DST"'
+
+    cp "$tmp/S50.new" "$REMOTE_ACCESS_SRC"
+    if [ "$(id -u)" != 0 ]; then
+        chmod 555 "$tmp/etc/init.d"
+        sync_remote_access 2>/dev/null
+        chmod 755 "$tmp/etc/init.d"
+        check "a failed copy: the old one stays, not restarted, /overlay read-only again" \
+            'cmp -s "$tmp/S50.old" "$REMOTE_ACCESS_DST" && [ ! -e "$REMOTE_ACCESS_DST.tmp" ] &&
+             ! grep -qE "^(old|new) " "$tmp/calls" && [ "$(tail -n 1 "$tmp/calls")" = "mount -o remount,ro /overlay" ]'
+    fi
+
+    reset
+    sync_remote_access
+    check "a new version is installed, executable" \
+        'cmp -s "$REMOTE_ACCESS_SRC" "$REMOTE_ACCESS_DST" && [ "$(stat -c %a "$REMOTE_ACCESS_DST")" = 755 ]'
+    check "then restarted, with /overlay read-only again" \
+        '[ "$(tr "\n" "|" < "$tmp/calls")" = "mount -o remount,rw /overlay|mount -o remount,ro /overlay|new restart|" ]'
+
+    reset
+    sync_remote_access
+    check "the same version: nothing written, not restarted" '[ ! -s "$tmp/calls" ]'
     unset -f mount
     PATH=$saved_path
+
+    # No telnet: S50dropbear starts no inetd, and the boot does not wait for one.
+    check "nothing starts inetd or expects it" \
+        '! grep -nE "sbin/inetd|telnetd|pidof [^)]*inetd" "$here/../S50dropbear" "$here/../system_init.sh"'
 
     echo "$checks $fails" > "$tmp/result_system_init"
 )

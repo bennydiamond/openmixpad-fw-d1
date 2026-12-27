@@ -7,7 +7,7 @@
 # 3. OOM Protection: SSH (-1000 immune) > Buttons (-800) > WiFi (-500) > Apps (+300)
 # 1. CPU Quotas: Mounts cpu cgroup controller and throttles userland UI to <=50% core
 # 2. Scheduling Preemption:
-#    Tier 0: SSH / Telnet (nice -15) - Immune
+#    Tier 0: SSH (nice -15) - Immune
 #    Tier 1: Hardware Buttons (nice -10) - Failsafe
 #    Tier 2: Wi-Fi Supervisor (nice -5) - Privileged
 #    Tier 3: Recovery Daemons (Portal & BLE Improv) (nice 0, unthrottled)
@@ -80,8 +80,8 @@ script_pids() {
 # Apply high priority and OOM immunity to critical infrastructure
 # Apply high priority and OOM hierarchy to services
 protect_critical_services() {
-    # Tier 0: Remote Access (SSH, Telnet & USB ADB) - NEVER kill, highest priority
-    for p in $(pidof dropbear inetd adbd); do
+    # Tier 0: Remote Access (SSH & USB ADB) - NEVER kill, highest priority
+    for p in $(pidof dropbear adbd); do
         set_proc_priority "$p" -15 -1000
     done
 

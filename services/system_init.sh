@@ -2,13 +2,16 @@
 # /oem/system_init.sh - Core System Hardening, Resource Limits & Failsafe Orchestrator
 # Invoked by /etc/init.d/S98_lunch_init; delegates user-facing services to /oem/user_services.sh.
 
-# Tests set USER_SERVICES, HWCLOCK, STOCK_TIME_SCRIPT, PROC_MOUNTS and the DBUS_POLICY_* paths.
+# Tests set USER_SERVICES, HWCLOCK, STOCK_TIME_SCRIPT, PROC_MOUNTS, and the DBUS_POLICY_* and
+# REMOTE_ACCESS_* paths.
 USER_SERVICES=${USER_SERVICES:-/oem/user_services.sh}
 HWCLOCK=${HWCLOCK:-/sbin/hwclock}
 STOCK_TIME_SCRIPT=${STOCK_TIME_SCRIPT:-/etc/init.d/S100time_syn.sh}
 PROC_MOUNTS=${PROC_MOUNTS:-/proc/mounts}
 DBUS_POLICY_SRC=${DBUS_POLICY_SRC:-/oem/dbus/org.mixpad.conf}
 DBUS_POLICY_DST=${DBUS_POLICY_DST:-/etc/dbus-1/system.d/org.mixpad.conf}
+REMOTE_ACCESS_SRC=${REMOTE_ACCESS_SRC:-/oem/init.d/S50dropbear}
+REMOTE_ACCESS_DST=${REMOTE_ACCESS_DST:-/etc/init.d/S50dropbear}
 
 # The RTC holds UTC, as the kernel reads it at boot. The stock S100time_syn.sh writes it in local time
 # (BusyBox `hwclock -w`, no /etc/adjtime), early in the boot and again at shutdown, where rcK runs it after
@@ -27,28 +30,55 @@ keep_rtc_in_utc() {
         log_init warning "Could not mask $STOCK_TIME_SCRIPT: the RTC goes back to local time at shutdown"
 }
 
-# The D-Bus policy of our bus names (who may own and call org.mixpad.*). Update packages can write only /oem and
-# /userdata, so it ships as /oem/dbus/org.mixpad.conf; the bus reads /etc/dbus-1/system.d. When the two differ (a
-# package brought a new policy, or a device provisioned before a bus name existed) the copy is written through the
-# merged /etc path, with /overlay writable for the moment, and the running bus reloads its policy. Nothing is written
-# when they match, which is every boot but the first after such a change.
-sync_dbus_policy() {
-    [ -f "$DBUS_POLICY_SRC" ] || return 0
-    cmp -s "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST" && return 0
+# install_to_etc SRC DST MODE: update packages can write only /oem and /userdata, so a file that belongs in /etc
+# ships under /oem and is copied from there, through the merged /etc path, with /overlay writable for the moment.
+# On a failure the file already in place stays.
+install_to_etc() {
     overlay_was_ro=0
     grep -q ' /overlay [^ ]* ro[, ]' "$PROC_MOUNTS" 2>/dev/null && overlay_was_ro=1
     [ "$overlay_was_ro" = 1 ] && mount -o remount,rw /overlay 2>/dev/null
-    if mkdir -p "$(dirname "$DBUS_POLICY_DST")" && cp "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST.tmp" &&
-        chmod 644 "$DBUS_POLICY_DST.tmp" && mv -f "$DBUS_POLICY_DST.tmp" "$DBUS_POLICY_DST"; then
-        sync
+    installed=1
+    # On the flash before the rename: a power cut leaves the old file or the new one, not an empty one.
+    if mkdir -p "$(dirname "$2")" && cp "$1" "$2.tmp" && chmod "$3" "$2.tmp" && sync && mv -f "$2.tmp" "$2"; then
+        installed=0
+    else
+        rm -f "$2.tmp"
+    fi
+    sync
+    [ "$overlay_was_ro" = 1 ] && mount -o remount,ro /overlay 2>/dev/null
+    return "$installed"
+}
+
+# The D-Bus policy of our bus names (who may own and call org.mixpad.*). When the one in /oem differs from the one the
+# bus reads (a package brought a new policy, or a device provisioned before a bus name existed) it is installed, and
+# the running bus reloads its policy. Nothing is written when they match, which is every boot but the first after such
+# a change.
+sync_dbus_policy() {
+    [ -f "$DBUS_POLICY_SRC" ] || return 0
+    cmp -s "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST" && return 0
+    if install_to_etc "$DBUS_POLICY_SRC" "$DBUS_POLICY_DST" 644; then
         dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig \
             >/dev/null 2>&1
-        logger -t mixpad_system_init -p daemon.notice "installed the D-Bus policy from $DBUS_POLICY_SRC" 2>/dev/null
+        log_init notice "installed the D-Bus policy from $DBUS_POLICY_SRC"
     else
-        rm -f "$DBUS_POLICY_DST.tmp"
-        logger -t mixpad_system_init -p daemon.warning "could not install the D-Bus policy in $DBUS_POLICY_DST" 2>/dev/null
+        log_init warning "could not install the D-Bus policy in $DBUS_POLICY_DST"
     fi
-    [ "$overlay_was_ro" = 1 ] && { sync; mount -o remount,ro /overlay 2>/dev/null; }
+    return 0
+}
+
+# S50dropbear (SSH, the keepalive loop and the hardware watchdog), delivered like the D-Bus policy. The version of
+# this boot has already run at S50, so a new one is restarted, which ends open SSH sessions. A script that is empty or
+# does not parse is refused: it would leave the next boots without SSH.
+sync_remote_access() {
+    [ -s "$REMOTE_ACCESS_SRC" ] || return 0
+    cmp -s "$REMOTE_ACCESS_SRC" "$REMOTE_ACCESS_DST" && return 0
+    if sh -n "$REMOTE_ACCESS_SRC" 2>/dev/null &&
+        install_to_etc "$REMOTE_ACCESS_SRC" "$REMOTE_ACCESS_DST" 755; then
+        log_init notice "installed $REMOTE_ACCESS_DST from $REMOTE_ACCESS_SRC"
+        "$REMOTE_ACCESS_DST" restart
+    else
+        log_init warning "could not install $REMOTE_ACCESS_DST"
+    fi
     return 0
 }
 
@@ -228,10 +258,12 @@ run_system_init() {
     # The RTC back in UTC before anything reads the time (the boot guard dates its crash reports).
     keep_rtc_in_utc
 
-    if ! pidof dropbear > /dev/null || ! pidof inetd > /dev/null || [ ! -s /root/.ssh/authorized_keys ]; then
+    # Before the boot guard, so that a new version is also installed on a boot that ends in Recovery or Safe Mode.
+    sync_remote_access
+    if ! pidof dropbear > /dev/null || [ ! -s /root/.ssh/authorized_keys ]; then
         logger -t mixpad_system_init -p daemon.warning "Fallback Remote Access init triggered in system_init.sh" 2>/dev/null
-        if [ -x /etc/init.d/S50dropbear ]; then
-            /etc/init.d/S50dropbear start
+        if [ -x "$REMOTE_ACCESS_DST" ]; then
+            "$REMOTE_ACCESS_DST" start
         fi
     fi
 

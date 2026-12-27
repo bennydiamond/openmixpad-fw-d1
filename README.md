@@ -79,8 +79,8 @@ For pictures, see the [screen gallery](docs/gallery.md) and the [web interface](
 - **Thermal protection.** A watchdog keeps the device below a temperature ceiling inside the wall box.
 - **Updates and recovery.** SHA-256-checked packages installed by a small C updater with a permanent
   recovery suite, boot-loop detection, factory reset, and settings backup and restore.
-- **Remote access.** SSH and an emergency telnet console start early in boot and are restarted if they
-  die, so you can still get in when something else has gone wrong.
+- **Remote access.** SSH starts early in boot and is restarted if it dies, so you can still get in when
+  something else has gone wrong.
 - **No cloud.** Nothing here talks to Orvibo.
 
 ## Status
@@ -112,14 +112,11 @@ Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
   `sysroot/`. Other Orvibo hardware will probably not work unchanged.
 - **Installing takes some care.** It needs a Linux laptop and a few manual steps (see the [FAQ](#faq)).
   After that, everything goes over SSH (see [Your device](#your-device)).
-- **Telnet is an unsecured backdoor.** The emergency console on port 23 is always on and takes no
-  password: anyone on your network can get a root shell. It is there to keep the device recoverable
-  while this is still being developed, and will probably be closed once the project is mature enough.
-  Keep the device on a trusted network, and do not expose it to the internet.
 - **SSH accepts a password as well as keys.** The scripts here use a key, but the device's root
   password is a default documented in
-  [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Change it if
-  others share your network.
+  [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Change it: with
+  it, anyone on your network can get a root shell. Keep the device on a trusted network, and do not expose
+  it to the internet.
 - **Use your own SSH key.** [`mixpad_d1_ecdsa.pub`](mixpad_d1_ecdsa.pub) is the maintainer's public key. Put yours in
   `/oem/ssh_keys/authorized_keys` instead: the provisioner can generate one.
 - **Flashing is at your own risk.** The recovery suite is built to keep the device reachable, but this

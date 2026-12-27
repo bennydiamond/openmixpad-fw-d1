@@ -88,8 +88,9 @@ Packages support two profiles (`UPDATE_PROFILE`):
 - `ui`: `mixpad_webd` and the whole Flutter stack.
 
 Not in any package, because provisioning installs them by hand: `proc_limits.sh`, `btn_listener.sh`, `power-key.sh` and
-the `/etc/init.d` overlay scripts (`provisioning_and_hardening.md`). The D-Bus policy (`dbus_policy`) rides in the `full`
-package as `/oem/dbus/org.mixpad.conf`; `system_init.sh` copies it to `/etc` at boot (`docs/architecture/software_updates.md`).
+the `/etc/init.d` overlay scripts other than `S50dropbear` (`provisioning_and_hardening.md`). The D-Bus policy
+(`dbus_policy`) and `S50dropbear` (`remote_access`) ride in the `full` package as `/oem/dbus/org.mixpad.conf` and
+`/oem/init.d/S50dropbear`; `system_init.sh` copies them to `/etc` at boot (`docs/architecture/software_updates.md`).
 
 The package spec is [`package.json`](./package.json). To build a package in the build
 container and push it to the device:

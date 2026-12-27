@@ -6,7 +6,7 @@
  *   - Recovery two-slot self-update: recovery entries -> /orb_data/recovery.next ->
  *     handoff execv -> recovery -> recovery.prev / recovery.next -> recovery promotion.
  *   - Managed userland stop/handoff using /tmp/update_active.pid + recovery LCD/Web UI,
- *     preserving failsafes (dropbear, inetd, btn_listener.sh, wifi_failover.sh,
+ *     preserving failsafes (dropbear, btn_listener.sh, wifi_failover.sh,
  *     thermal_supervisor.sh) and minimizing mixpad_dimmerd interruption.
  *   - /orb_data/.update_in_progress marker + /oem rw/ro remount + Pass 2 atomic install.
  *   - Startup health gate (webd :8080 /healthz + mixpad_gui stability) with automatic

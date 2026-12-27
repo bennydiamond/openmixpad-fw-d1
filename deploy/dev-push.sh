@@ -23,6 +23,7 @@ Components:
   Scripts:      system_init user_services wifi_failover
   Recovery:     mixpad_updater mixpad_recovery_web mixpad_recovery_lcd
   D-Bus policy: dbus_policy (services/dbus/org.mixpad.conf to /oem/dbus and /etc; the bus reloads it)
+  SSH at boot:  remote_access (services/S50dropbear to /oem/init.d; system_init.sh installs it in /etc at the next boot)
   UI bundle:    mixpad_flutter_gui (or libapp.so; uses FLUTTER_APP_SO)
   Shortcuts:    ui (mixpad_webd + FLUTTER_APP_SO if set)
                 go (all Go daemons, mixpad_btd and btproxy)
@@ -236,6 +237,11 @@ for c in $EXPANDED; do
             src_path="$REPO_ROOT/services/dbus/org.mixpad.conf"
             dst_path="/oem/dbus/org.mixpad.conf"
             mode="644"
+            ;;
+        remote_access)
+            # Only shipped in /oem: installing it restarts SSH, which would cut this push short.
+            src_path="$REPO_ROOT/services/S50dropbear"
+            dst_path="/oem/init.d/S50dropbear"
             ;;
         mixpad_portal|mixpad_ble_improv|mixpad_btn_daemon)
             src_path="$REPO_ROOT/src/daemons/$c/$c"

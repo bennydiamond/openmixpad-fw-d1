@@ -77,6 +77,7 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="SetUpdateNotice">
 		<arg name="version" type="s" direction="in"/>
 	</method>
+	<method name="ResetUpdateNotice"/>
 	<method name="BLEImprovIdentify">
 		<arg name="duration_ms" type="u" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
@@ -217,6 +218,12 @@ func (a *API) HANotify(payload string) *dbus.Error {
 // SetUpdateNotice sets the drawer's notice of a new release; an empty version removes it.
 func (a *API) SetUpdateNotice(version string) *dbus.Error {
 	a.d.SetUpdateNotice(version)
+	return nil
+}
+
+// ResetUpdateNotice removes the notice of a new release and forgets its dismissal.
+func (a *API) ResetUpdateNotice() *dbus.Error {
+	a.d.ResetUpdateNotice()
 	return nil
 }
 

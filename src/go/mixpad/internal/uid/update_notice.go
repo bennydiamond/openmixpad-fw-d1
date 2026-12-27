@@ -49,6 +49,19 @@ func (d *Daemon) SetUpdateNotice(version string) {
 	d.broadcast(payload)
 }
 
+// ResetUpdateNotice removes the notice and forgets what was dismissed, for when the device's release check is
+// turned off: turned on again, it announces the release anew.
+func (d *Daemon) ResetUpdateNotice() {
+	d.mu.Lock()
+	shown := d.update.visible()
+	d.update = updateNotice{}
+	payload := d.notificationsPayloadLocked("")
+	d.mu.Unlock()
+	if shown {
+		d.broadcast(payload)
+	}
+}
+
 // updateNoticeActionLocked applies a UI command to the notice; it returns the popup to open, and whether
 // anything changed. Commands about other notifications only close the notice's popup, or dismiss it with them.
 func (d *Daemon) updateNoticeActionLocked(cmd, id string) (openID string, changed bool) {

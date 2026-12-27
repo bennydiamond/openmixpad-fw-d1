@@ -535,6 +535,15 @@ func (m *Manager) SetUpdateNotice(version string) {
 	_ = obj.Call(uid.Iface+".SetUpdateNotice", 0, version).Err
 }
 
+// ResetUpdateNotice removes the drawer's notice of a new release and forgets that it was dismissed.
+func (m *Manager) ResetUpdateNotice() {
+	if m.conn == nil {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".ResetUpdateNotice", 0).Err
+}
+
 // SetMediaState forwards the speaker volume/mute/video state to org.mixpad.UI.
 func (m *Manager) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if m.conn == nil {

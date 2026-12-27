@@ -248,6 +248,11 @@ func (m *mockDevice) SetHAEntityStates(entitiesJSON string)                   {}
 func (m *mockDevice) SendHAActionResult(reqID string, ok bool, errMsg string) {}
 func (m *mockDevice) SendHANotify(payloadJSON string)                         {}
 func (m *mockDevice) SendHANotifyClear(tag string)                            {}
+func (m *mockDevice) ResetUpdateNotice() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.updateNotice = ""
+}
 func (m *mockDevice) SetUpdateNotice(version string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

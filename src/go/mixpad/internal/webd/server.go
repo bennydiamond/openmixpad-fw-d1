@@ -302,6 +302,10 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 						s.invalidateUIReferencedEntities()
 					}
 					if m, ok := ev.Data.(map[string]any); ok && m["namespace"] == "system" {
+						// Here, not in the checker: it may be busy and see only the last of two quick toggles.
+						if vals, ok := m["settings"].(map[string]string); ok && vals["update_check"] != "true" {
+							s.dev.ResetUpdateNotice()
+						}
 						s.wakeUpdateCheck()
 					}
 				}

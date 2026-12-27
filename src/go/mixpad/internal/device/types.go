@@ -131,6 +131,7 @@ type Device interface {
 	SendHANotify(payloadJSON string)
 	SendHANotifyClear(tag string)
 	SetUpdateNotice(version string)
+	ResetUpdateNotice()
 	SetMediaState(volumePct uint32, muted, videoActive bool)
 	GetMediaStatus() (map[string]any, error)
 	MediaControl(cmdJSON string) (map[string]any, error)

@@ -123,8 +123,8 @@ counts as newer when it was published after that time.
 - **The device**, with **Periodically check for updates from this device** on: a pill in the web console's header reads **Update: X** or
   **Beta update: X** and opens **Software Update**, which offers **Download & Install**. The touch screen's notification
   drawer lists **Update available** with the version, last and silent (no popup or sound). Dismissing it hides that
-  version until the device restarts; a newer one shows again. Turning the check off, or a channel change that leaves
-  nothing newer, removes it. Nothing is installed from the screen.
+  version until the device restarts or the check is turned off; a newer one shows again. Turning the check off, or a
+  channel change that leaves nothing newer, removes it. Nothing is installed from the screen.
 
 ### Installing from the web console
 

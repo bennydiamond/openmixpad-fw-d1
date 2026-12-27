@@ -35,4 +35,12 @@ func TestUpdateNotice(t *testing.T) {
 	if len(rows()) != 0 {
 		t.Fatal("not removed")
 	}
+	// Turning the release check off forgets the dismissal.
+	d.SetUpdateNotice("2026.12.4")
+	d.handleNotifyUIAction("notify_dismiss", updateNoticeID, "")
+	d.ResetUpdateNotice()
+	d.SetUpdateNotice("2026.12.4")
+	if len(rows()) != 1 {
+		t.Fatal("still dismissed after a reset")
+	}
 }

@@ -60,7 +60,8 @@ and push commands, see [`deploy/README.md`](../../deploy/README.md).
     `pending_upload_available`/`pending_upload_version` and
     `pending_check_available`/`pending_check_version`, so a page reload restores
     it, and `DELETE /api/update/upload` and `DELETE /api/update/check` discard it
-    (409 while an update is running).
+    (409 while an update is running). The same status carries `update_check`, and `found_version`/`found_url` for the
+    release the device found itself (see *Releases and Update Channels*).
 - **Boot, Watchdog & Failover Integration**:
   - `services/system_init.sh`: keeps Priority 0–2 failsafes (`dropbear` SSH,
     `mixpad_configd`, `mixpad_dimmerd`, `btn_listener.sh` 30s reset,
@@ -103,7 +104,7 @@ Both are in the web console, **Software Update**, per device, and are part of th
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Check GitHub for updates** (`system.update_check`) | Off | The device itself looks for a newer release: 30 seconds after it starts, every 3 hours, and when one of these two settings changes. |
+| **Periodically check for updates from this device** (`system.update_check`) | Off | The device itself looks for a newer release: 30 seconds after it starts, every 3 hours, and when one of these two settings changes. |
 | **Enable beta update channel** (`system.update_beta`) | Off | The device and Home Assistant also offer pre-releases (`2026.12.3-beta.1`, `2026.12.3-rc.1`). |
 
 The official channel offers the latest stable release, the beta channel the highest published version. One release is
@@ -119,7 +120,7 @@ counts as newer when it was published after that time.
 - **Home Assistant**: the firmware update entity of each device follows that device's channel, whether or not the device
   checks by itself. It checks every 3 hours, at once when the channel changes, and on `homeassistant.update_entity`
   ([integration README](../../integrations/home_assistant/README.md), *Firmware updates*).
-- **The device**, with **Check GitHub for updates** on: a pill in the web console's header reads **Update: X** or
+- **The device**, with **Periodically check for updates from this device** on: a pill in the web console's header reads **Update: X** or
   **Beta update: X** and opens **Software Update**, which offers **Download & Install**. The touch screen's notification
   drawer lists **Update available** with the version, last and silent (no popup or sound). Dismissing it hides that
   version until the device restarts; a newer one shows again. Turning the check off, or a channel change that leaves

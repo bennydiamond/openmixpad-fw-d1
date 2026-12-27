@@ -2986,19 +2986,19 @@
         <div class="card-subtitle" id="updateChannelText" style="margin-bottom:12px;">This device is not checking for releases. Home Assistant still does, on the channel chosen here.</div>
         <div class="toggle-row" style="margin-bottom:8px;">
           <div class="toggle-title">
-            <span>Check GitHub for updates</span>
+            <span>Enable beta update channel</span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="cfg_sys_update_check" onchange="saveUpdateSetting(this, 'update_check')" />
+            <input type="checkbox" id="cfg_sys_update_beta" onchange="saveUpdateSetting(this, 'update_beta')" />
             <span class="switch-slider"></span>
           </label>
         </div>
         <div class="toggle-row">
           <div class="toggle-title">
-            <span>Enable beta update channel</span>
+            <span>Periodically check for updates from this device</span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="cfg_sys_update_beta" onchange="saveUpdateSetting(this, 'update_beta')" />
+            <input type="checkbox" id="cfg_sys_update_check" onchange="saveUpdateSetting(this, 'update_check')" />
             <span class="switch-slider"></span>
           </label>
         </div>
@@ -3032,7 +3032,7 @@
       <div id="checkUrlCard" class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
         <div class="card-title">Check an update URL</div>
         <div class="card-subtitle" style="margin-bottom:12px;">Enter the URL of a release JSON descriptor (for example, <code>mixpad-update.json</code>). Checking downloads only this small descriptor, not the package.</div>
-        <div class="card-subtitle" id="checkUrlDisabled" style="display:none; margin-bottom:12px;">Turn off <b>Check GitHub for updates</b> to use a URL of your own.</div>
+        <div class="card-subtitle" id="checkUrlDisabled" style="display:none; margin-bottom:12px;">Turn off <b>Periodically check for updates from this device</b> to use a URL of your own.</div>
         <div id="checkChooser">
           <div class="field">
             <label for="updateURL">Release metadata URL</label>
@@ -4406,7 +4406,7 @@
     document.getElementById('updateChannelText').textContent = text;
   }
 
-  // What the device found, with "Check GitHub for updates" on; the page asks GitHub nothing itself.
+  // What the device found, with "Periodically check for updates from this device" on; the page asks GitHub nothing itself.
   let foundRelease = { version: '', url: '' };
 
   function showFoundRelease(status) {

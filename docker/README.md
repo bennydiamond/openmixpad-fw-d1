@@ -85,8 +85,9 @@ Start it with `gh workflow run release.yml` for the next patch number of the mon
 `2026.12.1`. It runs the tests and lint first.
 
 For a beta or release candidate, give the version with its suffix: `gh workflow run release.yml -f version=2026.12.3-beta.1`
-(or `-rc.1`). It is published as a GitHub pre-release, so Home Assistant offers it only for devices whose *Follow beta
-releases* setting is on. The stable release that follows is `2026.12.3`, which those devices are offered too.
+(or `-rc.1`). It is published as a GitHub pre-release, so it is offered only to devices with the beta update channel on
+([`software_updates.md`](../docs/architecture/software_updates.md), *Releases and Update Channels*). The stable release
+that follows is `2026.12.3`, which those devices are offered too.
 
 ## Simulator
 

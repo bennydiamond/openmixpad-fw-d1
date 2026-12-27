@@ -211,8 +211,13 @@ supervise_service() {
                 kill -9 "$child_pid" 2>/dev/null
             fi
         fi
-        rm -f "$sup_pid_file"
+        forget_supervisor
         exit 0
+    }
+
+    # The file may already name the supervisor that replaces this one.
+    forget_supervisor() {
+        [ "$(cat "$sup_pid_file" 2>/dev/null)" = "$$" ] && rm -f "$sup_pid_file"
     }
 
     trap cleanup TERM INT HUP
@@ -259,22 +264,34 @@ supervise_service() {
         fi
     done
 
-    rm -f "$sup_pid_file"
+    forget_supervisor
 }
 
+# supervisor_pids NAME: every supervisor of the service. The pattern starts at the shell, so that a shell which only has
+# these words in a script given with -c (a deployment) does not match.
+supervisor_pids() {
+    pgrep -f "^(/bin/)?sh [^ ]*proc_limits\.sh supervise $1( |\$)" 2>/dev/null || cat "$(get_pid_dir)/sup_$1.pid" 2>/dev/null
+}
+
+# Stops the service and every supervisor of it, and returns once they are gone: a caller starts a new one at once.
 stop_supervised_service() {
     svc_name="$1"
-    pid_dir=$(get_pid_dir)
-    sup_pid_file="$pid_dir/sup_${svc_name}.pid"
-
-    if [ -f "$sup_pid_file" ]; then
-        sup_pid=$(cat "$sup_pid_file" 2>/dev/null)
-        if [ -n "$sup_pid" ] && kill -0 "$sup_pid" 2>/dev/null; then
-            kill -TERM "$sup_pid" 2>/dev/null
-        fi
-        rm -f "$sup_pid_file"
-    fi
+    # shellcheck disable=SC2046 # one word per pid
+    kill -TERM $(supervisor_pids "$svc_name") 2>/dev/null
     killall "$svc_name" 2>/dev/null
+
+    # A supervisor in a sleep answers after at most 2 s, and gives its service 1 s.
+    n=0
+    while [ -n "$(supervisor_pids "$svc_name")$(pidof "$svc_name")" ] && [ "$n" -lt 40 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    if [ "$n" -ge 40 ]; then
+        # shellcheck disable=SC2046
+        kill -9 $(supervisor_pids "$svc_name") 2>/dev/null
+        killall -9 "$svc_name" 2>/dev/null
+    fi
+    rm -f "$(get_pid_dir)/sup_${svc_name}.pid"
 }
 
 stop_all_supervised() {

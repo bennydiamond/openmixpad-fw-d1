@@ -763,6 +763,12 @@ func prepareOEMMount(root string, manifest Manifest) (func() error, error) {
 	if !needsOEM {
 		return nil, nil
 	}
+	return MakeOEMWritable()
+}
+
+// MakeOEMWritable remounts /oem read-write when it is a read-only mount. The function returned, nil when there was
+// nothing to do, puts it back.
+func MakeOEMWritable() (func() error, error) {
 	options, mounted, err := oemMountOptions()
 	if err != nil {
 		return nil, fmt.Errorf("inspect /oem mount: %w", err)

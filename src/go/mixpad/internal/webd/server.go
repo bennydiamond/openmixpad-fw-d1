@@ -79,6 +79,8 @@ type Options struct {
 	WiFiUp         func() bool      // Optional Wi-Fi link/station check override (tests)
 	PWRecoveryStop func()           // Optional hook when 3-minute password recovery ends early (tests)
 	Now            func() time.Time // Optional clock override (tests)
+	SSHState       func() string    // Optional override of what the SSH server does now (tests)
+	SSHApplyWait   time.Duration    // How long a change of the SSH access may take to apply (default 12 s)
 	BTProxyKeyPath string           // Optional override for btproxy's key file (default /userdata/cfg/btproxy.key)
 	LoopbackAddr   string           // Loopback HTTP address the video player reaches the HLS proxy on (default 127.0.0.1:8080)
 	Log            *log.Logger      // Logger instance
@@ -140,6 +142,7 @@ type Server struct {
 	sessionsEnded   chan struct{} // closed when the sessions end (endSessions)
 	pwRecoveryMu    sync.Mutex
 	pwRecoveryUntil time.Time
+	sshMu           sync.Mutex // held while the SSH access changes (ssh.go)
 	authCheckMu     sync.Mutex // held while a password is checked (checkPassword)
 	authFailMu      sync.Mutex
 	authFails       map[string]authFailEntry
@@ -436,6 +439,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/system/time", s.handleSystemTime)
 	s.mux.HandleFunc("/api/system/time/sync", s.handleSystemTimeSync)
 	s.mux.HandleFunc("/api/system/reboot", s.handleSystemReboot)
+	s.mux.HandleFunc("/api/system/ssh", s.handleSSH)
 	s.mux.HandleFunc("/api/system/factory-reset", s.handleFactoryReset)
 	s.mux.HandleFunc(backupPath+"/items", s.handleBackupItems)
 	s.mux.HandleFunc(backupPath, s.handleBackup)

@@ -13,7 +13,7 @@ into the device go around it. The project publishes what it knows here, fixed or
 **The owner's position:** the device is meant for a home network whose devices you trust, and is fine as it is there. The
 findings marked as accepted rest on that. If you cannot trust every device on the network:
 
-- set a password on the web console, and change the default SSH root password;
+- set a password on the web console, and change the default SSH root password, or turn SSH off (*System & Time*, *SSH Access*);
 - update to firmware 2026.12.5 and `openmixpad-ha` 0.6.2 or later;
 - leave voice off (SEC-2), and do not expose sensitive cameras (SEC-6);
 - keep the device on a separate network that only Home Assistant can reach.
@@ -64,7 +64,9 @@ SSH, open: High while the root password is the documented default, Low once the 
 with `-s` (keys only) when `authorized_keys` is not empty, and remove the default password of `shadow.custom` from the
 provisioning documents.
 
-**Accepted for now by the owner (2026-12-27):** SSH keeps accepting a password. Change the default one.
+**Accepted for now by the owner (2026-12-27):** SSH keeps accepting a password by default. Change the default one: the web console now
+does it (*System & Time*, *SSH Access*), warns while it is the default, and can limit SSH to keys or turn it off. In code, not yet
+in a release. If these settings are damaged on the flash, SSH goes back to the default password, by the owner's decision.
 
 ### SEC-2: voice satellite (Critical when enabled)
 `internal/voiced/server.go` listens on all interfaces at 10700 and accepts any client. In the test, a second client sent

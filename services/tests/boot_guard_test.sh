@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tests of the boot guard's hooks in system_init.sh and user_services.sh, with stub binaries.
+# Tests of the boot guard's hooks in system_init.sh and user_services.sh, and of the SSH access in S50dropbear, with stub
+# binaries.
 # The scripts are sourced with MIXPAD_SOURCE_ONLY=1, which defines their functions and starts nothing.
 # Run by `scripts/test.sh shell`.
 # The variables set here are read by the sourced scripts' functions.
@@ -352,9 +353,144 @@ EOF
     check "nothing starts inetd or expects it" \
         '! grep -nE "sbin/inetd|telnetd|pidof [^)]*inetd" "$here/../S50dropbear" "$here/../system_init.sh"'
 
+    SSH_ACCESS="$tmp/ssh_access"
+    rm -f "$SSH_ACCESS"
+    check "no SSH setting: not turned off" '! ssh_turned_off'
+    echo keys > "$SSH_ACCESS"
+    check "keys only: not turned off" '! ssh_turned_off'
+    echo off > "$SSH_ACCESS"
+    check "SSH turned off" ssh_turned_off
+
     echo "$checks $fails" > "$tmp/result_system_init"
 )
 read -r c f < "$tmp/result_system_init" || { c=0; f=1; }
+checks=$((checks + c))
+fails=$((fails + f))
+
+# ---- S50dropbear: the SSH settings of the web console ----
+(
+    checks=0 fails=0
+    MIXPAD_SOURCE_ONLY=1
+    ssh_mode=""
+    SSH_ACCESS="$tmp/ssh_access" SHADOW_CUSTOM="$tmp/shadow.custom" SSH_KEYS="$tmp/authorized_keys" SHADOW="$tmp/shadow"
+    SSH_DAMAGED="$tmp/ssh_damaged" SHADOW_DEFAULT="$tmp/shadow.default"
+    DROPBEAR="$tmp/dropbear" DROPBEAR_PID_FILE="$tmp/dropbear.pid" PROC_NET="$tmp/net"
+    # shellcheck source=../S50dropbear
+    . "$here/../S50dropbear"
+    killall() { echo "killall $*" >> "$tmp/calls"; }
+    logger() { :; }
+    umount() { :; }
+    mount() { cp "$2" "$3"; } # mount --bind FILE OVER
+    printf '#!/bin/sh\necho "dropbear $*" >> "%s/calls"\n' "$tmp" > "$DROPBEAR"
+    chmod +x "$DROPBEAR"
+    mkdir -p "$PROC_NET"
+    # tick: one tick of the loop; its calls on one line in $calls.
+    tick() {
+        : > "$tmp/calls"
+        respawned=0
+        ssh_tick
+        calls=$(tr '\n' '|' < "$tmp/calls")
+    }
+    listening() { echo "  0: 00000000:0016 00000000:0000 0A 0" > "$PROC_NET/tcp"; }
+    dead() { : > "$PROC_NET/tcp"; }
+    # good: settings without damage, with a password that is not the default one.
+    good_line='root:$1$ab$aaaaaaaaaaaaaaaaaaaaaa:10933:0:99999:7:::'
+    good() {
+        rm -f "$SSH_ACCESS"
+        printf '%s\ndaemon:*:10933:0:99999:7:::\ndbus:*:::::::\n' "$good_line" > "$SHADOW_CUSTOM"
+        echo "ecdsa-sha2-nistp256 AAAA$(printf '%0100d' 0) someone" > "$SSH_KEYS"
+    }
+    # defaults REASON: everything is back to the defaults, and the reason is given.
+    defaults() {
+        [ "$ssh_mode" = on ] && [ "$(cat "$SHADOW")" = "$DEFAULT_ROOT_LINE" ] && [ "$(cat "$SSH_DAMAGED")" = "$1" ]
+    }
+
+    good
+    load_ssh_settings
+    check "no file: SSH is on, with the owner's password" \
+        '[ "$ssh_mode" = on ] && cmp -s "$SHADOW" "$SHADOW_CUSTOM" && [ ! -e "$SSH_DAMAGED" ]'
+    listening
+    tick
+    check "on and listening: nothing done" '[ -z "$calls" ] && [ "$respawned" = 0 ]'
+    dead
+    tick
+    check "on and dead: respawned" '[ "$calls" = "dropbear -R -B -p 22|" ] && [ "$respawned" = 1 ]'
+
+    listening
+    echo keys > "$SSH_ACCESS"
+    tick
+    check "keys only: restarted without passwords" '[ "$calls" = "killall -9 dropbear|dropbear -R -B -s -p 22|" ]'
+    tick
+    check "keys only: once" '[ -z "$calls" ]'
+    dead
+    tick
+    check "keys only and dead: respawned without passwords" '[ "$calls" = "dropbear -R -B -s -p 22|" ]'
+
+    listening
+    echo off > "$SSH_ACCESS"
+    tick
+    check "off: stopped, sessions too" '[ "$calls" = "killall -9 dropbear|" ] && [ "$respawned" = 0 ]'
+    dead
+    tick
+    check "off: not respawned" '[ -z "$calls" ] && [ "$respawned" = 0 ]'
+    start_dropbear nice
+    check "off: not started at boot" '[ ! -s "$tmp/calls" ]'
+
+    printf 'of\000\n' > "$SSH_ACCESS"
+    tick
+    check "damaged while off: SSH is back, with the defaults" \
+        '[ "$calls" = "killall -9 dropbear|dropbear -R -B -p 22|" ] && defaults access'
+    listening
+    tick
+    check "still damaged: the sessions are left alone" '[ -z "$calls" ] && defaults access'
+    echo keys > "$SSH_ACCESS"
+    tick
+    check "repaired: applied, with the owner's password" \
+        '[ "$ssh_mode" = keys ] && cmp -s "$SHADOW" "$SHADOW_CUSTOM" && [ ! -e "$SSH_DAMAGED" ]'
+
+    for content in "" "on" "OFF\n" " off\n" "off\n\n" "off\noff\n" "offf\n" "keys on\n" "\377\001\n" "-s\n"; do
+        good
+        # shellcheck disable=SC2059
+        printf "$content" > "$SSH_ACCESS"
+        load_ssh_settings
+        check "access file '$content': the defaults" 'defaults access'
+    done
+    good
+    rm -f "$SSH_ACCESS" && mkdir "$SSH_ACCESS"
+    load_ssh_settings
+    check "access file that cannot be read: the defaults" 'defaults access'
+    rmdir "$SSH_ACCESS"
+
+    for line in "" "root" "root::10933:0:99999:7:::" "root:mixpad:10933:0:99999:7:::" 'root:$1$ab$short:10933:0:99999:7:::' \
+        'root:$6$ab$aaaaaaaaaaaaaaaaaaaaaa:10933:0:99999:7:::' 'root:$1$ab$aaaaaaaaaaaaaaaaaaaaaa:10933:0' \
+        'root:$1$ab$aaaaaaaaaa?aaaaaaaaaaa:10933:0:99999:7:::' "$good_line
+$good_line" "$good_line
+# sha256 0000"; do
+        good
+        echo off > "$SSH_ACCESS"
+        printf '%s\n' "$line" > "$SHADOW_CUSTOM"
+        load_ssh_settings
+        check "password file '$line': the defaults" 'defaults password'
+    done
+    rm -f "$SHADOW_CUSTOM"
+    load_ssh_settings
+    check "no password file: the defaults" 'defaults password'
+    for line in "$DEFAULT_ROOT_LINE" 'root:*:10933:0:99999:7:::' 'root:!:10933:0:99999:7:::'; do
+        printf '%s\n' "$line" > "$SHADOW_CUSTOM"
+        check "password file '$line': accepted" 'shadow_ok "$SHADOW_CUSTOM"'
+    done
+
+    for line in "" "ssh-ed25519 AAAA$(printf '%0100d' 0)" "ssh-rsa AAAA00" "# ssh-rsa AAAA$(printf '%0100d' 0)"; do
+        good
+        echo keys > "$SSH_ACCESS"
+        echo "$line" > "$SSH_KEYS"
+        load_ssh_settings
+        check "keys only with the key '$line': the defaults" 'defaults keys'
+    done
+
+    echo "$checks $fails" > "$tmp/result_s50"
+)
+read -r c f < "$tmp/result_s50" || { c=0; f=1; }
 checks=$((checks + c))
 fails=$((fails + f))
 

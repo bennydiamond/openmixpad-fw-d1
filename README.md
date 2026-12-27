@@ -114,14 +114,15 @@ Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
   After that, everything goes over SSH (see [Your device](#your-device)).
 - **SSH accepts a password as well as keys.** The scripts here use a key, but the device's root
   password is a default documented in
-  [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Change it: with
-  it, anyone on your network can get a root shell. Keep the device on a trusted network, and do not expose
+  [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Change it, or turn SSH
+  passwords or SSH itself off, in the web console (*System & Time*, *SSH Access*): with the default password,
+  anyone on your network can get a root shell. Keep the device on a trusted network, and do not expose
   it to the internet.
 - **Security relies on a trusted home network.** Some traffic is not encrypted (voice, and pictures and video from Home
   Assistant), and the setup hotspot has no password. The [security audit](docs/security_audit_2026-12-27.md) lists the known
   problems, fixed or not, and what to do if you do not trust every device on your network.
 - **Use your own SSH key.** [`mixpad_d1_ecdsa.pub`](mixpad_d1_ecdsa.pub) is the maintainer's public key. Put yours in
-  `/oem/ssh_keys/authorized_keys` instead: the provisioner can generate one.
+  `/oem/ssh_keys/authorized_keys` instead, or in the web console (*SSH Access*): the provisioner can generate one.
 - **Flashing is at your own risk.** The recovery suite is built to keep the device reachable, but this
   is unofficial firmware on mains-connected hardware. Read the recovery docs before touching the update
   path.

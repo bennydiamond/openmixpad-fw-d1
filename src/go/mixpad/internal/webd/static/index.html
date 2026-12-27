@@ -488,6 +488,7 @@
   .field input[type="password"],
   .field input[type="number"],
   .field input[type="time"],
+  .field textarea,
   .field select {
     background: var(--bg-input);
     border: 1px solid var(--border);
@@ -500,6 +501,7 @@
   }
 
   .field input:focus,
+  .field textarea:focus,
   .field select:focus {
     border-color: var(--border-focus);
   }
@@ -2884,6 +2886,45 @@
       </div>
 
       <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px; flex-wrap:wrap;">
+          <div class="metric-label">SSH Access</div>
+          <span class="pill" id="sshStatusBadge" style="font-size:11px; padding:2px 8px;">--</span>
+        </div>
+        <div class="metric-sub" style="margin-bottom:10px;">SSH gives full control of the device from the network. It is for maintenance: the device does not need it to work or to update.</div>
+        <div class="metric-sub backup-warn" id="sshDamagedWarn" style="display:none; margin-bottom:10px;">The saved SSH settings were damaged, so the defaults apply: SSH is on, with the default password, which is public. Choose who can log in, enter a new password and save to repair them.</div>
+        <div class="metric-sub backup-warn" id="sshDefaultWarn" style="display:none; margin-bottom:10px;">The SSH password is still the default one, which is public: anyone on your network can take control of this device. Change it, or turn off SSH passwords.</div>
+        <div class="metric-sub backup-warn" id="sshNeedsWebPw" style="display:none; margin-bottom:10px;">Set a Web UI password above to change these settings.</div>
+        <div class="form-grid">
+          <div class="field">
+            <label>
+              <span class="label-text">Who can log in <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Keys only refuses every password; at least one key must be installed on the device. Off stops SSH completely, also in Recovery Mode. A factory reset turns SSH back on, with the same password and keys.</span></span></span>
+              <span class="hint" id="sshKeyCount"></span>
+            </label>
+            <select id="cfg_ssh_mode">
+              <option value="on">Password or key</option>
+              <option value="keys">Keys only</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>New SSH Password <span class="hint">leave empty to keep it</span></label>
+            <input type="password" id="cfg_ssh_password" autocomplete="new-password" maxlength="128" placeholder="At least 8 characters" />
+          </div>
+          <div class="field">
+            <label>Web UI Password <span class="hint">to confirm</span></label>
+            <input type="password" id="cfg_ssh_console_password" autocomplete="current-password" placeholder="Current password" />
+          </div>
+        </div>
+        <div class="field" style="margin-top:12px;">
+          <label>Public Keys <span class="hint">one per line, ECDSA or RSA</span></label>
+          <textarea id="cfg_ssh_keys" rows="4" spellcheck="false" autocomplete="off" wrap="off" placeholder="ecdsa-sha2-nistp256 AAAA..." style="width:100%; box-sizing:border-box; font-family:monospace; font-size:12px; resize:vertical;"></textarea>
+        </div>
+        <div class="actions-bar">
+          <button type="button" class="btn btn-primary" id="btnSaveSSH" onclick="saveSSHAccess()">Save SSH Access</button>
+        </div>
+      </div>
+
+      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border);">
         <div class="metric-label" style="margin-bottom:10px;">Manual Date &amp; Time Override</div>
         <div class="form-grid">
           <div class="field">
@@ -3202,7 +3243,7 @@
     if (name === 'wifi') { loadWiFiStatus(); loadWiFiScan(false); }
     if (name === 'screen') { startScreenPolling(); loadHAEntities(); } else { stopScreenPolling(); }
     if (name === 'thermal') loadThermalStatus();
-    if (name === 'system') { loadSystemTime(); loadLocale(); loadCrashReports(); loadBackupItems(); }
+    if (name === 'system') { loadSystemTime(); loadSSHAccess(); loadLocale(); loadCrashReports(); loadBackupItems(); }
     if (name === 'homeassistant') loadHAStatus();
     if (name === 'bluetooth') { loadBluetoothStatus(); loadBluetoothDevices(); }
     if (name === 'voice') { loadVoiceStatus(); loadVoiceModels(); }
@@ -8374,6 +8415,80 @@
     }
   }
 
+  let sshAccess = null;
+
+  function showSSHAccess(st) {
+    sshAccess = st;
+    const badge = document.getElementById('sshStatusBadge');
+    if (st.damaged) {
+      badge.textContent = 'Damaged settings, defaults in use';
+      badge.className = 'pill err';
+    } else if (!st.applied) {
+      badge.textContent = 'Restart the device to apply';
+      badge.className = 'pill warn';
+    } else if (st.mode === 'off') {
+      badge.textContent = 'SSH is off';
+      badge.className = 'pill';
+    } else if (st.mode === 'keys') {
+      badge.textContent = 'Keys only';
+      badge.className = 'pill live';
+    } else {
+      badge.textContent = st.default_password ? 'Default password' : 'Password or key';
+      badge.className = st.default_password ? 'pill err' : 'pill live';
+    }
+    document.getElementById('sshDefaultWarn').style.display = st.default_password && st.mode === 'on' && !st.damaged ? '' : 'none';
+    document.getElementById('sshDamagedWarn').style.display = st.damaged ? '' : 'none';
+    document.getElementById('sshNeedsWebPw').style.display = st.console_password_set ? 'none' : '';
+    document.getElementById('sshKeyCount').textContent = `keys installed: ${st.keys}`;
+    document.getElementById('cfg_ssh_mode').value = st.mode;
+    document.getElementById('cfg_ssh_keys').value = st.authorized_keys;
+    ['cfg_ssh_mode', 'cfg_ssh_keys', 'cfg_ssh_password', 'cfg_ssh_console_password', 'btnSaveSSH'].forEach(id => {
+      document.getElementById(id).disabled = !st.console_password_set;
+    });
+  }
+
+  async function loadSSHAccess() {
+    try {
+      const res = await fetch('/api/system/ssh');
+      if (res.ok) showSSHAccess(await res.json());
+    } catch (_) { /* the badge keeps its last value */ }
+  }
+
+  async function saveSSHAccess() {
+    const mode = document.getElementById('cfg_ssh_mode').value;
+    const pw = document.getElementById('cfg_ssh_password');
+    const consolePw = document.getElementById('cfg_ssh_console_password');
+    const modeChanged = !sshAccess || !!sshAccess.damaged || mode !== sshAccess.mode;
+    const keys = document.getElementById('cfg_ssh_keys').value;
+    const keysChanged = !!sshAccess && keys !== sshAccess.authorized_keys;
+    if (!modeChanged && !keysChanged && !pw.value) {
+      showToast('Nothing to change', true);
+      return;
+    }
+    if (modeChanged && mode === 'off' &&
+        !confirm('Turn SSH off? If this web console then stops working, the ways back in are Recovery Mode and a factory reset with the button.')) return;
+    const btn = document.getElementById('btnSaveSSH');
+    btn.disabled = true;
+    try {
+      if (modeChanged) showToast('Applying, up to 12 seconds...');
+      const st = await apiPost('/api/system/ssh', {
+        ...(keysChanged ? { authorized_keys: keys } : {}),
+        mode: modeChanged ? mode : '',
+        password: pw.value,
+        console_password: consolePw.value,
+      });
+      pw.value = '';
+      consolePw.value = '';
+      showSSHAccess(st);
+      if (st.applied) showToast('SSH access saved');
+      else showToast('Saved, but not applied yet: restart the device', true);
+    } catch (e) {
+      showToast(e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   async function saveWebPassword() {
     const newEl = document.getElementById('cfg_sys_new_password');
     const currEl = document.getElementById('cfg_sys_curr_password');
@@ -8385,6 +8500,7 @@
       if (newEl) newEl.value = '';
       if (currEl) currEl.value = '';
       await refreshAuthStatus();
+      loadSSHAccess();
       showToast('Web UI password updated');
     } catch (e) {
       showToast(e.message, true);
@@ -8400,6 +8516,7 @@
       });
       if (currEl) currEl.value = '';
       await refreshAuthStatus();
+      loadSSHAccess();
       showToast('Web UI password removed');
     } catch (e) {
       showToast(e.message, true);

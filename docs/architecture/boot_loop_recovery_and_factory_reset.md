@@ -328,7 +328,7 @@ installed now**. It erases the owner's configuration and pairings. It does not:
   install a package (from Recovery Mode if needed). A package kept on the device for this is considered,
   not designed (section 10). The reset can report files that differ from the
   update manifest (`mixpad_updater verify-installed`) on the recovery page.
-- **touch remote access.** SSH keys, host keys and the root password survive (`/oem/ssh_keys`,
+- **take remote access away.** SSH keys, host keys and the root password survive (`/oem/ssh_keys`,
   `/oem/dropbear`, `/oem/shadow.custom`). Remote access always comes first in this project, and the reset is
   most often needed when something else has failed.
 - **use the Rockchip `misc` and `recovery` partitions** (`rkflash0p3`, `rkflash0p5`). Section 9 explains why.
@@ -402,7 +402,8 @@ settings restore requested for the same boot runs right after the reset, before 
   `OpenMixPad-XXXXXX-Recovery` hotspot (the reset clears the device name) and BLE Improv
   (`wifi_recovery_and_provisioning.md`), like a new device.
 - Home Assistant shows the device as unavailable. Remove it there and add it again.
-- SSH works as before, with the same keys.
+- SSH works with the same password and keys. If the owner had limited it to keys or turned it off, it is fully on again
+  (`provisioning_and_hardening.md`, 5.1.1).
 
 ## 8. Triggers
 

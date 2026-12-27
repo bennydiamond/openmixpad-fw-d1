@@ -11,13 +11,153 @@ HW_WATCHDOG=/dev/orb-watchdog
 # from the SSH window after a boot, with /oem remounted read-write).
 HW_WATCHDOG_OFF=/oem/watchdog.off
 
-start_early_remote_access() {
-    # 1. Apply persistent root shadow override (password: mixpad)
-    if [ -f /oem/shadow.custom ]; then
-        if ! mount | grep -q 'on /etc/shadow '; then
-            mount --bind /oem/shadow.custom /etc/shadow 2>/dev/null
+# The SSH settings. SSH_ACCESS holds one word written by the web console: "on" (password or key), "keys" (keys only) or
+# "off"; no file is "on". A factory reset erases it, so the button held at boot brings SSH back. SHADOW_CUSTOM holds the
+# root password. Nothing from these files reaches dropbear's command line. They are one unit: when either is damaged, or
+# keys only is chosen and there is no usable key, all the defaults apply (SSH on, passwords accepted, password "mixpad"),
+# so that damage never locks the owner out. The files are left as they are, and SSH_DAMAGED says why to the web console,
+# where saving the settings again repairs them.
+SSH_ACCESS=${SSH_ACCESS:-/userdata/cfg/ssh_access}
+SHADOW_CUSTOM=${SHADOW_CUSTOM:-/oem/shadow.custom}
+SSH_KEYS=${SSH_KEYS:-/oem/ssh_keys/authorized_keys}
+SSH_DAMAGED=${SSH_DAMAGED:-/run/ssh_settings_damaged}
+SHADOW_DEFAULT=${SHADOW_DEFAULT:-/run/shadow.default}
+SHADOW=${SHADOW:-/etc/shadow}
+DEFAULT_ROOT_LINE='root:$1$82736451$D4SKnuSj45URRHZiL9UYp.:10933:0:99999:7:::'
+# Tests set these.
+DROPBEAR=${DROPBEAR:-/usr/sbin/dropbear}
+DROPBEAR_PID_FILE=${DROPBEAR_PID_FILE:-/var/run/dropbear.pid}
+PROC_NET=${PROC_NET:-/proc/net}
+
+# Sets ssh_word to on, keys, off or damaged: the file must be exactly one of the words and a newline. Builtins only: the
+# keepalive loop calls it on every tick.
+read_ssh_word() {
+    ssh_word=on
+    [ -e "$SSH_ACCESS" ] || return 0
+    word="" rest=""
+    { IFS= read -r word && ! IFS= read -r rest && [ -z "$rest" ]; } 2>/dev/null < "$SSH_ACCESS" || word=damaged
+    case "$word" in
+        on|keys|off) ssh_word=$word ;;
+        *) ssh_word=damaged ;;
+    esac
+}
+
+# shadow_ok FILE: one root line, with a complete hash of a kind the C library knows (or a locked password), and the
+# checksum the web console adds as a last "# sha256" comment, when there is one (provisioning writes none).
+shadow_ok() {
+    [ "$(grep -c '^root:' "$1" 2>/dev/null)" = 1 ] || return 1
+    c='[./0-9A-Za-z]'
+    grep -Eq "^root:([\$]1[\$]$c{1,8}[\$]$c{22}|[\$]5[\$]$c{1,16}[\$]$c{43}|[\$]6[\$]$c{1,16}[\$]$c{86}|[*]|!+[^:]*)(:[0-9]*){7}\$" "$1" ||
+        return 1
+    want=$(sed -n 's/^# sha256 //p' "$1")
+    [ -z "$want" ] && return 0
+    got=$(grep -v '^# sha256 ' "$1" | sha256sum)
+    [ "${got%% *}" = "$want" ]
+}
+
+# A key of a type this dropbear supports (not Ed25519).
+usable_key() {
+    grep -Eq '^([^#]*[[:space:]])?(ssh-rsa|ecdsa-sha2-nistp[0-9]+)[[:space:]]+AAAA[A-Za-z0-9+/]{60,}' "$SSH_KEYS" 2>/dev/null
+}
+
+# mount_shadow FILE: FILE over /etc/shadow, in place of what was mounted there.
+mount_shadow() {
+    cmp -s "$1" "$SHADOW" && return 0
+    umount "$SHADOW" 2>/dev/null
+    mount --bind "$1" "$SHADOW" 2>/dev/null
+}
+
+# Reads and checks the settings, puts the password in place, and sets ssh_mode and ssh_problem (empty: none).
+load_ssh_settings() {
+    read_ssh_word
+    ssh_loaded=$ssh_word
+    ssh_mode=$ssh_word
+    problem=""
+    if [ "$ssh_word" = damaged ]; then
+        problem=access
+    elif ! shadow_ok "$SHADOW_CUSTOM"; then
+        problem=password
+    elif [ "$ssh_word" = keys ] && ! usable_key; then
+        problem=keys
+    fi
+    if [ -n "$problem" ]; then
+        ssh_mode=on
+        printf '%s\n' "$DEFAULT_ROOT_LINE" > "$SHADOW_DEFAULT"
+        chmod 600 "$SHADOW_DEFAULT"
+        mount_shadow "$SHADOW_DEFAULT"
+        if [ "$problem" != "$ssh_problem" ]; then
+            echo "$problem" > "$SSH_DAMAGED"
+            logger -t S50dropbear -p daemon.err "SSH settings damaged ($problem): the defaults apply" 2>/dev/null
+        fi
+    else
+        mount_shadow "$SHADOW_CUSTOM"
+        rm -f "$SSH_DAMAGED"
+    fi
+    ssh_problem=$problem
+}
+ssh_problem=""
+
+# start_dropbear [WRAPPER...]: starts the server as ssh_mode says.
+start_dropbear() {
+    case "$ssh_mode" in
+        off) return 0 ;;
+        keys) "$@" "$DROPBEAR" -R -B -s -p 22 2>/dev/null ;;
+        *) "$@" "$DROPBEAR" -R -B -p 22 2>/dev/null ;;
+    esac
+}
+
+# alive PID NAME: PID is a running NAME, not a zombie.
+alive() {
+    [ -n "$1" ] && [ -r "/proc/$1/stat" ] || return 1
+    read -r _ a_comm a_state _ < "/proc/$1/stat" 2>/dev/null || return 1
+    [ "$a_comm" = "($2)" ] && [ "$a_state" != Z ]
+}
+
+# port_listening HEXPORT: a socket listens on that TCP port (IPv4 or IPv6).
+port_listening() {
+    for f in "$PROC_NET/tcp" "$PROC_NET/tcp6"; do
+        while read -r _ l_local _ l_state _; do
+            [ "$l_state" = 0A ] && case "$l_local" in *:"$1") return 0 ;; esac
+        done < "$f"
+    done 2>/dev/null
+    return 1
+}
+
+# The listening dropbear is the one in its pid file. Its SSH sessions are forks of it with the same
+# name, and init adopts them when it dies, so neither the name nor the parent tells them apart; a
+# session left running must not keep a dead listener from being respawned. A pid file that is stale or
+# missing is checked against the socket itself, port 22 (0x0016).
+dropbear_listening() {
+    d_pid=""
+    read -r d_pid 2>/dev/null < "$DROPBEAR_PID_FILE"
+    alive "$d_pid" dropbear && return 0
+    port_listening 0016
+}
+
+# One tick of the keepalive loop for SSH: applies changed settings, looks again at damaged ones, and respawns a dead
+# server. A change of who can log in ends the open sessions. Sets respawned=1 when it started the server.
+ssh_tick() {
+    read_ssh_word
+    if [ "$ssh_word" != "$ssh_loaded" ] || [ -n "$ssh_problem" ]; then
+        old_mode=$ssh_mode
+        load_ssh_settings
+        if [ "$ssh_mode" != "$old_mode" ]; then
+            killall -9 dropbear 2>/dev/null
+            [ "$ssh_mode" = off ] && return 0
+            start_dropbear
+            respawned=1
+            return 0
         fi
     fi
+    if [ "$ssh_mode" != off ] && ! dropbear_listening; then
+        start_dropbear
+        respawned=1
+    fi
+}
+
+start_early_remote_access() {
+    # 1. Check the SSH settings and mount the root password over /etc/shadow
+    load_ssh_settings
 
     # 2. Mount writable tmpfs on /root and populate authorized_keys
     if ! mount | grep -q 'on /root type tmpfs'; then
@@ -41,10 +181,10 @@ start_early_remote_access() {
         fi
     fi
 
-    # 4. Start Dropbear SSH server on port 22 at nice -15
+    # 4. Start Dropbear SSH server on port 22 at nice -15, unless the owner turned SSH off
     killall -9 dropbear 2>/dev/null
     umask 077
-    nice -n -15 /usr/sbin/dropbear -R -B -p 22 2>/dev/null
+    start_dropbear nice -n -15
 
     # 5. Apply OOM immunity (-1000) immediately
     for p in $(pidof dropbear adbd); do
@@ -79,34 +219,6 @@ start_early_remote_access() {
         wdt_armed=0
         adbd_pid=""
 
-        # alive PID NAME: PID is a running NAME, not a zombie.
-        alive() {
-            [ -n "$1" ] && [ -r "/proc/$1/stat" ] || return 1
-            read -r _ a_comm a_state _ < "/proc/$1/stat" 2>/dev/null || return 1
-            [ "$a_comm" = "($2)" ] && [ "$a_state" != Z ]
-        }
-
-        # port_listening HEXPORT: a socket listens on that TCP port (IPv4 or IPv6).
-        port_listening() {
-            for f in /proc/net/tcp /proc/net/tcp6; do
-                while read -r _ l_local _ l_state _; do
-                    [ "$l_state" = 0A ] && case "$l_local" in *:"$1") return 0 ;; esac
-                done < "$f"
-            done 2>/dev/null
-            return 1
-        }
-
-        # The listening dropbear is the one in its pid file. Its SSH sessions are forks of it with the same
-        # name, and init adopts them when it dies, so neither the name nor the parent tells them apart; a
-        # session left running must not keep a dead listener from being respawned. A pid file that is stale or
-        # missing is checked against the socket itself, port 22 (0x0016).
-        dropbear_listening() {
-            d_pid=""
-            read -r d_pid < /var/run/dropbear.pid 2>/dev/null
-            alive "$d_pid" dropbear && return 0
-            port_listening 0016
-        }
-
         scan_adbd() {
             adbd_pid=""
             for d in /proc/[0-9]*; do
@@ -137,10 +249,7 @@ start_early_remote_access() {
             fi
             respawned=0
             # The loop runs at nice -15 with OOM score -1000 (set when it starts), which what it starts inherits.
-            if ! dropbear_listening; then
-                /usr/sbin/dropbear -R -B -p 22 2>/dev/null
-                respawned=1
-            fi
+            ssh_tick
             if ! alive "$adbd_pid" adbd; then
                 scan_adbd
                 if [ -z "$adbd_pid" ]; then
@@ -167,7 +276,7 @@ start_early_remote_access() {
     echo -1000 > "/proc/$!/oom_score_adj" 2>/dev/null
     echo $! > "$WATCHDOG_PID_FILE"
 
-    echo "S50dropbear: Early SSH (22) & Keepalive Watchdog active." > /dev/kmsg 2>/dev/null
+    echo "S50dropbear: Early SSH (22, $ssh_mode) & Keepalive Watchdog active." > /dev/kmsg 2>/dev/null
 }
 
 stop_remote_access() {
@@ -179,6 +288,9 @@ stop_remote_access() {
     [ -e "$HW_WATCHDOG" ] && echo stop > "$HW_WATCHDOG" 2>/dev/null
     killall dropbear 2>/dev/null
 }
+
+# Tests source this file for its functions only.
+[ "${MIXPAD_SOURCE_ONLY:-0}" = 1 ] && return 0
 
 case "$1" in
     start)

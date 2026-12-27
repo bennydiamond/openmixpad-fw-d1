@@ -308,6 +308,32 @@ that can fail later, and a 5-second watchdog respawns SSH and the USB `adbd` if 
 watchdog's rules, and the five-tier priority and out-of-memory hierarchy that protects it, are in
 [`process_priorities_and_resource_limits.md`](process_priorities_and_resource_limits.md).
 
+#### 5.1.1 Changing the SSH password, keys only, or no SSH
+
+**System & Time > SSH Access** in the web console changes the root password and the authorized keys, and chooses who can log in: password or key, keys
+only (Dropbear's `-s`), or nobody (`off`). It needs a Web UI password, asked for at each change, even on the setup hotspot and
+during a password recovery. *Keys only* is refused when `/oem/ssh_keys/authorized_keys` has no key that this Dropbear supports.
+
+- The mode is one word (`on`, `keys` or `off`) in `/userdata/cfg/ssh_access`; no file means `on`. `S50dropbear`
+  reads it at boot, and its keepalive loop reads it every 5 seconds, so a change applies without a restart. It ends the open SSH
+  sessions. A new password does not end them.
+- The password goes to `/oem/shadow.custom` as SHA-512 crypt, with a last line `# sha256 <checksum of the rest>`, and the file is
+  mounted again over `/etc/shadow`. If you edit that file by hand, remove the checksum line.
+- The keys go to `/oem/ssh_keys/authorized_keys` and to its copy in `/root/.ssh`, so they work at the next login. A new line must be
+  a complete ECDSA or RSA public key.
+- **Damaged settings go back to the defaults: SSH on, passwords accepted, password `mixpad`** (owner's decision: damage must not
+  lock the owner out). `S50dropbear` checks both files at boot and at each change of the mode: the mode file must be exactly one of the words; the
+  password file must have one complete `root` line with a valid hash, and match its checksum when it has one; and *keys only* needs
+  a key that looks complete. If any check fails, all the defaults apply, also when SSH was off. The files are not changed, the
+  reason is logged and written to `/run/ssh_settings_damaged`, and the web console shows a warning until the settings are saved again.
+- The console reads back what it writes, and checks that a new password matches its hash before it replaces the old one. Nothing from
+  the files reaches Dropbear's command line.
+- `off` also applies in Recovery and Safe Mode. The ways back are the web console, a factory reset (it erases the file but keeps the
+  password and the keys), and USB `adb` on the opened device. With SSH off, `scripts/status.sh`, `logs.sh` and `deploy.sh` cannot
+  reach the device; updates from the web console work as usual.
+- API: `GET /api/system/ssh`, and `POST` with `console_password` and any of `mode`, `password` and `authorized_keys` (the whole list). In the answer, `applied` says
+  whether the server really does what `mode` says.
+
 ### 5.2 Thermal and CPU cores
 
 The stock firmware solved the thermal problem of the sealed wall box by taking two of the four cores
@@ -333,7 +359,8 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/etc/init.d/S50dropbear`** *(via `/overlay`)* | [`services/S50dropbear`](../../services/S50dropbear) | Early-boot remote access (`S50`): mounts `/oem/shadow.custom`, `/root` tmpfs + `authorized_keys`, `/oem/dropbear` host keys, starts Dropbear SSH (`22`), and launches the **5s Tier-0 Keepalive Watchdog** for `dropbear` and USB `adbd` (no process started per tick but `sleep`; `proc_limits.sh protect` only after a respawn or once a minute). Updated by the `full` package through `/oem/init.d/S50dropbear`. |
 | **`/etc/init.d/S98_lunch_init`** *(via `/overlay`)* | [`services/S98_lunch_init`](../../services/S98_lunch_init) | Replaces Orvibo's `S98_lunch_init` and `orb_start.sh`: sets the panic-reboot sysctls (the hardware watchdog is armed by `S50dropbear`'s loop instead), enables DRM LCD (`card0-DSI-1`), configures 30 MB `zram0` swap, runs `/oem/acodec-gain.sh`, sets VM writeback sysctls, validates `/oem/system_init.sh` (`-s`, `-x`, `/bin/sh -n`, `run_system_init`), and calls `/oem/system_init.sh start` (falling back to `/orb_data/recovery/` if missing or invalid). |
 | **`/etc/power-key.sh`** *(via `/overlay`)* | [`services/power-key.sh`](../../services/power-key.sh) | Physical button handler: 7 rapid presses ($\le 2\text{s}$ gap) $\rightarrow$ triggers `/oem/wifi_failover.sh ap`; 30s continuous hold $\rightarrow$ background `sync` (3 s at most), then `reboot -f`. |
-| **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). |
+| **`/oem/shadow.custom`** | Generated on device | Sets persistent `root` password hash to `mixpad` (`$1$82736451$D4SKnuSj45URRHZiL9UYp.`). Change it in the web console (5.1.1). |
+| **`/userdata/cfg/ssh_access`** | Written by the web console | How SSH may be used (5.1.1). |
 | **`/oem/dropbear/*`** & **`/oem/ssh_keys/authorized_keys`** | Generated / copied from host | Persistent RSA/ECDSA SSH host keys and admin workstation ECDSA public key. |
 | **`/oem/proc_limits.sh`** | [`services/proc_limits.sh`](../../services/proc_limits.sh) | Mounts `/dev/cgroup/cpu/userland` ($\le 50\%$ CPU cap, used only for helpers started via `proc_limits.sh run`; the Flutter UI `mixpad_gui` is explicitly kept out of it) and enforces the 5-tier `nice` & `oom_score_adj` hierarchy. |
 | **`/oem/system_init.sh`** | [`services/system_init.sh`](../../services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 2 `mixpad_configd`, Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |

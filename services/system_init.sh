@@ -8,6 +8,7 @@ USER_SERVICES=${USER_SERVICES:-/oem/user_services.sh}
 HWCLOCK=${HWCLOCK:-/sbin/hwclock}
 STOCK_TIME_SCRIPT=${STOCK_TIME_SCRIPT:-/etc/init.d/S100time_syn.sh}
 PROC_MOUNTS=${PROC_MOUNTS:-/proc/mounts}
+SSH_ACCESS=${SSH_ACCESS:-/userdata/cfg/ssh_access}
 DBUS_POLICY_SRC=${DBUS_POLICY_SRC:-/oem/dbus/org.mixpad.conf}
 DBUS_POLICY_DST=${DBUS_POLICY_DST:-/etc/dbus-1/system.d/org.mixpad.conf}
 REMOTE_ACCESS_SRC=${REMOTE_ACCESS_SRC:-/oem/init.d/S50dropbear}
@@ -80,6 +81,11 @@ sync_remote_access() {
         log_init warning "could not install $REMOTE_ACCESS_DST"
     fi
     return 0
+}
+
+# The owner turned SSH off in the web console (S50dropbear, SSH_ACCESS): no dropbear is then not a failure.
+ssh_turned_off() {
+    [ "$(cat "$SSH_ACCESS" 2>/dev/null)" = off ]
 }
 
 log_init() {
@@ -260,7 +266,7 @@ run_system_init() {
 
     # Before the boot guard, so that a new version is also installed on a boot that ends in Recovery or Safe Mode.
     sync_remote_access
-    if ! pidof dropbear > /dev/null || [ ! -s /root/.ssh/authorized_keys ]; then
+    if { ! pidof dropbear > /dev/null && ! ssh_turned_off; } || [ ! -s /root/.ssh/authorized_keys ]; then
         logger -t mixpad_system_init -p daemon.warning "Fallback Remote Access init triggered in system_init.sh" 2>/dev/null
         if [ -x "$REMOTE_ACCESS_DST" ]; then
             "$REMOTE_ACCESS_DST" start

@@ -2983,17 +2983,31 @@
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
         <div class="card-title">Update channel</div>
-        <div class="card-subtitle" id="updateChannelText" style="margin-bottom:12px;">This device is checking for official releases only.</div>
+        <div class="card-subtitle" id="updateChannelText" style="margin-bottom:12px;">This device is not checking for releases. Home Assistant still does, on the channel chosen here.</div>
+        <div class="toggle-row" style="margin-bottom:8px;">
+          <div class="toggle-title">
+            <span>Check GitHub for updates</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_sys_update_check" onchange="saveUpdateSetting(this, 'update_check')" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
         <div class="toggle-row">
           <div class="toggle-title">
             <span>Enable beta update channel</span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="cfg_sys_update_beta" onchange="saveUpdateBeta(this)" />
+            <input type="checkbox" id="cfg_sys_update_beta" onchange="saveUpdateSetting(this, 'update_beta')" />
             <span class="switch-slider"></span>
           </label>
         </div>
         <div class="card-subtitle" style="margin-top:12px;"><a href="https://github.com/bennydiamond/openmixpad-fw-d1/releases" target="_blank" rel="noopener" style="color:inherit; text-decoration:underline;">View releases on GitHub</a></div>
+        <div id="foundUpdate" style="display:none; margin-top:12px;">
+          <div id="foundUpdateText"></div>
+          <div class="actions-bar"><button class="btn btn-primary" id="btnInstallFound" onclick="installFound()">Download &amp; Install</button></div>
+          <div class="update-result" id="foundUpdateResult" aria-live="polite"></div>
+        </div>
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
@@ -3015,9 +3029,10 @@
         <div class="update-result" id="updateUploadResult" aria-live="polite"></div>
       </div>
 
-      <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
+      <div id="checkUrlCard" class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
         <div class="card-title">Check an update URL</div>
         <div class="card-subtitle" style="margin-bottom:12px;">Enter the URL of a release JSON descriptor (for example, <code>mixpad-update.json</code>). Checking downloads only this small descriptor, not the package.</div>
+        <div class="card-subtitle" id="checkUrlDisabled" style="display:none; margin-bottom:12px;">Turn off <b>Check GitHub for updates</b> to use a URL of your own.</div>
         <div id="checkChooser">
           <div class="field">
             <label for="updateURL">Release metadata URL</label>
@@ -3879,8 +3894,9 @@
       setVal('cfg_sys_ntp_servers', cfg.system.ntp_servers || '');
       setVal('cfg_sys_device_name', cfg.system.device_name || '');
       document.getElementById('cfg_sys_update_beta').checked = cfg.system.update_beta === 'true';
+      document.getElementById('cfg_sys_update_check').checked = cfg.system.update_check === 'true';
       showUpdateChannel();
-      checkNewRelease();
+      refreshFoundRelease();
     }
     if (cfg.homeassistant) {
       renderHaSensorTable();
@@ -4365,102 +4381,74 @@
   }
 
 
-  async function saveUpdateBeta(box) {
+  async function saveUpdateSetting(box, key) {
     try {
-      await apiPost('/api/config/system', { update_beta: box.checked ? 'true' : 'false' });
+      await apiPost('/api/config/system', { [key]: box.checked ? 'true' : 'false' });
       showToast('Setting saved');
     } catch (e) {
       box.checked = !box.checked;
       showToast(e.message, true);
     }
     showUpdateChannel();
-    checkNewRelease();
+    // The device looks again when a setting changes; give it a moment to answer.
+    await loadUpdateStatus();
+    setTimeout(refreshFoundRelease, 4000);
   }
 
   function showUpdateChannel() {
-    document.getElementById('updateChannelText').textContent = document.getElementById('cfg_sys_update_beta').checked
-      ? 'This device is checking for official releases and for beta and pre-releases, which are less tested. Turning the beta channel off does not revert the firmware to the latest official release.'
-      : 'This device is checking for official releases only.';
+    const beta = document.getElementById('cfg_sys_update_beta').checked;
+    let text = 'This device is not checking for releases. Home Assistant still does, on the channel chosen here.';
+    if (document.getElementById('cfg_sys_update_check').checked) {
+      text = beta
+        ? 'This device is checking for official releases and for beta and pre-releases, which are less tested. Turning the beta channel off does not revert the firmware to the latest official release.'
+        : 'This device is checking for official releases only.';
+    }
+    document.getElementById('updateChannelText').textContent = text;
   }
 
-  // The header pill for a newer firmware release. The browser asks GitHub, not the device; without internet
-  // access the pill stays hidden. Without a token GitHub allows 60 requests an hour, so the answer is kept.
-  const RELEASES_URL = 'https://api.github.com/repos/bennydiamond/openmixpad-fw-d1/releases?per_page=30';
-  const RELEASES_MAX_AGE_MS = 3 * 3600 * 1000;
+  // What the device found, with "Check GitHub for updates" on; the page asks GitHub nothing itself.
+  let foundRelease = { version: '', url: '' };
 
-  async function fetchReleases() {
-    try {
-      const kept = JSON.parse(localStorage.getItem('mixpadReleases'));
-      if (Date.now() - kept.at < RELEASES_MAX_AGE_MS) return kept.list;
-    } catch (e) { /* nothing kept yet */ }
-    const res = await fetch(RELEASES_URL);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const list = (await res.json()).map(r => ({ tag: r.tag_name, published: r.published_at, pre: r.prerelease, draft: r.draft }));
-    try { localStorage.setItem('mixpadReleases', JSON.stringify({ at: Date.now(), list })); } catch (e) { /* private mode */ }
-    return list;
-  }
-
-  // [year, month, patch, stage, number] of 2026.12.3, 2026.12.3-beta.1 or -rc.1; null for anything else.
-  function releaseKey(version) {
-    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?$/.exec(version || '');
-    if (!m) return null;
-    return [+m[1], +m[2], +m[3], m[4] ? (m[4] === 'rc' ? 1 : 0) : 2, +(m[5] || 0)];
-  }
-
-  function compareKeys(a, b) {
-    const i = a.findIndex((n, at) => n !== b[at]);
-    return i < 0 ? 0 : a[i] - b[i];
-  }
-
-  function bestRelease(releases, beta) {
-    return releases
-      .filter(r => !r.draft && (beta || !r.pre) && releaseKey(r.tag))
-      .sort((a, b) => compareKeys(releaseKey(b.tag), releaseKey(a.tag)))[0];
-  }
-
-  // "Check an update URL" starts with the descriptor of the channel's newest release. A URL of another
-  // place, typed by the user, is left alone.
-  const DOWNLOADS_URL = 'https://github.com/bennydiamond/openmixpad-fw-d1/releases/download/';
-
-  function fillUpdateURL(release) {
-    const field = document.getElementById('updateURL');
-    if (release && (!field.value || field.value.startsWith(DOWNLOADS_URL))) {
-      field.value = `${DOWNLOADS_URL}${release.tag}/openmixpad-${release.tag}-full.json`;
+  function showFoundRelease(status) {
+    foundRelease = { version: status.found_version || '', url: status.found_url || '' };
+    const version = foundRelease.version;
+    document.getElementById('pillUpdate').style.display = version ? '' : 'none';
+    document.getElementById('foundUpdate').style.display = version ? '' : 'none';
+    if (version) {
+      document.getElementById('pillUpdateText').textContent =
+        version.includes('-') ? `Beta update: ${version}` : `Update: ${version}`;
+      document.getElementById('foundUpdateText').textContent = `Version ${version} is available.`;
+      document.getElementById('btnInstallFound').disabled = Boolean(status.update_running);
+    }
+    // The device looks by itself, so a URL of your own is for when it does not.
+    const automatic = Boolean(status.update_check);
+    const card = document.getElementById('checkUrlCard');
+    card.style.opacity = automatic ? '0.5' : '';
+    document.getElementById('checkUrlDisabled').style.display = automatic ? '' : 'none';
+    card.querySelectorAll('input, button').forEach(el => { if (automatic) el.disabled = true; });
+    if (!automatic) {
+      document.getElementById('updateURL').disabled = false;
+      document.getElementById('btnCheckUpdate').disabled = false;
     }
   }
 
-  // The version to announce, or null. The rules are those of the Home Assistant update entity.
-  function newerRelease(installed, releases, beta) {
-    const best = bestRelease(releases, beta);
-    if (!best) return null;
-    // A package built outside the release workflow is labelled with its build time, in UTC.
-    const built = /^(\d{4})\.(\d\d)\.(\d\d)-(\d\d)(\d\d)(\d\d)$/.exec(installed || '');
-    if (built) {
-      const at = Date.UTC(built[1], built[2] - 1, built[3], built[4], built[5], built[6]);
-      return Date.parse(best.published) > at ? best.tag.replace(/^v/, '') : null;
-    }
-    const current = releaseKey(installed);
-    return current && compareKeys(releaseKey(best.tag), current) > 0 ? best.tag.replace(/^v/, '') : null;
-  }
-
-  async function checkNewRelease() {
-    const pill = document.getElementById('pillUpdate');
+  async function refreshFoundRelease() {
     try {
-      const status = await (await fetch('/api/update/status')).json();
-      const beta = document.getElementById('cfg_sys_update_beta').checked;
-      const releases = await fetchReleases();
-      fillUpdateURL(bestRelease(releases, beta));
-      const version = newerRelease(status.current_version, releases, beta);
-      pill.style.display = version ? '' : 'none';
-      if (version) {
-        document.getElementById('pillUpdateText').textContent =
-          version.includes('-') ? `Beta update: ${version}` : `Update: ${version}`;
-      }
+      const res = await fetch('/api/update/status');
+      if (res.ok) showFoundRelease(await res.json());
+    } catch (e) { /* the device is restarting */ }
+  }
+  setInterval(refreshFoundRelease, 60000);
+
+  async function installFound() {
+    try {
+      await apiPost('/api/update/check', { url: foundRelease.url });
     } catch (e) {
-      pill.style.display = 'none';
+      showToast(e.message, true);
+      return;
     }
+    await installUpdate('url', 'foundUpdateResult');
   }
-  setInterval(checkNewRelease, RELEASES_MAX_AGE_MS);
 
   async function loadUpdateStatus() {
     try {
@@ -4475,6 +4463,7 @@
       const checked = Boolean(data.pending_check_available);
       setCheckAvailable(checked, !data.update_running);
       document.getElementById('btnCancelCheck').disabled = !checked || Boolean(data.update_running);
+      showFoundRelease(data);
       if (checked) {
         document.getElementById('updateCheckResult').textContent =
           `Update ${data.pending_check_version} is available (installed: ${data.current_version || 'unknown'}).`;
@@ -4725,7 +4714,7 @@
     }
   }
 
-  async function installUpdate(source) {
+  async function installUpdate(source, resultId) {
     // Both candidates (staged upload, checked release) are tracked by the device, which rejects
     // an install when none exists, so the page keeps no separate "candidate" flag.
     if (!window.confirm('Install this update now? MixPad UI and web services will temporarily switch to the Recovery UI until installation finishes.')) return;
@@ -4733,7 +4722,7 @@
     document.getElementById('btnDiscardUpload').disabled = true;
     document.getElementById('btnInstallURL').disabled = true;
     document.getElementById('btnCancelCheck').disabled = true;
-    const result = document.getElementById(source === 'upload' ? 'updateUploadResult' : 'updateCheckResult');
+    const result = document.getElementById(resultId || (source === 'upload' ? 'updateUploadResult' : 'updateCheckResult'));
     result.textContent = 'Starting recovery updater...';
     try {
       const data = await apiPost('/api/update/install', { source });

@@ -63,24 +63,26 @@ type LogEntry struct {
 
 // Options configures the web daemon.
 type Options struct {
-	Device           device.Device    // Optional custom device engine (e.g. for testing)
-	Bus              string           // D-Bus address: "system" | "session" | address
-	WebRoot          string           // Optional disk override directory (e.g. "/oem/www")
-	BasicAuth        string           // Optional "user:password" for HTTP Basic Auth
-	UpdateRoot       string           // Device root override for updater tests
-	UpdaterBinary    string           // Optional override for /orb_data/recovery/mixpad_updater
-	UpdateStatusPath string           // Optional override for /tmp/mixpad_update_status.json
-	LogPath          string           // Path to syslog file
-	ScreenSock       string           // Path to mixpad_drm_view UNIX socket
-	MediaStatePath   string           // Optional override for /userdata/cfg/media.json
-	MediaBackend     media.Backend    // Optional override for ALSA/ffmpeg backend (tests)
-	IsAPMode         func() bool      // Optional AP-mode check override (tests)
-	WiFiUp           func() bool      // Optional Wi-Fi link/station check override (tests)
-	PWRecoveryStop   func()           // Optional hook when 3-minute password recovery ends early (tests)
-	Now              func() time.Time // Optional clock override (tests)
-	BTProxyKeyPath   string           // Optional override for btproxy's key file (default /userdata/cfg/btproxy.key)
-	LoopbackAddr     string           // Loopback HTTP address the video player reaches the HLS proxy on (default 127.0.0.1:8080)
-	Log              *log.Logger      // Logger instance
+	Device           device.Device // Optional custom device engine (e.g. for testing)
+	Bus              string        // D-Bus address: "system" | "session" | address
+	WebRoot          string        // Optional disk override directory (e.g. "/oem/www")
+	BasicAuth        string        // Optional "user:password" for HTTP Basic Auth
+	UpdateRoot       string        // Device root override for updater tests
+	UpdaterBinary    string        // Optional override for /orb_data/recovery/mixpad_updater
+	UpdateStatusPath string        // Optional override for /tmp/mixpad_update_status.json
+	// ReleasesURL is where the device looks for releases; empty means GitHub.
+	ReleasesURL    string
+	LogPath        string           // Path to syslog file
+	ScreenSock     string           // Path to mixpad_drm_view UNIX socket
+	MediaStatePath string           // Optional override for /userdata/cfg/media.json
+	MediaBackend   media.Backend    // Optional override for ALSA/ffmpeg backend (tests)
+	IsAPMode       func() bool      // Optional AP-mode check override (tests)
+	WiFiUp         func() bool      // Optional Wi-Fi link/station check override (tests)
+	PWRecoveryStop func()           // Optional hook when 3-minute password recovery ends early (tests)
+	Now            func() time.Time // Optional clock override (tests)
+	BTProxyKeyPath string           // Optional override for btproxy's key file (default /userdata/cfg/btproxy.key)
+	LoopbackAddr   string           // Loopback HTTP address the video player reaches the HLS proxy on (default 127.0.0.1:8080)
+	Log            *log.Logger      // Logger instance
 }
 
 // Server bridges HTTP/REST/SSE clients to the device engine.
@@ -104,6 +106,11 @@ type Server struct {
 	pendingSHA256  string
 	checkedRelease *updatepkg.ReleaseMetadata
 	updateRunning  bool
+
+	foundMu         sync.Mutex
+	found           *updatepkg.PublishedRelease // the newest release of the channel, as last read
+	foundBeta       bool                        // the channel it was read for
+	updateCheckWake chan struct{}
 
 	sensorMu sync.Mutex
 	sensors  sensorHub // the periodic sensor frame shared by the WebSocket connections
@@ -231,12 +238,14 @@ func New(ctx context.Context, o Options) (*Server, error) {
 			},
 		})
 	}
+	s.updateCheckWake = make(chan struct{}, 1)
 	s.registerRoutes()
 	s.handler = s.buildMiddlewareChain(s.mux)
 
 	s.startEventForwarder(ctx)
 	s.startCameraRefresh(ctx)
 	s.startHAWiFiWatch(ctx)
+	s.startUpdateCheck(ctx)
 
 	if vals, ok := dev.GetConfigNamespace("syslog"); ok {
 		if sev := vals["max_severity"]; sev != "" {
@@ -291,6 +300,9 @@ func (s *Server) startEventForwarder(ctx context.Context) {
 				if ev.Type == "config" {
 					if m, ok := ev.Data.(map[string]any); ok && m["namespace"] == "ui" {
 						s.invalidateUIReferencedEntities()
+					}
+					if m, ok := ev.Data.(map[string]any); ok && m["namespace"] == "system" {
+						s.wakeUpdateCheck()
 					}
 				}
 				if ev.Type == "ui_camera_stream" {

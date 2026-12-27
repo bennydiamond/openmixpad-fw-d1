@@ -89,45 +89,48 @@ clean reboots (requested ones) is not detected: an accepted limitation, explaine
 ## Releases and Update Channels
 
 Releases are published on [GitHub](https://github.com/bennydiamond/openmixpad-fw-d1/releases); how to publish one is in
-[`docker/README.md`](../../docker/README.md) (*Releases*). The device never looks for a release by itself: Home
-Assistant and the web console do, and nothing is installed until you ask.
+[`docker/README.md`](../../docker/README.md) (*Releases*). Nothing is installed until you ask.
 
-### Official and beta channels
+### Devices blocked from the internet
 
-| Channel | Versions offered |
-|---|---|
-| Official (default) | The latest stable release, such as `2026.12.2` |
-| Beta | The highest published version, pre-releases such as `2026.12.3-beta.1` and `2026.12.3-rc.1` included |
+**A MixPad that cannot reach the internet can still be updated through Home Assistant**: the integration downloads the
+package itself, checks its SHA-256, uploads it to the device over your network and installs it (integration 0.5.0 or
+later). Uploading a package in the web console works too.
 
-The channel is chosen per device in the web console: **Software Update**, **Enable beta update channel**. It is the
-`system.update_beta` setting (`false` by default, part of the settings backup). It needs firmware 2026.12.2 or later.
+### Settings
 
-Versions of one release are ordered beta, release candidate, stable (`2026.12.3-beta.1`, then `2026.12.3-rc.1`, then
-`2026.12.3`), so a device that follows betas is offered the stable release when it comes out.
+Both are in the web console, **Software Update**, per device, and are part of the settings backup.
 
-**Turning the channel off does not revert the firmware.** A device running a beta stays on it, and is offered the next
-stable release newer than that. To go back earlier, install the official release from its URL (below).
+| Setting | Default | What it does |
+|---|---|---|
+| **Check GitHub for updates** (`system.update_check`) | Off | The device itself looks for a newer release: 30 seconds after it starts, every 3 hours, and when one of these two settings changes. |
+| **Enable beta update channel** (`system.update_beta`) | Off | The device and Home Assistant also offer pre-releases (`2026.12.3-beta.1`, `2026.12.3-rc.1`). |
+
+The official channel offers the latest stable release, the beta channel the highest published version. One release is
+ordered beta, release candidate, stable, so a device that follows betas is offered the stable release when it comes out.
+**Turning the beta channel off does not revert the firmware.** A device running a beta stays on it, and is offered the
+next stable release newer than that. To go back earlier, install the official release by upload or URL.
 
 A package built outside the release workflow is versioned with its build time (`2026.12.27-020603`, UTC): a release
 counts as newer when it was published after that time.
 
 ### Where a new release shows
 
-- **Home Assistant**: the firmware update entity of each device follows that device's channel. It needs the
-  integration 0.4.0 or later; older versions offer official releases only. It checks every 3 hours, at once when the
-  channel changes, and on `homeassistant.update_entity`. **Install** downloads and applies the release's `full`
-  package ([integration README](../../integrations/home_assistant/README.md), *Firmware updates*).
-- **Web console header**: a pill reads **Update: X** or **Beta update: X** when the channel has a newer release than
-  the installed package, and opens **Software Update**. The browser asks GitHub itself, so this works without Home
-  Assistant, and a browser without internet access shows no pill. The browser keeps the list for 3 hours; to read it
-  again sooner, run `localStorage.removeItem('mixpadReleases')` in its developer console and reload.
+- **Home Assistant**: the firmware update entity of each device follows that device's channel, whether or not the device
+  checks by itself. It checks every 3 hours, at once when the channel changes, and on `homeassistant.update_entity`
+  ([integration README](../../integrations/home_assistant/README.md), *Firmware updates*).
+- **The device**, with **Check GitHub for updates** on: a pill in the web console's header reads **Update: X** or
+  **Beta update: X** and opens **Software Update**, which offers **Download & Install**.
 
 ### Installing from the web console
 
-**Software Update** links to the GitHub releases. *Check an update URL* starts with the descriptor of the channel's
-newest release (`openmixpad-<version>-full.json`); a URL of another place that you typed is kept. **Check for
-Update**, then **Download & Install**. A URL is not filtered by the channel: any version that differs from the
-installed one is offered, older ones included.
+- **Upload an update package** is always available.
+- **Check an update URL** takes the address of a release descriptor (`openmixpad-<version>-full.json`), then **Check for
+  Update** and **Download & Install**. It is greyed out while the device checks GitHub by itself. It is not filtered by
+  the channel: any version that differs from the installed one is offered, older ones included.
+
+The only connection the device makes to the internet with its default settings is time synchronisation
+(`pool.ntp.org`).
 
 ## Package Format & Integrity (v2)
 

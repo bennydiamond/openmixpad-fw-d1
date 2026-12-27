@@ -104,7 +104,15 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 		(pendingVersion != currentVersion || (pendingSHA256 != "" && pendingSHA256 != currentSHA256))
 	checkAvailable := checked.Version != "" &&
 		(checked.Version != currentVersion || (checked.PackageSHA256 != "" && checked.PackageSHA256 != currentSHA256))
+	checkEnabled, _ := s.updateCheckSettings()
+	foundVersion, foundURL := "", ""
+	if found := s.foundUpdate(currentVersion); found != nil {
+		foundVersion, foundURL = found.Version, found.DescriptorURL
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"update_check":             checkEnabled,
+		"found_version":            foundVersion,
+		"found_url":                foundURL,
 		"mode":                     "normal",
 		"phase":                    live.Phase,
 		"progress":                 live.Progress,

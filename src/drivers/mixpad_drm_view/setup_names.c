@@ -36,8 +36,9 @@ void setup_name_read(const char *state_file, const char *key, char out[SETUP_NAM
 size_t setup_name_split(const char *name) {
     size_t len = strlen(name);
     if (len <= SETUP_LINE_CHARS) return len;
-    for (size_t i = SETUP_LINE_CHARS; i > 0; i--) {
-        if (name[i] == '-' || name[i - 1] == '-') return i;
+    /* Not so early that the rest would not fit on the second line. */
+    for (size_t i = SETUP_LINE_CHARS; i > 0 && len - i <= SETUP_LINE_CHARS; i--) {
+        if (name[i] == '-' || name[i - 1] == '-' || name[i - 1] == ' ') return i;
     }
     return SETUP_LINE_CHARS;
 }

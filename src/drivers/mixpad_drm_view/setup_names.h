@@ -12,7 +12,7 @@
 /* Reads "key=" from the state file of wifi_failover.sh; out is left as it is when there is none. */
 void setup_name_read(const char *state_file, const char *key, char out[SETUP_NAME_MAX + 1]);
 
-/* Length of the first line: all of the name when it fits, else up to the last hyphen that does. */
+/* Length of the first line: all of the name when it fits, else up to the last hyphen or space that does. */
 size_t setup_name_split(const char *name);
 
 /* Draw a name into a 170 pixel wide image of 32-bit BGRA pixels. */

@@ -59,6 +59,8 @@ int main(void) {
     check("a short name is one line", setup_name_split("Kitchen-Recovery") == 16);
     check("a long one breaks after a hyphen", setup_name_split("OpenMixPad-123456-Recovery") == 18);
     check("23 characters, then the suffix", setup_name_split("abcdefghijklmnopqrstuvw-Recovery") == 23);
+    check("or after a space", setup_name_split("Hall & MixPad kitchen setup 12") == 22);
+    check("not so early that the end is lost", setup_name_split("A-bcdefghijklmnopqrstuvwxyz12345") == 23);
     check("no hyphen", setup_name_split("abcdefghijklmnopqrstuvwxyzabcdef") == 23);
 
     check_draw(setup_draw_ssid, 57, "Kitchen-Recovery", 0);

@@ -2,12 +2,16 @@ package webd
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"os"
 	"time"
 
 	"mixpad/internal/updatepkg"
 )
 
-// The device's own look for a newer release, made only with system.update_check on (off by default).
+// The device's own look for a newer release: regularly with system.update_check on (off by default), and when someone
+// asks for it in the web console.
 const (
 	updateCheckFirst = 30 * time.Second // leaves the network time to come up
 	updateCheckEvery = 3 * time.Hour
@@ -32,6 +36,11 @@ func (s *Server) refreshFoundRelease() error {
 	if !enabled {
 		return nil
 	}
+	return s.lookForRelease(beta, false)
+}
+
+// lookForRelease looks once on a channel. byHand: someone asked, and the regular check is off.
+func (s *Server) lookForRelease(beta, byHand bool) error {
 	url := s.o.ReleasesURL
 	if url == "" {
 		url = updatepkg.ReleasesURL
@@ -42,28 +51,57 @@ func (s *Server) refreshFoundRelease() error {
 	}
 	s.foundMu.Lock()
 	defer s.foundMu.Unlock()
-	s.found, s.foundBeta = &release, beta
+	s.found, s.foundBeta, s.foundByHand = &release, beta, byHand
 	return nil
 }
 
-// foundUpdate is the release to announce: nil with the check off, when it was found on the other channel, or
-// when it is not newer than what is installed.
+// foundUpdate is the release to announce: nil when it was found by a regular check that is now off, or
+// on the other channel, or when it is not newer than what is installed.
 func (s *Server) foundUpdate(installed string) *updatepkg.PublishedRelease {
 	enabled, beta := s.updateCheckSettings()
 	s.foundMu.Lock()
 	defer s.foundMu.Unlock()
-	if !enabled || s.found == nil || s.foundBeta != beta || !updatepkg.NewerRelease(installed, *s.found) {
+	if s.found == nil || (!enabled && !s.foundByHand) || s.foundBeta != beta || !updatepkg.NewerRelease(installed, *s.found) {
 		return nil
 	}
 	release := *s.found
 	return &release
 }
 
-// showUpdateNotice keeps the drawer's notice in step with what was found, the settings and what is installed.
+// handleUpdateLatest (POST /api/update/latest) looks for a newer release now, whether or not the regular check is on.
+func (s *Server) handleUpdateLatest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	manifest, err := updatepkg.InstalledManifest(s.o.UpdateRoot)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	enabled, beta := s.updateCheckSettings()
+	if err := s.lookForRelease(beta, !enabled); err != nil {
+		s.o.Log.Printf("warning: check for a new release: %v", err)
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	version := ""
+	if found := s.foundUpdate(manifest.Version); found != nil {
+		version = found.Version
+	}
+	if s.dev != nil {
+		s.showUpdateNotice()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"found_version": version, "current_version": manifest.Version})
+}
+
+// showUpdateNotice keeps the drawer's notice in step with what was found, the settings and what is installed. There is
+// none with the regular check off: a release found by hand shows only in the web console.
 // It is repeated every minute, so a restarted mixpad_uid gets it again.
 func (s *Server) showUpdateNotice() {
 	version := ""
-	if manifest, err := updatepkg.InstalledManifest(s.o.UpdateRoot); err == nil {
+	enabled, _ := s.updateCheckSettings()
+	if manifest, err := updatepkg.InstalledManifest(s.o.UpdateRoot); err == nil && enabled {
 		if found := s.foundUpdate(manifest.Version); found != nil {
 			version = found.Version
 		}

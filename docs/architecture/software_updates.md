@@ -115,6 +115,9 @@ next stable release newer than that. To go back earlier, install the official re
 A package built outside the release workflow is versioned with its build time (`2026.12.27-020603`, UTC): a release
 counts as newer when it was published after that time.
 
+**Check Now**, beside the first setting, looks once on the chosen channel, also with the setting off (`POST /api/update/latest`). With
+the setting off, what it finds shows in the web console only, not on the touch screen, and until the web service restarts.
+
 ### Where a new release shows
 
 - **Home Assistant**: the firmware update entity of each device follows that device's channel, whether or not the device

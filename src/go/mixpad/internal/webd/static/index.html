@@ -3069,11 +3069,15 @@
           <div class="toggle-title">
             <span>Periodically check for updates from this device</span>
           </div>
-          <label class="switch">
-            <input type="checkbox" id="cfg_sys_update_check" onchange="saveUpdateSetting(this, 'update_check')" />
-            <span class="switch-slider"></span>
-          </label>
+          <div style="display:flex; align-items:center; gap:12px; flex-shrink:0;">
+            <button type="button" class="btn btn-secondary btn-small" id="btnCheckNow" onclick="checkReleaseNow()">Check Now</button>
+            <label class="switch">
+              <input type="checkbox" id="cfg_sys_update_check" onchange="saveUpdateSetting(this, 'update_check')" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
         </div>
+        <div class="update-result" id="checkNowResult" aria-live="polite"></div>
         <div class="card-subtitle" style="margin-top:12px;"><a href="https://github.com/bennydiamond/openmixpad-fw-d1/releases" target="_blank" rel="noopener" style="color:inherit; text-decoration:underline;">View releases on GitHub</a></div>
         <div id="foundUpdate" style="display:none; margin-top:12px;">
           <div id="foundUpdateText"></div>
@@ -4480,6 +4484,7 @@
       showToast(e.message, true);
     }
     showUpdateChannel();
+    document.getElementById('checkNowResult').textContent = '';
     // The device looks again when a setting changes; give it a moment to answer.
     await loadUpdateStatus();
     setTimeout(refreshFoundRelease, 4000);
@@ -4496,7 +4501,7 @@
     document.getElementById('updateChannelText').textContent = text;
   }
 
-  // What the device found, with "Periodically check for updates from this device" on; the page asks GitHub nothing itself.
+  // What the device found, by its periodic check or with "Check Now"; the page asks GitHub nothing itself.
   let foundRelease = { version: '', url: '' };
 
   function showFoundRelease(status) {
@@ -4529,6 +4534,23 @@
     } catch (e) { /* the device is restarting */ }
   }
   setInterval(refreshFoundRelease, 60000);
+
+  async function checkReleaseNow() {
+    const btn = document.getElementById('btnCheckNow');
+    const result = document.getElementById('checkNowResult');
+    btn.disabled = true;
+    result.textContent = 'Checking for a new release...';
+    try {
+      const data = await apiPost('/api/update/latest', {});
+      await refreshFoundRelease();
+      result.textContent = data.found_version ? '' :
+        data.current_version ? 'No newer release on this channel.' : 'The installed version is unknown, so releases cannot be compared with it.';
+    } catch (e) {
+      result.textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
 
   async function installFound() {
     try {

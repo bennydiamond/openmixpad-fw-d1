@@ -111,6 +111,7 @@ type Server struct {
 	foundMu         sync.Mutex
 	found           *updatepkg.PublishedRelease // the newest release of the channel, as last read
 	foundBeta       bool                        // the channel it was read for
+	foundByHand     bool                        // found with the regular check off
 	updateCheckWake chan struct{}
 
 	sensorMu sync.Mutex
@@ -429,6 +430,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/update/status", s.handleUpdateStatus)
 	s.mux.HandleFunc("/api/update/components", s.handleUpdateComponents)
 	s.mux.HandleFunc("/api/update/check", s.handleUpdateCheck)
+	s.mux.HandleFunc("/api/update/latest", s.handleUpdateLatest)
 	s.mux.HandleFunc("/api/update/upload", s.handleUpdateUpload)
 	s.mux.HandleFunc("/api/update/install", s.handleUpdateInstall)
 

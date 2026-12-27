@@ -120,7 +120,10 @@ counts as newer when it was published after that time.
   checks by itself. It checks every 3 hours, at once when the channel changes, and on `homeassistant.update_entity`
   ([integration README](../../integrations/home_assistant/README.md), *Firmware updates*).
 - **The device**, with **Check GitHub for updates** on: a pill in the web console's header reads **Update: X** or
-  **Beta update: X** and opens **Software Update**, which offers **Download & Install**.
+  **Beta update: X** and opens **Software Update**, which offers **Download & Install**. The touch screen's notification
+  drawer lists **Update available** with the version, last and silent (no popup or sound). Dismissing it hides that
+  version until the device restarts; a newer one shows again. Turning the check off, or a channel change that leaves
+  nothing newer, removes it. Nothing is installed from the screen.
 
 ### Installing from the web console
 

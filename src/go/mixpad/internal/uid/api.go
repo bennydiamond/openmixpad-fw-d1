@@ -74,6 +74,9 @@ const introspectXML = `<interface name="org.mixpad.UI">
 	<method name="HANotifyClear">
 		<arg name="tag" type="s" direction="in"/>
 	</method>
+	<method name="SetUpdateNotice">
+		<arg name="version" type="s" direction="in"/>
+	</method>
 	<method name="BLEImprovIdentify">
 		<arg name="duration_ms" type="u" direction="in"/>
 		<arg name="ok" type="b" direction="out"/>
@@ -208,6 +211,12 @@ func (a *API) HAActionResult(reqID string, ok bool, errMsg string) *dbus.Error {
 // HANotify queues a volatile Home Assistant notification in RAM and broadcasts it to UI clients.
 func (a *API) HANotify(payload string) *dbus.Error {
 	a.d.HandleHANotify(payload)
+	return nil
+}
+
+// SetUpdateNotice sets the drawer's notice of a new release; an empty version removes it.
+func (a *API) SetUpdateNotice(version string) *dbus.Error {
+	a.d.SetUpdateNotice(version)
 	return nil
 }
 

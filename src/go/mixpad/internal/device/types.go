@@ -130,6 +130,7 @@ type Device interface {
 	SendHAActionResult(reqID string, ok bool, errMsg string)
 	SendHANotify(payloadJSON string)
 	SendHANotifyClear(tag string)
+	SetUpdateNotice(version string)
 	SetMediaState(volumePct uint32, muted, videoActive bool)
 	GetMediaStatus() (map[string]any, error)
 	MediaControl(cmdJSON string) (map[string]any, error)

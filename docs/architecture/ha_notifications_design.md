@@ -13,6 +13,9 @@
 4. **HA-trackable & automatable:** Notifications support `tag`-based replacement and remote `clear`, report active/critical counts back to Home Assistant, and emit HA events on acknowledge, dismissal, or custom action button tap.
 5. **170×320 ergonomics:** Follows [`ui_design_guidelines.md`](ui_design_guidelines.md) — large touch targets (≥ 44–48 px), anti-clutter layout, and swipe-safe scrolling.
 
+The one drawer entry that does not come from Home Assistant is the device's own notice of a new release, a `silent`
+row that Home Assistant neither clears nor counts: see [`software_updates.md`](software_updates.md).
+
 ---
 
 ## 2. Severity & Priority Model

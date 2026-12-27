@@ -104,6 +104,7 @@ type Daemon struct {
 	haEntities            map[string]json.RawMessage // haEntityStates by entity id, to send clients only what changed
 	notifications         []HANotification           // volatile RAM-only notification queue
 	nextNotifySeq         uint64
+	update                updateNotice // the drawer row for a new release (update_notice.go)
 	keepAwakeCancel       context.CancelFunc
 	improvIdentifyCancel  context.CancelFunc
 	deghosterMu           sync.Mutex
@@ -738,6 +739,7 @@ type HANotifyAction struct {
 
 // HANotification is a volatile RAM-only notification item owned by mixpad_uid.
 type HANotification struct {
+	UpdateVersion string           `json:"update_version,omitempty"` // set only on the device\'s own update notice
 	ID            string           `json:"id"`
 	Tag           string           `json:"tag,omitempty"`
 	Title         string           `json:"title"`
@@ -799,6 +801,9 @@ func normalizeNotificationColor(s string) string {
 func (d *Daemon) notificationsPayloadLocked(openID string) map[string]any {
 	items := make([]HANotification, len(d.notifications))
 	copy(items, d.notifications)
+	if d.update.visible() {
+		items = append(items, d.update.item())
+	}
 	msg := map[string]any{
 		"cmd":           "ha_notifications",
 		"notifications": items,
@@ -974,6 +979,7 @@ func (d *Daemon) HandleHANotify(payloadJSON string) {
 		}
 	}
 	if showPopup {
+		d.update.open = false
 		for i := range d.notifications {
 			if !d.notifications[i].Minimized {
 				d.notifications[i].Minimized = true
@@ -1166,6 +1172,16 @@ func (d *Daemon) handleNotifyUIAction(cmd, id, actionID string) {
 	changed := false
 	openID := ""
 	var evTag, evAction, evSeverity string
+	if id == updateNoticeID {
+		openID, changed = d.updateNoticeActionLocked(cmd, id)
+		if openID != "" {
+			for i := range d.notifications {
+				d.notifications[i].Minimized = true
+			}
+		}
+	} else if _, closed := d.updateNoticeActionLocked(cmd, id); closed {
+		changed = true
+	}
 	switch cmd {
 	case "notify_minimize":
 		for i := range d.notifications {
@@ -1740,7 +1756,7 @@ func (d *Daemon) acceptLoop(ctx context.Context, l net.Listener, network string)
 		wIP := d.deviceIP
 		socT := d.socTempC
 		var notifyPayload map[string]any
-		if len(d.notifications) > 0 {
+		if len(d.notifications) > 0 || d.update.visible() {
 			notifyPayload = d.notificationsPayloadLocked("")
 		}
 		d.mu.Unlock()

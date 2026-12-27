@@ -1,3 +1,5 @@
+import '../l10n/strings.dart';
+
 enum HaNotificationSeverity { critical, normal, background, silent }
 
 /// A custom action button attached to a Home Assistant notification.
@@ -32,8 +34,11 @@ List<HaNotificationAction> visibleNotificationActions(
 class HaNotification {
   final String id;
   final String tag;
-  final String title;
-  final String message;
+  final String _title;
+  final String _message;
+
+  /// Set only on the device's own notice of a new release, whose words are written here, in the device's language.
+  final String updateVersion;
   final HaNotificationSeverity severity;
   final String? colorHex;
   final String? imageFile;
@@ -49,8 +54,9 @@ class HaNotification {
   const HaNotification({
     required this.id,
     this.tag = '',
-    required this.title,
-    required this.message,
+    required String title,
+    required String message,
+    this.updateVersion = '',
     this.severity = HaNotificationSeverity.normal,
     this.colorHex,
     this.imageFile,
@@ -62,7 +68,11 @@ class HaNotification {
     this.holdToConfirm = false,
     this.createdAt = 0,
     this.expiresAt = 0,
-  });
+  }) : _title = title,
+       _message = message;
+
+  String get title => updateVersion.isEmpty ? _title : t('update.notice_title');
+  String get message => updateVersion.isEmpty ? _message : t('update.notice_message', {'version': updateVersion});
 
   static HaNotificationSeverity parseSeverity(String? raw) {
     switch ((raw ?? '').trim().toLowerCase()) {
@@ -84,6 +94,7 @@ class HaNotification {
       tag: (json['tag'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
       message: (json['message'] ?? '').toString(),
+      updateVersion: (json['update_version'] ?? '').toString(),
       severity: parseSeverity(json['severity']?.toString()),
       colorHex: _parseColorHex(json['color']?.toString()),
       imageFile: rawImage.isEmpty ? null : rawImage,

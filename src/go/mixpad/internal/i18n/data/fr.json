@@ -294,6 +294,8 @@
   "update.confirm": "Confirmer",
   "update.confirm_install": "Installer {version} ?",
   "update.install": "Installer",
+  "update.notice_message": "La version {version} est disponible. Installez-la depuis la console web ou Home Assistant.",
+  "update.notice_title": "Mise à jour disponible",
   "update.skip": "Ignorer",
   "vacuum.areas": "Zones",
   "vacuum.clean_multiple": "Nettoyer plusieurs zones",

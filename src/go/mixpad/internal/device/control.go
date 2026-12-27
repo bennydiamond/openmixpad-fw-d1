@@ -526,6 +526,15 @@ func (m *Manager) SendHANotifyClear(tag string) {
 	_ = obj.Call(uid.Iface+".HANotifyClear", 0, tag).Err
 }
 
+// SetUpdateNotice tells org.mixpad.UI which new release to show in its drawer; empty for none.
+func (m *Manager) SetUpdateNotice(version string) {
+	if m.conn == nil {
+		return
+	}
+	obj := m.conn.Object(uid.BusName, uid.Path)
+	_ = obj.Call(uid.Iface+".SetUpdateNotice", 0, version).Err
+}
+
 // SetMediaState forwards the speaker volume/mute/video state to org.mixpad.UI.
 func (m *Manager) SetMediaState(volumePct uint32, muted, videoActive bool) {
 	if m.conn == nil {

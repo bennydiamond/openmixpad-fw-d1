@@ -296,6 +296,8 @@ const Map<String, String> kStringsEn = {
   'update.confirm': 'Confirm',
   'update.confirm_install': 'Install {version}?',
   'update.install': 'Install',
+  'update.notice_message': 'Version {version} is available. Install it from the web console or Home Assistant.',
+  'update.notice_title': 'Update available',
   'update.skip': 'Skip',
   'vacuum.areas': 'Areas',
   'vacuum.clean_multiple': 'Clean multiple areas',

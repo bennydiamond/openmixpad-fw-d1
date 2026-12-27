@@ -16,6 +16,7 @@ type mockDevice struct {
 	cfg          map[string]map[string]string // settings written through SetConfigNamespace
 	lastDimmer   device.DimmerControl         // what SetDimmer last received
 	lastWS       device.WSCommand             // what ExecuteWSCommand last received
+	updateNotice string                       // what SetUpdateNotice last received
 	previews     []string                     // what PreviewWidget received, "" for an end
 	previewEnts  []string                     // the entity states that came with each
 	previewErr   error                        // what PreviewWidget returns
@@ -247,6 +248,11 @@ func (m *mockDevice) SetHAEntityStates(entitiesJSON string)                   {}
 func (m *mockDevice) SendHAActionResult(reqID string, ok bool, errMsg string) {}
 func (m *mockDevice) SendHANotify(payloadJSON string)                         {}
 func (m *mockDevice) SendHANotifyClear(tag string)                            {}
+func (m *mockDevice) SetUpdateNotice(version string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.updateNotice = version
+}
 func (m *mockDevice) SetMediaState(volumePct uint32, muted, videoActive bool) {}
 func (m *mockDevice) GetMediaStatus() (map[string]any, error)                 { return nil, errors.New("mock") }
 func (m *mockDevice) MediaControl(cmdJSON string) (map[string]any, error) {

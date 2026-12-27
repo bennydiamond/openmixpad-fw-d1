@@ -59,6 +59,18 @@ func (s *Server) foundUpdate(installed string) *updatepkg.PublishedRelease {
 	return &release
 }
 
+// showUpdateNotice keeps the drawer's notice in step with what was found, the settings and what is installed.
+// It is repeated every minute, so a restarted mixpad_uid gets it again.
+func (s *Server) showUpdateNotice() {
+	version := ""
+	if manifest, err := updatepkg.InstalledManifest(s.o.UpdateRoot); err == nil {
+		if found := s.foundUpdate(manifest.Version); found != nil {
+			version = found.Version
+		}
+	}
+	s.dev.SetUpdateNotice(version)
+}
+
 // wakeUpdateCheck is called when the system settings change; it looks again only if one of the two it uses did.
 func (s *Server) wakeUpdateCheck() {
 	select {
@@ -75,16 +87,22 @@ func (s *Server) startUpdateCheck(ctx context.Context) {
 		enabled, beta := s.updateCheckSettings()
 		timer := time.NewTimer(updateCheckFirst)
 		defer timer.Stop()
+		resend := time.NewTicker(time.Minute)
+		defer resend.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-resend.C:
+				s.showUpdateNotice()
+				continue
 			case <-s.updateCheckWake:
 				nowEnabled, nowBeta := s.updateCheckSettings()
 				if nowEnabled == enabled && nowBeta == beta {
 					continue
 				}
 				enabled, beta = nowEnabled, nowBeta
+				s.showUpdateNotice() // drop at once what the new settings no longer allow
 			case <-timer.C:
 				enabled, beta = s.updateCheckSettings()
 			}
@@ -93,6 +111,7 @@ func (s *Server) startUpdateCheck(ctx context.Context) {
 				s.o.Log.Printf("warning: check for a new release: %v", err)
 				next = updateCheckRetry
 			}
+			s.showUpdateNotice()
 			timer.Reset(next)
 		}
 	}()

@@ -140,6 +140,7 @@ type Server struct {
 	sessionsEnded   chan struct{} // closed when the sessions end (endSessions)
 	pwRecoveryMu    sync.Mutex
 	pwRecoveryUntil time.Time
+	authCheckMu     sync.Mutex // held while a password is checked (checkPassword)
 	authFailMu      sync.Mutex
 	authFails       map[string]authFailEntry
 }

@@ -110,6 +110,28 @@ func (s *Server) clearAuthFailures(ip string) {
 	s.authFailMu.Unlock()
 }
 
+// checkPassword checks a password sent from ip and counts the outcome. With blocked > 0 the address must wait that many
+// seconds and the password was not looked at. One check at a time, so that guesses sent together with a wrong one find
+// the address blocked, and that a flood of them keeps no more than one core busy.
+func (s *Server) checkPassword(ip, password, hash string) (ok bool, blocked int) {
+	s.authCheckMu.Lock()
+	defer s.authCheckMu.Unlock()
+	if rem, allowed := s.checkAuthRateLimit(ip); !allowed {
+		return false, rem
+	}
+	if !VerifyPassword(password, hash) {
+		s.recordAuthFailure(ip)
+		return false, 0
+	}
+	s.clearAuthFailures(ip)
+	return true, 0
+}
+
+func writeAuthBlocked(w http.ResponseWriter, seconds int) {
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many failed attempts, try again in %ds", seconds))
+}
+
 // HashPassword hashes a plaintext password with PBKDF2-HMAC-SHA256 and a random 16-byte salt.
 func HashPassword(password string) (string, error) {
 	if password == "" {
@@ -491,18 +513,15 @@ func (s *Server) withWebAuth(next http.Handler) http.Handler {
 			return
 		}
 		if _, p, ok := r.BasicAuth(); ok {
-			ip := clientIP(r)
-			if rem, allowed := s.checkAuthRateLimit(ip); !allowed {
-				w.Header().Set("Retry-After", strconv.Itoa(rem))
-				writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many failed attempts, try again in %ds", rem))
+			ok, blocked := s.checkPassword(clientIP(r), p, hash)
+			if blocked > 0 {
+				writeAuthBlocked(w, blocked)
 				return
 			}
-			if VerifyPassword(p, hash) {
-				s.clearAuthFailures(ip)
+			if ok {
 				next.ServeHTTP(w, r)
 				return
 			}
-			s.recordAuthFailure(ip)
 		}
 		if s.o.BasicAuth != "" {
 			if _, _, ok := r.BasicAuth(); ok {
@@ -544,19 +563,16 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := s.webPasswordHash()
-	ip := clientIP(r)
 	if hash != "" && !s.isAPModeActive() && !s.isPWRecoveryActive() {
-		if rem, allowed := s.checkAuthRateLimit(ip); !allowed {
-			w.Header().Set("Retry-After", strconv.Itoa(rem))
-			writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many failed attempts, try again in %ds", rem))
+		ok, blocked := s.checkPassword(clientIP(r), req.Password, hash)
+		if blocked > 0 {
+			writeAuthBlocked(w, blocked)
 			return
 		}
-		if !VerifyPassword(req.Password, hash) {
-			s.recordAuthFailure(ip)
+		if !ok {
 			writeError(w, http.StatusUnauthorized, "invalid password")
 			return
 		}
-		s.clearAuthFailures(ip)
 		// Not on the setup hotspot or during a password recovery: access given without a password ends with them.
 		s.setSessionCookie(w, r)
 	}
@@ -605,19 +621,16 @@ func (s *Server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := s.webPasswordHash()
-	ip := clientIP(r)
 	if hash != "" && !s.isAPModeActive() && !s.isPWRecoveryActive() {
-		if rem, allowed := s.checkAuthRateLimit(ip); !allowed {
-			w.Header().Set("Retry-After", strconv.Itoa(rem))
-			writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many failed attempts, try again in %ds", rem))
+		ok, blocked := s.checkPassword(clientIP(r), req.CurrentPassword, hash)
+		if blocked > 0 {
+			writeAuthBlocked(w, blocked)
 			return
 		}
-		if !VerifyPassword(req.CurrentPassword, hash) {
-			s.recordAuthFailure(ip)
+		if !ok {
 			writeError(w, http.StatusUnauthorized, "current password is incorrect")
 			return
 		}
-		s.clearAuthFailures(ip)
 	}
 	newHash, err := HashPassword(req.Password)
 	if err != nil {

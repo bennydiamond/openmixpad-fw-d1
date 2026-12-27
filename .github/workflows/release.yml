@@ -101,5 +101,5 @@ jobs:
         run: |
           flags=()
           [[ "$VERSION" != *-* ]] || flags+=(--prerelease --latest=false)
-          [ -z "$PREVIOUS" ] || flags+=(--notes-start-tag "$PREVIOUS")
-          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes "${flags[@]}"
+          deploy/release-notes.sh "$VERSION" "$PREVIOUS" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

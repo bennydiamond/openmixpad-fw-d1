@@ -82,7 +82,8 @@ Packages settings, or nobody else can pull them.
 them as a GitHub release. It always publishes the `full` package, and the `ui` one only when everything that changed since
 the previous release is in it ([`release-profiles.sh`](../deploy/release-profiles.sh)). Releases are versioned like Home Assistant (`YYYY.M.PATCH`).
 Start it with `gh workflow run release.yml` for the next patch number of the month, or push a tag such as
-`2026.12.1`. It runs the tests and lint first.
+`2026.12.1`. It runs the tests and lint first. The notes list the commits since
+the previous stable release and end with the link to the whole difference ([`release-notes.sh`](../deploy/release-notes.sh)).
 
 For a beta or release candidate, give the version with its suffix: `gh workflow run release.yml -f version=2026.12.3-beta.1`
 (or `-rc.1`). It is published as a GitHub pre-release, so it is offered only to devices with the beta update channel on

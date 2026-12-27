@@ -2993,6 +2993,7 @@
             <span class="switch-slider"></span>
           </label>
         </div>
+        <div class="card-subtitle" style="margin-top:12px;"><a href="https://github.com/bennydiamond/openmixpad-fw-d1/releases" target="_blank" rel="noopener" style="color:inherit; text-decoration:underline;">View releases on GitHub</a></div>
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px; box-shadow:none;">
@@ -4378,7 +4379,7 @@
 
   function showUpdateChannel() {
     document.getElementById('updateChannelText').textContent = document.getElementById('cfg_sys_update_beta').checked
-      ? 'This device is checking for official releases and for beta and pre-releases, which are less tested.'
+      ? 'This device is checking for official releases and for beta and pre-releases, which are less tested. Turning the beta channel off does not revert the firmware to the latest official release.'
       : 'This device is checking for official releases only.';
   }
 
@@ -4411,11 +4412,26 @@
     return i < 0 ? 0 : a[i] - b[i];
   }
 
-  // The version to announce, or null. The rules are those of the Home Assistant update entity.
-  function newerRelease(installed, releases, beta) {
-    const best = releases
+  function bestRelease(releases, beta) {
+    return releases
       .filter(r => !r.draft && (beta || !r.pre) && releaseKey(r.tag))
       .sort((a, b) => compareKeys(releaseKey(b.tag), releaseKey(a.tag)))[0];
+  }
+
+  // "Check an update URL" starts with the descriptor of the channel's newest release. A URL of another
+  // place, typed by the user, is left alone.
+  const DOWNLOADS_URL = 'https://github.com/bennydiamond/openmixpad-fw-d1/releases/download/';
+
+  function fillUpdateURL(release) {
+    const field = document.getElementById('updateURL');
+    if (release && (!field.value || field.value.startsWith(DOWNLOADS_URL))) {
+      field.value = `${DOWNLOADS_URL}${release.tag}/openmixpad-${release.tag}-full.json`;
+    }
+  }
+
+  // The version to announce, or null. The rules are those of the Home Assistant update entity.
+  function newerRelease(installed, releases, beta) {
+    const best = bestRelease(releases, beta);
     if (!best) return null;
     // A package built outside the release workflow is labelled with its build time, in UTC.
     const built = /^(\d{4})\.(\d\d)\.(\d\d)-(\d\d)(\d\d)(\d\d)$/.exec(installed || '');
@@ -4432,7 +4448,9 @@
     try {
       const status = await (await fetch('/api/update/status')).json();
       const beta = document.getElementById('cfg_sys_update_beta').checked;
-      const version = newerRelease(status.current_version, await fetchReleases(), beta);
+      const releases = await fetchReleases();
+      fillUpdateURL(bestRelease(releases, beta));
+      const version = newerRelease(status.current_version, releases, beta);
       pill.style.display = version ? '' : 'none';
       if (version) {
         document.getElementById('pillUpdateText').textContent =

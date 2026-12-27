@@ -293,6 +293,10 @@ run_system_init() {
         echo high > /sys/class/gpio/gpio104/direction 2>/dev/null
     fi
 
+    # 3a. The stock S80dnsmasq starts a DNS server as root on every interface, which nothing uses. The setup hotspot
+    #    runs its own (wifi_failover.sh, started further down).
+    killall dnsmasq 2>/dev/null
+
     # 4. Boot guard: the button held during boot, then how the previous boot ended and how many failed
     #    in a row. Before mixpad_configd, because a factory reset erases its files and Safe Mode starts
     #    none of the daemons below. It reads RAM and the RTC, and writes the flash only after a failed

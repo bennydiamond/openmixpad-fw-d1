@@ -279,7 +279,7 @@ suite (checked, with a fallback to recovery mode if the update fails), and the s
 upload the `.tar.gz` in the web console (*Software Update*), or point the console at a hosted `mixpad-update.json`.
 A first-time device needs `scripts/deploy.sh bootstrap` once (it installs the recovery suite). What a package contains
 and how an update runs: [`deploy/README.md`](deploy/README.md) and
-[`software_updates.md`](docs/architecture/software_updates.md).
+[`software_updates.md`](docs/architecture/software_updates.md), which also explains releases and the opt-in beta channel.
 
 A plain `scripts/deploy.sh` (no `full` or `ui`) is a dev deploy, not a package: it copies files and leaves the device's
 installed-state record alone, so `status.sh` reports a file mismatch until a package is installed.

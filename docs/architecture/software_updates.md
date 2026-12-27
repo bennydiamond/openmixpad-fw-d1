@@ -119,7 +119,7 @@ counts as newer when it was published after that time.
 
 - **Home Assistant**: the firmware update entity of each device follows that device's channel, whether or not the device
   checks by itself. It checks every 3 hours, at once when the channel changes, and on `homeassistant.update_entity`
-  ([integration README](../../integrations/home_assistant/README.md), *Firmware updates*).
+  ([integration README](https://github.com/bennydiamond/openmixpad-ha#firmware-updates), *Firmware updates*).
 - **The device**, with **Periodically check for updates from this device** on: a pill in the web console's header reads **Update: X** or
   **Beta update: X** and opens **Software Update**, which offers **Download & Install**. The touch screen's notification
   drawer lists **Update available** with the version, last and silent (no popup or sound). Dismissing it hides that

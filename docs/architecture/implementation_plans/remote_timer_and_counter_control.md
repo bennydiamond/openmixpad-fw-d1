@@ -17,7 +17,7 @@ Neither `timer` nor `counter` uses `supported_features` bitmasks; capabilities a
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Allowlist & default icons (`const.py`, `mdi.py`):**
    - Add `"timer"` and `"counter"` to both `SUPPORTED_EXPOSED_DOMAINS` and `SUPPORTED_CONTROLLABLE_DOMAINS` in `const.py`.

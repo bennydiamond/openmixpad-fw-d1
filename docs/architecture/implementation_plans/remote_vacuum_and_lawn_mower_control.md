@@ -39,7 +39,7 @@
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Capabilities and the fan speed list (`widget_sync.py`):** the tables above; `fan_speed_list` (at most 30 entries of 32 characters) for a controllable vacuum with `fan_speed`; and, for one with `CLEAN_AREA`, the areas it can clean as `cleaning_areas` (`id` and `name`, sorted by name, at most 30) with the `clean_area` capability. Home Assistant keeps the mapping of the vacuum's rooms to areas in the entity registry (`options.vacuum.area_mapping`), not in the state, so the integration reads it there; an area mapped to no room, or that no longer exists, is left out, and a vacuum with none has no capability.
 2. **Service allowlist and argument checks:**

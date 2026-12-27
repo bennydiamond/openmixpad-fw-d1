@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, H = 170, 320
 
-def create_ha_screen(icon_path="integrations/home_assistant/custom_components/openmixpad/brand/dark_icon@2x.png", out_png="assets/screens/home_assistant_screen.png", out_raw="assets/screens/home_assistant_screen.raw"):
+def create_ha_screen(icon_path="assets/screens/openmixpad_icon.png", out_png="assets/screens/home_assistant_screen.png", out_raw="assets/screens/home_assistant_screen.raw"):
     img = Image.new('RGB', (W, H), color=(14, 17, 23))
     draw = ImageDraw.Draw(img)
 

@@ -95,7 +95,7 @@ For the MixPad to display the right bundle automatically, the Flutter UI needs t
    - Forward `MediaEntityID: id` in `wsCommand` → `mixpad_uid` `media_status` (`media_entity_id`) → Flutter `main.dart` (`_videoEntityId`).
 2. **Home Assistant-initiated `media_player.play_media`:**
    - When HA calls `media_player.play_media` on the MixPad entity (e.g. `media-source://camera/camera.front_door`, `/api/camera_proxy_stream/camera.front_door`, or a camera stream passed from an automation):
-     - **Integration (`integrations/home_assistant`):** In `media_player.async_play_media`, if `media_content_id` references a `camera.*` entity (e.g. `media-source://camera/<id>` or `camera.<id>`), attach `media_entity_id` to the `media.control` WebSocket payload.
+     - **Integration (`openmixpad-ha`):** In `media_player.async_play_media`, if `media_content_id` references a `camera.*` entity (e.g. `media-source://camera/<id>` or `camera.<id>`), attach `media_entity_id` to the `media.control` WebSocket payload.
      - **`mixpad_webd` fallback matching:** If `media_entity_id` is absent, inspect `media_content_id` for `camera.<name>` patterns, or match `media_title` (case-insensitive exact match) against allowlisted `camera.*` / `media_player.*` friendly names when unambiguous.
    - `mixpad_uid` includes `media_entity_id` in its `media_status` broadcast and clears it when playback stops (`!videoActive`).
 
@@ -121,6 +121,6 @@ For the MixPad to display the right bundle automatically, the Flutter UI needs t
    - `media_entity_id` propagation from `camera_stream.go` → `mixpad_uid` → Flutter `main.dart`.
    - Bottom-third overlay widget in fullscreen video with 1–2 allowlisted controls/sensors + `unavailable` / `!haConnected` / allowlist-removal guards.
 2. **Phase 2 — Automatic HA-Initiated Feed Matching:**
-   - `integrations/home_assistant` `media_player.async_play_media` forwarding `media_entity_id` for `camera.*` / `media-source://camera/...`, plus `webd` URL/title matching fallback.
+   - `openmixpad-ha` `media_player.async_play_media` forwarding `media_entity_id` for `camera.*` / `media-source://camera/...`, plus `webd` URL/title matching fallback.
 3. **Phase 3 — 3u Camera Widget Integration:**
    - Optional bottom-third bundle strip on 3u `CameraCard` widgets (`show_on_3u`).

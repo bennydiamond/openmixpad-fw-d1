@@ -1,6 +1,3 @@
-[submodule "openmixpad-ha"]
-	path = integrations/home_assistant
-	url = ../openmixpad-ha.git
 [submodule "src/go/btproxy"]
 	path = src/go/btproxy
 	url = ../btproxy-mixpad.git

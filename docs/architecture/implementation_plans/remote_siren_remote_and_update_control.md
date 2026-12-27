@@ -37,7 +37,7 @@
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Translate `supported_features` → `capabilities` & forward bounded lists (`widget_sync.py`):**
    - `siren.*`: translate `SirenEntityFeature` into sorted `capabilities`; selectively forward `available_tones` (capped at 16 strings; normalize dict-keyed tones to a sorted list of tone keys) when `tones` is supported.

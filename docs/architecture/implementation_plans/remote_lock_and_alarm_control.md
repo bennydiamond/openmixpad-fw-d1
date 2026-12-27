@@ -51,7 +51,7 @@
 
 ## 3. Layer-by-Layer Changes
 
-### 3.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 3.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Translate `supported_features` → `capabilities` (`widget_sync.py`):**
    - For `lock.*`: emit `["lock", "unlock"]`, plus `"open"` when `LockEntityFeature.OPEN`, plus `"code_required"` / `"code_text_unsupported"` derived from inspecting `attrs.get("code_format")`.

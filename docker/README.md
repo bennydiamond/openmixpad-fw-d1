@@ -107,23 +107,13 @@ Off the device the UI finds no `mixpad_uid`, dimmer CLI or `/userdata`. It retri
 
 ## Home Assistant image
 
-`Dockerfile.ha` (`python:3.14-slim-bookworm`) is for `integrations/home_assistant`, the Home Assistant
-integration. It is separate from the build image because Home Assistant needs a current Python and the
-build image's toolchain is old on purpose; nothing built here goes to the device. It carries
-`pytest-homeassistant-custom-component` and `ruff`, both pinned in the Dockerfile. The harness release decides
-the Home Assistant version (and the minimum Python): `0.13.375` installs `homeassistant==2026.10.4`. To move to a
-newer Home Assistant, bump the harness and check its `Requires-Python` against the base image.
-
-The dependencies are baked in at image build, so tests and lint run without a network. The service in
-`compose.yaml` mounts only the repo (no Go, pub or sysroot) and runs as your uid; reach it from a script with
-`run_in ha <command>`. The integration's pytest configuration must set `asyncio_mode = auto`, which the harness's
-`hass` fixtures need.
-
-`scripts/ha.sh` runs a real Home Assistant in a second container, the official `ghcr.io/home-assistant/home-assistant` image
-(`ha-dev` in `compose.yaml`), at the version the harness pins, so what the tests exercise is what runs. It listens on
-`localhost:8123`, keeps its configuration in the named volume `mixpad-ha-dev-config` (nothing lands in the repo) and
-mounts the integration's `custom_components/openmixpad` read-only, so code changes need `scripts/ha.sh restart`. The image is pulled the first
-time (about 2.4 GB). When the harness moves to a newer Home Assistant, change the version in `compose.yaml` to match.
+`Dockerfile.ha` (`python:3.14-slim-bookworm`, the `ha` service) holds a pinned Home Assistant, from which
+`scripts/i18n.sh` copies Home Assistant's words for the device (`sync`) and checks the copy (`check`, part of
+`scripts/test.sh`). It is separate from the build image because Home Assistant needs a current Python and the build
+image's toolchain is old on purpose; nothing built here goes to the device. The harness release
+(`pytest-homeassistant-custom-component`, pinned in the Dockerfile) decides the Home Assistant version: `0.13.375`
+installs `homeassistant==2026.10.4`. The integration's own tests and dev Home Assistant are in
+[openmixpad-ha](https://github.com/bennydiamond/openmixpad-ha); move its pin together with this one.
 
 ## Known limits
 

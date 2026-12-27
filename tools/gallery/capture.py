@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Takes the gallery's pictures on a real device with the dev Home Assistant (scripts/ha.sh up).
+"""Takes the gallery's pictures on a real device with the dev Home Assistant (scripts/ha.sh up in openmixpad-ha).
 
     python3 -I tools/gallery/capture.py [--device HOST] [--only pages,popups,animations,pageturns,local] [--name TEXT]
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,9 @@ from ha_ws import HAWebSocket  # noqa: E402
 
 OUT = ROOT / "docs" / "images" / "gallery"
 # The domains the integration lets the device control (its const.py), read from the source so they cannot drift.
-CONST = ROOT / "integrations" / "home_assistant" / "custom_components" / "openmixpad" / "const.py"
+# A checkout of the openmixpad-ha repository, next to this one unless MIXPAD_HA_REPO says otherwise.
+HA_REPO = Path(os.environ.get("MIXPAD_HA_REPO", ROOT.parent / "openmixpad-ha"))
+CONST = HA_REPO / "custom_components" / "openmixpad" / "const.py"
 
 
 def use_english(rig: Rig) -> None:

@@ -2,7 +2,7 @@
 
     MIXPAD_WEB_PASSWORD=... python3 -I tests/e2e_colours/run.py --phase 0 [--tier smoke|full] [--device HOST]
 
-Needs the dev Home Assistant (scripts/ha.sh up) and the device. See docs/architecture/widget_colour_rules_e2e_test_plan.md.
+Needs the dev Home Assistant (scripts/ha.sh up in openmixpad-ha) and the device. See docs/architecture/widget_colour_rules_e2e_test_plan.md.
 """
 
 from __future__ import annotations

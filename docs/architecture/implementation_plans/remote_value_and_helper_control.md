@@ -32,7 +32,7 @@ Typing arbitrary strings on a 170×320 portrait touch screen is unusable without
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Capabilities & bounded `options` forwarding (`widget_sync.py`):**
    - Emit `capabilities` per the table above (`input_datetime` checks `attrs.get("has_date")` and `attrs.get("has_time")`).

@@ -25,7 +25,7 @@ These domains represent momentary actions rather than persistent toggle states (
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Domains (`const.py`):** `script` is added to `SUPPORTED_EXPOSED_DOMAINS` (`button`, `input_button` and `scene` already were); all four were already in `SUPPORTED_CONTROLLABLE_DOMAINS`.
 2. **Icons:** nothing hand-listed. Home Assistant's own icon files give `mdi:palette` for a scene, `mdi:button-pointer` / `mdi:restart` for a button, and `mdi:script-text` / `mdi:script-text-play` (while running) for a script, through `icons.py`.

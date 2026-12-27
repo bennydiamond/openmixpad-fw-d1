@@ -22,7 +22,7 @@
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Capabilities and presets (`widget_sync.py`):** the table above. Presets need the `PRESET_MODE` flag, as in Home Assistant's own dialog: a fan that lists `preset_modes` without it (the demo fan does) is offered none, and neither is it offered by us. `preset_modes` is forwarded (at most 16 strings of 32 characters) for a controllable fan only. `percentage`, `percentage_step`, `preset_mode`, `oscillating` and `direction` already reached the device as scalar attributes.
 2. **Service allowlist and argument checks (`widget_sync.py`, `_FAN_ALLOWED_SERVICES`, `_validate_fan_service_data`):**

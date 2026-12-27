@@ -23,7 +23,7 @@ Home Assistant derives lighting capabilities primarily from `supported_color_mod
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Allowlist & default icons (`const.py`, `mdi.py`):**
    - Add `"light"` to both `SUPPORTED_EXPOSED_DOMAINS` (Step 1 read-only) and `SUPPORTED_CONTROLLABLE_DOMAINS` (Step 2 actionable) in `const.py`.

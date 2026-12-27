@@ -10,8 +10,6 @@ The following are NOT covered by that license. They are not the licensor's work,
 granted here:
 
 - sysroot/: third-party libraries, each under its own license, listed in sysroot/README.md.
-- integrations/home_assistant/: the Home Assistant integration, a separate repository
-  (https://github.com/bennydiamond/openmixpad-ha) licensed under GPL-3.0-or-later.
 - src/go/btproxy/ and the binary built from it, build/arm64/btproxy (installed on the device as
   /oem/btproxy): btproxy, Copyright (c) 2026 yuzi-co (https://github.com/yuzi-co/btproxy), under the MIT
   License (src/go/btproxy/LICENSE). This is a modified version: the fork

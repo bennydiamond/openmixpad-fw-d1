@@ -18,7 +18,7 @@
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Translate `supported_features` → `capabilities` & include item `uid` (`widget_sync.py`):**
    - Emit `capabilities: ["toggle_item"]` when `TodoListEntityFeature.UPDATE_TODO_ITEM` is set (empty list for read-only lists).

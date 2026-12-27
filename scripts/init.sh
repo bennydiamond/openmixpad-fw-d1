@@ -48,14 +48,7 @@ load_config
 
 SYSROOT="$MIXPAD_ROOT/mixpad_d1_backup/rootfs_tree"
 
-# A clone made without --recurse-submodules has an empty integrations/home_assistant. Only fetched when
-# missing, so a checkout you are working in is left alone.
-if [ -e "$MIXPAD_ROOT/.git" ] && ! (need_ha_integration) 2>/dev/null; then
-	info "Git submodule: the Home Assistant integration ($HA_INTEGRATION)"
-	git -C "$MIXPAD_ROOT" submodule update --init -- "$HA_INTEGRATION"
-fi
-
-info "Build images (build, the UI simulator, and the Home Assistant integration)"
+info "Build images (build, the UI simulator, and Home Assistant's words)"
 if [ "$rebuild" = 1 ]; then dc build --no-cache build simulator ha >&2; else ensure_image build; ensure_image simulator; ensure_image ha; fi
 
 if [ "$fetch_sysroot" = 1 ]; then

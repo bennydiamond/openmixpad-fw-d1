@@ -240,7 +240,7 @@ same day (§12.1).
 ### 4.4 Building and shipping the fork
 
 - **Source in the repository, pinned**: the submodule `src/go/btproxy` follows the fork's **`mixpad` branch**
-  (`branch = mixpad` in `.gitmodules`, URL `../btproxy-mixpad.git`, relative like `integrations/home_assistant`'s),
+  (`branch = mixpad` in `.gitmodules`, URL `../btproxy-mixpad.git`, relative like `openmixpad-ha`'s),
   pinned at a commit of that branch. Moving to a newer `mixpad` commit is a deliberate submodule update in this
   repository (`git submodule update --remote src/go/btproxy`, then commit the new pointer).
 - **The fork builds itself; this repository decides when** (owner, 2026-12-06). How btproxy is built and tested lives

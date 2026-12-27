@@ -1,9 +1,0 @@
-# Python lint for tests/ha_live (the end-to-end check of the Home Assistant integration); run by
-# scripts/lint.sh. The integration itself (the integrations/home_assistant submodule) has its own ruff.toml.
-line-length = 120
-target-version = "py314"
-include = ["tests/ha_live/**/*.py"]
-extend-exclude = ["integrations"]
-
-[lint]
-select = ["E", "F", "I", "UP", "B"]

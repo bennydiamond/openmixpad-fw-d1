@@ -244,9 +244,8 @@ Everything goes through [`scripts/`](scripts/); each script explains itself with
 | :--- | :--- |
 | [`init.sh`](scripts/init.sh) | Set up a machine: pulls the published build images (or builds them), then the Flutter SDK, packages, Go modules. Safe to re-run. |
 | [`build.sh`](scripts/build.sh) | No argument: everything. Otherwise a set (`go`, `native`, `flutter`, `full`, `ui`) or a component (`mixpad_webd`, ...). |
-| [`test.sh`](scripts/test.sh) | Go, Flutter, shell, C recovery suite (`test.sh c`) and Home Assistant integration tests (`test.sh ha`). |
-| [`lint.sh`](scripts/lint.sh) | `gofmt`, `go vet`, Dart analysis, `shellcheck`, `ruff`. `--fix` formats Go and Python. |
-| [`ha.sh`](scripts/ha.sh) | A throwaway Home Assistant on this PC (`up`, `down`, `logs`, `reset`) and `check`, which adds your device to it through the real config flow and exercises it. |
+| [`test.sh`](scripts/test.sh) | Go, Flutter, shell, C recovery suite (`test.sh c`), and the check of Home Assistant's words (`test.sh i18n`). |
+| [`lint.sh`](scripts/lint.sh) | `gofmt`, `go vet`, Dart analysis, `shellcheck`. `--fix` formats Go. |
 | [`simulator.sh`](scripts/simulator.sh) | The touch UI in a window on your PC. `--mode switch` shows the single-button mode. |
 | [`deploy.sh`](scripts/deploy.sh) | No argument: quick copy of everything built, then restart. A component name: just that one. `full` or `ui`: install an update package. `bootstrap`: first-time setup. `--dry-run` previews. |
 | [`status.sh`](scripts/status.sh), [`logs.sh`](scripts/logs.sh) | Read a device's state and logs without changing it. |
@@ -312,8 +311,6 @@ Things worth knowing before you start:
 | `src/ui/mixpad_flutter_gui/` | Flutter touch UI |
 | `services/` | Boot and runtime shell scripts installed on the device |
 | `deploy/` | Update package spec and SSH push tooling |
-| `integrations/home_assistant/` | The Home Assistant integration: a git submodule, its own repository ([`openmixpad-ha`](https://github.com/bennydiamond/openmixpad-ha)) |
-| `tests/ha_live/` | End-to-end check of the integration against a real device (`scripts/ha.sh check`) |
 | `scripts/`, `docker/`, `sysroot/` | The project's tooling, build container, and device libraries to link against |
 | `docs/` | Documentation (below) |
 | `tools/perf/` | UI performance tooling |
@@ -352,5 +349,5 @@ separate license from the copyright holder. This is not an open-source license.
 
 [`NOTICE`](NOTICE) lists what that license does **not** cover: the third-party libraries in `sysroot/`
 (their licenses are in [`sysroot/README.md`](sysroot/README.md)), the vendor firmware kept for
-interoperability research, and the Home Assistant integration in `integrations/home_assistant`, which is its
-own repository under GPL-3.0-or-later.
+interoperability research. The [Home Assistant integration](https://github.com/bennydiamond/openmixpad-ha) is
+a separate repository under GPL-3.0-or-later.

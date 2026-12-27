@@ -1,9 +1,8 @@
-"""A small client for the dev Home Assistant (scripts/ha.sh up). Its access token lives in memory only."""
+"""A small client for the dev Home Assistant (scripts/ha.sh up in the openmixpad-ha repository). Its access token lives in memory only."""
 
 from __future__ import annotations
 
 import json
-import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -12,6 +11,8 @@ from typing import Any
 
 BASE = "http://localhost:8123"
 CLIENT = BASE + "/"
+# The throwaway sign-in of the dev Home Assistant (scripts/ha.sh in openmixpad-ha).
+USER, PASSWORD = "dev", "mixpad-dev"
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -44,16 +45,10 @@ class HomeAssistant:
         return json.loads(raw) if raw else None
 
     def login(self) -> None:
-        # The dev sign-in is documented in the header of scripts/ha.sh.
-        header = (ROOT / "scripts" / "ha.sh").read_text().split("set -euo")[0]
-        user = re.search(r'user "([^"]+)"', header)
-        pw = re.search(r'password "([^"]+)"', header)
-        if not user or not pw:
-            raise RuntimeError("the dev sign-in is not in the header of scripts/ha.sh")
         flow = self._call("/auth/login_flow", {"client_id": CLIENT, "handler": ["homeassistant", None], "redirect_uri": CLIENT})
         res = self._call(
             "/auth/login_flow/" + flow["flow_id"],
-            {"username": user.group(1), "password": pw.group(1), "client_id": CLIENT},
+            {"username": USER, "password": PASSWORD, "client_id": CLIENT},
         )
         tok = self._call("/auth/token", {"grant_type": "authorization_code", "code": res["result"], "client_id": CLIENT}, form=True)
         self.token = tok["access_token"]

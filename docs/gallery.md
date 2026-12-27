@@ -185,7 +185,7 @@ Holding the button while the device starts:
 
 ## Taking the pictures again
 
-With the dev Home Assistant running (`scripts/ha.sh up`) and paired with your device:
+With the dev Home Assistant running (`scripts/ha.sh up` in [openmixpad-ha](https://github.com/bennydiamond/openmixpad-ha)) and paired with your device:
 
 ```bash
 python3 -I tools/gallery/capture.py

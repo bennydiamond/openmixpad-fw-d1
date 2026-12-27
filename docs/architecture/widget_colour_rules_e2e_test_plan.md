@@ -25,7 +25,7 @@ Assistant, the allowlist, the preview path, and the cost on the RK3326.
 
 ## 2. Setup
 
-- **Home Assistant:** the dev container `mixpad-ha-dev-1` (2026.10.4, pinned in `docker/compose.yaml`).
+- **Home Assistant:** the dev container `mixpad-ha-dev-1` (2026.10.4, pinned in openmixpad-ha's `docker/compose.yaml`).
   Entities are created through its API (template helpers, `input_number`, `input_boolean`) or, for a type the
   API cannot create, in its `configuration.yaml` followed by a restart. States are set with
   `POST /api/states/<entity>`. Entities are exposed to the device by saving the integration's options flow
@@ -33,7 +33,7 @@ Assistant, the allowlist, the preview path, and the cost on the RK3326.
   started; saving a changed allowlist is verified when phase 1 starts.
 - **Device:** the real MixPad, running the build under test. Deploying that build is an explicit step the
   owner has authorised (§9). The preview endpoint writes nothing to the device.
-- **Credentials:** the dev HA sign-in documented in the `scripts/ha.sh` header and the device's web
+- **Credentials:** the dev HA sign-in documented in the header of openmixpad-ha's `scripts/ha.sh` and the device's web
   password, which the tool reads from the environment (`MIXPAD_WEB_PASSWORD`) and never stores. The access
   tokens live in memory only; neither the report nor any picture contains a secret.
 - **Where it lives:** a Python tool under `tools/e2e/colour_rules/` with a wrapper `scripts/e2e-colours.sh`,

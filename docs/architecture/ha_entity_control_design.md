@@ -98,7 +98,7 @@ Home Assistant represents entity capabilities as integer `IntFlag` bitmasks (`su
 
 **We should not propagate integer bitfields into Go or Dart.** Bitmasks are opaque, tie Go and Dart code to Home Assistant's Python enum bit positions, and duplicate magic numbers across three languages.
 
-Instead, translate `supported_features` **at the Home Assistant boundary** in [`widget_sync.py`](../../integrations/home_assistant/custom_components/openmixpad/widget_sync.py):
+Instead, translate `supported_features` **at the Home Assistant boundary** in [`widget_sync.py`](https://github.com/bennydiamond/openmixpad-ha/blob/main/custom_components/openmixpad/widget_sync.py):
 
 - `widget_sync.py` already runs in Home Assistant's Python environment with direct access to Home Assistant's entity feature enums (`MediaPlayerEntityFeature`, `LightEntityFeature`, etc.).
 - Before sending an entity update in `ha_entities` / `ha_entity_states`, `widget_sync.py` resolves `supported_features` into a normalized list of named capability strings under `capabilities` (e.g. `["play", "pause", "volume_step"]`, or `["brightness", "color_temp", "rgb"]`).

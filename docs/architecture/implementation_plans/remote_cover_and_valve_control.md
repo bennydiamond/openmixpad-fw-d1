@@ -32,7 +32,7 @@
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Translate `supported_features` → `capabilities` (`widget_sync.py`):**
    - For `cover.*`, translate `CoverEntityFeature` flags into sorted `capabilities`.

@@ -34,7 +34,7 @@ The device's own `local_media` player uses the same `MediaPlayerCapabilities` mo
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Two-step allowlist config flow (`const.py`, `config_flow.py`, `strings.json`, `translations/`):**
    - Add `CONF_CONTROLLABLE_ENTITIES = "controllable_entities"` and `SUPPORTED_CONTROLLABLE_DOMAINS` (starting with `("media_player",)` and expanded by each subsequent domain plan).

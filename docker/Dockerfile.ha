@@ -1,8 +1,7 @@
-# Image for developing and testing the Home Assistant custom integration (integrations/home_assistant).
-# It is separate from the build image on purpose: that one needs an old toolchain to match the device's
-# libc, while Home Assistant needs a current Python. Nothing built here goes to the device.
+# Image holding a pinned Home Assistant, from which scripts/i18n.sh copies Home Assistant's words into the
+# device. Nothing built here goes to the device. The integration has its own tooling in its own repository.
 #
-# Home Assistant is pinned by the test harness: pytest-homeassistant-custom-component X.Y.Z depends on
+# Home Assistant is pinned by its test harness: pytest-homeassistant-custom-component X.Y.Z depends on
 # exactly one homeassistant release (and one minimum Python). To move to a newer Home Assistant, bump
 # the harness version below, then check that its `Requires-Python` still matches the base image.
 FROM python:3.14-slim-bookworm
@@ -15,13 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ARG HA_TEST_HARNESS=0.13.375
-ARG RUFF=0.17.5
 # The harness does not pin Home Assistant's Bluetooth library, and a newer major one breaks the tests. Move it
 # together with the harness.
 ARG HABLUETOOTH=7.2.0
 RUN pip install --no-cache-dir \
         "pytest-homeassistant-custom-component==${HA_TEST_HARNESS}" \
-        "ruff==${RUFF}" \
         "habluetooth==${HABLUETOOTH}"
 
 RUN mkdir -p /home/dev && chmod 777 /home/dev

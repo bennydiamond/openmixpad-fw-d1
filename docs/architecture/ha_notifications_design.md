@@ -88,7 +88,7 @@ The overlaid popup window is the single interaction surface for acknowledging, d
 
 ## 5. Home Assistant Integration & Multi-Device Deep Links
 
-### 5.1 Services & Events (`integrations/home_assistant/`)
+### 5.1 Services & Events (`openmixpad-ha`)
 
 - **`openmixpad.notify`** (targeting one or more MixPad devices, or an area):
   - `title`, `message`

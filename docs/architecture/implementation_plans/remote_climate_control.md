@@ -28,7 +28,7 @@
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Lists and icons (`widget_sync.py`):** for a controllable climate, `hvac_modes` (at most 12), `fan_modes`, `preset_modes` (16), `swing_modes` and `swing_horizontal_modes` (12), each 32 characters at most and each only when its capability is present. `control_icons` carries the icons Home Assistant draws on its mode buttons (`hvac_off`, `hvac_heat`, `hvac_cool`, `hvac_heat_cool`, `hvac_auto`, `hvac_dry`, `hvac_fan_only`), each with a Material fallback on the device.
 2. **Service allowlist and argument checks (`_CLIMATE_ALLOWED_SERVICES`, `_validate_climate_service_data`):**

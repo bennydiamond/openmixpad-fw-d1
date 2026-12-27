@@ -20,7 +20,7 @@ Home Assistant does not define `supported_features` bitmasks for `switch`, `inpu
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Allowlist & default icons (`const.py`, `mdi.py`):**
    - Add `"switch"` and `"automation"` to `SUPPORTED_EXPOSED_DOMAINS` (`"input_boolean"` is already present), and add `"switch"`, `"input_boolean"`, and `"automation"` to `SUPPORTED_CONTROLLABLE_DOMAINS` in `const.py`.

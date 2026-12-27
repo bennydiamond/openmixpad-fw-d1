@@ -33,7 +33,7 @@ Switching and the target humidity belong to the domain, so no flag says so and t
 
 ## 2. Layer-by-Layer Changes
 
-### 2.1 Home Assistant Integration (`integrations/home_assistant/`)
+### 2.1 Home Assistant Integration (`openmixpad-ha`)
 
 1. **Lists (`widget_sync.py`):** `available_modes` (at most 16) for a humidifier with `mode`, and `operation_list` (at most 12) for a water heater with `operation_mode`, each 32 characters at most.
 2. **Service allowlist and argument checks:**

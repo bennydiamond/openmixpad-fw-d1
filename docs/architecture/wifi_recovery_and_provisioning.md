@@ -2,16 +2,22 @@
 
 ## 1. Executive Summary
 
-The Orvibo MixPad D1 (Model `2400000005`, PCB `V70X`) incorporates both an **HTTP Captive Portal (`mixpad_portal`)** over the emergency recovery SoftAP hotspot (`MixPad-D1-Recovery`) and open-standard **Improv Wi-Fi BLE Provisioning (`mixpad_ble_improv`)**.
+The Orvibo MixPad D1 (Model `2400000005`, PCB `V70X`) incorporates both an **HTTP Captive Portal (`mixpad_portal`)** over the emergency recovery SoftAP hotspot (`<hostname>-Recovery`) and open-standard **Improv Wi-Fi BLE Provisioning (`mixpad_ble_improv`)**.
 
 This allows zero-app onboarding directly from any smartphone or laptop:
-- **Wi-Fi Captive Portal**: Connect to open SSID **`MixPad-D1-Recovery`** (`10.201.126.1/24`, DHCP range `10.201.126.50–150`). Android, iOS, macOS, and Windows automatically pop up the captive portal sign-in screen showing a deduplicated, RSSI-sorted dropdown of nearby 2.4 GHz Wi-Fi networks.
+- **Wi-Fi Captive Portal**: Connect to open SSID **`<hostname>-Recovery`** (`10.201.126.1/24`, DHCP range `10.201.126.50–150`). Android, iOS, macOS, and Windows automatically pop up the captive portal sign-in screen showing a deduplicated, RSSI-sorted dropdown of nearby 2.4 GHz Wi-Fi networks.
 - **WebBluetooth / Home Assistant BLE**: Use Google Chrome / Microsoft Edge at [https://www.improv-wifi.com](https://www.improv-wifi.com) or the **Home Assistant Companion App**.
+
+The user can name the hotspot in the console's **Wi-Fi** tab (`system.recovery_ssid`: at most 32 characters, the limit
+of an SSID, and printable ASCII, all the recovery screen can draw). Left empty, it is the hostname, cut to 23
+characters, and `-Recovery`, so that several devices can be told apart. `<hostname>-Recovery` stands for either in this
+document. `mixpad_configd` writes the name to `/tmp/recovery_ssid`, and `wifi_failover.sh` reads it when the hotspot
+opens, so a change never renames a hotspot in use; without that file the name is `MixPad-D1-Recovery`.
 
 Both services are tied to the same dual-trigger failover architecture:
 1. **7 Rapid Physical Button Presses** (via `btn_listener.sh` / `/etc/power-key.sh`).
 2. **180-Second Continuous Wi-Fi Outage** (via `/oem/wifi_failover.sh`).
-3. **3-Minute Idle Auto-Revert**: If no client connects to `MixPad-D1-Recovery` within 180 seconds (`AP_IDLE_TIMEOUT` in `services/wifi_failover.sh`), the device automatically exits recovery mode and retries the configured Wi-Fi network.
+3. **3-Minute Idle Auto-Revert**: If no client connects to `<hostname>-Recovery` within 180 seconds (`AP_IDLE_TIMEOUT` in `services/wifi_failover.sh`), the device automatically exits recovery mode and retries the configured Wi-Fi network.
 
 Section 6 designs the next behaviour (not built yet): the hotspot opened without leaving the touch UI, at once on
 a device with no Wi-Fi, and a Wi-Fi setup page on the LCD.
@@ -230,7 +236,7 @@ router is only down loses its UI for as long as the router is.
 - **A try from `full_ap` keeps a still image.** A *connecting* image replaces the recovery screen while it runs, without flicker: the full mode starts `mixpad_drm_view show builtin:recovery builtin:connecting builtin:connected`, and the supervisor swaps the image with `SIGUSR1` (connecting), `SIGUSR2` (recovery) and `SIGHUP` (connected) instead of restarting the viewer. The *connected* image appears the second the network is confirmed (the main loop checks every second) and stays while the touch UI loads, which takes a few seconds. The images are built into `mixpad_drm_view` (from `assets/screens/*.raw`, made by `make_recovery_image.py` and `make_connecting_image.py` in `src/drivers/mixpad_drm_view/`), so the supervisor script and the viewer are two separate components of the package and must be installed together. The handover to the touch UI kills the viewer and starts the UI, whose display start-up makes the kernel switch the screen off and on once (`vop_crtc_enable` in the log): one brief flicker, known and accepted. A viewer that gives up the display first (`drmDropMaster`) was tried and made no difference. The touch UI is not restarted (`restore_touch_ui`) until the network is
   confirmed: while `probe` runs the recovery screen stays, and a failed try returns to `full_ap` (hotspot up again), never
   to the touch UI. Only a connected `sta` gives the screen back. A try from `silent_ap` has the touch UI running all along.
-- **A client on the hotspot is protected**, as today: no probe while someone is connected to `MixPad-D1-Recovery`.
+- **A client on the hotspot is protected**, as today: no probe while someone is connected to `<hostname>-Recovery`.
 - **A device with no Wi-Fi configured** has nothing to probe: it stays in `silent_ap` until it is set up.
 - **Bluetooth.** BLE Improv is part of the Wi-Fi setup: it runs **whenever the hotspot is up**, in `silent_ap`
   and `full_ap`, and stops with it. Bluetooth will serve other purposes later, but **only in `sta`**, connected
@@ -245,7 +251,7 @@ router is only down loses its UI for as long as the router is.
 ### 6.4 Between `wifi_failover.sh`, `mixpad_uid` and the UI
 
 - **State**: `wifi_failover.sh` writes `/tmp/wifi_setup_state` (RAM) at every change: `mode=`, `since=` (uptime),
-  `configured=0|1`, `ap_ssid=MixPad-D1-Recovery`, `ap_ip=10.201.126.1`, `next_probe=` (seconds, in `silent_ap`).
+  `configured=0|1`, `ap_ssid=<hostname>-Recovery`, `ap_ip=10.201.126.1`, `next_probe=` (seconds, in `silent_ap`).
   `mixpad_uid` reads it in its existing 5-second poll (the one that already feeds the drawer's Wi-Fi icon) and
   sends it to the UI with the system status.
 - **Commands**: the UI sends `wifi_setup_full` (`mixpad_uid` creates `/tmp/wifi_force_ap`, as the 7 presses do)
@@ -278,7 +284,7 @@ router is only down loses its UI for as long as the router is.
 | Mode | The page shows |
 | :--- | :--- |
 | `lost` | *Not connected to <network>* and for how long; *The setup hotspot opens by itself in m:ss*; **Set up Wi-Fi now** (full mode, after a confirmation: *The screen shows the setup instructions until the device is set up, or 3 minutes without anyone connecting*) |
-| `silent_ap`, Wi-Fi configured | *Setup hotspot open: MixPad-D1-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*, or *Next try paused: a device is connected to the hotspot* while a client is associated (the supervisor publishes `client=1`); **Try my Wi-Fi now** (no full-mode button: the hotspot is already up) |
+| `silent_ap`, Wi-Fi configured | *Setup hotspot open: <hostname>-Recovery*, *Open 10.201.126.1 once connected, or use Bluetooth (Improv, MixPad-D1-Improv)*; *Next try of <network> in m:ss*, or *Next try paused: a device is connected to the hotspot* while a client is associated (the supervisor publishes `client=1`); **Try my Wi-Fi now** (no full-mode button: the hotspot is already up) |
 | `silent_ap`, no Wi-Fi configured | The same hotspot and Bluetooth instructions, *This device has no Wi-Fi yet* |
 | `probe` | *Trying <network>…* with a progress bar, no buttons. The screen shows it the moment *Try my Wi-Fi now* is pressed (the supervisor also publishes `probe` before its blocking start of the station), and keeps it up to 8 s over a report that still says `silent_ap` |
 
@@ -333,7 +339,7 @@ router is only down loses its UI for as long as the router is.
 
 - **A priority system for the notification drawer:** see [`ha_notifications_design.md`](ha_notifications_design.md) (which owns the drawer priority order and places Wi-Fi setup/recovery actions before media controls in the Command Center).
 - **Browse the standard web console from the setup hotspot: done (2026-11-30).** A phone joined to
-  `MixPad-D1-Recovery` can open the normal web console, `https://10.201.126.1` (HTTPS port 443; the certificate is
+  `<hostname>-Recovery` can open the normal web console, `https://10.201.126.1` (HTTPS port 443; the certificate is
   the device's own, so the browser warns), as well as the Wi-Fi selection page; the captive portal still opens by
   itself and says so, with the link. The owner decided that the console asks for **no password** on the hotspot: the
   rule it already had in full mode (`isAPModeActive()`, shown in its settings as "AP mode (auth bypassed)"), now also

@@ -339,7 +339,7 @@ Beyond the kernel's trip points, active thermal control is done by `mixpad_therm
 | **`/oem/system_init.sh`** | [`services/system_init.sh`](../../services/system_init.sh) | Core system orchestrator: verifies `S50dropbear`, initializes `proc_limits.sh`, selects the `interactive` governor (all four cores stay online), exports `GPIO 104` (PL7211 reset), starts Tier 2 `mixpad_configd`, Tier 1 `mixpad_dimmerd`, Tier 1 `btn_listener.sh` and Tier 2 `wifi_failover.sh`, and calls `/oem/user_services.sh start`. |
 | **`/oem/user_services.sh`** | [`services/user_services.sh`](../../services/user_services.sh) | Launches `mixpad_dimmer_coordinator` before `mixpad_buttond`, plus `mixpad_uid`, `mixpad_energyd`, `mixpad_webd`, and the Flutter touch UI (`/userdata/flutter_gui/mixpad_gui`). |
 | **`/oem/btn_listener.sh`** | [`services/btn_listener.sh`](../../services/btn_listener.sh) | Non-exclusive `evtest` reader on `/dev/input/event3` (`KEY_F2`, `code 60`) invoking `/etc/power-key.sh`. |
-| **`/oem/wifi_failover.sh`** | [`services/wifi_failover.sh`](../../services/wifi_failover.sh) | Continuous station monitor, SSID scan cache manager, and SoftAP (`MixPad-D1-Recovery` @ `10.201.126.1`) + Captive Portal + BLE Improv coordinator with 3-minute idle auto-revert. |
+| **`/oem/wifi_failover.sh`** | [`services/wifi_failover.sh`](../../services/wifi_failover.sh) | Continuous station monitor, SSID scan cache manager, and SoftAP (`<hostname>-Recovery` @ `10.201.126.1`) + Captive Portal + BLE Improv coordinator with 3-minute idle auto-revert. |
 | **`/oem/mixpad_configd`** | [`src/go/mixpad/cmd/mixpad_configd/`](../../src/go/mixpad/cmd/mixpad_configd) | Central configuration manager (`org.mixpad.Config` on D-Bus): owns versioned JSON namespace files in `/userdata/cfg/`, with owner/schema metadata, `.bak` fallback, self-healing on `Load()`, and live hostname / `rsyslog` (`S01logging`) management. |
 | **`/oem/mixpad_dimmerd`** | [`src/go/mixpad/cmd/mixpad_dimmerd/`](../../src/go/mixpad/cmd/mixpad_dimmerd) | Stateless Prolific PL7211 hardware dimmer daemon (`org.mixpad.Dimmer` on D-Bus) with zero-flicker adoption, brownout self-healing, smooth fading, and staggered 10s power/alarm telemetry. |
 | **`/oem/mixpad_dimmer_coordinator`** | [`src/go/mixpad/cmd/mixpad_dimmer_coordinator/`](../../src/go/mixpad/cmd/mixpad_dimmer_coordinator) | Stateless shared control policy (`org.mixpad.DimmerCoordinator`): consumes button gestures, forwards commands, mirrors dimmer state, and exposes the consumer API. |
@@ -409,7 +409,7 @@ Execute this verification sequence on the provisioned unit:
 flowchart TD
     A["Boot into Station Mode (my-wifi-iot)"] --> B["Verify SSH & Static IP (192.168.1.231) & hci0 DOWN"]
     B --> C["Press Button 7 Times Rapidly"]
-    C --> D["Verify SoftAP (MixPad-D1-Recovery @ 10.201.126.1) & BLE (MixPad-D1-Improv)"]
+    C --> D["Verify SoftAP (hostname-Recovery @ 10.201.126.1) & BLE (MixPad-D1-Improv)"]
     D --> E["Provision via Captive Portal (http://10.201.126.1/) or BLE Improv"]
     E --> F["Verify Chime Plays, Screen Reverts to HA Standby, & hci0 DOWN"]
     F --> G["Press & Hold Button for 30 Seconds"]
@@ -434,7 +434,7 @@ hciconfig hci0                       # Shows: DOWN
 1. Rapidly click the physical button **7 times**.
 2. LCD switches to the **Wi-Fi Failover Active** screen (`3 MIN IDLE` badge).
 3. **Option A — Wi-Fi Captive Portal**:
-   - Connect to open SSID **`MixPad-D1-Recovery`** (acquires `10.201.126.50`–`150`).
+   - Connect to open SSID **`<hostname>-Recovery`** (acquires `10.201.126.50`–`150`).
    - Captive portal (`http://10.201.126.1/`) opens automatically and populates the dropdown with all nearby 2.4 GHz SSIDs (click **↻ Rescan** to refresh).
    - Select your SSID, enter the passphrase, and submit.
 4. **Option B — Improv Wi-Fi via BLE**:

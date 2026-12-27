@@ -54,6 +54,7 @@
 #include <drm_fourcc.h>
 
 #include "embedded_images.h"
+#include "hotspot_label.h"
 #include "player.h"
 #include "grab.h"
 
@@ -61,6 +62,8 @@
 #define WIDTH               170
 #define HEIGHT              320
 #define SOCK_PATH           "/tmp/mixpad_screen.sock"
+
+#define WIFI_STATE_FILE     "/tmp/wifi_setup_state" /* written by wifi_failover.sh */
 
 #define PATH_DEFAULT_RAW    EMBEDDED_PREFIX "home_assistant"
 #define PATH_RECOVERY_RAW   EMBEDDED_PREFIX "recovery"
@@ -227,12 +230,13 @@ static void player_commit_callback(void) {
 }
 
 /* Pitch-aware blit of one frame. The image is copied over the whole frame, so that the screen never shows a cleared
- * frame in between: a swap of one image for another does not flicker. */
-static int blit_buffer(app_drm_ctx_t *ctx, const unsigned char *data, size_t len) {
+ * frame in between: a swap of one image for another does not flicker. hotspot, when not NULL, is written into it. */
+static int blit_buffer(app_drm_ctx_t *ctx, const unsigned char *data, size_t len, const char *hotspot) {
     uint32_t row_bytes = WIDTH * 4;
     uint8_t *img = calloc(HEIGHT, row_bytes);
     if (!img) return -1;
     memcpy(img, data, len < (size_t)HEIGHT * row_bytes ? len : (size_t)HEIGHT * row_bytes);
+    if (hotspot) hotspot_label_draw((uint32_t *)(void *)img, hotspot);
 
     for (uint32_t y = 0; y < HEIGHT; y++) {
         memcpy((uint8_t *)ctx->map + (y * ctx->pitch), img + (size_t)y * row_bytes, row_bytes);
@@ -252,7 +256,12 @@ static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
             fprintf(stderr, "No built-in image called %s\n", filepath);
             return -1;
         }
-        return blit_buffer(ctx, img, len);
+        if (strcmp(filepath, PATH_RECOVERY_RAW) == 0) {
+            char ssid[HOTSPOT_SSID_MAX + 1];
+            hotspot_ssid_read(WIFI_STATE_FILE, ssid);
+            return blit_buffer(ctx, img, len, ssid);
+        }
+        return blit_buffer(ctx, img, len, NULL);
     }
 
     FILE *f = fopen(filepath, "rb");
@@ -268,7 +277,7 @@ static int blit_raw_file(app_drm_ctx_t *ctx, const char *filepath) {
     }
     size_t got = fread(buf, 1, want, f);
     fclose(f);
-    int r = blit_buffer(ctx, buf, got);
+    int r = blit_buffer(ctx, buf, got, NULL);
     free(buf);
     return r;
 }

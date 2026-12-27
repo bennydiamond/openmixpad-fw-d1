@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"mixpad/internal/devname"
 	"mixpad/internal/persistconf"
 )
 
@@ -99,6 +100,10 @@ func (m *Manager) GetWiFiStatus() map[string]any {
 		"freq":        0,
 		"key_mgmt":    "",
 	}
+
+	// The recovery hotspot's name while the user has not set one: the Wi-Fi tab shows it as the placeholder.
+	sys, _ := m.GetConfigNamespace("system")
+	res["default_recovery_ssid"] = devname.DefaultRecoverySSID(devname.HostnameOf(sys["device_name"], devname.WifiMAC()))
 
 	ip, mac, netmask := readNetworkDetails()
 	res["ip"] = ip
@@ -201,8 +206,8 @@ func (m *Manager) ScanWiFi(refresh bool) ([]map[string]any, error) {
 		rawSSID := strings.TrimSpace(strings.Join(fields[4:], "\t"))
 
 		cleanSSID := unescapeSSID(rawSSID)
-		// Skip empty, hidden, or recovery AP SSID
-		if cleanSSID == "" || cleanSSID == "\\x00" || strings.HasPrefix(cleanSSID, "\x00") || cleanSSID == "MixPad-D1-Recovery" {
+		// Skip empty and hidden names
+		if cleanSSID == "" || cleanSSID == "\\x00" || strings.HasPrefix(cleanSSID, "\x00") {
 			continue
 		}
 

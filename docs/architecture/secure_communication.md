@@ -79,7 +79,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 While normal Station-mode LAN traffic is encrypted and authenticated, both Wi-Fi provisioning paths currently transmit Wi-Fi credentials in cleartext over the air. Because provisioning only occurs briefly during initial setup or explicit physical recovery, **this tradeoff is accepted for now**.
 
 - **SoftAP Captive Portal (`wifi_failover.sh` + `mixpad_portal`)**:
-  - **Current Risk**: `hostapd` starts an **open** Wi-Fi AP (`MixPad-D1-Recovery`, no WPA2) and `mixpad_portal` serves plain HTTP on `:80`, allowing anyone within Wi-Fi range to sniff the `POST /api/connect` SSID and passphrase.
+  - **Current Risk**: `hostapd` starts an **open** Wi-Fi AP (`<hostname>-Recovery`, no WPA2) and `mixpad_portal` serves plain HTTP on `:80`, allowing anyone within Wi-Fi range to sniff the `POST /api/connect` SSID and passphrase.
   - **Why `:443` Is Not Used**: Android/iOS captive-portal probes (`/generate_204`, `/hotspot-detect.html`, DHCP Option 114) rely on plain HTTP, and restricted OS captive-portal mini-browsers reject self-signed TLS certificates, breaking auto-popup.
   - **Suitable Future Fix**: Secure `hostapd` with **WPA2-PSK (AES-CCMP)** using a per-device or per-session passphrase and display the passphrase and a `WIFI:T:WPA;S:...;P:...;;` **QR code** on the MixPad LCD when AP mode starts. This encrypts all 802.11 traffic (including `:80` HTTP) while preserving seamless Android/iOS captive-portal auto-load.
 - **BLE Improv Provisioning (`mixpad_ble_improv`)**:

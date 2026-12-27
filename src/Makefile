@@ -103,7 +103,7 @@ $(FB_TARGET): drivers/mixpad_drm_view/mixpad_fb.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o drivers/mixpad_drm_view/embedded_images.o drivers/mixpad_drm_view/grab.o
+$(DRM_TARGET): drivers/mixpad_drm_view/mixpad_drm_view.o drivers/mixpad_drm_view/player.o drivers/mixpad_drm_view/embedded_images.o drivers/mixpad_drm_view/grab.o drivers/mixpad_drm_view/hotspot_label.o
 	$(CC) $(CFLAGS) -o $@ $^ \
 	  $(FULL_ROOTFS)/rom/usr/lib/libavformat.so \
 	  $(FULL_ROOTFS)/rom/usr/lib/libavcodec.so \
@@ -127,6 +127,9 @@ drivers/mixpad_drm_view/mixpad_drm_view.o: drivers/mixpad_drm_view/mixpad_drm_vi
 
 drivers/mixpad_drm_view/grab.o: drivers/mixpad_drm_view/grab.c drivers/mixpad_drm_view/grab.h
 	$(CC) $(CFLAGS) $(HOSTINC) $(HOST_INC_FLAG) /usr/include/libdrm -c $< -o $@
+
+drivers/mixpad_drm_view/hotspot_label.o: drivers/mixpad_drm_view/hotspot_label.c drivers/mixpad_drm_view/hotspot_label.h recovery/font5x7.h
+	$(CC) $(CFLAGS) -c $< -o $@
 
 # The still images are built into the viewer (assets/screens/*.raw, included by the assembler).
 SCREEN_IMAGES = $(addprefix ../assets/screens/,home_assistant_screen.raw recovery_screen.raw connecting_screen.raw connected_screen.raw pw_recovery_screen.raw)
@@ -160,7 +163,7 @@ $(PORTAL_TARGET): daemons/mixpad_portal/mixpad_portal.o
 	  -Wl,-rpath-link=$(ROOTFS)/lib \
 	  -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1
 
-recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c recovery/boot_gate.h FORCE_COMPONENT_VERSION
+recovery/mixpad_recovery_lcd.o: recovery/mixpad_recovery_lcd.c recovery/boot_gate.h recovery/font5x7.h FORCE_COMPONENT_VERSION
 	$(CC) $(CFLAGS) -idirafter /usr/include -idirafter /usr/include/libdrm -DMIXPAD_VERSION='"$(UPDATE_VERSION)+g$(UPDATE_GIT_HASH)$(if $(strip $(UPDATE_DIRTY_FLAG)),.dirty,)"' -c $< -o $@
 
 recovery/boot_gate.o: recovery/boot_gate.c recovery/boot_gate.h

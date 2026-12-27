@@ -220,11 +220,12 @@ curl -k https://<device-ip>/api/sensors     # voltage, power, light, temperature
 curl -k https://<device-ip>/metrics         # Prometheus
 ```
 
-Pressing the front button seven times in a row opens the recovery hotspot (`MixPad-D1-Recovery`).
+Pressing the front button seven times in a row opens the recovery hotspot (`<hostname>-Recovery`, for example
+`OpenMixPad-123456-Recovery`).
 Holding it for 30 seconds reboots the device.
 
 The screen shows what state it is in. Normally it shows the standby screen (left). In recovery mode
-(right) it tells you how to reach the device: join the `MixPad-D1-Recovery` hotspot and open the
+(right) it tells you how to reach the device: join the `<hostname>-Recovery` hotspot and open the
 captive portal, or provision Wi-Fi over Bluetooth LE from Home Assistant or Chrome.
 
 <p align="center">

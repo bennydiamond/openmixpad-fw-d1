@@ -303,7 +303,7 @@
   "Erase the settings that are not restored <span>(a factory reset first, in the same restart)</span>": "Effacer les réglages qui ne sont pas restaurés <span>(une réinitialisation d’usine d’abord, dans le même redémarrage)</span>",
   "Erase this MixPad?": "Effacer ce MixPad ?",
   "Erases all settings, tiles and widgets, the Home Assistant link, MQTT, the web password and Bluetooth pairings. The installed software, the SSH keys and the network address reservation are kept.": "Efface tous les réglages, les tuiles et widgets, le lien Home Assistant, MQTT, le mot de passe web et les appairages Bluetooth. Le logiciel installé, les clés SSH et la réservation d’adresse réseau sont conservés.",
-  "Erasing and restarting. Then connect to the MixPad-D1-Recovery Wi-Fi to set the device up again.": "Effacement et redémarrage. Connectez-vous ensuite au Wi-Fi MixPad-D1-Recovery pour configurer de nouveau l’appareil.",
+  "Erasing and restarting. Then connect to the Wi-Fi whose name ends in -Recovery to set the device up again.": "Effacement et redémarrage. Connectez-vous ensuite au Wi-Fi dont le nom se termine par -Recovery pour configurer de nouveau l’appareil.",
   "Erasing and restarting. This page reloads when the device is back, in about two minutes.": "Effacement et redémarrage. Cette page se recharge quand l’appareil revient, dans environ deux minutes.",
   "Error:": "Erreur :",
   "Error: Static IP address is required": "Erreur : l’adresse IP statique est obligatoire",
@@ -1007,7 +1007,7 @@
   "💡 UI Layout & Visual Verification": "💡 Mise en page de l’interface et vérification visuelle",
   "🔔 Notifications": "🔔 Notifications",
   "🖱 Click LCD mirror to tap · Hold ≥0.5s for long press · ◀ Prev / Next ▶ also cycle open popup pages": "🖱 Cliquer pour toucher · Maintenir ≥0,5s pour appui long · ◀ Préc. / Suiv. ▶ changent aussi les pages d'une fenêtre",
-  "🛡️ 3-minute failover: fallback AP <code>MixPad-D1-Recovery</code> (10.201.126.1)": "🛡️ Basculement en 3 minutes : point d’accès de secours <code>MixPad-D1-Recovery</code> (10.201.126.1)",
+  "🛡️ Without Wi-Fi for 3 minutes, the device opens its recovery hotspot (10.201.126.1)": "🛡️ Sans Wi-Fi pendant 3 minutes, l’appareil ouvre son point d’accès de secours (10.201.126.1)",
   "Bundle 1 or 2 allowlisted controls or sensors (lights, locks, covers, scripts, motion sensors) onto the bottom third of a camera or media feed.": "Associer 1 ou 2 commandes ou capteurs autorisés (lumières, serrures, volets, scripts, capteurs de mouvement) dans le tiers inférieur d'un flux caméra ou média.",
   "Camera & Media Overlays": "Superpositions caméra et média",
   "Failed to remove camera overlay": "Échec de la suppression de la superposition caméra",
@@ -1069,5 +1069,13 @@
   "Wake-word model uploaded": "Modèle de mot d'éveil importé",
   "1200 ms": "1200 ms",
   "Upload failed": "Échec de l'importation",
-  "okay_nabu": "okay_nabu"
+  "okay_nabu": "okay_nabu",
+  "OpenMixPad-XXXXXX-Recovery": "OpenMixPad-XXXXXX-Recovery",
+  "Recovery Hotspot": "Point d’accès de secours",
+  "Recovery hotspot name (SSID)": "Nom du point d’accès de secours (SSID)",
+  "up to 32 characters, no accents": "jusqu’à 32 caractères, sans accents",
+  "Save Hotspot Name": "Enregistrer le nom du point d’accès",
+  "Recovery hotspot name saved": "Nom du point d’accès de secours enregistré",
+  "Failed to save the hotspot name": "Impossible d’enregistrer le nom du point d’accès",
+  "The name of the open Wi-Fi network the device creates when it has no Wi-Fi, or after 7 presses of the button. Join it to set the device up. Leave it empty to use the name shown in the field, which is the device’s hostname followed by -Recovery. A change applies the next time the hotspot opens.": "Le nom du réseau Wi-Fi ouvert que l’appareil crée quand il n’a pas de Wi-Fi, ou après 7 pressions du bouton. Connectez-vous-y pour configurer l’appareil. Laissez le champ vide pour utiliser le nom affiché dans le champ, soit le nom d’hôte de l’appareil suivi de -Recovery. Un changement s’applique à la prochaine ouverture du point d’accès."
 }

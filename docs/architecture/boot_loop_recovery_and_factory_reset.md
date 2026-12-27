@@ -399,7 +399,8 @@ settings restore requested for the same boot runs right after the reset, before 
 - The screen shows the default home page, with no Home Assistant link.
 - The web console has no password, until one is set in **System & Time**.
 - With *keep Wi-Fi*, the device returns at the same address. Without it, it opens the
-  `MixPad-D1-Recovery` hotspot and BLE Improv (`wifi_recovery_and_provisioning.md`), like a new device.
+  `OpenMixPad-XXXXXX-Recovery` hotspot (the reset clears the device name) and BLE Improv
+  (`wifi_recovery_and_provisioning.md`), like a new device.
 - Home Assistant shows the device as unavailable. Remove it there and add it again.
 - SSH works as before, with the same keys.
 

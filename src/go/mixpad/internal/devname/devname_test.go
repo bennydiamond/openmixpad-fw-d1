@@ -73,3 +73,20 @@ func TestHostnameOf(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestRecoverySSID(t *testing.T) {
+	for _, c := range []struct{ name, userSet, hostname, want string }{
+		{"the hostname by default", "", "OpenMixPad-123456", "OpenMixPad-123456-Recovery"},
+		{"a blank name is not a name", "  ", "Cuisine", "Cuisine-Recovery"},
+		{"what the user typed, as it is", " My hotspot ", "Cuisine", "My hotspot"},
+		{"a long hostname is cut to fit", "", "abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvw-Recovery"},
+		{"no double hyphen at the cut", "", "abcdefghijklmnopqrstuv-xyz", "abcdefghijklmnopqrstuv-Recovery"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := RecoverySSID(c.userSet, c.hostname)
+			if got != c.want || len(got) > MaxSSID {
+				t.Fatalf("RecoverySSID = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

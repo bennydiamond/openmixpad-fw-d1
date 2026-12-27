@@ -11,6 +11,11 @@ import (
 // FallbackHostname is used when nothing usable can be derived (no name, no MAC).
 const FallbackHostname = "mixpad-d1"
 
+// MaxSSID is the longest Wi-Fi network name, in bytes.
+const MaxSSID = 32
+
+const recoverySuffix = "-Recovery"
+
 // Effective is the name the device goes by: what the user typed (system.device_name), or, when that is empty,
 // "OpenMixPad-" and the last three bytes of the Wi-Fi MAC ("00:11:22:12:34:56" gives "OpenMixPad-123456"). Home
 // Assistant builds its device name, and so the entity ids, from it, and the hostname comes from it too. The light's
@@ -80,6 +85,22 @@ func HostnameOf(userSet, mac string) string {
 		return h
 	}
 	return FallbackHostname
+}
+
+// RecoverySSID is the name of the recovery hotspot: what the user typed (system.recovery_ssid), or the default name.
+func RecoverySSID(userSet, hostname string) string {
+	if name := strings.TrimSpace(userSet); name != "" {
+		return name
+	}
+	return DefaultRecoverySSID(hostname)
+}
+
+// DefaultRecoverySSID is the hostname, cut to what an SSID leaves room for, and "-Recovery".
+func DefaultRecoverySSID(hostname string) string {
+	if room := MaxSSID - len(recoverySuffix); len(hostname) > room {
+		hostname = strings.TrimRight(hostname[:room], "-")
+	}
+	return hostname + recoverySuffix
 }
 
 // transliterate covers the Latin-1 and the common Latin Extended-A letters, which is what people write names in.

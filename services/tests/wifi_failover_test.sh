@@ -22,7 +22,7 @@ check() {
 }
 
 FORCE_AP=$tmp/force_ap FORCE_STA=$tmp/force_sta STATE_FILE=$tmp/state WPA_CONF=$tmp/wpa.conf BLE_ACTIVE=$tmp/ble
-PORTAL_CHIME_FLAG=$tmp/portal_chime HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot BT_OWNER_FILE=$tmp/bt_owner
+PORTAL_CHIME_FLAG=$tmp/portal_chime HOTSPOT_MARKER=$tmp/hotspot.pid CONSOLE_HOTSPOT_FLAG=$tmp/webd_hotspot BT_OWNER_FILE=$tmp/bt_owner RECOVERY_SSID_FILE=$tmp/recovery_ssid
 # A stand-in for the web console that records how it was started.
 WEBD_BIN=$tmp/mixpad_webd
 printf '#!/bin/sh\necho "webd $*" >> "%s"\nsleep 60\n' "$tmp/calls" > "$WEBD_BIN"
@@ -214,6 +214,28 @@ enter_mode SILENT_AP
 passes 1
 check "state fields" '[ "$(state since)" = 4242 ] && [ "$(state ap_ssid)" = MixPad-D1-Recovery ] && [ "$(state ap_ip)" = 10.201.126.1 ]'
 check "no temporary file left" '[ ! -e "$STATE_FILE.tmp" ]'
+
+# The hotspot's name comes from mixpad_configd.
+echo "My \$HOME hotspot" > "$RECOVERY_SSID_FILE"
+set_recovery_ssid
+check "SSID: taken as it is" '[ "$RECOVERY_SSID" = "My \$HOME hotspot" ]'
+: > "$RECOVERY_SSID_FILE"
+set_recovery_ssid
+check "SSID: no name from mixpad_configd" '[ "$RECOVERY_SSID" = MixPad-D1-Recovery ]'
+check "SSID: the wait at boot gives up after 10 s" '[ "$(sleep() { printf x; }; wait_recovery_ssid)" = xxxxxxxxxx ]'
+echo Kitchen > "$RECOVERY_SSID_FILE"
+check "SSID: no wait once it is written" '[ -z "$(sleep() { printf x; }; wait_recovery_ssid)" ]'
+fresh STA
+echo Kitchen-Recovery > "$RECOVERY_SSID_FILE"
+enter_hotspot SILENT_AP
+check "SSID: published when the hotspot opens" '[ "$(state ap_ssid)" = Kitchen-Recovery ]'
+echo Bedroom-Recovery > "$RECOVERY_SSID_FILE"
+passes 1
+check "SSID: unchanged while the hotspot is up" '[ "$(state ap_ssid)" = Kitchen-Recovery ]'
+enter_hotspot FULL_AP
+check "SSID: the new name at the next opening" '[ "$(state ap_ssid)" = Bedroom-Recovery ]'
+rm -f "$RECOVERY_SSID_FILE"
+set_recovery_ssid
 
 # The web console on the hotspot: HTTPS only (the portal holds port 80), and it stays reachable.
 fresh SILENT_AP

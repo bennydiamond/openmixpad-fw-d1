@@ -204,10 +204,9 @@ static int scan_wifi_networks(char *json_out, size_t max_len, int force_refresh)
                 *end = '\0';
                 end--;
             }
-            /* Skip empty, hidden (\x00), or our own recovery SSID */
+            /* Skip empty and hidden (\x00) names */
             if (strlen(p) > 0 && strlen(p) < MAX_SSID_LEN &&
-                strstr(p, "\\x00") == NULL &&
-                strcmp(p, "MixPad-D1-Recovery") != 0) {
+                strstr(p, "\\x00") == NULL) {
 
                 char clean_ssid[MAX_SSID_LEN] = {0};
                 unescape_iw_ssid(clean_ssid, p, sizeof(clean_ssid));

@@ -2,14 +2,33 @@
 """
 make_recovery_image.py - Generates the 170x320 Recovery Screen for Orvibo MixPad D1
 Outputs:
-  - docs/hardware/images/recovery_screen.png (visual preview artifact)
-  - src/drivers/mixpad_drm_view/recovery_screen.raw (32bpp BGRA raw bytes for DRM/FB)
+  - assets/screens/recovery_screen.raw (32bpp BGRA, built into mixpad_drm_view), with an empty box for the hotspot's
+    name: every device has its own, and hotspot_label.c writes it when the image is shown
+  - assets/screens/recovery_screen.png (what the screen looks like, with an example name)
 """
 
 import os
+import re
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 170, 320
+SSID_BOX = (14, 57, W - 15, 78)  # hotspot_label.c writes the name in it
+EXAMPLE_SSID = "OpenMixPad-123456-Recovery"
+FONT_HEADER = "src/recovery/font5x7.h"
+
+
+def draw_example_ssid(img):
+    """The example name as hotspot_label.c draws it: two lines, broken after the last hyphen that fits."""
+    glyphs = [[int(v, 16) for v in m] for m in
+              re.findall(r"\{" + ", ".join([r"(0x\w\w)"] * 5) + r"\}", open(FONT_HEADER).read())]
+    cut = EXAMPLE_SSID.rindex("-", 0, 23) + 1
+    for text, y in ((EXAMPLE_SSID[:cut], 59), (EXAMPLE_SSID[cut:], 69)):
+        for i, char in enumerate(text):
+            for col, bits in enumerate(glyphs[ord(char) - 0x20]):
+                for row in range(7):
+                    if bits & (1 << row):
+                        img.putpixel((16 + i * 6 + col, y + row), (255, 204, 0))
+
 
 def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw="assets/screens/recovery_screen.raw"):
     img = Image.new('RGB', (W, H), color=(14, 17, 24))
@@ -19,7 +38,7 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
     draw.rectangle([(0, 0), (W-1, H-1)], outline=(40, 48, 64), width=1)
 
     # Fonts
-    font_dir = "/usr/share/fonts/TTF"
+    font_dir = next(d for d in ("/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu") if os.path.isdir(d))
     font_bold = os.path.join(font_dir, "DejaVuSans-Bold.ttf")
     font_regular = os.path.join(font_dir, "DejaVuSans.ttf")
 
@@ -51,8 +70,7 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
     draw.text((16, 46), "CONNECT TO WI-FI AP:", fill=(140, 160, 190), font=f_card_label)
     
     # SSID Pill
-    draw.rounded_rectangle([(14, 58), (W-15, 76)], radius=4, fill=(32, 42, 60))
-    draw.text((18, 62), "MixPad-D1-Recovery", fill=(255, 204, 0), font=f_highlight)
+    draw.rounded_rectangle(SSID_BOX, radius=4, fill=(32, 42, 60))
 
     draw.text((16, 80), "WEB PORTAL / SSH:", fill=(140, 160, 190), font=f_card_label)
     # URL Pill
@@ -84,9 +102,6 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
     draw.text((16, 276), "   emergency system reboot.", fill=(255, 200, 80), font=f_card_label)
     draw.text((16, 296), "State reverts cleanly on setup.", fill=(160, 150, 150), font=f_sub)
 
-    # Save PNG
-    img.save(out_png)
-
     # Convert to 32-bit BGRA (B, G, R, 0)
     raw_bytes = bytearray()
     for y in range(H):
@@ -96,6 +111,9 @@ def create_recovery_image(out_png="assets/screens/recovery_screen.png", out_raw=
 
     with open(out_raw, "wb") as f:
         f.write(raw_bytes)
+
+    draw_example_ssid(img)
+    img.save(out_png)
 
     print(f"Generated {out_png} ({os.path.getsize(out_png)} bytes) and {out_raw} ({len(raw_bytes)} bytes)")
 

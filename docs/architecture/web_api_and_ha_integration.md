@@ -206,7 +206,7 @@ Clients send JSON command objects with an optional `id` (echoed back in the `"ty
 | `POST /api/config/<ns>/reset` | Restore factory defaults for the namespace's JSON file. |
 | `GET /api/bluetooth` | The Bluetooth proxy's state: `mixpad_btd`'s `org.mixpad.Bluetooth` properties (`State`, `Detail`, `RadioOwner`, `HAClients`, `Connections`, `ConnectionSlots`, `AdvertRate`, `Restarts`, `LastError`, ...) and `available` (false when `mixpad_btd` does not answer). Its settings are the `bluetooth` namespace ([`ha_bluetooth_proxy_design.md`](ha_bluetooth_proxy_design.md) §5, §8.1). |
 | `GET /api/bluetooth/key` | `{"key": "..."}`, btproxy's API encryption key for adding the proxy in Home Assistant; `Cache-Control: no-store`. 404 before btproxy's first start; 403 on the setup hotspot, whose console asks for no password. |
-| `GET /api/wifi/status` | Current Wi-Fi link status (`connected`, `ssid`, `bssid`, `rssi`, `quality_pct`, `speed_mbps`, `freq`, `ip`, `mac`, `wpa_state`). |
+| `GET /api/wifi/status` | Current Wi-Fi link status (`connected`, `ssid`, `bssid`, `rssi`, `quality_pct`, `speed_mbps`, `freq`, `ip`, `mac`, `wpa_state`), and `default_recovery_ssid`, the recovery hotspot's name while none is set. |
 | `GET /api/wifi/scan` | Scan nearby 2.4 GHz SSIDs sorted by RSSI (`?refresh=1` triggers fresh `wpa_cli scan`). |
 | `POST /api/wifi/connect` | Connect to Wi-Fi SSID (`{"ssid": "...", "password": "..."}`) via `wpa_cli` / `wpa_supplicant.conf`. |
 | `GET /api/logs` | Query parsed syslog entries from `/var/log/messages` (`?limit=150&tag=mixpad_dimmerd&severity=info`). |

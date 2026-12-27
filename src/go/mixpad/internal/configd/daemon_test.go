@@ -1061,3 +1061,24 @@ func TestResettingTheSystemSettingsKeepsThePassword(t *testing.T) {
 		t.Fatalf("after a reset: %v", sys)
 	}
 }
+
+// The recovery hotspot's name (system.recovery_ssid): empty for the default, or what fits in an SSID and on the LCD.
+func TestRecoverySSIDSetting(t *testing.T) {
+	d := New(Options{ConfDir: t.TempDir(), SaveDelay: 50 * time.Millisecond})
+	if sys, _ := d.GetNamespace("system"); sys["recovery_ssid"] != "" {
+		t.Fatalf("recovery_ssid should default to empty, got %q", sys["recovery_ssid"])
+	}
+	for _, good := range []string{"Kitchen setup (D1)", strings.Repeat("a", 32), ""} {
+		if err := d.Set("system", map[string]string{"recovery_ssid": good}); err != nil {
+			t.Errorf("%q was refused: %v", good, err)
+		}
+	}
+	for _, bad := range []string{strings.Repeat("a", 33), "Kitchen\nwpa=2", "Cuisine d’été"} {
+		if err := d.Set("system", map[string]string{"recovery_ssid": bad}); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if sys, _ := d.GetNamespace("system"); sys["recovery_ssid"] != "" {
+		t.Fatalf("a refused name changed the setting: %q", sys["recovery_ssid"])
+	}
+}

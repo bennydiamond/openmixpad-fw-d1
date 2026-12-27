@@ -4,7 +4,7 @@
 # The modes (docs/architecture/wifi_recovery_and_provisioning.md, section 6):
 #   STA        connected, or reconnecting ("lost") after an outage. From 30 s of outage the LCD shows a
 #              Wi-Fi page; after 180 s the setup hotspot opens silently.
-#   SILENT_AP  the setup hotspot (SSID MixPad-D1-Recovery, captive portal, BLE Improv) with the touch UI
+#   SILENT_AP  the setup hotspot (SSID <hostname>-Recovery or the user's, captive portal, BLE Improv) with the touch UI
 #              kept. Entered at once when no Wi-Fi is configured (a new or reset device). With a network
 #              configured and nobody on the hotspot, it tries the network every 180 s (PROBE).
 #   PROBE      the configured network tried for 30 s; back to SILENT_AP if it does not connect.
@@ -20,7 +20,6 @@ AP_IDLE_TIMEOUT=180   # with nobody on the hotspot, how often the configured net
 PROBE_TIMEOUT=30      # how long one try of the configured network lasts
 GUI_MISSING_TIMEOUT=20 # in SILENT_AP, the touch UI gone this long: the full mode's screen instead
 PROBE_INTERVAL=5      # Health check every 5 seconds
-RECOVERY_SSID="MixPad-D1-Recovery"
 RECOVERY_IP="10.201.126.1"
 DHCP_START="10.201.126.50"
 DHCP_END="10.201.126.150"
@@ -38,7 +37,24 @@ WPA_CONF=${WPA_CONF:-/userdata/cfg/wpa_supplicant.conf}
 BLE_ACTIVE=${BLE_ACTIVE:-/tmp/ble_provisioning_active}
 PORTAL_CHIME_FLAG=${PORTAL_CHIME_FLAG:-/tmp/wifi_portal_chime}
 VIEWER_MULTI=${VIEWER_MULTI:-/tmp/wifi_viewer_multi}  # present while mixpad_drm_view shows the recovery, connecting and connected images
+RECOVERY_SSID_FILE=${RECOVERY_SSID_FILE:-/tmp/recovery_ssid}  # the hotspot's name, written by mixpad_configd
 BT_OWNER_FILE=${BT_OWNER_FILE:-/tmp/bt_owner}  # who else holds the Bluetooth radio: "btproxy <pid>" (mixpad_btd), or empty
+
+# The hotspot must open even when mixpad_configd never ran: it then has a fixed name.
+set_recovery_ssid() {
+    RECOVERY_SSID=$(head -n 1 "$RECOVERY_SSID_FILE" 2>/dev/null)
+    [ -n "$RECOVERY_SSID" ] || RECOVERY_SSID="MixPad-D1-Recovery"
+}
+set_recovery_ssid
+
+# At boot mixpad_configd may still be starting: gives it up to 10 s to write the hotspot's name.
+wait_recovery_ssid() {
+    tries=0
+    while [ ! -s "$RECOVERY_SSID_FILE" ] && [ "$tries" -lt 10 ]; do
+        sleep 1
+        tries=$((tries + 1))
+    done
+}
 
 # Locate binaries across standard and ROM paths
 find_bin() {
@@ -292,6 +308,7 @@ start_silent_ap() {
 enter_hotspot() {
     prev=${CURRENT_MODE:-}
     enter_mode "$1"
+    set_recovery_ssid # only here: the name stays the one on the air if the device is renamed meanwhile
     publish_state
     if [ "$1" = FULL_AP ]; then
         start_full_ap "$prev"
@@ -348,11 +365,11 @@ bring_up_hotspot() {
     sleep 1
 
     mkdir -p /tmp/wifi_ap /var/run/hostapd
-    cat << 'EOF' > /tmp/wifi_ap/hostapd.conf
+    cat << EOF > /tmp/wifi_ap/hostapd.conf
 interface=wlan0
 ctrl_interface=/var/run/hostapd
 ctrl_interface_group=0
-ssid=MixPad-D1-Recovery
+ssid=$RECOVERY_SSID
 hw_mode=g
 channel=6
 auth_algs=1
@@ -760,7 +777,7 @@ case "$1" in
         if daemon_is_running; then
             touch "$FORCE_AP"
         else
-            start_full_ap
+            enter_hotspot FULL_AP
         fi
         exit 0
         ;;
@@ -793,6 +810,7 @@ hciconfig hci0 down 2>/dev/null
 if ! wifi_configured; then
     # A new or reset device: the setup hotspot at once, with the touch UI kept.
     log_msg "No Wi-Fi configured: opening the setup hotspot"
+    wait_recovery_ssid
     enter_hotspot SILENT_AP
 # Only re-initialize station daemons if neither wpa_supplicant nor dhcpcd is running
 # (At early boot, S36load_wifi_modules and S41dhcpcd have already launched them)

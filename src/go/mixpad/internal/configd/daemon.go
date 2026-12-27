@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"mixpad/internal/colourcat"
+	"mixpad/internal/devname"
 	"mixpad/internal/i18n"
 	"mixpad/internal/logx"
 	"mixpad/internal/persistconf"
@@ -123,13 +124,14 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"system": {
 		File: "system.json",
-		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name", "web_password_hash", "update_beta", "update_check"},
+		Keys: []string{"timezone", "ntp_enabled", "ntp_servers", "device_name", "recovery_ssid", "web_password_hash", "update_beta", "update_check"},
 		Defaults: func() map[string]string {
 			return map[string]string{
 				"timezone":          systime.DetectTimezone("", ""),
 				"ntp_enabled":       "true",
 				"ntp_servers":       systime.DefaultNTPServers,
 				"device_name":       "", // empty: the device names itself from its Wi-Fi MAC (device.EffectiveDeviceName)
+				"recovery_ssid":     "", // empty: <hostname>-Recovery (devname.RecoverySSID)
 				"web_password_hash": "",
 				"update_beta":       "false",
 				"update_check":      "false", // Home Assistant offers beta and rc firmware only when "true"
@@ -759,6 +761,9 @@ func validateSystem(m map[string]string) error {
 	if err := validateDeviceName(m["device_name"]); err != nil {
 		return err
 	}
+	if err := validateRecoverySSID(m["recovery_ssid"]); err != nil {
+		return err
+	}
 	if err := systime.ValidateNTPServers(m["ntp_servers"]); err != nil {
 		return invalid("system.ntp_servers: %v", err)
 	}
@@ -902,6 +907,21 @@ func validateDeviceName(name string) error {
 	for _, r := range name {
 		if unicode.IsControl(r) {
 			return invalid("system.device_name must not contain control characters")
+		}
+	}
+	return nil
+}
+
+// validateRecoverySSID accepts the empty string (the hotspot is then named after the device) or 1..32 printable ASCII
+// characters: the recovery screen, which shows the name to join, has no other glyphs.
+func validateRecoverySSID(name string) error {
+	name = strings.TrimSpace(name)
+	if len(name) > devname.MaxSSID {
+		return invalid("system.recovery_ssid must be at most %d characters", devname.MaxSSID)
+	}
+	for _, r := range name {
+		if r < ' ' || r > '~' {
+			return invalid("system.recovery_ssid must contain only unaccented letters, digits, spaces and common symbols")
 		}
 	}
 	return nil

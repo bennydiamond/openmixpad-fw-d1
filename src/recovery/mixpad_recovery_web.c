@@ -646,7 +646,7 @@ static const char RECOVERY_HTML[] =
 "    if (r.ok) {\n"
 "      qs('resetMsg').textContent = keep\n"
 "        ? 'Erasing and restarting. The web console returns at this address in about two minutes.'\n"
-"        : 'Erasing and restarting. Then connect to the MixPad-D1-Recovery Wi-Fi to set the device up again.';\n"
+"        : 'Erasing and restarting. Then connect to the Wi-Fi whose name ends in -Recovery to set the device up again.';\n"
 "    } else { qs('resetMsg').textContent = 'Error: ' + (j.error || ('HTTP ' + r.status)); qs('resetBtn').disabled = false; }\n"
 "  } catch (e) { qs('resetMsg').textContent = 'Request failed: ' + e; qs('resetBtn').disabled = false; }\n"
 "});\n"

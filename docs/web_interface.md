@@ -1,8 +1,9 @@
 # Web interface
 
 The device serves its own web console: live readings and control of the dimmer, the settings, and the editor
-for the pages on its screen. Except for the recovery page, the pictures were taken from a real device, showing
-Home Assistant demo data; names and addresses of the network are replaced.
+for the pages on its screen. The pictures were taken from a real device, showing Home Assistant demo data,
+with names and addresses of the network replaced. The exceptions are the software update and SSH access settings
+and the recovery page, taken on a PC with made-up data.
 
 [The LCD UI editor](#the-lcd-ui-editor) · [The web console](#the-web-console) · [Recovery page](#recovery-page)
 
@@ -43,7 +44,8 @@ The web console's editor lays out the pages. It mirrors the screen live, and pre
     <td align="center" valign="top"><img src="images/gallery/web_system.webp" alt="Language and time" width="400"><br><sub>Language and time</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top"><img src="images/gallery/web_update.webp" alt="Software update" width="400"><br><sub>Software update</sub></td>
+    <td align="center" valign="top"><img src="images/gallery/web_update.webp" alt="Software update: the beta channel and the periodic check" width="400"><br><sub>Software update: the beta channel and the periodic check</sub></td>
+    <td align="center" valign="top"><img src="images/gallery/web_ssh.webp" alt="SSH access" width="400"><br><sub>SSH access, in System &amp; Time</sub></td>
   </tr>
 </table>
 
@@ -61,6 +63,7 @@ With the dev Home Assistant running (`scripts/ha.sh up` in [openmixpad-ha](https
 
 ```bash
 python3 -I tools/gallery/web.py
+python3 -I tools/gallery/settings.py   # software update and SSH access: no device or Home Assistant needed
 python3 -I tools/gallery/recovery.py   # the recovery page: no device or Home Assistant needed
 ```
 

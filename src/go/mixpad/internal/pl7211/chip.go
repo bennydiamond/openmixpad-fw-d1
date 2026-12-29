@@ -293,7 +293,7 @@ func (c *Chip) SetStep(step uint16) error {
 	return nil
 }
 
-// Apply implements Hardware (ensure DSP, latch step, set relay).
+// Apply implements Hardware (ensure DSP, latch step, set output enable).
 func (c *Chip) Apply(step uint16, relayOn bool) error {
 	_ = c.write(regDspCtrl, []byte{dspRunningBit})
 	sleep(2)

@@ -1752,7 +1752,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 			if b {
 				rc = 1
 			}
-			writeMetric("mixpad_pl7211_relay_closed", "gauge", "PL7211 magnetic latching relay state (1=closed, 0=open).", rc)
+			writeMetric("mixpad_pl7211_relay_closed", "gauge", "PL7211 output enable (1=on, 0=off).", rc)
 		}
 		if v, ok := toFloat64(dim["RawConductionStep"]); ok {
 			writeMetric("mixpad_pl7211_conduction_step", "gauge", "PL7211 phase-cut conduction step (0-1024).", v)

@@ -1474,11 +1474,14 @@
             <p id="activeModeDesc" style="font-size:13px; color:var(--text-secondary); line-height:1.5; margin:0;">
               Loading operating mode...
             </p>
+            <p style="font-size:12px; color:var(--text-secondary); line-height:1.5; margin:6px 0 0;">
+              Off does not disconnect the fixture: the MixPad has no relay, so a small leakage current remains and some LED bulbs may glow faintly. Turn off the breaker before working on the fixture.
+            </p>
           </div>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <div class="mode-btn-group">
               <button type="button" id="btnModeSelectSwitch" class="mode-toggle-btn mode-switch" onclick="requestModeChange('switch')">
-                Switch (Full-Sine Relay)
+                Switch (On/Off Only)
               </button>
               <button type="button" id="btnModeSelectDimmer" class="mode-toggle-btn mode-dimmer" onclick="requestModeChange('dimmer')">
                 Dimmer (Phase-Cut)
@@ -3702,7 +3705,7 @@
 
     if (desc) {
       if (isSwitch) {
-        desc.textContent = 'Operating as a full-sine binary relay. The load receives 0% (OFF) or 100% full AC conduction (ON). Dimming controls and phase cutting are disabled to protect non-dimmable fixtures.';
+        desc.textContent = 'Operating as an on/off switch. The load receives 0% (OFF) or 100% full AC conduction (ON). Dimming controls and phase cutting are disabled to protect non-dimmable fixtures.';
       } else {
         desc.textContent = 'Operating as a continuous phase-cut dimmer. AC conduction angle is modulated according to the selected dimming curve and limits. Use only with dimmable fixtures.';
       }
@@ -3741,12 +3744,12 @@
       confirmBtn.className = 'btn btn-danger';
       confirmBtn.textContent = 'I Understand, Enable Dimmer Mode';
     } else {
-      title.innerHTML = 'Switch to Relay Mode (Binary ON/OFF)?';
+      title.innerHTML = 'Change to Switch Mode (On/Off Only)?';
       body.innerHTML = `
-        <p>You are switching the load operating mode to <strong>Switch (Full-Sine Relay ON/OFF)</strong>.</p>
+        <p>You are switching the load operating mode to <strong>Switch (On/Off Only)</strong>.</p>
         <div class="info-callout">
           <strong>Binary 0% or 100% Full Conduction</strong>
-          The internal TRIAC will only operate at 0% (OFF) or full 100% sine-wave AC conduction (ON). 
+          The output will only operate at 0% (OFF) or full 100% sine-wave AC conduction (ON). 
           All phase-cut dimming features (dimming curves, min/max conduction steps, brightness slider, and hold-to-ramp) 
           will be disabled to protect your non-dimmable load.
         </div>
@@ -3828,7 +3831,7 @@
     document.getElementById('lblBrightnessPct').textContent = (isOn ? bright : 0) + '%';
     document.getElementById('lblPowerState').textContent = isOn ? 'LIGHT ON' : 'LIGHT OFF';
     if (mode === 'switch') {
-      document.getElementById('subModeCurve').textContent = 'Mode: switch • Binary Relay ON/OFF';
+      document.getElementById('subModeCurve').textContent = 'Mode: switch • On/Off Only';
     } else {
       const curveLabel = document.querySelector(`#cfg_dimmer_curve option[value="${curve}"]`)?.textContent || curve;
       document.getElementById('subModeCurve').textContent = `Mode: ${mode} • Curve: ${curveLabel} • Min Floor: ${st.MinOnBrightness ?? 10}%`;

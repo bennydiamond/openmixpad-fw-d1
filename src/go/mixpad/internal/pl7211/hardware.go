@@ -13,7 +13,7 @@ import (
 const (
 	regDspCtrl    = 0x3802 // DSP core enable (0x00 off, 0x80 run)
 	regLatchCtrl  = 0x3803 // brightness latch (0x58 unlatch, 0xD8 commit)
-	regPowerRelay = 0x3804 // relay (0x16 open, 0x56 closed, bit 4 pulse)
+	regPowerRelay = 0x3804 // output enable (0x16 off, 0x56 on, bit 4 pulse); the board has no relay
 	regChunkLen   = 0x3805 // DMA burst length (0x10 = 16 bytes, 0x00 = normal)
 	regModeConfig = 0x380D // DSP mode (0xD3)
 	regTimeout    = 0x380E // bus timeout (0x03)
@@ -75,9 +75,9 @@ type Hardware interface {
 	// ReadAlarm reads only register 0x3916 (2-byte alarm flags) for staggered runtime polling.
 	ReadAlarm() (uint16, error)
 	// ColdInit hard-resets the chip (GPIO), uploads the DSP microcode and runs
-	// the init sequence. The relay ends up open and conduction 0.
+	// the init sequence. The output ends up disabled and conduction 0.
 	ColdInit() error
-	// Apply latches a conduction step and sets the relay (full sequence).
+	// Apply latches a conduction step and sets the output enable (full sequence).
 	Apply(step uint16, relayOn bool) error
 	// SetStep latches only the conduction step (fast path used for fades).
 	SetStep(step uint16) error

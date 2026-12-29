@@ -249,7 +249,7 @@ func runDBus(conn *dbus.Conn, busName string, objPath dbus.ObjectPath, cmd strin
 		fmt.Println("\n--- Live Prolific PL7211 Hardware Telemetry ---")
 		fmt.Printf("DSP Running          : %v\n", getBool(props, "DspRunning"))
 		fmt.Printf("DSP Microcode Version: %s\n", getStr(props, "DspVersion"))
-		fmt.Printf("Physical Relay       : %s\n", relayState(props, "RelayClosed"))
+		fmt.Printf("Output Enable        : %s\n", outputState(props, "RelayClosed"))
 		fmt.Printf("Active Conduction    : %d / 1024 steps\n", getU(props, "RawConductionStep"))
 		fmt.Printf("AC Line Voltage      : %.2f V RMS\n", getF(props, "VoltageRms"))
 		fmt.Printf("Active Real Power    : %.2f W\n", getF(props, "PowerWatts"))
@@ -302,11 +302,11 @@ func stateBool(m map[string]dbus.Variant, k string) string {
 	return "OFF"
 }
 
-func relayState(m map[string]dbus.Variant, k string) string {
+func outputState(m map[string]dbus.Variant, k string) string {
 	if getBool(m, k) {
-		return "ENERGIZED / CLOSED (0x56)"
+		return "ON (0x56)"
 	}
-	return "DE-ENERGIZED / OPEN (0x16)"
+	return "OFF (0x16)"
 }
 
 func runDirect(cmd string, args []string, portPath string, gpio int) {
@@ -341,7 +341,7 @@ func runDirect(cmd string, args []string, portPath string, gpio int) {
 		}
 		fmt.Println("--- Direct PL7211 Telemetry ---")
 		fmt.Printf("DSP Running   : %v (version %s)\n", tel.DspRunning, tel.DspVersion)
-		fmt.Printf("Relay Closed  : %v\n", tel.RelayClosed)
+		fmt.Printf("Output Enable : %v\n", tel.RelayClosed)
 		fmt.Printf("Raw Step      : %d / 1024\n", tel.Step)
 		fmt.Printf("Voltage       : %.2f V RMS\n", tel.VoltageRMS)
 		fmt.Printf("Power         : %.2f W\n", tel.PowerWatts)

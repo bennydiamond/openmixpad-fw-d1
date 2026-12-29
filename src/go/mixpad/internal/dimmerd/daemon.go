@@ -373,7 +373,7 @@ func scaleFade(baseMs uint32, fromB, toB uint32) uint32 {
 }
 
 // applyFaded moves to the target, fading in dimmer mode when fadeMs > 0.
-// Never close or hold the relay at conduction steps below MinStep (which trips PL7211 power_fault).
+// Never enable or hold the output at conduction steps below MinStep (which trips PL7211 power_fault).
 func (d *Daemon) applyFaded(fadeMs uint32) error {
 	s := d.snapshot()
 	t := d.target()
@@ -381,7 +381,7 @@ func (d *Daemon) applyFaded(fadeMs uint32) error {
 		return d.applyNow()
 	}
 	if s.On && !d.relay {
-		// Close the relay at MinStep (never at 0) before ramping up to target.
+		// Enable the output at MinStep (never at 0) before ramping up to target.
 		startStep := s.MinStep
 		if t < startStep {
 			startStep = t

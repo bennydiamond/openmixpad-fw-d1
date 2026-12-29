@@ -550,7 +550,7 @@ func (m *Manager) fetchDimmerMap() map[string]any {
 		"State":             false,
 		"Brightness":        uint32(0),
 		"Mode":              "dimmer",
-		"Curve":             "logarithmic",
+		"Curve":             "scurve",
 		"VoltageRms":        float64(120),
 		"PowerWatts":        float64(0),
 		"RawConductionStep": uint32(0),

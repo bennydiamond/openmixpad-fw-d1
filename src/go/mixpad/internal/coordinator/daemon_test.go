@@ -27,8 +27,7 @@ func TestAvailabilityAndOutputSynchronization(t *testing.T) {
 		t.Fatal("off state should synchronize with open relay and zero conduction")
 	}
 
-	curve, _ := pl7211.CurveID("logarithmic")
-	step := pl7211.MapCurve(curve, 55, 150, 1024)
+	step := pl7211.MapCurve(pl7211.DefaultCurve, 55, 150, 1024)
 	d.setProperties(map[string]dbus.Variant{
 		"Mode":              dbus.MakeVariant("dimmer"),
 		"State":             dbus.MakeVariant(true),

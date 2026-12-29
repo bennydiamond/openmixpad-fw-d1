@@ -1349,7 +1349,7 @@
     <div class="card-header">
       <div>
         <div class="card-title">Live Load Dimmer Control</div>
-        <div class="card-subtitle" id="subModeCurve">Mode: dimmer • Curve: logarithmic</div>
+        <div class="card-subtitle" id="subModeCurve">Mode: dimmer • Curve: Orvibo Stock</div>
       </div>
     </div>
 
@@ -1506,18 +1506,18 @@
 
         <div class="field">
           <label>
-            <span class="label-text">Dimming Curve <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble" style="max-width:320px">8 dimming curves:<ul style="margin:4px 0 0 14px; padding:0; list-style:disc;"><li><b>Logarithmic</b>: Default general-purpose LED curve</li><li><b>Linear</b>: 1:1 proportional (smart-driver LEDs / calibration)</li><li><b>Square</b>: Quadratic (t²), smooth perceptual LED dimming</li><li><b>Exponential</b>: Fine control for sluggish low-end LEDs</li><li><b>S-Curve</b>: Smooth transitions at both ends</li><li><b>LED Cut-In</b>: Leading-edge LED with cut-in threshold</li><li><b>Incandescent</b>: Steep curve for halogen / filament bulbs</li><li><b>High Threshold</b>: Anti-flicker curve for high-floor drivers</li></ul></span></span></span>
+            <span class="label-text">Dimming Curve <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">How brightness maps to output, between the Min and Max Conduction Steps. The selected curve is drawn and described below.</span></span></span>
             <span class="hint">8 curves</span>
           </label>
           <select id="cfg_dimmer_curve" onchange="drawCurvePreview()">
-            <option value="logarithmic">Logarithmic (Default / General LED)</option>
-            <option value="linear">Linear (Proportional)</option>
-            <option value="square">Square (Quadratic LED)</option>
-            <option value="exponential">Exponential (Sluggish Low-End LED)</option>
-            <option value="scurve">S-Curve (Smooth Ends)</option>
-            <option value="led_cutin">LED Cut-In (Leading-Edge LED)</option>
-            <option value="incandescent">Incandescent (Halogen / Filament)</option>
-            <option value="high_thresh">High Threshold (Anti-Flicker LED)</option>
+            <option value="scurve">Orvibo Stock</option>
+            <option value="linear">Linear</option>
+            <option value="logarithmic">Boost Above 95%</option>
+            <option value="led_cutin">Boost Above 98%</option>
+            <option value="high_thresh">Soft</option>
+            <option value="exponential">Exponential</option>
+            <option value="square">Square</option>
+            <option value="incandescent">Deep Dim</option>
           </select>
         </div>
 
@@ -3821,7 +3821,7 @@
     applyDimmerModeUI(mode);
     updateOperatingModeDisplay(mode);
     const bright = (mode === 'switch') ? (isOn ? 100 : 0) : Number(st.Brightness ?? (st.brightness ?? 0));
-    const curve = st.Curve || st.curve || 'logarithmic';
+    const curve = st.Curve || st.curve || 'scurve';
 
     const btn = document.getElementById('btnPowerToggle');
     if (btn) btn.classList.toggle('on', isOn);
@@ -3830,7 +3830,8 @@
     if (mode === 'switch') {
       document.getElementById('subModeCurve').textContent = 'Mode: switch • Binary Relay ON/OFF';
     } else {
-      document.getElementById('subModeCurve').textContent = `Mode: ${mode} • Curve: ${curve} • Min Floor: ${st.MinOnBrightness ?? 10}%`;
+      const curveLabel = document.querySelector(`#cfg_dimmer_curve option[value="${curve}"]`)?.textContent || curve;
+      document.getElementById('subModeCurve').textContent = `Mode: ${mode} • Curve: ${curveLabel} • Min Floor: ${st.MinOnBrightness ?? 10}%`;
     }
 
     const arcLen = 396;
@@ -4051,29 +4052,29 @@
 
   // Dimming curve descriptions & live LUT points fetched from /api/dimmer/curves (pl7211.MapCurve)
   const CURVE_INFO = {
-    led_cutin: {
-      desc: 'LED Cut-In: Leading-edge LUT for standard dimmable LEDs with a sluggish low end.',
-    },
-    logarithmic: {
-      desc: 'Logarithmic (Default): Stock general-purpose curve keeping low-to-mid brightness gentle for typical LEDs.',
+    scurve: {
+      desc: 'The curve of the original Orvibo firmware, and the default. Rises in a straight line up to 99%, to about three quarters of the output range, then jumps to the maximum at 100%.',
     },
     linear: {
-      desc: 'Linear: 1:1 proportional conduction step; best for LED drivers with built-in dimming curves or calibration.',
+      desc: 'Output rises evenly from the minimum to the maximum step. Suits LED drivers that apply their own dimming curve, and calibration.',
     },
-    incandescent: {
-      desc: 'Incandescent: Steep low-end curve tuned for halogen and incandescent filament bulbs.',
+    logarithmic: {
+      desc: 'Nearly a straight line up to 95%, to about 60% of the output range, then climbs steeply to the maximum.',
+    },
+    led_cutin: {
+      desc: 'Nearly the same as Orvibo Stock, but levels off from about 90% and spreads the final jump over 99% and 100%.',
     },
     high_thresh: {
-      desc: 'High Threshold: Anti-flicker curve for LED drivers that need a higher conduction floor.',
-    },
-    scurve: {
-      desc: 'S-Curve: Stock smooth-transition LUT for balanced low-to-mid dimming with full top-end boost.',
-    },
-    square: {
-      desc: 'Square (t²): Smooth perceptual dimming across 1%–100% for most standard dimmable LEDs.',
+      desc: 'Starts gently, then rises smoothly to the maximum: about 30% of the output range at half brightness. If a bulb flickers at low levels, raise the Min Conduction Step.',
     },
     exponential: {
-      desc: 'Exponential: Gives extra low-end push for LEDs that barely respond at low percentages.',
+      desc: 'Close to Square, but slightly brighter at low levels: about a quarter of the output range at half brightness.',
+    },
+    square: {
+      desc: 'Output follows the square of the brightness (t²): fine control at low levels and a smooth rise to the maximum.',
+    },
+    incandescent: {
+      desc: 'Stays very dim for longest: only about 13% of the output range at half brightness. Gives the finest control at low levels.',
     },
   };
   const CURVE_LUTS = {};
@@ -4097,20 +4098,18 @@
   function computeStep(pct, minStep, maxStep, curve) {
     if (pct <= 0) return 0;
     if (pct >= 100) return maxStep;
-    const pts = CURVE_LUTS[curve] || CURVE_LUTS.logarithmic;
+    const pts = CURVE_LUTS[curve] || CURVE_LUTS.scurve;
     const y = (pts && pts.length === 100)
       ? pts[Math.max(0, Math.min(99, Math.round(pct) - 1))]
       : (pct - 1) / 99.0;
     return Math.round(minStep + y * (maxStep - minStep));
   }
 
-  loadDimmerCurves();
-
   function drawCurvePreview() {
     const svg = document.getElementById('curveSvg');
     if (!svg) return;
     const mode = appState.dimmer?.Mode || appState.dimmer?.mode || (appState.config?.dimmer?.mode) || 'dimmer';
-    const curve = document.getElementById('cfg_dimmer_curve')?.value || 'logarithmic';
+    const curve = document.getElementById('cfg_dimmer_curve')?.value || 'scurve';
     const minStep = Math.max(1, Math.min(1023, parseInt(document.getElementById('cfg_dimmer_min_step').value || '150', 10)));
     const maxStep = Math.max(minStep, Math.min(1024, parseInt(document.getElementById('cfg_dimmer_max_step').value || '1024', 10)));
 
@@ -4137,7 +4136,7 @@
     if (descEl) {
       descEl.textContent = mode === 'switch'
         ? 'Switch mode: binary ON/OFF (0 or 1024 steps); transfer curve is bypassed.'
-        : ((CURVE_INFO[curve] || CURVE_INFO.logarithmic).desc);
+        : ((CURVE_INFO[curve] || CURVE_INFO.scurve).desc);
     }
 
     const areaPts = `${padX},${padY + plotH} ` + pts.join(' ') + ` ${padX + plotW},${padY + plotH}`;
@@ -8389,6 +8388,7 @@
     if (appInitialized) return;
     appInitialized = true;
     fetchFullState();
+    loadDimmerCurves();
     loadThermalStatus();
     setInterval(loadThermalStatus, 10000);
     loadBluetoothStatus();

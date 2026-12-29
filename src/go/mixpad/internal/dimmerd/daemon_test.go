@@ -69,7 +69,7 @@ func v(x any) dbus.Variant { return dbus.MakeVariant(x) }
 func TestFreshBootIsOffInSwitchMode(t *testing.T) {
 	r := newRig(t, nil)
 	s := r.d.snapshot()
-	if s.On || s.Mode != "switch" || s.MinStep != 150 || s.MaxStep != 1024 || pl7211.CurveNames[s.Curve] != "logarithmic" {
+	if s.On || s.Mode != "switch" || s.MinStep != 150 || s.MaxStep != 1024 || pl7211.CurveNames[s.Curve] != "scurve" {
 		t.Fatalf("unexpected defaults: %+v", s)
 	}
 	if step, relay := r.hw.State(); step != 0 || relay {

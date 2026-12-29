@@ -4,7 +4,7 @@
 
 The MixPad D1 operates inside a standard in-wall electrical gang box. This environment imposes severe thermal constraints:
 1. **Enclosed Chassis**: No active cooling, fans, or exterior airflow; thermal dissipation relies entirely on chassis conduction into the wall cavity.
-2. **High Electrical Dimming Loads**: When dimming an attached lighting circuit up to 300W+, the internal solid-state power switches (triacs / MOSFETs) generate significant heat in the same compact physical enclosure.
+2. **High Electrical Dimming Loads**: When dimming an attached lighting circuit up to 300W+, the two internal MOSFETs that switch the load generate significant heat in the same compact physical enclosure.
 3. **SoC Thermal Limits**: The Rockchip PX30 / RK3326 (quad-core ARM Cortex-A35 + Mali-G31 GPU) can reach 70–80°C under continuous 4-core rendering workloads. Unmanaged junction temperatures could trigger kernel thermal trip points (passive trip at 70°C and 85°C; critical shutdown at 115°C).
 
 To guarantee safety, hardware longevity, and optimal UI fluidity without spontaneous thermal reboots, the system employs **`mixpad_thermald`**: an active PID thermal watchdog daemon, supervised by **`thermal_supervisor.sh`**, enforcing a strict **$\le 65^\circ\text{C}$** ceiling.

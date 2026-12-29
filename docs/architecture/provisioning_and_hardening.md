@@ -487,7 +487,7 @@ Test the Prolific PL7211 mixed-signal AC dimmer MCU directly over `/dev/ttyS5` @
 # 3. Verify DSP execution core and microcode version (Year: 0x24, Month: 0x03, Day: 0x05, Checkflag: 0x2A)
 /oem/mixpad_dimmer verify-dsp
 
-# 4. Run 7-step hardware initialization (magic handshake 0x3814=0x55, relay pulse, DSP mode 0x380D=0xD3)
+# 4. Run 7-step hardware initialization (magic handshake 0x3814=0x55, output enable pulse, DSP mode 0x380D=0xD3)
 /oem/mixpad_dimmer init
 
 # 5. Inspect real-time hardware status and live AC line voltage
@@ -495,15 +495,15 @@ Test the Prolific PL7211 mixed-signal AC dimmer MCU directly over `/dev/ttyS5` @
 # Expected output:
 #   DSP Microcode Version: 2024-03-05 (Checkflag: 0x2A)
 #   DSP Core Engine      : RUNNING (0x80 - Enabled)
-#   Physical Power Relay : DE-ENERGIZED / OPEN (Light OFF - 0x16)
+#   Output Enable        : OFF (0x16)
 #   Active Conduction    : 0 / 1024 steps (0.0% conduction)
 #   AC Line Voltage      : ~120 V RMS
 #   Hardware Alarm       : OK (No power or thermal faults)
 
 # 6. Test Binary On/Off Switch Mode
 /oem/mixpad_dimmer mode switch
-/oem/mixpad_dimmer on     # Relay CLOSED (0x56) & 1024/1024 steps (100% full sine wave) -> Bulb ON
-/oem/mixpad_dimmer off    # Relay OPEN (0x16) & 0/1024 steps -> Bulb OFF
+/oem/mixpad_dimmer on     # Output on (0x56) & 1024/1024 steps (100% full sine wave) -> Bulb ON
+/oem/mixpad_dimmer off    # Output off (0x16) & 0/1024 steps -> Bulb OFF
 
 # 7. Test Continuous Phase-Cut Dimming Mode
 /oem/mixpad_dimmer mode dimmer
@@ -511,7 +511,7 @@ Test the Prolific PL7211 mixed-signal AC dimmer MCU directly over `/dev/ttyS5` @
 /oem/mixpad_dimmer brightness 80    # Sets ~586/1024 conduction steps
 /oem/mixpad_dimmer brightness 100   # Sets 1024/1024 conduction steps (100% full sine wave)
 /oem/mixpad_dimmer brightness 1     # Sets ~152/1024 conduction steps (safe low-end floor)
-/oem/mixpad_dimmer off              # Relay OPEN (0x16) & 0/1024 steps -> Bulb OFF
+/oem/mixpad_dimmer off              # Output off (0x16) & 0/1024 steps -> Bulb OFF
 ```
 
 ### Test 5: Hardware Privacy Latch & RED LED Query

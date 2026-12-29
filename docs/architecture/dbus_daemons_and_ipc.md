@@ -142,8 +142,8 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
      5. Applies `PowerOnBehavior` (`"restore"`, `"off"`, or `"on"`).
    - **Saved settings and state**: at startup `mixpad_dimmerd` asks `org.mixpad.Config` for the `dimmer` namespace. If `configd` is not on the bus yet (both are restarted together, as a dev deploy does) it **waits up to 5 s** (asking every 200 ms) before it gives up. If `configd` still does not answer it comes up on defaults that cannot hurt: **switch mode, off**, and a lit lamp goes **straight to off in one latch**; it is never mirrored as ON first, which at the default brightness of 100 used to send a lamp lit at 4% to full. It logs `org.mixpad.Config did not answer within 5s: using the defaults (switch mode, off)`. With `configd` answering, a restart mirrors the live chip and touches nothing, as above.
 2. **Periodic Telemetry & Brownout Watchdog Loop (Every 2 Seconds)**:
-   - Reads `0x3802` (DSP running check), `0x3804` (Relay state), `0x3916` (2-byte Alarm register), `0x3078` (6-byte RMS Voltage), and `0x3090` (6-byte Active Watts).
-   - **Automatic Brownout Recovery**: Because the PL7211 stores its microcode in volatile SRAM, a brief AC mains glitch can reset the PL7211 MCU while the RK3326 SoC stays up. If the 2-second poll ever observes `0x3802 != 0x80`, `mixpad_dimmerd` automatically re-runs the DSP upload sequence and restores the active relay + conduction step within `< 400ms`.
+   - Reads `0x3802` (DSP running check), `0x3804` (output enable), `0x3916` (2-byte Alarm register), `0x3078` (6-byte RMS Voltage), and `0x3090` (6-byte Active Watts).
+   - **Automatic Brownout Recovery**: Because the PL7211 stores its microcode in volatile SRAM, a brief AC mains glitch can reset the PL7211 MCU while the RK3326 SoC stays up. If the 2-second poll ever observes `0x3802 != 0x80`, `mixpad_dimmerd` automatically re-runs the DSP upload sequence and restores the output enable and conduction step within `< 400ms`.
    - Whenever `VoltageRms` or `PowerWatts` changes (published as soon as they are read, with no deadband and no rate limit; they are read once every 10 s, which is the poll schedule's doing, and which changes are sent on to Home Assistant is the integration's reporting rule) or `AlarmStatus` changes, `mixpad_dimmerd` emits `PropertiesChanged` and `StateChanged`.
 
 ---
@@ -152,19 +152,19 @@ Stock firmware shipped with a symlink `/rom/etc/dbus-1/system.d/com.orvibo.mixpa
 
 | Property Name | D-Bus Type | Access | Default | Description |
 | :--- | :---: | :---: | :---: | :--- |
-| **`Mode`** | `s` | R/W | `"switch"` | Operating mode: `"switch"` (binary relay + full conduction step `1024`, brightness constrained to `0%` or `100%`) or `"dimmer"` (continuous phase-cut dimming). |
+| **`Mode`** | `s` | R/W | `"switch"` | Operating mode: `"switch"` (on/off only: full conduction step `1024`, brightness constrained to `0%` or `100%`) or `"dimmer"` (continuous phase-cut dimming). |
 | **`State`** | `b` | R/W | `false` | Current light output state (`true` = ON, `false` = OFF). |
 | **`Brightness`** | `u` | R/W | `100` | Target brightness percentage (`0..100`; `0` = OFF, `1..100` in dimmer mode, `0` or `100` in switch mode). In dimmer mode, retained while `State == false` so turning ON restores previous brightness. |
 | **`MinBrightnessStep`** | `u` | R/W | `150` | Minimum PL7211 conduction step (`1..1024`, where `1024` = 100%) mapped to `Brightness = 1%`. Prevents LED low-end flicker/dropout. |
 | **`MaxBrightnessStep`** | `u` | R/W | `1024` | Maximum PL7211 conduction step (`1..1024`) mapped to `Brightness = 100%`. High-end trim ceiling. |
 | **`Curve`** | `s` | R/W | `"scurve"` | Active dimming transfer curve: `"led_cutin"` (`0`), `"logarithmic"` (`1`), `"linear"` (`2`), `"incandescent"` (`3`), `"high_thresh"` (`4`), `"scurve"` (`5`), `"square"` (`6`), or `"exponential"` (`7`). |
 | **`FadeOnMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when turning ON or brightening in `"dimmer"` mode (`0` = instant step). Duration scales proportionally to brightness delta. |
-| **`FadeOutMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when turning OFF or dimming down in `"dimmer"` mode (`0` = instant step). Ramps down smoothly before opening the relay. Duration scales proportionally to brightness delta. |
+| **`FadeOutMs`** | `u` | R/W | `200` | Smooth transition ramp time in milliseconds (`0..5000` ms) when turning OFF or dimming down in `"dimmer"` mode (`0` = instant step). Ramps down smoothly before disabling the output. Duration scales proportionally to brightness delta. |
 | **`FadeMs`** | `u` | R/W | `200` | Legacy transition ramp alias (`0..5000` ms). Writing updates both `FadeOnMs` and `FadeOutMs`. |
 | **`PowerOnBehavior`** | `s` | R/W | `"restore"` | Action on cold boot after AC power loss: `"restore"` (unified across modes: `Brightness = 0` always boots OFF, and any non-zero `Brightness` with `State = "on"` restores ON at `100%` in `"switch"` mode or the saved `Brightness` in `"dimmer"` mode), `"off"` (always boot OFF), or `"on"` (always boot ON). |
 | **`DefaultOnBrightness`** | `u` | R/W | `0` | Brightness (`1..100`) to apply when turned on via `TurnOn()`/`Toggle()`. If `0`, restores the last active `Brightness`. |
 | **`RawConductionStep`** | `u` | Read-Only | `0` | Actual 10-bit conduction step (`0..1024`) currently latched in PL7211 register `0x3825`. |
-| **`RelayClosed`** | `b` | Read-Only | `false` | Physical air-gap relay state from register `0x3804` (`true` = `0x56` closed, `false` = `0x16` open). |
+| **`RelayClosed`** | `b` | Read-Only | `false` | Output enable, register `0x3804` (`true` = `0x56` on, `false` = `0x16` off). The name is historical: **the board has no relay**. Two back-to-back MOSFETs switch the load in both modes, so off does not isolate the fixture: a small leakage current remains, which can make some LED bulbs glow faintly. Turn off the breaker before working on the fixture. |
 | **`DspRunning`** | `b` | Read-Only | `true` | `true` when PL7211 DSP core register `0x3802 == 0x80`. |
 | **`DspVersion`** | `s` | Read-Only | `"2024-03-05:0x2A"` | Microcode version read back from SRAM register `0x2FFC`. |
 | **`VoltageRms`** | `d` | Read-Only | `120` | Live AC mains RMS voltage in Volts, to 10 mV, from register `0x3078` (`raw / 2^24`). Sampled every 10 s; published whenever it changes. |
@@ -206,7 +206,7 @@ The names are this project's, kept for compatibility: the stock library only num
 
 #### Methods:
 - **`TurnOn() -> (b ok)`**: Turns light output ON (applying `DefaultOnBrightness` if $>0$, else current `Brightness`).
-- **`TurnOff() -> (b ok)`**: Turns light output OFF (sets conduction `0` and opens relay `0x3804 = 0x16`).
+- **`TurnOff() -> (b ok)`**: Turns light output OFF (sets conduction `0` and disables the output, `0x3804 = 0x16`).
 - **`Toggle() -> (b new_state)`**: Flips `State` between ON and OFF and returns the new state.
 - **`SetBrightness(u brightness) -> (b ok)`**: Sets `Brightness` (`1..100`). If `brightness == 0`, calls `TurnOff()`; if `brightness >= 1` and `State == false`, also turns output ON.
 - **`StepBrightness(i delta_percent) -> (u new_brightness)`**: Adjusts `Brightness` by `delta_percent` (clamped to `1..100`), used for smooth button hold-to-dim ramping.
@@ -414,7 +414,7 @@ sequenceDiagram
 ```
 
 > [!IMPORTANT]
-> `PowerOnBehavior` runs inside `mixpad_dimmerd`, about 15–25 s after AC power-up (when `S98` runs). Until then the PL7211 is in its post-reset state (relay open, light off). An earlier start, such as a dedicated `S45` init script, can be considered later if this delay is noticeable.
+> `PowerOnBehavior` runs inside `mixpad_dimmerd`, about 15–25 s after AC power-up (when `S98` runs). Until then the PL7211 is in its post-reset state (output disabled, light off). An earlier start, such as a dedicated `S45` init script, can be considered later if this delay is noticeable.
 
 ---
 
@@ -449,7 +449,7 @@ sequenceDiagram
 
 | Scenario | Behavior |
 | :--- | :--- |
-| `mixpad_dimmerd` crashes or restarts | Light output is preserved: the PL7211 keeps its last latched step and relay state. On restart the daemon **adopts** the running chip (no `GPIO 104` pulse) when `0x3802 == 0x80` and `0x2FFC` matches, then broadcasts `StateChanged`. Consumers see `NameOwnerChanged` and re-sync. |
+| `mixpad_dimmerd` crashes or restarts | Light output is preserved: the PL7211 keeps its last latched step and output enable. On restart the daemon **adopts** the running chip (no `GPIO 104` pulse) when `0x3802 == 0x80` and `0x2FFC` matches, then broadcasts `StateChanged`. Consumers see `NameOwnerChanged` and re-sync. |
 | Warm SoC reboot while light is ON | [`services/system_init.sh`](../../services/system_init.sh#L35-L40) exports `GPIO 104` with atomic `echo high > /sys/class/gpio/gpio104/direction` instead of `out` followed by `1` (which briefly drove reset LOW on export). The PL7211 keeps its RAM microcode and output level undisturbed during boot until `mixpad_dimmerd` adopts it. |
 | PL7211 brownout (MCU reset, SoC still up) | Detected by the 2 s poll (`0x3802 != 0x80`) → DSP re-upload → last state restored → `HardwareFault`/`StateChanged` emitted. |
 | UART stops responding (3 consecutive poll timeouts) | `DspRunning = false`, `AlarmStatus = "comm_lost"`, then automatic `ResetChip()` with exponential back-off (2 s → 60 s max). |

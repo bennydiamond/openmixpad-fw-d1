@@ -382,7 +382,7 @@ Every entity id starts with the device name (4.3), for example `light.cuisine` a
 | `button` | `Wake screen` (`button.<name>_wake_screen`), which triggers device activity (`cmd: "screen", command: "wake"`) to wake the LCD out of Night Mode sleep for its configured timeout. |
 | `media_player` | Built-in speaker (`MediaPlayerDeviceClass.SPEAKER`): `PLAY_MEDIA`, `STOP`, `PAUSE`, `PLAY`, `VOLUME_SET`, `VOLUME_MUTE`, `VOLUME_STEP`, and `BROWSE_MEDIA` (resolving `media-source://` and TTS URLs). |
 | `sensor` | Voltage (V, to 10 mV), active power (W, to the milliwatt), current (A, calculated), energy today and total (kWh), illuminance (lx), processor temperature (diagnostic), conduction (diagnostic), and Wi-Fi signal (diagnostic, disabled by default). |
-| `binary_sensor` | Relay, fault (both diagnostic), microphone muted (diagnostic) and button pressed (disabled by default). |
+| `binary_sensor` | Output, fault (both diagnostic), microphone muted (diagnostic) and button pressed (disabled by default). |
 | `event` | The front button: `single_click`, `double_click`, `triple_click`, `hold_start`, `hold_release`, with `duration_ms`. The steps in between (`press`, `release`, `hold_tick`) are not events. |
 | `number` | Fade on and fade off time and minimum level (a dimmer only), multi-click window and hold time, night-mode brightness and screen timeout, and auto-return timeout. |
 | `select` | Dimming curve (a dimmer only), what happens after a power loss, and `LCD page` (`select.<name>_lcd_page`, dynamically synced from `ui.main_page` / `ui.pages`, returning to `Page 0` if the selected page is deleted in the LCD UI Editor and following touchscreen swipes / auto-return to main page). |

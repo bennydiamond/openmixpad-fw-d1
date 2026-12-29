@@ -169,7 +169,7 @@ func New(opts Options) *Daemon {
 			EntityName:        "Living Room",
 		},
 		clients:               make(map[net.Conn]*clientConn),
-		dimmerCurve:           1,
+		dimmerCurve:           pl7211.DefaultCurve,
 		dimmerMinStep:         1,
 		dimmerMaxStep:         1024,
 		mediaVolumePct:        80,

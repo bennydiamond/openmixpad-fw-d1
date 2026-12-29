@@ -58,7 +58,7 @@ var namespaces = map[string]NamespaceSpec{
 			return map[string]string{
 				"name":                    "Living Room",
 				"mode":                    "switch",
-				"curve":                   "logarithmic",
+				"curve":                   pl7211.CurveNames[pl7211.DefaultCurve],
 				"min_step":                "150",
 				"max_step":                "1024",
 				"fade_on_ms":              "200",

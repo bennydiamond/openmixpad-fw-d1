@@ -39,7 +39,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		Mode:      "switch",
-		Curve:     1,
+		Curve:     pl7211.DefaultCurve,
 		MinStep:   150,
 		MaxStep:   1024,
 		FadeOnMs:  200,

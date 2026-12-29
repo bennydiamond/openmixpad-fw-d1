@@ -90,7 +90,7 @@ func defaultDimmerProperties() map[string]dbus.Variant {
 		"Brightness":          dbus.MakeVariant(uint32(100)),
 		"MinBrightnessStep":   dbus.MakeVariant(uint32(150)),
 		"MaxBrightnessStep":   dbus.MakeVariant(uint32(1024)),
-		"Curve":               dbus.MakeVariant("logarithmic"),
+		"Curve":               dbus.MakeVariant(pl7211.CurveNames[pl7211.DefaultCurve]),
 		"FadeOnMs":            dbus.MakeVariant(uint32(200)),
 		"FadeOutMs":           dbus.MakeVariant(uint32(200)),
 		"FadeMs":              dbus.MakeVariant(uint32(200)),

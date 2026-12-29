@@ -3,6 +3,9 @@ package pl7211
 // CurveNames lists the dimming curves by ID (index == curve ID).
 var CurveNames = [8]string{"led_cutin", "logarithmic", "linear", "incandescent", "high_thresh", "scurve", "square", "exponential"}
 
+// DefaultCurve is "scurve": the table the stock D1 firmware uses for its own dimmer.
+const DefaultCurve = 5
+
 // CurveID resolves a curve name ("logarithmic") or numeric string ("1") to its ID.
 func CurveID(s string) (int, bool) {
 	for i, n := range CurveNames {
@@ -17,8 +20,8 @@ func CurveID(s string) (int, bool) {
 }
 
 // MapCurve converts a brightness percentage (1..100) into a PL7211 conduction
-// step inside the window [minStep..maxStep] using the stock Orvibo lookup tables
-// (same algorithm as the stock firmware's curve mapping, extended with a ceiling).
+// step inside the window [minStep..maxStep]. Only the shape of a table is used: it is stretched to
+// span the whole window, so 100% is exactly maxStep. The stock firmware sends the table value as it is.
 // brightnessPct <= 0 returns 0 (fully off).
 func MapCurve(curve int, brightnessPct int, minStep, maxStep uint16) uint16 {
 	if brightnessPct <= 0 {
@@ -44,7 +47,7 @@ func MapCurve(curve int, brightnessPct int, minStep, maxStep uint16) uint16 {
 		minStep = maxStep
 	}
 	if curve < 0 || curve >= len(allCurves) {
-		curve = 1
+		curve = DefaultCurve
 	}
 	c := allCurves[curve]
 	cVal, cMin, cMax := uint32(c[idx]), uint32(c[1]), uint32(c[255])

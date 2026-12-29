@@ -1165,6 +1165,21 @@ func TestDimmerCurvesEndpoint(t *testing.T) {
 	}
 }
 
+// The curve points need a session, so a request made before the login fails and the preview stays a straight line.
+func TestConsoleLoadsDimmerCurvesAfterLogin(t *testing.T) {
+	srv := newTestServer(t, Options{Device: newMockDevice()})
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+	_, start, found := strings.Cut(rr.Body.String(), "function startAuthenticatedApp() {")
+	if !found {
+		t.Fatal("the console has no startAuthenticatedApp")
+	}
+	start, _, _ = strings.Cut(start, "\n  }")
+	if !strings.Contains(start, "loadDimmerCurves();") {
+		t.Fatal("startAuthenticatedApp does not load the dimming curves")
+	}
+}
+
 func TestMediaEndpoints(t *testing.T) {
 	srv := newTestServer(t, Options{Device: newMockDevice()})
 

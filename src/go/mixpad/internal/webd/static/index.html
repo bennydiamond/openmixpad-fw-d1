@@ -4104,8 +4104,6 @@
     return Math.round(minStep + y * (maxStep - minStep));
   }
 
-  loadDimmerCurves();
-
   function drawCurvePreview() {
     const svg = document.getElementById('curveSvg');
     if (!svg) return;
@@ -8389,6 +8387,7 @@
     if (appInitialized) return;
     appInitialized = true;
     fetchFullState();
+    loadDimmerCurves();
     loadThermalStatus();
     setInterval(loadThermalStatus, 10000);
     loadBluetoothStatus();

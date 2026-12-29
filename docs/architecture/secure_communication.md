@@ -39,6 +39,7 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
   - During initial setup (`config_flow.py`), `async_fetch_cert_sha256` performs a Trust-On-First-Use (TOFU) TLS handshake on `:443` and records the leaf certificate's SHA-256 digest in `entry.data["cert_sha256"]`. If TLS fails, the setup stops: it never falls back to HTTP, which would send the password in clear.
   - When no password was entered and the device has none (`password_set` in `GET /api/auth/status`), a second step offers to set one (`POST /api/auth/password`), and warns that without it anyone on the network can use the web console and the API. Left empty, the device stays open: that is the user's choice.
   - Every subsequent `https://` and `wss://` connection verifies the server certificate against `aiohttp.Fingerprint(bytes.fromhex(cert_sha256))`, preventing both passive LAN sniffing and active MITM certificate substitution.
+  - Reconnecting a device from Home Assistant (**Reconfigure** on one that is not connected, or the sign-in repair) fetches the certificate again. If it is not the pinned one, the user must confirm before any credential is sent; the new one is then pinned.
 
 ---
 
@@ -46,12 +47,14 @@ Even though the MixPad D1 operates on a local network, two realities make unencr
 
 - **Association Bearer Token (`ha_link.ha_token`)**:
   - When Home Assistant calls `ha.associate` over the pinned TLS connection, `mixpad_webd` generates a random 256-bit `ha_token`, persists it in `ha_link.json`, and returns it once in the RPC result.
-  - Home Assistant stores `ha_token` in `entry.data` and sends `Authorization: Bearer <ha_token>` on `/api/ws` and `/api/ha/dissociate`.
+  - Home Assistant stores `ha_token` in `entry.data` and sends `Authorization: Bearer <ha_token>` on `/api/ws`, `/api/ha/dissociate` and the firmware update calls (`/api/update/*`). Changing the web password therefore does not disconnect it.
+  - Home Assistant keeps the web password in `entry.data` too. It uses it while it has no token, and tries it once when the device refuses the token (`401`); if the device no longer has an association, `ha.associate` then returns a new token. It does not repeat a refused password, because the device blocks an address after several failed logins: it asks the user to sign in again.
+  - When the user reconnects the device, the saved token is dropped only if the device reports no association (empty `ha_instance_id` in `GET /api/info`). Otherwise it is kept, because the device returns it only once.
   - Unauthenticated `ha.*` WebSocket commands (`ha.hello`, `ha.entities`, `ha.entity_states`, `ha.stream`) and remote `POST /api/ha/dissociate` requests are rejected (`401`).
   - On dissociation (`haClear`), `mixpad_webd` wipes `ha_token`, clears the cached HA entity catalog, and strips all HA-entity widgets from `ui.main_page` and `ui.pages`.
 - **Entity Allowlist (`exposed_entities`)**:
   - By default, **zero** Home Assistant entities are exposed (`[]`).
-  - Users select specific entities (the domains listed in `web_api_and_ha_integration.md`, 4.1 step 4) via **Reconfigure** or **Configure** in Home Assistant; `WidgetEntitySync` pushes only allowlisted entities and subscribes only to allowlisted `wanted` widget IDs.
+  - Users select specific entities (the domains listed in `web_api_and_ha_integration.md`, 4.1 step 4) when they add the device, or later via **Reconfigure** or **Configure** in Home Assistant; `WidgetEntitySync` pushes only allowlisted entities and subscribes only to allowlisted `wanted` widget IDs.
   - **Location never leaves Home Assistant**: the integration strips `latitude`, `longitude`, `altitude`, `vertical_accuracy`, `course` and `speed` from every entity it sends, so a `person` or `device_tracker` reaches the device as a zone name only.
 - **Pictures the device fetches (`person`, `device_tracker`, `media_player`)**: the device makes outbound HTTP requests to an address a Home Assistant message gave it, so it is restricted: only the host the associated Home Assistant's connection comes from (a relative path is joined to it; an absolute URL must name that host, and anything else is refused), no redirect to another host, at most 4 MiB, JPEG or PNG only, an eight-second timeout. The pictures are written to `/tmp/mixpad_pictures/` (a RAM disk, never flash) and the UI only loads files from that directory. A media player's picture address carries an access token in its query string, so the device logs it without the query. HTTPS is verified normally: a Home Assistant behind a certificate the device does not trust gets no pictures (the card shows an icon).
   - Widgets referencing an entity removed from the allowlist stay instantiated and clearly indicate **Not in HA allowlist** / **Unlisted** on both the Web UI Editor and the LCD.

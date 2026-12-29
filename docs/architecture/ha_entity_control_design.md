@@ -58,11 +58,11 @@ Every layer of the `ha_action` pipeline must treat `data.code` (used by `lock` a
 
 ## 2. Two-Step Integration Allowlist & Read-Only vs. Control Widgets
 
-To keep synced payloads lean and enforce least-privilege control, the `openmixpad` integration splits entity exposure into **two independent allowlists** configured across a **two-step** Configure / Reconfigure flow (`config_flow.py`, `strings.json`):
+To keep synced payloads lean and enforce least-privilege control, the `openmixpad` integration splits entity exposure into **two independent allowlists** configured across **two steps**, shown when the device is added and again in Configure / Reconfigure (`config_flow.py`, `strings.json`):
 
 1. **Step 1 — Read-only entities (`exposed_entities`, existing key, default `[]`):**
    - Accepts **all** `SUPPORTED_EXPOSED_DOMAINS` (inherently read-only sensors *and* actionable domains like `lock`, `alarm_control_panel`, `climate`, `cover`, `media_player` for display-only tiles).
-   - The dialog description explicitly explains why configuration is split into two steps (keeping read-only sensors/displays lean and strictly separated from device control) and notes that the **next step** configures actionable entities.
+   - The dialog description says that these entities are only displayed and cannot be controlled, and that entities to control belong on the **next step**.
    - Backwards-compatible: existing installations upgrading to actionable firmware keep all previously exposed entities strictly read-only until the user opts them into Step 2.
 2. **Step 2 — Actionable / Controllable entities (`controllable_entities`, new key, default `[]`):**
    - Filtered strictly to `SUPPORTED_CONTROLLABLE_DOMAINS` (only domains with supported control actions). Non-actionable Home Assistant domains — including `sensor`, `binary_sensor`, `weather`, `person`, `device_tracker`, `air_quality`, `image`, `geo_location`, `event`, `calendar`, `text`, `input_text`, `camera` (treated as non-actionable for now; see *Future Improvements* below), `sun`, `zone`, `schedule`, and `notify` — **must never** be selectable or accepted in `controllable_entities` (enforced both in `EntitySelectorConfig` and in backend option/action validation).

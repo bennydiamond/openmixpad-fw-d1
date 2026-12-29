@@ -340,7 +340,7 @@ From the files on a real device (2026-11-30):
 | Path | Action | Note |
 | :--- | :--- | :--- |
 | `/userdata/cfg/*.json`, `*.json.bak`, `*.json.lock` (`button`, `dimmer`, `dimmer_coordinator`, `display`, `energy`, `ha_link`, `homeassistant`, `locale`, `media`, `mqtt`, `network`, `syslog`, `system`, `ui`, and any added later) | **Erase** | Settings, tiles and widgets, Home Assistant link and token, MQTT, web password, device name, time zone, energy totals. `mixpad_configd` recreates defaults (it already self-heals a missing file) |
-| `/userdata/cfg/tls.crt`, `tls.key` | **Erase** | `mixpad_webd` generates a new certificate. Home Assistant has to add the device again anyway, since its token is gone, and pins the new certificate then |
+| `/userdata/cfg/tls.crt`, `tls.key` | **Erase** | `mixpad_webd` generates a new certificate. Home Assistant no longer connects, because it pinned the old one: **Reconfigure** there pins the new certificate and gets a new token ([`web_api_and_ha_integration.md`](web_api_and_ha_integration.md), 4.5) |
 | `/userdata/cfg/wpa_supplicant.conf` (and `.lock`) | **Erase**, unless *keep Wi-Fi* | Stock `S36load_wifi_modules` copies the empty template `/etc/wpa_supplicant.conf` when the file is missing or empty (read on the device), so Wi-Fi starts with no network. `wifi_failover.sh` opens the recovery hotspot and BLE Improv after its 180-second outage rule |
 | `/userdata/cfg/hosts` | **Rewrite** as stock: `127.0.0.1 localhost` and `127.0.1.1` with the stock host name from `/etc/hostname` (`rk3326_64`) | `/etc/hosts` links to it. Nothing of ours writes it; any host the owner added goes. `mixpad_configd` sets the device's host name at run time, independently |
 | `/userdata/lib/bluetooth/*` | **Erase** the contents | BlueZ pairings (`/var/lib/bluetooth` links here, so the directory stays) |
@@ -401,7 +401,7 @@ settings restore requested for the same boot runs right after the reset, before 
 - With *keep Wi-Fi*, the device returns at the same address. Without it, it opens the
   `OpenMixPad-XXXXXX-Recovery` hotspot (the reset clears the device name) and BLE Improv
   (`wifi_recovery_and_provisioning.md`), like a new device.
-- Home Assistant shows the device as unavailable. Remove it there and add it again.
+- Home Assistant shows the device as unavailable. Use **Reconfigure** there ([`web_api_and_ha_integration.md`](web_api_and_ha_integration.md), 4.5): the entities and their history stay.
 - SSH works with the same password and keys. If the owner had limited it to keys or turned it off, it is fully on again
   (`provisioning_and_hardening.md`, 5.1.1).
 

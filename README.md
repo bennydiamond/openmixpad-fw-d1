@@ -69,7 +69,7 @@ For pictures, see the [screen gallery](docs/gallery.md) and the [web interface](
 ### Set up and look after
 
 - **Web console.** Settings, a live mirror of the screen, and an editor for the pages and cards that
-  previews each card as the device will draw it, including colours by value or state.
+  previews each card as the device will draw it, including its layout and colours by value or state.
 - **Languages.** The screen and the web console speak English or French, following Home Assistant or set
   by hand.
 - **API and data export.** A REST and WebSocket API, a Prometheus `/metrics` endpoint, and optional

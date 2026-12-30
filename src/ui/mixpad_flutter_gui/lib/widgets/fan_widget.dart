@@ -10,6 +10,9 @@ import 'marquee_text.dart';
 import 'popup_swipe.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'card_frame.dart';
+import 'tall_card.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -491,24 +494,13 @@ class FanCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.toys_outlined, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
+        padding: cardPadding(slot.size),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.toys_outlined,
+          color: color,
+          title: name,
+          isUnlisted: isUnlisted,
         ),
       );
     }
@@ -527,9 +519,7 @@ class FanCard extends StatelessWidget {
       key: const Key('fan_card'),
       width: double.infinity,
       decoration: hasFill ? null : cardBackdrop(null),
-      padding: slot.size == WidgetSize.small
-          ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
-          : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
+      padding: cardPadding(slot.size),
       child: withPopupCornerBadge(
         show: true,
         isSmall: slot.size == WidgetSize.small,
@@ -587,84 +577,44 @@ class FanCard extends StatelessWidget {
     final preset = fanPreset(attrs);
     final pct = fanIsOn(state) ? fanPercent(attrs) : null;
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: 26),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MarqueeText(
-                  text: name,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: headline,
-                  style: TextStyle(color: ink, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: size),
+        figure: pct != null ? '$pct%' : null,
+        figureKey: const Key('fan_card_percent'),
+        topColor: ink,
+        hasBadge: true,
+        title: name,
+        // Under a speed, the preset it runs in; else the word for the state.
+        value: SmallCardValue(
+          pct == null ? headline : (preset.isNotEmpty ? fanPresetLabel(preset) : fanStatusLabel(state, wordsOf(entity))),
+          color: ink,
+          underFigure: pct != null,
+        ),
       );
     }
-    final large = slot.size == WidgetSize.large;
     final modes = fanIsOn(state) ? fanModes(attrs) : const <({IconData icon, String label})>[];
-    // Two tags are stacked, one per line, so their text can be large (about 14 px on 3u, 11 px on the shorter 2u);
-    // a single tag stays on its own line at the same size. A 2u card gives up a little icon for the second line.
-    final stacked = modes.length > 1;
-    final iconSize = large ? 64.0 : (stacked ? 40.0 : 46.0);
-    // The content sits a little above the middle, to leave room for the tags at its foot; the safety net scales it
-    // down a touch rather than overflow.
-    return LayoutBuilder(
-      builder: (context, box) => Align(
-        alignment: const Alignment(0, -0.25),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: SizedBox(
-            width: box.maxWidth,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: iconSize),
-                const SizedBox(height: 6),
-                MarqueeText(
-                  text: name,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  headline,
-                  key: const Key('fan_card_headline'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: ink, fontSize: large ? 26 : 20, fontWeight: FontWeight.w700),
-                ),
-                // The preset next to a speed ("Auto" under "66%"); when the headline already is the preset, nothing
-                // repeats it.
-                if (fanIsOn(state) && preset.isNotEmpty && pct != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    fanPresetLabel(preset),
-                    key: const Key('fan_card_preset'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: hasFill ? Colors.white70 : Colors.white60, fontSize: 12, fontWeight: FontWeight.w500),
-                  ),
-                ],
-                if (modes.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  FanTags(key: const Key('fan_card_tags'), modes: modes, fontSize: large ? 14 : 11, stacked: stacked),
-                ],
-              ],
-            ),
-          ),
-        ),
+    final showsPreset = pct != null && preset.isNotEmpty;
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: size),
+      hasBadge: true,
+      title: name,
+      figure: pct != null ? '$pct%' : null,
+      figureKey: const Key('fan_card_headline'),
+      figureColor: ink,
+      value: TallCardValue(
+        pct == null ? headline : (showsPreset ? fanPresetLabel(preset) : fanStatusLabel(state, wordsOf(entity))),
+        textKey: pct == null ? const Key('fan_card_headline') : (showsPreset ? const Key('fan_card_preset') : null),
+        color: hasFill ? Colors.white : ink,
+        underFigure: pct != null,
       ),
+      details: [
+        if (modes.isNotEmpty)
+          Column(
+            key: const Key('fan_card_tags'),
+            children: [for (final m in modes) TallCardDetail(m.label, icon: m.icon)],
+          ),
+      ],
     );
   }
 }
@@ -876,7 +826,7 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                               key: const Key('fan_popup_percent'),
                               on
                                   ? '${preview != null ? shown : (pct ?? shown)}%'
-                                  : (preview != null ? t('main.off_pct', {'pct': '$shown'}) : t('main.off')),
+                                  : (preview != null ? t('main.off_pct', {'pct': '$shown'}) : t('state.off')),
                               style: TextStyle(
                                 color: on ? fg : (preview != null ? Colors.white70 : Colors.white38),
                                 fontSize: 14,

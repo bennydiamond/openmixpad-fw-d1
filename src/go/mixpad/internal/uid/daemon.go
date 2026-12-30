@@ -496,6 +496,9 @@ func (d *Daemon) SetHAStatus(associated, connected bool) {
 	d.haAssociated = associated
 	d.haConnected = connected
 	var notifyPayload map[string]any
+	if !connected {
+		d.haEntities = nil // the UI drops its entities on a disconnection, so the next set must be sent whole
+	}
 	if !associated {
 		d.haEntityStates = ""
 		d.haEntities = nil

@@ -28,11 +28,13 @@ class LightIcon extends StatelessWidget {
         size: size,
       );
     }
+    // As `Icon` does.
+    final double opacity = IconTheme.of(context).opacity ?? 1;
     return SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
-        painter: _SvgPathPainter(path: path, color: color),
+        painter: _SvgPathPainter(path: path, color: opacity == 1 ? color : color.withValues(alpha: color.a * opacity)),
       ),
     );
   }

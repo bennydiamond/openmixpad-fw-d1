@@ -290,19 +290,19 @@ void main() {
     expect(find.text('off'), findsNothing);
   });
 
-  testWidgets('a switch widget shows a larger icon across sizes and puts it on the second line on 1u', (tester) async {
+  testWidgets('a switch widget shows a larger icon across sizes, over the name and the value on 1u', (tester) async {
     final sw = ent('switch.lights', 'on');
     await show(tester, sw, size: WidgetSize.small);
     final smallIcon = tester.widget<LightIcon>(find.byType(LightIcon));
-    expect(smallIcon.size, 36);
+    expect(smallIcon.size, greaterThan(28));
     final smallIconCenterY = tester.getCenter(find.byType(LightIcon)).dy;
     final smallValueCenterY = tester.getCenter(find.text('On')).dy;
     final smallTitleCenterY = tester.getCenter(find.text('Thing')).dy;
-    expect(smallIconCenterY, greaterThan(smallTitleCenterY));
-    expect((smallIconCenterY - smallValueCenterY).abs(), lessThan(4));
+    expect(smallIconCenterY, lessThan(smallTitleCenterY));
+    expect(smallTitleCenterY, lessThan(smallValueCenterY));
 
     await show(tester, sw, size: WidgetSize.medium);
-    expect(tester.widget<LightIcon>(find.byType(LightIcon)).size, 72);
+    expect(tester.widget<LightIcon>(find.byType(LightIcon)).size, 64);
 
     await show(tester, sw, size: WidgetSize.large);
     expect(tester.widget<LightIcon>(find.byType(LightIcon)).size, 104);

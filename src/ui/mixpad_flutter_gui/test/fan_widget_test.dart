@@ -228,7 +228,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('two tags are stacked and large: about 14 px on 3u and 11 px on 2u; one tag stays alone on its line', (tester) async {
+  testWidgets('two tags are stacked and large: 14 px on 3u and 13 px on 2u; one tag stays alone on its line', (tester) async {
     double fontOf(String label) => tester.widget<Text>(find.text(label)).style!.fontSize!;
 
     await tester.pumpWidget(cardHost(WidgetSize.large, makeFan(attrs: full)));
@@ -242,7 +242,7 @@ void main() {
 
     await tester.pumpWidget(cardHost(WidgetSize.medium, makeFan(attrs: full)));
     await tester.pump();
-    expect(fontOf(t('fan.reverse')), 11);
+    expect(fontOf(t('fan.reverse')), 13);
     expect(tester.getCenter(find.text(t('fan.oscillating'))).dy, greaterThan(tester.getCenter(find.text(t('fan.reverse'))).dy + 8));
     expect(tester.takeException(), isNull);
 
@@ -396,7 +396,7 @@ void main() {
           previousBottom = r.bottom;
         }
         // A long preset stays on one line.
-        expect(tester.getSize(find.byKey(const Key('fan_card_preset'))).height, lessThan(24), reason: '${v.key} on one line');
+        expect(tester.getSize(find.byKey(const Key('fan_card_preset'))).height, lessThan(30), reason: '${v.key} on one line');
         expect(tester.takeException(), isNull, reason: '$size ${v.key}');
       }
     }

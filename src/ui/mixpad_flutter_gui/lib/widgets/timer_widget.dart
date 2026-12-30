@@ -7,11 +7,13 @@ import '../l10n/strings.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'card_backdrop.dart';
-import 'marquee_text.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart';
 import 'timer_control.dart';
+import 'card_frame.dart';
+import 'tall_card.dart';
+import 'small_card.dart';
 
 IconMotion? timerIconMotion(String state) =>
     state.trim().toLowerCase() == 'active' ? IconMotion.pulse : null;
@@ -135,13 +137,12 @@ class _TimerCardState extends State<TimerCard> {
     final IconData fallbackIcon = widget.isUnlisted ? Icons.lock_outline : timerStatusIcon(state);
     final String svgPath = widget.isUnlisted ? '' : (ent?.iconSvg ?? '');
     final bool isSmall = widget.slot.size == WidgetSize.small;
-    final bool isLarge = widget.slot.size == WidgetSize.large;
 
     Widget cardBody = Container(
       width: double.infinity,
       decoration: cardBackdrop(widget.hasCustomAccent || state == 'active' ? statusColor : null,
           strong: widget.hasCustomAccent),
-      padding: EdgeInsets.symmetric(horizontal: isSmall ? 10.0 : 12.0, vertical: isSmall ? 6.0 : (isLarge ? 14.0 : 10.0)),
+      padding: cardPadding(widget.slot.size),
       child: withPopupCornerBadge(
         show: !widget.isUnlisted && ent != null,
         isSmall: isSmall,
@@ -159,109 +160,53 @@ class _TimerCardState extends State<TimerCard> {
                   : 0.0;
 
               if (isSmall) {
-                return Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        StatusIconAnimator(
-                          motion: timerIconMotion(state),
-                          child: LightIcon(
-                            iconSvgPath: svgPath,
-                            color: statusColor,
-                            size: 16,
-                            fallbackIcon: fallbackIcon,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: MarqueeText(
-                            text: title,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        countdown,
-                        key: const Key('timer_card_countdown'),
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                    if (!widget.isUnlisted && (state == 'active' || state == 'paused')) ...[
-                      const SizedBox(height: 4),
-                      _TimerProgressBar(fraction: fraction, color: statusColor),
-                    ],
-                  ],
-                );
-              }
-
-              return Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  StatusIconAnimator(
+                return SmallCardBody(
+                  icon: (size) => StatusIconAnimator(
                     motion: timerIconMotion(state),
-                    child: LightIcon(
-                      iconSvgPath: svgPath,
-                      color: statusColor,
-                      size: isLarge ? 64 : 44,
-                      fallbackIcon: fallbackIcon,
-                    ),
+                    child: LightIcon(iconSvgPath: svgPath, color: statusColor, size: size, fallbackIcon: fallbackIcon),
                   ),
-                  SizedBox(height: isLarge ? 10 : 6),
-                  MarqueeText(
-                    text: title,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: isLarge ? 14 : 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  SizedBox(height: isLarge ? 6 : 4),
-                  FittedBox(
+                  hasBadge: !widget.isUnlisted && ent != null,
+                  title: title,
+                  titleColor: Colors.white70,
+                  value: FittedBox(
                     fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
                     child: Text(
                       countdown,
                       key: const Key('timer_card_countdown'),
                       maxLines: 1,
                       style: TextStyle(
                         color: statusColor,
-                        fontSize: isLarge ? 32 : 24,
+                        fontSize: 18,
                         fontWeight: FontWeight.w700,
+                        height: 1.2,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    timerStatusLabel(state),
-                    style: const TextStyle(
-                      color: Colors.white60,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (!widget.isUnlisted && (state == 'active' || state == 'paused')) ...[
-                    SizedBox(height: isLarge ? 10 : 6),
-                    _TimerProgressBar(fraction: fraction, color: statusColor),
-                  ],
-                ],
+                  footer: !widget.isUnlisted && (state == 'active' || state == 'paused')
+                      ? _TimerProgressBar(fraction: fraction, color: statusColor)
+                      : null,
+                );
+              }
+
+              return TallCardBody(
+                size: widget.slot.size,
+                icon: (size) => StatusIconAnimator(
+                  motion: timerIconMotion(state),
+                  child: LightIcon(iconSvgPath: svgPath, color: statusColor, size: size, fallbackIcon: fallbackIcon),
+                ),
+                hasBadge: !widget.isUnlisted && ent != null,
+                title: title,
+                figure: widget.isUnlisted ? null : countdown,
+                figureKey: const Key('timer_card_countdown'),
+                figureColor: statusColor,
+                value: widget.isUnlisted
+                    ? TallCardValue(countdown, textKey: const Key('timer_card_countdown'), color: statusColor)
+                    : TallCardValue(timerStatusLabel(state), color: Colors.white70, underFigure: true),
+                footer: !widget.isUnlisted && (state == 'active' || state == 'paused')
+                    ? _TimerProgressBar(fraction: fraction, color: statusColor)
+                    : null,
               );
             },
           ),

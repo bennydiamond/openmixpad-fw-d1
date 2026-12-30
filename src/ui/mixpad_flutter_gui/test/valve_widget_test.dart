@@ -75,10 +75,11 @@ void main() {
     expect(find.byKey(const Key('valve_backdrop_paint')), findsOneWidget);
     expect(find.text(haWord('valve', 'open')), findsOneWidget);
     expect(find.text('70%'), findsOneWidget);
-    // The state and the percentage share one line, under the name.
+    // The percentage is the big figure beside the icon, over the name, and the state is under it.
     final line = tester.getCenter(find.byKey(const Key('valve_card_line'))).dy;
-    expect(tester.getCenter(find.byKey(const Key('valve_card_percent'))).dy, closeTo(line, 1.5));
-    expect(tester.getCenter(find.text('Garden')).dy, lessThan(line));
+    final name = tester.getCenter(find.text('Garden')).dy;
+    expect(tester.getCenter(find.byKey(const Key('valve_card_percent'))).dy, lessThan(name));
+    expect(name, lessThan(line));
     // An on/off valve has no percentage and no position backdrop.
     await tester.pumpWidget(cardHost(WidgetSize.small, makeValve(state: 'closed')));
     await settle(tester);

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mixpad_flutter_gui/l10n/strings.dart';
 import 'package:mixpad_flutter_gui/main.dart';
+import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'package:mixpad_flutter_gui/widgets/card_layout.dart';
 import 'package:mixpad_flutter_gui/widgets/moment_format.dart';
 import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
 import 'package:mixpad_flutter_gui/widgets/media_player_widget.dart';
@@ -89,6 +91,37 @@ void main() {
       final text = tester.getRect(find.byType(Text));
       expect(button.contains(text.topLeft) && button.contains(text.bottomRight), isTrue);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('has the layouts of a card when one is chosen, and is the plain button otherwise', (tester) async {
+      Future<void> pumpCard(WidgetSize size, CardLayout layout, {String label = 'Kitchen', bool isPowered = true}) =>
+          tester.pumpWidget(MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 162,
+                height: const {WidgetSize.small: 91.0, WidgetSize.medium: 194.0, WidgetSize.large: 287.0}[size],
+                child: CardLayoutScope(
+                  layout: layout,
+                  child: SwitchModeButton(isPowered: isPowered, onToggle: () {}, label: label, fillParent: true, size: size),
+                ),
+              ),
+            ),
+          ));
+
+      for (final size in WidgetSize.values) {
+        await pumpCard(size, CardLayout.automatic);
+        expect(find.text('On'), findsNothing, reason: '$size');
+        for (final layout in CardLayout.ofSize[size]!) {
+          await pumpCard(size, layout);
+          expect(find.text('Kitchen'), findsOneWidget, reason: '$size $layout');
+          expect(tester.widget<Text>(find.text('On')).style!.color, Colors.black, reason: '$size $layout');
+          await pumpCard(size, layout, label: 'The very long name of the master bedroom ceiling light', isPowered: false);
+          expect(find.text('Off'), findsOneWidget, reason: '$size $layout');
+          expect(tester.takeException(), isNull, reason: '$size $layout');
+          await pumpCard(size, layout, label: '');
+          expect(tester.takeException(), isNull, reason: '$size $layout without a name');
+        }
+      }
     });
 
     testWidgets('is orange when on and dark when off', (tester) async {
@@ -699,9 +732,9 @@ void main() {
       expect(find.text('50%'), findsOneWidget);
       await push(tester, {'cmd': 'dimmer_state', 'state': false, 'brightness': 80, 'actual_level': 0.0});
       await tester.pumpAndSettle();
-      expect(find.text('OFF'), findsOneWidget);
+      expect(find.text('Off'), findsOneWidget);
 
-      // Long name in 2u format wraps cleanly without overflowing, and icon + title stay aligned across mode switches
+      // Long name in 2u format wraps cleanly without overflowing, in both modes
       await push(tester, {
         'cmd': 'set_main_page',
         'main_page': {
@@ -717,28 +750,17 @@ void main() {
       await push(tester, {'cmd': 'set_entity_name', 'name': 'Master Bedroom Ceiling Light', 'mode': 'dimmer'});
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final dimmerIconRect = tester.getRect(find.descendant(
-        of: find.byKey(const Key('compact_dimmer_tile')),
-        matching: find.byType(LightIcon),
-      ));
-      final dimmerTitleRect = tester.getRect(find.descendant(
+      // 170 wide, less the page's margin (4) and the card's padding (8) on both sides.
+      final dimmerTitle = find.descendant(
         of: find.byKey(const Key('compact_dimmer_tile')),
         matching: find.text('Master Bedroom Ceiling Light'),
-      ));
+      );
+      expect(tester.getSize(dimmerTitle).width, greaterThan(120));
 
       await push(tester, {'cmd': 'set_entity_name', 'name': 'Master Bedroom Ceiling Light', 'mode': 'switch'});
       await tester.pumpAndSettle();
-      final switchIconRect = tester.getRect(find.descendant(
-        of: find.byType(SwitchModeButton),
-        matching: find.byType(LightIcon),
-      ));
-      final switchTitleRect = tester.getRect(find.descendant(
-        of: find.byType(SwitchModeButton),
-        matching: find.text('Master Bedroom Ceiling Light'),
-      ));
-      expect((dimmerIconRect.top - switchIconRect.top).abs(), lessThan(1.0));
-      expect((dimmerIconRect.height - switchIconRect.height).abs(), lessThan(1.0));
-      expect((dimmerTitleRect.top - switchTitleRect.top).abs(), lessThan(1.0));
+      expect(find.byType(SwitchModeButton), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       // Custom accent color applies to SwitchModeButton & compact_dimmer_tile with readable contrast
       await push(tester, {

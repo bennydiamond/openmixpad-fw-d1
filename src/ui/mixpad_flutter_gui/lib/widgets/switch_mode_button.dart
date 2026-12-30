@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
+import '../models/layout_config.dart';
+import 'card_frame.dart';
+import 'card_layout.dart';
+import 'small_card.dart';
 import 'svg_icon.dart';
+import 'tall_card.dart';
 import 'tile_slot_view.dart';
 
 /// The single big on/off button that replaces the power button + slider when the device is in
@@ -13,6 +19,9 @@ import 'tile_slot_view.dart';
 ///
 /// [label] is the light's name, drawn under the power icon like the name on the dimmer page's power button; with no label
 /// the button shows the icon alone.
+///
+/// As a widget of a page it has a [size], and a layout chosen for it (`CardLayoutScope`) draws the icon, the name and the
+/// state as any other card does.
 class SwitchModeButton extends StatelessWidget {
   final bool isPowered;
   final VoidCallback onToggle;
@@ -20,6 +29,7 @@ class SwitchModeButton extends StatelessWidget {
   final String iconSvgPath;
   final bool fillParent;
   final Color accentColor;
+  final WidgetSize? size;
 
   const SwitchModeButton({
     Key? key,
@@ -29,6 +39,7 @@ class SwitchModeButton extends StatelessWidget {
     this.iconSvgPath = '',
     this.fillParent = false,
     this.accentColor = const Color(0xFFFF9500),
+    this.size,
   }) : super(key: key);
 
   @override
@@ -37,6 +48,8 @@ class SwitchModeButton extends StatelessWidget {
         ? const Color(0xFFFFB340)
         : (Color.lerp(accentColor, Colors.white, 0.25) ?? accentColor);
     final Color fg = isPowered ? TileSlotPage.contrastForegroundFor(accentColor) : Colors.white;
+
+    final WidgetSize? chosen = CardLayoutScope.of(context) == CardLayout.automatic ? null : size;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -58,40 +71,68 @@ class SwitchModeButton extends StatelessWidget {
                 width: 2.0,
               ),
             ),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  LightIcon(
-                    iconSvgPath: iconSvgPath,
-                    color: fg,
-                    size: label.isEmpty ? height * 0.5 : height * 0.36,
-                  ),
-                  if (label.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          color: fg,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            padding: chosen == null ? null : cardPadding(chosen),
+            child: chosen == null ? _plain(fg, height) : _card(chosen, fg),
           ),
         );
       },
+    );
+  }
+
+  Widget _plain(Color fg, double height) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          LightIcon(
+            iconSvgPath: iconSvgPath,
+            color: fg,
+            size: label.isEmpty ? height * 0.5 : height * 0.36,
+          ),
+          if (label.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8.0),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _card(WidgetSize size, Color fg) {
+    final state = isPowered ? t('state.on') : t('state.off');
+    final stateColor = isPowered ? fg : Colors.white60;
+    Widget icon(double size) => LightIcon(iconSvgPath: iconSvgPath, color: fg, size: size);
+    if (size == WidgetSize.small) {
+      return SmallCardBody(
+        icon: icon,
+        hasBadge: false,
+        title: label,
+        titleColor: fg,
+        value: SmallCardValue(state, color: stateColor),
+      );
+    }
+    return TallCardBody(
+      size: size,
+      icon: icon,
+      hasBadge: false,
+      title: label,
+      titleColor: fg,
+      value: TallCardValue(state, color: stateColor),
     );
   }
 }

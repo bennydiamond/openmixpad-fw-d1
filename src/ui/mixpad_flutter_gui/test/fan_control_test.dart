@@ -622,7 +622,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(popupHost(makeFan(state: 'off', caps: caps, attrs: const {'percentage_step': 1}), sent));
     await settle(tester);
-    expect(find.descendant(of: find.byKey(const Key('fan_popup_power_btn')), matching: find.text(t('main.off'))), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('fan_popup_power_btn')), matching: find.text(t('state.off'))), findsOneWidget);
     expect(find.byKey(const Key('fan_popup_speed_slider')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -33,6 +33,8 @@ import 'widgets/svg_icon.dart';
 import 'widgets/voice_overlay.dart';
 import 'widgets/wifi_setup_widgets.dart';
 import 'widgets/lcd_deghoster_overlay.dart';
+import 'widgets/tall_card.dart';
+import 'widgets/small_card.dart';
 import 'l10n/ha_words.dart' show setWordLanguage;
 import 'l10n/strings.dart';
 
@@ -1979,6 +1981,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         iconSvgPath: _iconSvg,
         fillParent: true,
         accentColor: accentColor,
+        size: slot.size,
       );
     }
     if (slot.size == WidgetSize.large) {
@@ -2077,12 +2080,12 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         builder: (context, actual, _) {
           final bool visuallyOn = actual > 0.0;
           final double fill = visuallyOn ? (0.08 + 0.92 * actual.clamp(0.0, 1.0)) : 0.0;
-          final bool lightFg = !visuallyOn || fill < 0.48;
-          final Color fg = lightFg ? Colors.white : activeContrastFg;
           final Color subFg = !visuallyOn
               ? Colors.white54
               : (fill < 0.22 ? activeBorder : activeContrastFg);
-          final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('main.off');
+          final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('state.off');
+          final ink = smallCardLevelInk(fill, activeContrastFg, layout: slot.layout);
+          final mediumInk = tallCardLevelInk(slot.size, fill, activeContrastFg, layout: slot.layout);
 
           return CustomPaint(
             painter: _CompactDimmerBackdropPainter(
@@ -2091,93 +2094,38 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               accentColor: accentColor,
             ),
             child: isMedium
-                ? LayoutBuilder(
-                    builder: (context, constraints) {
-                      final double height = constraints.maxHeight;
-                      final double iconSize = _entityName.isEmpty ? height * 0.5 : height * 0.36;
-                      final TextStyle valueStyle = TextStyle(
-                        color: subFg,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      );
-                      final Widget valueRow = Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(height: 4),
-                          Text(label, style: valueStyle),
-                        ],
-                      );
-                      // Mirror the brightness row height above the icon so the icon and
-                      // name sit at the exact same coordinates as in SwitchModeButton.
-                      return SizedBox(
-                        width: double.infinity,
-                        height: height,
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IgnorePointer(
-                                child: Opacity(opacity: 0.0, child: valueRow),
-                              ),
-                              LightIcon(iconSvgPath: _iconSvg, color: fg, size: iconSize),
-                              if (_entityName.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10.0),
-                                  child: Text(
-                                    _entityName,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: fg,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              valueRow,
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+                ? Padding(
+                    padding: kTallCardPadding,
+                    child: TallCardBody(
+                      size: slot.size,
+                      icon: (size) => LightIcon(iconSvgPath: _iconSvg, color: mediumInk.top ?? Colors.white, size: size),
+                      hasBadge: false,
+                      title: _entityName,
+                      titleColor: mediumInk.title ?? Colors.white,
+                      wrappedTitleColor: mediumInk.wrappedTitle ?? Colors.white,
+                      figure: visuallyOn ? label : null,
+                      figureColor: mediumInk.figure ?? Colors.white,
+                      value: TallCardValue(
+                        visuallyOn ? t('state.on') : label,
+                        color: visuallyOn ? (mediumInk.value ?? Colors.white70) : subFg,
+                        underFigure: visuallyOn,
+                      ),
+                    ),
                   )
-                : Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        LightIcon(iconSvgPath: _iconSvg, color: fg, size: 20.0),
-                        const SizedBox(height: 3),
-                        Flexible(
-                          child: Text(
-                            _entityName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: fg,
-                              fontSize: 12.0,
-                              fontWeight: FontWeight.w700,
-                              height: 1.15,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          label,
-                          style: TextStyle(
-                            color: subFg,
-                            fontSize: 11.0,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+                : Padding(
+                    padding: kSmallCardPadding,
+                    child: SmallCardBody(
+                      icon: (size) => LightIcon(iconSvgPath: _iconSvg, color: ink.top ?? Colors.white, size: size),
+                      figure: visuallyOn ? label : null,
+                      topColor: ink.top ?? Colors.white,
+                      hasBadge: false,
+                      title: _entityName,
+                      titleColor: ink.title ?? Colors.white,
+                      value: SmallCardValue(
+                        visuallyOn ? t('state.on') : label,
+                        color: visuallyOn ? (ink.value ?? Colors.white70) : subFg,
+                        underFigure: visuallyOn,
+                      ),
                     ),
                   ),
           );
@@ -2275,7 +2223,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                     final int pct = (bright * 100).round();
                                     final String label = _powerState
                                         ? '$pct%'
-                                        : (_isUserDraggingSlider ? t('main.off_pct', {'pct': pct}) : t('main.off'));
+                                        : (_isUserDraggingSlider ? t('main.off_pct', {'pct': pct}) : t('state.off'));
                                     return Text(
                                       label,
                                       style: TextStyle(

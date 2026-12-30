@@ -5536,7 +5536,7 @@
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px; flex-wrap:wrap;">
-          <button class="btn btn-secondary btn-sm" onclick="openWidgetDialog(${sc}, ${wIdx})" title="Entity, name and accent" style="max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">&#9881; ${escapeHtml(label)}</button>
+          <button class="btn btn-secondary btn-sm" onclick="openWidgetDialog(${sc}, ${wIdx})" title="Entity, name, accent and layout" style="max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">&#9881; ${escapeHtml(label)}</button>
           ${w.entity_id ? `<span style="font-size:10px; color:var(--text-secondary);">${escapeHtml(w.entity_id)}</span>` : ''}
           ${uiEntityBadge(w.entity_id || '')}
         </div>
@@ -5555,6 +5555,7 @@
       return;
     }
     w.size = size;
+    if (!wdLayoutsOf(w).some(([id]) => id === w.layout)) delete w.layout;
     if (scope === 'main') saveMainPage(`Widget size: ${size}`);
     else saveUIPages(`Widget size: ${size}`);
   }
@@ -5585,6 +5586,7 @@
       title: cur ? (cur.title || '') : '',
       size: cur ? (cur.size || 'small') : 'small',
       accent: cur ? (cur.accent || '') : '',
+      layout: cur ? (cur.layout || '') : '',
       // The colour rule by value (a copy: it is only saved with the widget).
       colors: cur && cur.colors
         ? { bands: (cur.colors.bands || []).map(b => Object.assign({}, b)), states: Object.assign({}, cur.colors.states || {}), tint: !!cur.colors.tint, source: cur.colors.source || '' }
@@ -5622,6 +5624,51 @@
     wd.accent = v || '';
     renderWidgetDialog();
   }
+  function wdSetSize(v) {
+    if (!wd) return;
+    wd.size = v;
+    if (!wd.picking) renderWidgetDialog(); // the layouts are the ones of the size
+  }
+
+  // The layouts of a card, by size (uiSlotLayouts in configd): what is saved, and its name here. The first is the default.
+  const WD_LAYOUTS = {
+    small: [['', 'Automatic'], ['row', 'Tightened row'], ['centered', 'Icon on top, centered'], ['left', 'Icon on top, left'], ['big_number', 'Big number'], ['behind', 'Icon behind the text']],
+    medium: [['', 'Automatic'], ['centered', 'Centered'], ['left', 'Icon on top, left'], ['centered_tall', 'Centered, full height'], ['giant', 'Giant value'], ['behind', 'Icon behind the text']],
+    large: [['', 'Automatic'], ['centered', 'Centered'], ['left', 'Icon on top, left'], ['table', 'Details table'], ['centered_tall', 'Centered, full height'], ['behind', 'Icon behind the text']],
+  };
+
+  // The layouts to choose from for a widget: none for a card that is always drawn one way (a forecast, a list, a picture,
+  // the buttons of a thermostat, the slider of a light that is dimmed).
+  function wdLayoutsOf(w) {
+    const size = w.size || 'small';
+    const domain = uiDomainOf(w.entity_id || '');
+    if (domain === 'climate' || domain === 'weather') return [];
+    if (size !== 'small' && ['todo', 'camera', 'image'].includes(domain)) return [];
+    if (w.entity_id === 'openmixpad.light' && size === 'large' && appState.dimmer.mode !== 'switch') return [];
+    if (domain === 'light' && size === 'large' && w.widget_type === 'ha_control') {
+      const e = haEntityMap[w.entity_id];
+      if (e && (e.capabilities || []).includes('brightness')) return [];
+    }
+    return WD_LAYOUTS[size] || [];
+  }
+
+  function wdLayoutHtml(lbl) {
+    const layouts = wdLayoutsOf(wdBuildSlot());
+    if (!layouts.length) return '';
+    const cur = layouts.some(([id]) => id === wd.layout) ? wd.layout : '';
+    const opts = layouts.map(([id, name]) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${name}</option>`).join('');
+    return `
+      <span style="${lbl}">Layout</span>
+      <select id="wdLayout" style="width:100%;" onchange="wdSetLayout(this.value)">${opts}</select>
+      ${cur === 'big_number' ? '<div style="font-size:10px; color:var(--text-secondary); margin-top:4px; line-height:1.4;">A value too long for a big number is drawn as Icon on top, left.</div>' : ''}`;
+  }
+
+  function wdSetLayout(v) {
+    if (!wd) return;
+    wd.layout = v || '';
+    renderWidgetDialog();
+  }
+
   function wdStartPicking() {
     if (!wd) return;
     wd.picking = true;
@@ -5772,7 +5819,7 @@
     const sizeHtml = isNew ? `
       <div style="display:flex; align-items:center; gap:10px; margin-top:12px;">
         <span style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary);">Size</span>
-        <select onchange="wd.size = this.value; wdPreviewSchedule()">${sizeOpts}</select>
+        <select onchange="wdSetSize(this.value)">${sizeOpts}</select>
       </div>` : '';
 
     // One step to choose what the widget shows: an entity, or the local light. Once chosen, a chip says what, with a
@@ -5851,6 +5898,7 @@
             <input type="text" maxlength="40" style="width:100%;" placeholder="${escapeHtml(placeholder)}"
               value="${escapeHtml(wd.title)}" oninput="wd.title = this.value; wdPreviewSchedule()" />`}
             ${modeHtml}
+            ${wdLayoutHtml(lbl)}
             ${wdColoursActive() ? '' : `<span style="${lbl}">Accent</span>
             ${uiAccentSelect(wd.accent, 'wdSetAccent(this.value)')}`}
             ${wdColorsHtml(lbl)}
@@ -6197,6 +6245,8 @@
     } else {
       delete slot.colors;
     }
+    if (wd.layout && wdLayoutsOf(slot).some(([id]) => id === wd.layout)) slot.layout = wd.layout;
+    else delete slot.layout;
     return slot;
   }
 

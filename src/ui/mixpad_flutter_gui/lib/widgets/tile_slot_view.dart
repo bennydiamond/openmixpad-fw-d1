@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/camera_overlay_bundle.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
+import 'card_layout.dart';
 import 'marquee_text.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
@@ -43,6 +44,9 @@ import 'siren_remote_update_popups.dart';
 import 'value_control_popups.dart';
 import 'minute_ticker.dart';
 import 'card_backdrop.dart';
+import 'card_frame.dart';
+import 'tall_card.dart';
+import 'small_card.dart';
 import '../l10n/strings.dart';
 import '../services/ha_entity_store.dart';
 
@@ -80,7 +84,7 @@ class TileSlotPage extends StatelessWidget {
       width: 170,
       height: 320,
       color: Colors.black,
-      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
+      padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0),
       child: Column(
         children: [
           if (title.isNotEmpty) ...[
@@ -133,7 +137,7 @@ class TileSlotPage extends StatelessWidget {
     final int remaining = totalUnits - usedUnits;
     final children = <Widget>[];
 
-    Widget buildWidget(SlotConfig slot) {
+    Widget buildSlot(SlotConfig slot) {
       if (slot.isDeviceLight && mainSwitchBuilder != null) {
         return mainSwitchBuilder!(slot);
       }
@@ -152,6 +156,8 @@ class TileSlotPage extends StatelessWidget {
         builder: (context, _) => _buildCard(slot, store.entities),
       );
     }
+
+    Widget buildWidget(SlotConfig slot) => CardLayoutScope(layout: slot.layout, child: buildSlot(slot));
 
     if (remaining > 0 && pageConfig.justify == PageJustify.split && items.length == 2) {
       children.add(Expanded(flex: items[0].weight * 2, child: buildWidget(items[0].slot)));
@@ -728,7 +734,6 @@ class TileSlotPage extends StatelessWidget {
 
     final IconData icon = isUnlisted ? Icons.lock_outline : Icons.toggle_on_outlined;
     final String badge = isUnlisted ? t('sensor.badge_not_in_allowlist') : t('sensor.badge_control');
-    final double iconSize = slot.size == WidgetSize.large ? 32 : (slot.size == WidgetSize.medium ? 26 : 20);
     final String title = slot.title.trim();
 
     return Container(
@@ -741,35 +746,21 @@ class TileSlotPage extends StatelessWidget {
           width: hasCustomAccent ? 1.5 : 1.0,
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: accentColor, size: iconSize),
-          if (title.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            MarqueeText(
-              text: title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
+      padding: cardPadding(slot.size),
+      child: slot.size == WidgetSize.small
+          ? SmallCardBody(
+              icon: (size) => Icon(icon, color: accentColor, size: size),
+              hasBadge: false,
+              title: title,
+              value: SmallCardValue(badge, color: accentColor.withValues(alpha: 0.8), underFigure: true),
+            )
+          : TallCardBody(
+              size: slot.size,
+              icon: (size) => Icon(icon, color: accentColor, size: size),
+              hasBadge: false,
+              title: title,
+              value: TallCardValue(badge, color: accentColor.withValues(alpha: 0.8), underFigure: true),
             ),
-          ],
-          const SizedBox(height: 2),
-          Text(
-            badge,
-            style: TextStyle(
-              color: accentColor.withValues(alpha: 0.8),
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -827,7 +818,6 @@ class TileSlotPage extends StatelessWidget {
     final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size, revealLeft: revealLeft);
     // With a colour setting the card is tinted only when the setting says so (not by the built-in alert tint).
     final bool alertTint = (pres.isActiveAlert && !valueColored) || isUnlisted;
-    final bool isSwitchCard = !isUnlisted && entity != null && entity.entityId.startsWith('switch.');
     final IconMotion? iconMotion = !isUnlisted && entity != null
         ? (entity.entityId.startsWith('siren.') && entity.state.trim().toLowerCase() == 'on'
             ? IconMotion.alert
@@ -838,207 +828,101 @@ class TileSlotPage extends StatelessWidget {
     final String valueText = pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue;
     final Color valueColor = hasCustomAccent || pres.isActiveAlert || valueColored ? accentColor : Colors.white;
 
+    final decoration = cardBackdrop(hasCustomAccent || alertTint ? accentColor : null, strong: hasCustomAccent);
+    Widget icon(double size) => StatusIconAnimator(
+          motion: iconMotion,
+          child: LightIcon(iconSvgPath: svgPath, color: accentColor, size: size, fallbackIcon: fallbackIcon),
+        );
+
     if (slot.size == WidgetSize.small) {
       return Container(
         width: double.infinity,
-        decoration: cardBackdrop(hasCustomAccent || alertTint ? accentColor : null, strong: hasCustomAccent),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: isSwitchCard && pres.chip == null
-              ? [
-                  MarqueeText(
-                    text: title,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      StatusIconAnimator(
-                        motion: iconMotion,
-                        child: LightIcon(
-                          iconSvgPath: svgPath,
-                          color: accentColor,
-                          size: 36,
-                          fallbackIcon: fallbackIcon,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: MarqueeText(
-                          text: valueText,
-                          style: TextStyle(
-                            color: valueColor,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ]
-              : [
-                  Row(
-                    children: [
-                      StatusIconAnimator(
-                        motion: iconMotion,
-                        child: LightIcon(
-                          iconSvgPath: svgPath,
-                          color: accentColor,
-                          size: 16,
-                          fallbackIcon: fallbackIcon,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: MarqueeText(
-                          text: title,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  MarqueeText(
-                    text: valueText,
-                    style: TextStyle(
-                      color: valueColor,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (pres.chip != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      pres.chip!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: accentColor.withValues(alpha: 0.9),
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                  ],
-                ],
+        decoration: decoration,
+        padding: kSmallCardPadding,
+        child: SmallCardBody(
+          icon: icon,
+          trailing: pres.chip == null ? null : _sensorChip(pres.chip!, accentColor),
+          // The caller draws the badge over the card of an entity that is controlled.
+          hasBadge: slot.isHaControl,
+          title: title,
+          titleColor: Colors.white70,
+          value: SmallCardValue(valueText, color: valueColor),
         ),
       );
     }
 
     final bool isLarge = slot.size == WidgetSize.large;
-    final bool hasExtras = pres.chip != null || pres.details.isNotEmpty || pres.valueLines.length >= 2;
-    final double iconSize = isSwitchCard
-        ? (isLarge ? 104 : 72)
-        : (hasExtras ? (isLarge ? 76 : 40) : (isLarge ? 96 : 64));
-    final double valueFont = isLarge ? 28 : 22;
+    // A moment on its own lines: the day's name small, the date a little larger, the time as the figure. Each line scales
+    // down to fit the card and never scrolls (they are short, whole pieces).
+    final bool isMoment = pres.valueLines.length >= 2;
+    Widget momentLine(int i) {
+      final bool isTime = i == pres.valueLines.length - 1;
+      final bool isDay = i == 0 && pres.valueLines.length == 3;
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          pres.valueLines[i],
+          key: Key('sensor_value_line_$i'),
+          maxLines: 1,
+          style: TextStyle(
+            color: valueColor == Colors.white && !isTime ? Colors.white70 : valueColor,
+            fontSize: isTime ? (isLarge ? 44 : 30) : (isDay ? (isLarge ? 18 : 14) : (isLarge ? 22 : 18)),
+            fontWeight: isTime ? FontWeight.w700 : FontWeight.w600,
+            height: 1.15,
+          ),
+        ),
+      );
+    }
 
+    // A number with a unit is a figure, with its unit under it, on 3u and in the layouts made for one.
+    final bool showsFigure = slot.layout == CardLayout.giant ||
+        slot.layout == CardLayout.behind ||
+        (isLarge && slot.layout != CardLayout.centered);
+    final bool hasFigure = showsFigure && !isMoment && pres.unit.isNotEmpty;
     return Container(
       width: double.infinity,
-      decoration: cardBackdrop(hasCustomAccent || alertTint ? accentColor : null, strong: hasCustomAccent),
-      padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: isLarge ? 14.0 : 10.0),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          StatusIconAnimator(
-            motion: iconMotion,
-            child: LightIcon(
-              iconSvgPath: svgPath,
-              color: accentColor,
-              size: iconSize,
-              fallbackIcon: fallbackIcon,
+      decoration: decoration,
+      padding: kTallCardPadding,
+      child: TallCardBody(
+        size: slot.size,
+        icon: icon,
+        hasBadge: slot.isHaControl,
+        title: title,
+        titleColor: Colors.white70,
+        figure: hasFigure ? pres.primaryValue : null,
+        figureColor: valueColor,
+        value: isMoment
+            ? null
+            : (hasFigure
+                ? TallCardValue(pres.unit, color: Colors.white70, underFigure: true)
+                : TallCardValue(valueText, color: valueColor)),
+        details: [
+          if (isMoment)
+            for (var i = 0; i < pres.valueLines.length; i++) momentLine(i),
+          if (pres.chip != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: _sensorChip(pres.chip!, accentColor, fontSize: isLarge ? 13 : 10),
             ),
-          ),
-          SizedBox(height: isLarge ? 8 : 5),
-          MarqueeText(
-            text: title,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: isLarge ? 14 : 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          SizedBox(height: isLarge ? 8 : 4),
-          if (pres.valueLines.length >= 2) ...[
-            // A moment on its own lines: the day's name small, the date a little larger, the time as the figure. Each
-            // line scales down to fit the card and never scrolls (they are short, whole pieces).
-            for (var i = 0; i < pres.valueLines.length; i++) ...[
-              if (i > 0) SizedBox(height: isLarge ? 4 : 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  pres.valueLines[i],
-                  key: Key('sensor_value_line_$i'),
-                  maxLines: 1,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: hasCustomAccent || pres.isActiveAlert || valueColored
-                        ? accentColor
-                        : (i == pres.valueLines.length - 1 ? Colors.white : Colors.white70),
-                    fontSize: i == pres.valueLines.length - 1
-                        ? valueFont + (isLarge ? 8 : 4)
-                        : (i == 0 && pres.valueLines.length == 3 ? (isLarge ? 15 : 13) : (isLarge ? 19 : 16)),
-                    fontWeight: i == pres.valueLines.length - 1 ? FontWeight.w700 : FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ] else
-            MarqueeText(
-              text: pres.unit.isNotEmpty ? '${pres.primaryValue} ${pres.unit}' : pres.primaryValue,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: hasCustomAccent || pres.isActiveAlert || valueColored ? accentColor : Colors.white,
-                fontSize: valueFont,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          if (pres.chip != null || pres.details.isNotEmpty) ...[
-            SizedBox(height: isLarge ? 10 : 6),
-            if (pres.chip != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  pres.chip!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: accentColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ),
-            for (final line in pres.details.take(isLarge ? 3 : pres.mediumDetails)) ...[
-              const SizedBox(height: 4),
-              Text(
-                line,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white54, fontSize: 10),
-              ),
-            ],
-          ],
+          for (final line in pres.details.take(isLarge ? 3 : pres.mediumDetails)) TallCardDetail(line, color: Colors.white60),
         ],
       ),
     );
   }
+
+  Widget _sensorChip(String text, Color color, {double fontSize = 10}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: color, fontSize: fontSize, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+        ),
+      );
 
   static Color resolveAccentColor(String accent, Color fallback) {
     final key = accent.trim().toLowerCase();

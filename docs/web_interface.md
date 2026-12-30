@@ -12,6 +12,8 @@ What the screen itself looks like is in the [screen gallery](gallery.md).
 ## The LCD UI editor
 
 The web console's editor lays out the pages. It mirrors the screen live, and previews each card as the device draws it.
+For most cards, the *Layout* menu changes how the icon and the text are arranged. The choices depend on the card's size, and
+*Automatic* is what a new card has.
 
 <p align="center"><img src="images/gallery/web_editor.webp" alt="The LCD UI editor: the screen mirror beside the list of pages and cards" width="800"></p>
 

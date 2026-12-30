@@ -24,8 +24,39 @@ The screen is small and fingers are not. Do not cram: split.
   tap switches), and the dimmer slider filling the rest.
 - **A card shows a level as the backdrop**, as a dimmer light does (`paintProportionalBackdrop`: filled from the bottom on
   2u and 3u, from the left on 1u), and the icon and value turn white to read over it. A light keeps its own
-  colour as the bright end of the fill (`lightLevelPaint`), with black or white text chosen for that colour. An entity
-  with no level has the plain card.
+  colour as the bright end of the fill (`lightLevelPaint`), with black or white text chosen for that colour. A light
+  fills from the bottom at every size, so on 1u each line takes its colour when the level reaches it
+  (`smallCardLevelInk`). An entity with no level has the plain card.
+- **A 1u card is an icon over two full-width lines** (`SmallCardBody` in `lib/widgets/small_card.dart`): the icon at the
+  top left, and at the bottom the name over the state or value. Nothing sits beside the text, so it has all of the card's
+  width, and the content uses the card's height instead of gathering in the middle.
+  - **A big figure beside the icon is only for a level that is always a percentage** (cover, light, fan, valve). A sensor's
+    value can be longer than fits there, and a card must not change layout with its value, so a value with a unit goes on
+    the bottom line.
+  - **Only the top row leaves room for the corner badge** (`kSmallCardBadgeRoom`). A short extra (a sensor's `High`, who
+    used a lock) goes at the right of that row, never on a third line.
+  - Climate and weather keep a layout of their own, which already fills the card.
+- **2u and 3u cards are the 1u card, larger** (`TallCardBody` in `lib/widgets/tall_card.dart`, one scale per size): the icon
+  at the top left, and from the bottom up the details, the state or value, and the name on up to two lines (three on 3u). The icon takes
+  what the text leaves, up to 64 px on 2u and 104 px on 3u; a picture (a person, an album) takes all of it.
+  - **A number that is the point of the card is a figure on a line of its own** (a level, a humidity, a countdown), with the
+    state under it. On 3u so is a sensor's number, with its unit under it. Any other sensor value can be long, so it shrinks
+    by 20 %, then goes on two lines broken between words, and scrolls only when a word is wider than the card.
+  - Facts too short for a line (who used a lock, its battery) go at the right of the icon, under the badge, on 2u. The icon of
+    a 3u card leaves no room there: each is a line of its own under the value.
+  - Climate, weather, to-do and camera keep a layout of their own, and so does a light that can be dimmed on 3u: a
+    slider, under a power button that shows the level beside the icon and the name on a line of its own below.
+- **The person can choose another layout for a widget** (`CardLayout` in `lib/models/layout_config.dart`, the *Layout* menu
+  of the widget dialog). The two rules above are *Automatic*, what a new widget has. `SmallCardBody` and `TallCardBody` draw
+  every layout, so a card gives them its parts and never lays them out itself; what a card cannot say with those parts (a
+  level's text colours, a number apart from its unit) reads `slot.layout`.
+  - The page margin and the card's padding are the same in every layout, and the icon is always what gives way to the text.
+  - **Big number (1u)** also takes a value that is a number, when it is readable beside the icon (no smaller than 70 % of a
+    figure); a longer one is drawn as *Icon on top, left*. The person asked for it, so here a card may change with its value.
+  - **Icon behind the text:** the icon is at a fixed place, faint through the alpha of its colour (`FaintIcon`), never the
+    `Opacity` widget; a picture fills the card, under a dark fade. The text is at the bottom on 2u and 3u, in the middle on 1u.
+  - The cards with a layout of their own have no choice of layout. The local light's button in switch mode has one: its
+    *Automatic* is the plain button (icon and name), and the other layouts add the state.
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
 - **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:

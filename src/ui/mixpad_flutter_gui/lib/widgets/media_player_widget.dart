@@ -7,8 +7,12 @@ import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import 'card_layout.dart';
 import 'popup_swipe.dart';
 import 'status_icon_animator.dart';
+import 'card_frame.dart';
+import 'tall_card.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -241,6 +245,15 @@ class MediaArt extends StatelessWidget {
       return StatusIconAnimator(
         motion: animate ? IconMotion.pulse : null,
         child: Icon(icon, color: color, size: size),
+      );
+    }
+    if (PictureBackdropScope.of(context)) {
+      return Image.file(
+        File(path),
+        key: const Key('media_art'),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => Center(child: FaintIcon(child: Icon(icon, color: color, size: 78))),
       );
     }
     return Container(
@@ -914,24 +927,13 @@ class MediaPlayerCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.speaker_outlined, color: statusColor, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
+        padding: cardPadding(slot.size),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.speaker_outlined,
+          color: statusColor,
+          title: title,
+          isUnlisted: isUnlisted,
         ),
       );
     }
@@ -943,10 +945,7 @@ class MediaPlayerCard extends StatelessWidget {
       entity: entity,
       builder: (context, progress) {
         final Widget body = Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 10.0,
-            vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-          ),
+          padding: cardPadding(slot.size),
           child: Stack(
             children: [
               _buildBody(
@@ -1046,107 +1045,52 @@ class MediaPlayerCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       // The track while it plays; otherwise the state, so "Paused" and "Off" are never hidden.
       final line = playing && mediaTitle.isNotEmpty ? mediaTitle : statusLabel;
-      return Padding(
-        padding: EdgeInsets.only(right: hasPopupIndicator ? 16 : 0),
-        child: Row(
-          children: [
-            MediaArt(
-              picturePath: picturePath,
-              icon: icon,
-              color: statusColor,
-              size: picturePath != null ? 46 : 26,
-              animate: animate,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MarqueeText(
-                    text: title,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 1),
-                  MarqueeText(
-                    text: line,
-                    style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-          ],
+      return SmallCardBody(
+        icon: (size) => MediaArt(
+          picturePath: picturePath,
+          icon: icon,
+          color: statusColor,
+          size: size,
+          animate: animate,
         ),
+        iconSize: picturePath != null ? 46 : 36,
+        isPicture: picturePath != null,
+        hasBadge: hasPopupIndicator,
+        title: title,
+        value: SmallCardValue(line, color: statusColor),
+        // The picture over the whole card hides the progress behind it.
+        footer: progress != null && picturePath != null && slot.layout == CardLayout.behind
+            ? MediaProgressBar(key: const Key('media_card_progress'), progress: progress, color: statusColor, showTimes: false)
+            : null,
       );
     }
 
-    final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (picturePath != null)
-          // The art takes whatever room the text below leaves, as the biggest square that fits.
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final double side = box.maxWidth < box.maxHeight ? box.maxWidth : box.maxHeight;
-                return Center(
-                  child: MediaArt(
-                    picturePath: picturePath,
-                    icon: icon,
-                    color: statusColor,
-                    size: side.isFinite && side > 0 ? side : 52,
-                  ),
-                );
-              },
-            ),
-          )
-        else
-          StatusIconAnimator(
-            motion: animate ? IconMotion.pulse : null,
-            child: Icon(icon, color: statusColor, size: slot.size == WidgetSize.large ? 64 : (progress != null ? 38 : 46)),
-          ),
-        const SizedBox(height: 6),
-        MarqueeText(
-          text: title,
-          textAlign: TextAlign.center,
-          maxShrinkFactor: 0.8,
-          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 4),
-        MarqueeText(
-          text: statusLabel,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
-        ),
-        if (mediaTitle.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          MarqueeText(
-            key: const Key('media_card_title'),
-            text: mediaTitle,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-        ],
-        if (artist.isNotEmpty) ...[
-          const SizedBox(height: 1),
-          MarqueeText(
-            key: const Key('media_card_artist'),
-            text: artist,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
-          ),
-        ],
-        if (progress != null) ...[
-          SizedBox(height: slot.size == WidgetSize.medium ? 4 : 6),
-          MediaProgressBar(
-            key: const Key('media_card_progress'),
-            progress: progress,
-            color: statusColor,
-            showTimes: slot.size == WidgetSize.large,
-          ),
-        ],
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => MediaArt(
+        picturePath: picturePath,
+        icon: icon,
+        color: statusColor,
+        size: size,
+        animate: animate,
+      ),
+      isPicture: picturePath != null,
+      hasBadge: hasPopupIndicator,
+      title: title,
+      value: TallCardValue(statusLabel, color: statusColor),
+      details: [
+        if (mediaTitle.isNotEmpty)
+          TallCardDetail(mediaTitle, label: t('card.title'), textKey: const Key('media_card_title'), color: Colors.white),
+        if (artist.isNotEmpty) TallCardDetail(artist, label: t('card.artist'), textKey: const Key('media_card_artist')),
       ],
+      footer: progress == null
+          ? null
+          : MediaProgressBar(
+              key: const Key('media_card_progress'),
+              progress: progress,
+              color: statusColor,
+              showTimes: slot.size == WidgetSize.large,
+            ),
     );
   }
 }

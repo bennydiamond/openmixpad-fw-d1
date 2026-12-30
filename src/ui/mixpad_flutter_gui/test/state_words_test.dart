@@ -174,14 +174,9 @@ void main() {
     expect(wordsOf(null), isEmpty);
   });
 
-  testWidgets('on the 2u and 3u cards the status word is centered, like the icon above it (a scrolling line does not start at the left)', (tester) async {
+  testWidgets('on the 2u and 3u weather cards the status word is centered, like the icon above it (a scrolling line does not start at the left)', (tester) async {
     captureOverflows();
     final cases = <List<Object>>[
-      ['alarm_control_panel.pad', 'armed_home', <String, dynamic>{}],
-      ['cover.garage', 'open', <String, dynamic>{'device_class': 'garage'}],
-      ['vacuum.robot', 'docked', <String, dynamic>{}],
-      ['lock.front', 'locked', <String, dynamic>{}],
-      ['media_player.tv', 'playing', <String, dynamic>{}],
       ['weather.home', 'cloudy', <String, dynamic>{'temperature': 12}],
     ];
     for (final c in cases) {

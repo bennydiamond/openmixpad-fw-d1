@@ -7,6 +7,9 @@ import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'tall_card.dart';
+import 'card_frame.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -210,100 +213,36 @@ class SwitchCard extends StatelessWidget {
         ? formatLastTriggered(entity?.attributes['last_triggered'])
         : '';
 
-    Widget card;
-    if (slot.size == WidgetSize.small) {
-      card = Container(
-        key: const Key('switch_card'),
-        width: double.infinity,
-        decoration: cardBackdrop(isOn || isUnlisted || hasCustomAccent ? color : null, strong: isOn),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-        child: withPopupCornerBadge(
-          show: isInteractive,
-          isSmall: true,
-          icon: Icons.tune,
-          badgeKey: const Key('switch_card_more_icon'),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              MarqueeText(
-                text: title,
-                style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w500),
+    final bool isSmall = slot.size == WidgetSize.small;
+    Widget icon(double size) => LightIcon(iconSvgPath: svgPath, color: color, size: size, fallbackIcon: fallbackIcon);
+    final Color valueColor = isOn ? color : Colors.white;
+    final Widget card = Container(
+      key: const Key('switch_card'),
+      width: double.infinity,
+      decoration: cardBackdrop(isOn || isUnlisted || hasCustomAccent ? color : null, strong: isOn),
+      padding: cardPadding(slot.size),
+      child: withPopupCornerBadge(
+        show: isInteractive,
+        isSmall: isSmall,
+        icon: Icons.tune,
+        badgeKey: const Key('switch_card_more_icon'),
+        child: isSmall
+            ? SmallCardBody(
+                icon: icon,
+                hasBadge: isInteractive,
+                title: title,
+                value: SmallCardValue(statusText, color: valueColor),
+              )
+            : TallCardBody(
+                size: slot.size,
+                icon: icon,
+                hasBadge: isInteractive,
+                title: title,
+                value: TallCardValue(statusText, color: valueColor),
+                details: [if (lastTrig.isNotEmpty) TallCardDetail(lastTrig)],
               ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  LightIcon(
-                    iconSvgPath: svgPath,
-                    color: color,
-                    size: 36,
-                    fallbackIcon: fallbackIcon,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: MarqueeText(
-                      text: statusText,
-                      style: TextStyle(color: isOn ? color : Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    } else {
-      final bool isLarge = slot.size == WidgetSize.large;
-      final double iconSize = lastTrig.isNotEmpty ? (isLarge ? 88 : 56) : (isLarge ? 104 : 72);
-      card = Container(
-        key: const Key('switch_card'),
-        width: double.infinity,
-        decoration: cardBackdrop(isOn || isUnlisted || hasCustomAccent ? color : null, strong: isOn),
-        padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: isLarge ? 14.0 : 10.0),
-        child: withPopupCornerBadge(
-          show: isInteractive,
-          isSmall: false,
-          icon: Icons.tune,
-          badgeKey: const Key('switch_card_more_icon'),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              LightIcon(
-                iconSvgPath: svgPath,
-                color: color,
-                size: iconSize,
-                fallbackIcon: fallbackIcon,
-              ),
-              SizedBox(height: isLarge ? 8 : 5),
-              MarqueeText(
-                text: title,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70, fontSize: isLarge ? 14 : 12, fontWeight: FontWeight.w500),
-              ),
-              SizedBox(height: isLarge ? 6 : 4),
-              MarqueeText(
-                text: statusText,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: isOn ? color : Colors.white,
-                  fontSize: isLarge ? 26 : 20,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (lastTrig.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  lastTrig,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w500),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-    }
+      ),
+    );
 
     if (!isInteractive) return card;
     return GestureDetector(

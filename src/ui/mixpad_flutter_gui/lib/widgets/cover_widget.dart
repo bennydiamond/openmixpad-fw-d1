@@ -10,6 +10,9 @@ import 'marquee_text.dart';
 import 'popup_swipe.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
+import 'card_frame.dart';
+import 'tall_card.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -253,24 +256,13 @@ class CoverCard extends StatelessWidget {
             color: isUnlisted ? const Color(0xFFFB7185).withValues(alpha: 0.72) : const Color(0xFF26262A),
           ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(isUnlisted ? Icons.lock_outline : Icons.blinds_closed, color: statusColor, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
+        padding: cardPadding(slot.size),
+        child: CardNotice(
+          size: slot.size,
+          icon: isUnlisted ? Icons.lock_outline : Icons.blinds_closed,
+          color: statusColor,
+          title: title,
+          isUnlisted: isUnlisted,
         ),
       );
     }
@@ -292,9 +284,8 @@ class CoverCard extends StatelessWidget {
     const Color subFg = Colors.white70;
 
     final rawTilt = attrs['current_tilt_position'];
-    final String tiltStr = rawTilt is num ? t('cover.tilt', {'pct': rawTilt.round().clamp(0, 100)}) : '';
+    final int? tiltPct = rawTilt is num ? rawTilt.round().clamp(0, 100) : null;
     final String statusLabel = coverStatusLabel(rawState, wordsOf(entity));
-    final String valueLabel = posPct != null ? '$statusLabel • $posPct%' : statusLabel;
     final IconData icon = coverStatusIcon(rawState, dc);
 
     final ctrl = controls;
@@ -310,23 +301,22 @@ class CoverCard extends StatelessWidget {
       ),
       child: Container(
         width: double.infinity,
-        padding: EdgeInsets.symmetric(
-          horizontal: 10.0,
-          vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-        ),
+        padding: cardPadding(slot.size),
         child: withPopupCornerBadge(
           show: isInteractive,
           isSmall: slot.size == WidgetSize.small,
           icon: Icons.tune,
           badgeKey: const Key('cover_card_more_icon'),
           child: _buildBody(
+            hasBadge: isInteractive,
             title: title,
             icon: icon,
             iconSvg: entity!.iconSvg,
             fg: fg,
             subFg: subFg,
-            valueLabel: valueLabel,
-            tiltStr: tiltStr,
+            statusLabel: statusLabel,
+            posPct: posPct,
+            tiltPct: tiltPct,
           ),
         ),
       ),
@@ -342,77 +332,53 @@ class CoverCard extends StatelessWidget {
   }
 
   Widget _buildBody({
+    required bool hasBadge,
     required String title,
     required IconData icon,
     required String iconSvg,
     required Color fg,
     required Color subFg,
-    required String valueLabel,
-    required String tiltStr,
+    required String statusLabel,
+    required int? posPct,
+    required int? tiltPct,
   }) {
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          StatusIconAnimator(
-            motion: coverIconMotion(entity!.state),
-            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: 26),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: valueLabel,
-                  style: TextStyle(color: subFg, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => StatusIconAnimator(
+          motion: coverIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: size),
+        ),
+        figure: posPct != null ? '$posPct%' : null,
+        figureKey: const Key('cover_card_percent'),
+        hasBadge: hasBadge,
+        title: title,
+        titleColor: fg,
+        value: SmallCardValue(statusLabel, color: subFg, underFigure: posPct != null),
       );
     }
 
-    final double iconSize = slot.size == WidgetSize.large ? 64 : 46;
-    final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        StatusIconAnimator(
-          motion: coverIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: iconSize),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 4),
-        MarqueeText(
-          text: valueLabel,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: subFg, fontSize: valueFont, fontWeight: FontWeight.w700),
-        ),
-        if (tiltStr.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(
-            tiltStr,
-            maxLines: 1,
-            style: TextStyle(color: subFg, fontSize: 11, fontWeight: FontWeight.w600),
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => StatusIconAnimator(
+        motion: coverIconMotion(entity!.state),
+        child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: size),
+      ),
+      hasBadge: hasBadge,
+      title: title,
+      titleColor: fg,
+      figure: posPct != null ? '$posPct%' : null,
+      figureKey: const Key('cover_card_percent'),
+      figureColor: fg,
+      value: TallCardValue(statusLabel, color: subFg, underFigure: posPct != null),
+      details: [
+        if (tiltPct != null)
+          TallCardDetail(
+            t('cover.tilt', {'pct': tiltPct}),
+            label: t('card.tilt'),
+            tableValue: '$tiltPct%',
+            color: subFg,
+            icon: slot.size == WidgetSize.large ? Icons.blinds : null,
           ),
-        ],
       ],
     );
   }

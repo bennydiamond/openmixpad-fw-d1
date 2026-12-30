@@ -525,4 +525,13 @@ func TestUIDaemonSendsOnlyTheEntitiesThatChanged(t *testing.T) {
 	if m := nextLate(); m["partial"] != nil || len(m["entities"].(map[string]any)) != 2 {
 		t.Fatalf("a client that connects does not get the full set: %v", m)
 	}
+
+	// The UI empties its list when Home Assistant disconnects, so the same states must be sent whole afterwards.
+	d.SetHAStatus(true, true)
+	d.SetHAStatus(true, false)
+	d.SetHAStatus(true, true)
+	d.SetEntityStates(`{"light.a":{"state":"on"},"light.b":{"state":"on"}}`)
+	if m := next(); m["partial"] != nil || len(m["entities"].(map[string]any)) != 2 {
+		t.Fatalf("the full set is not sent after a reconnection: %v", m)
+	}
 }

@@ -236,7 +236,8 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('50% · 2700K'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.textContaining(' · 2700K'), findsOneWidget);
     expect(find.byKey(const Key('light_card_effect_pill')), findsOneWidget);
     expect(find.text('Fireplace'), findsOneWidget);
     final sensorPaint = tester.widget<CustomPaint>(find.byKey(const Key('remote_light_card')));
@@ -294,6 +295,40 @@ void main() {
       ),
     ));
     expect(find.text('2700K · Fireplace'), findsOneWidget);
+  });
+
+  testWidgets('the 3u slider card shows a long name under the level, and keeps most of its height for the slider', (tester) async {
+    const name = 'Lights of the long corridor upstairs';
+    final light = HaEntityState(
+      entityId: 'light.corridor',
+      state: 'on',
+      name: name,
+      controllable: true,
+      capabilities: const {'on_off', 'brightness', 'color'},
+      attributes: const {'brightness': 128},
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 162,
+            height: 279, // a page with a title
+            child: RemoteLightCard(
+              slot: SlotConfig(entityId: 'light.corridor', widgetType: 'ha_control', size: WidgetSize.large),
+              entity: light,
+              accentColor: const Color(0xFFFF9500),
+              hasCustomAccent: false,
+              isUnlisted: false,
+              controls: RemoteLightControls.forHaEntity(light, dispatch: (_, __) {}),
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.text(name)).top, greaterThanOrEqualTo(tester.getRect(find.text('50%')).bottom));
+    expect(tester.getSize(find.text(name)).width, greaterThan(115));
+    expect(tester.getSize(find.byKey(const Key('remote_light_3u_slider'))).height, greaterThan(135));
   });
 
   testWidgets('3u slider while off previews locally and sends turn_on only on release', (tester) async {

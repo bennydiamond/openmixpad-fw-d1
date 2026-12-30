@@ -48,6 +48,8 @@ Future<Uint8List?> renderWidgetToPng(Widget widget, {required Size size, double 
   } finally {
     if (root != null) {
       RenderObjectToWidgetAdapter<RenderBox>(container: boundary).attachToRenderTree(buildOwner, root);
+      // The line above only marks the root: without this build the old widgets stay mounted, and their animations run on.
+      buildOwner.buildScope(root);
       buildOwner.finalizeTree();
     }
     pipelineOwner.rootNode = null;

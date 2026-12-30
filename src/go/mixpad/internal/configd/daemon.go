@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -276,7 +277,16 @@ type uiSlotSpec struct {
 	Title      string        `json:"title"`
 	Icon       string        `json:"icon"`
 	Accent     string        `json:"accent,omitempty"`
+	Layout     string        `json:"layout,omitempty"`
 	Colors     *uiColorRules `json:"colors,omitempty"`
+}
+
+// uiSlotLayouts lists the card layouts of each widget size; none is the default of the size. The screen draws them
+// (CardLayout in the UI's layout_config.dart) and the web console names them (WD_LAYOUTS).
+var uiSlotLayouts = map[string][]string{
+	"small":  {"row", "centered", "left", "big_number", "behind"},
+	"medium": {"centered", "left", "centered_tall", "giant", "behind"},
+	"large":  {"centered", "left", "table", "centered_tall", "behind"},
 }
 
 // uiColorRules sets the colours of a widget (design: docs/architecture/widget_colour_configuration_design.md). Bands colour
@@ -474,6 +484,9 @@ func validateUIPage(p uiPageSpec, prefix string) error {
 		}
 		if !isValidAccent(s.Accent) {
 			return invalid("%s.slots[%d].accent %q is invalid", prefix, j, s.Accent)
+		}
+		if s.Layout != "" && !slices.Contains(uiSlotLayouts[sz], s.Layout) {
+			return invalid("%s.slots[%d].layout %q is invalid for size %s", prefix, j, s.Layout, sz)
 		}
 		if s.Colors != nil {
 			if s.WidgetType != "ha_sensor" && s.WidgetType != "ha_control" && s.WidgetType != "local_sensor" {

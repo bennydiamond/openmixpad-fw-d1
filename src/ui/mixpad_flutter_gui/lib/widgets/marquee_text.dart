@@ -30,6 +30,17 @@ class MarqueeText extends StatefulWidget {
   @visibleForTesting
   static TextStyle Function(TextStyle style)? measureStyleHook;
 
+  /// The painter of [text] as a `Text` with [style] draws it here, not laid out yet; the caller disposes it.
+  static TextPainter painterFor(BuildContext context, String text, TextStyle style, {int maxLines = 1}) {
+    final base = DefaultTextStyle.of(context).style.merge(style);
+    return TextPainter(
+      text: TextSpan(text: text, style: measureStyleHook?.call(base) ?? base),
+      maxLines: maxLines,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+  }
+
   @override
   State<MarqueeText> createState() => _MarqueeTextState();
 }

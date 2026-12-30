@@ -4,10 +4,12 @@ import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'card_backdrop.dart';
 import 'lock_control.dart';
-import 'marquee_text.dart';
 import 'minute_ticker.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
+import 'card_frame.dart';
+import 'tall_card.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -125,24 +127,13 @@ class LockCard extends StatelessWidget {
             color: isUnlisted ? const Color(0xFFFB7185).withValues(alpha: 0.72) : const Color(0xFF26262A),
           ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(isUnlisted ? Icons.lock_outline : Icons.lock_person_outlined, color: statusColor, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
+        padding: cardPadding(slot.size),
+        child: CardNotice(
+          size: slot.size,
+          icon: isUnlisted ? Icons.lock_outline : Icons.lock_person_outlined,
+          color: statusColor,
+          title: title,
+          isUnlisted: isUnlisted,
         ),
       );
     }
@@ -156,6 +147,7 @@ class LockCard extends StatelessWidget {
     final doorState = (attrs['door_state'] ?? '').toString().trim();
 
     Widget buildContent(BuildContext _) => _buildBody(
+          hasBadge: _interactive,
           title: title,
           statusLabel: statusLabel,
           statusColor: statusColor,
@@ -171,10 +163,7 @@ class LockCard extends StatelessWidget {
       key: const Key('lock_card'),
       width: double.infinity,
       decoration: cardBackdrop(statusColor, strong: hasCustomAccent),
-      padding: EdgeInsets.symmetric(
-        horizontal: 10.0,
-        vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-      ),
+      padding: cardPadding(slot.size),
       child: withPopupCornerBadge(
         show: _interactive,
         isSmall: slot.size == WidgetSize.small,
@@ -212,6 +201,7 @@ class LockCard extends StatelessWidget {
   }
 
   Widget _buildBody({
+    required bool hasBadge,
     required String title,
     required String statusLabel,
     required Color statusColor,
@@ -224,133 +214,73 @@ class LockCard extends StatelessWidget {
   }) {
     if (slot.size == WidgetSize.small) {
       final sub = changedBy.isNotEmpty ? changedBy : ago;
-      return Row(
-        children: [
-          StatusIconAnimator(
-            motion: lockIconMotion(entity!.state),
-            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 28),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                Row(
-                  children: [
-                    Text(
-                      statusLabel,
-                      style: TextStyle(color: statusColor, fontSize: 14, fontWeight: FontWeight.w700),
-                    ),
-                    if (sub.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          sub,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => StatusIconAnimator(
+          motion: lockIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+        ),
+        trailing: sub.isEmpty
+            ? null
+            : Text(
+                sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
+              ),
+        hasBadge: hasBadge,
+        title: title,
+        value: SmallCardValue(statusLabel, color: statusColor),
       );
     }
 
-    final pills = <Widget>[];
-    if (changedBy.isNotEmpty) {
-      pills.add(_pill(Icons.person_outline, changedBy, statusColor));
-    }
-    if (ago.isNotEmpty) {
-      pills.add(_pill(Icons.schedule, ago, statusColor));
-    }
-    if (battStr.isNotEmpty) {
-      pills.add(_pill(Icons.battery_std, battStr, statusColor));
-    }
-    if (doorState.isNotEmpty) {
-      pills.add(_pill(Icons.sensor_door_outlined, doorState, statusColor));
-    }
-
-    final double iconSize = slot.size == WidgetSize.large ? 64 : 48;
-    final double statusFont = slot.size == WidgetSize.large ? 24 : 20;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              StatusIconAnimator(
-                motion: lockIconMotion(entity!.state),
-                child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
-              ),
-              const SizedBox(height: 6),
-              MarqueeText(
-                text: statusLabel,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: statusColor, fontSize: statusFont, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-        ),
-        if (pills.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              for (int i = 0; i < pills.take(2).length; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
-                Expanded(child: pills[i]),
-              ],
-            ],
-          ),
-        ],
-      ],
+    final facts = [
+      if (changedBy.isNotEmpty) (Icons.person_outline, changedBy, t('card.by')),
+      if (ago.isNotEmpty) (Icons.schedule, ago, t('card.changed')),
+      if (battStr.isNotEmpty) (Icons.battery_std, battStr, t('person.battery')),
+      if (doorState.isNotEmpty) (Icons.sensor_door_outlined, doorState, t('card.door')),
+    ];
+    final lines = [
+      for (final (icon, value, label) in facts) TallCardDetail(value, icon: icon, iconColor: statusColor, label: label),
+    ];
+    // Beside the icon on 2u; the larger icon of 3u leaves no room there, but the card has room for a line each.
+    final bool isLarge = slot.size == WidgetSize.large;
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => StatusIconAnimator(
+        motion: lockIconMotion(entity!.state),
+        child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+      ),
+      trailing: isLarge
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [for (final (icon, value, _) in facts) _fact(icon, value, statusColor)],
+            ),
+      hasBadge: hasBadge,
+      title: title,
+      value: TallCardValue(statusLabel, color: statusColor),
+      trailingDetails: isLarge ? const [] : lines,
+      details: isLarge ? lines : const [],
     );
   }
 
-  Widget _pill(IconData icon, String value, Color statusColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: statusColor),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
-            ),
+  /// One fact beside the icon of a 2u card.
+  Widget _fact(IconData icon, String value, Color statusColor) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12, color: statusColor),
+        const SizedBox(width: 3),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600, height: 1.25),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

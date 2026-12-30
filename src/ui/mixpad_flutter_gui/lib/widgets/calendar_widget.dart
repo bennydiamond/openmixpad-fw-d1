@@ -8,6 +8,9 @@ import 'svg_icon.dart';
 import 'moment_format.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
+import 'card_frame.dart';
+import 'tall_card.dart';
+import 'small_card.dart';
 import '../l10n/strings.dart';
 
 
@@ -134,47 +137,6 @@ CalendarEvent? calendarNextEvent(Map<String, dynamic> attrs, DateTime now) {
   return null;
 }
 
-/// What a 2u or 3u card has room for. The title, the "when" line and the next event always show; when the height is
-/// short the location goes first, then the calendar's name, then the icon shrinks.
-class CalendarCardPlan {
-  final bool location, name;
-  final double icon;
-  const CalendarCardPlan({required this.location, required this.name, required this.icon});
-}
-
-CalendarCardPlan planCalendarCard(
-  double height, {
-  required bool large,
-  required int titleChars,
-  required int whenChars,
-  required bool hasLocation,
-  required bool hasName,
-  required bool hasNext,
-}) {
-  // Conservative: a line holds about this many characters at the card's font sizes. A line is 1.43 times its font
-  // size tall, because the text inherits Material's default line height.
-  final titleLines = (titleChars / 16).ceil().clamp(1, 2);
-  final whenLines = (whenChars / (large ? 12 : 15)).ceil().clamp(1, 2);
-  final whenLine = large ? 26.0 : 22.0;
-  double need(double icon, bool name, bool location) =>
-      icon +
-      6 +
-      (name && hasName ? 16 : 0) +
-      titleLines * 22 +
-      4 +
-      whenLines * whenLine +
-      (location && hasLocation ? 20 : 0) +
-      (hasNext ? 26 : 0);
-
-  final icon = large ? 56.0 : 40.0;
-  var showLocation = true, showName = true;
-  var iconSize = icon;
-  if (need(iconSize, showName, showLocation) > height) showLocation = false;
-  if (need(iconSize, showName, showLocation) > height) showName = false;
-  if (need(iconSize, showName, showLocation) > height) iconSize = 28;
-  return CalendarCardPlan(location: showLocation, name: showName, icon: iconSize);
-}
-
 Color calendarStatusColor(CalendarEventStatus s) {
   switch (s) {
     case CalendarEventStatus.ongoing:
@@ -280,24 +242,13 @@ class CalendarCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? c.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.event_outlined, color: c, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
+        padding: cardPadding(slot.size),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.event_outlined,
+          color: c,
+          title: name,
+          isUnlisted: isUnlisted,
         ),
       );
     }
@@ -316,7 +267,7 @@ class CalendarCard extends StatelessWidget {
         key: const Key('calendar_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: slot.size == WidgetSize.small ? 6.0 : 10.0),
+        padding: cardPadding(slot.size),
         child: withPopupCornerBadge(
           show: event != null,
           isSmall: slot.size == WidgetSize.small,
@@ -351,115 +302,61 @@ class CalendarCard extends StatelessWidget {
     final title = event == null ? name : (event.summary.isEmpty ? t('calendar.event') : event.summary);
     final when = event == null ? t('calendar.no_upcoming') : calendarWhenLabel(event, now);
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: 26),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MarqueeText(
-                  text: title,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: when,
-                  style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: size),
+        hasBadge: event != null,
+        title: title,
+        value: SmallCardValue(when, color: color),
       );
     }
     final location = event?.location ?? '';
-    final large = slot.size == WidgetSize.large;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final plan = planCalendarCard(
-          box.maxHeight.isFinite ? box.maxHeight : 1000,
-          large: large,
-          titleChars: title.length,
-          whenChars: when.length,
-          hasLocation: location.isNotEmpty,
-          hasName: event != null,
-          hasNext: next != null,
-        );
-        // The main content is centred in what the "next" line leaves, which sits at the bottom of the card.
-        return Column(
+    final Widget? nextLine = next == null ? null : _nextLine(next, now);
+    // Beside the icon on 2u; under the date on 3u, whose icon leaves no room there.
+    final bool isLarge = slot.size == WidgetSize.large;
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: size),
+      trailing: event == null || isLarge
+          ? null
+          : Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600, height: 1.2),
+            ),
+      trailingDetails: [if (event != null && !isLarge) TallCardDetail(name, color: Colors.white60)],
+      hasBadge: event != null,
+      title: title,
+      value: TallCardValue(when, color: color, fontSize: 22),
+      details: [
+        if (event != null && isLarge) TallCardDetail(name, color: Colors.white60),
+        if (location.isNotEmpty) TallCardDetail(location, textKey: const Key('calendar_card_location')),
+      ],
+      footer: nextLine,
+    );
+  }
+
+  Widget _nextLine(CalendarEvent next, DateTime now) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(height: 1, color: Colors.white12),
+        const SizedBox(height: 6),
+        Row(
+          key: const Key('calendar_card_next'),
           children: [
+            const Icon(Icons.schedule, size: 12, color: _kUpcoming),
+            const SizedBox(width: 4),
             Expanded(
-              // The plan decides what to leave out; this is the safety net that scales the rest down a little if
-              // the real text turns out taller than estimated, so the card can never overflow.
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SizedBox(
-                  width: box.maxWidth,
-                  child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: plan.icon),
-                    const SizedBox(height: 6),
-                    if (event != null && plan.name)
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w500),
-                      ),
-                    Text(
-                      title,
-                      key: const Key('calendar_card_title'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      when,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: color, fontSize: large ? 18 : 15, fontWeight: FontWeight.w700),
-                    ),
-                    if (location.isNotEmpty && plan.location) ...[
-                      const SizedBox(height: 3),
-                      MarqueeText(
-                        key: const Key('calendar_card_location'),
-                        text: location,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ],
-                  ),
-                ),
+              child: MarqueeText(
+                text: t('calendar.next', {'event': next.summary.isEmpty ? t('calendar.event') : next.summary, 'when': calendarWhenLabel(next, now)}),
+                style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
               ),
             ),
-            if (next != null) ...[
-              Container(height: 1, color: Colors.white12),
-              const SizedBox(height: 6),
-              Row(
-                key: const Key('calendar_card_next'),
-                children: [
-                  const Icon(Icons.schedule, size: 12, color: _kUpcoming),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: MarqueeText(
-                      text: t('calendar.next', {'event': next.summary.isEmpty ? t('calendar.event') : next.summary, 'when': calendarWhenLabel(next, now)}),
-                      style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ],
           ],
-        );
-      },
+        ),
+      ],
     );
   }
 }

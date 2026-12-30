@@ -2082,7 +2082,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           final Color subFg = !visuallyOn
               ? Colors.white54
               : (fill < 0.22 ? activeBorder : activeContrastFg);
-          final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('main.off');
+          final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('state.off');
           final ink = smallCardLevelInk(fill, activeContrastFg, layout: slot.layout);
           final mediumInk = tallCardLevelInk(slot.size, fill, activeContrastFg, layout: slot.layout);
 

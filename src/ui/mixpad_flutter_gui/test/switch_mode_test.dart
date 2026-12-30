@@ -699,7 +699,7 @@ void main() {
       expect(find.text('50%'), findsOneWidget);
       await push(tester, {'cmd': 'dimmer_state', 'state': false, 'brightness': 80, 'actual_level': 0.0});
       await tester.pumpAndSettle();
-      expect(find.text('OFF'), findsOneWidget);
+      expect(find.text('Off'), findsOneWidget);
 
       // Long name in 2u format wraps cleanly without overflowing, in both modes
       await push(tester, {

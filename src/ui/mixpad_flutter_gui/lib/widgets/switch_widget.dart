@@ -7,6 +7,7 @@ import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -216,39 +217,17 @@ class SwitchCard extends StatelessWidget {
         key: const Key('switch_card'),
         width: double.infinity,
         decoration: cardBackdrop(isOn || isUnlisted || hasCustomAccent ? color : null, strong: isOn),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+        padding: kSmallCardPadding,
         child: withPopupCornerBadge(
           show: isInteractive,
           isSmall: true,
           icon: Icons.tune,
           badgeKey: const Key('switch_card_more_icon'),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              MarqueeText(
-                text: title,
-                style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w500),
-              ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  LightIcon(
-                    iconSvgPath: svgPath,
-                    color: color,
-                    size: 36,
-                    fallbackIcon: fallbackIcon,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: MarqueeText(
-                      text: statusText,
-                      style: TextStyle(color: isOn ? color : Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          child: SmallCardBody(
+            icon: (size) => LightIcon(iconSvgPath: svgPath, color: color, size: size, fallbackIcon: fallbackIcon),
+            hasBadge: isInteractive,
+            title: title,
+            value: SmallCardValue(statusText, color: isOn ? color : Colors.white),
           ),
         ),
       );

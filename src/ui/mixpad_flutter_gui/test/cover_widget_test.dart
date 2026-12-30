@@ -60,8 +60,11 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('cover_card')), findsOneWidget);
-      expect(find.text('Open • 75%'), findsOneWidget);
-      if (size != WidgetSize.small) {
+      if (size == WidgetSize.small) {
+        expect(find.text('75%'), findsOneWidget);
+        expect(find.text('Open'), findsOneWidget);
+      } else {
+        expect(find.text('Open • 75%'), findsOneWidget);
         expect(find.text('Tilt 40%'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);

@@ -33,6 +33,7 @@ import 'widgets/svg_icon.dart';
 import 'widgets/voice_overlay.dart';
 import 'widgets/wifi_setup_widgets.dart';
 import 'widgets/lcd_deghoster_overlay.dart';
+import 'widgets/small_card.dart';
 import 'l10n/ha_words.dart' show setWordLanguage;
 import 'l10n/strings.dart';
 
@@ -2083,6 +2084,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ? Colors.white54
               : (fill < 0.22 ? activeBorder : activeContrastFg);
           final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('main.off');
+          final ink = smallCardLevelInk(fill, activeContrastFg);
 
           return CustomPaint(
             painter: _CompactDimmerBackdropPainter(
@@ -2146,38 +2148,20 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       );
                     },
                   )
-                : Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        LightIcon(iconSvgPath: _iconSvg, color: fg, size: 20.0),
-                        const SizedBox(height: 3),
-                        Flexible(
-                          child: Text(
-                            _entityName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: fg,
-                              fontSize: 12.0,
-                              fontWeight: FontWeight.w700,
-                              height: 1.15,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          label,
-                          style: TextStyle(
-                            color: subFg,
-                            fontSize: 11.0,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+                : Padding(
+                    padding: kSmallCardPadding,
+                    child: SmallCardBody(
+                      icon: (size) => LightIcon(iconSvgPath: _iconSvg, color: ink.top ?? Colors.white, size: size),
+                      figure: visuallyOn ? label : null,
+                      topColor: ink.top ?? Colors.white,
+                      hasBadge: false,
+                      title: _entityName,
+                      titleColor: ink.title ?? Colors.white,
+                      value: SmallCardValue(
+                        visuallyOn ? t('state.on') : label,
+                        color: visuallyOn ? (ink.value ?? Colors.white70) : subFg,
+                        underFigure: visuallyOn,
+                      ),
                     ),
                   ),
           );

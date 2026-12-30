@@ -10,6 +10,7 @@ import 'marquee_text.dart';
 import 'popup_swipe.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -491,25 +492,34 @@ class FanCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.toys_outlined, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.toys_outlined,
+                color: color,
+                title: name,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.toys_outlined, color: color, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -528,7 +538,7 @@ class FanCard extends StatelessWidget {
       width: double.infinity,
       decoration: hasFill ? null : cardBackdrop(null),
       padding: slot.size == WidgetSize.small
-          ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
+          ? kSmallCardPadding
           : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
       child: withPopupCornerBadge(
         show: true,
@@ -587,28 +597,19 @@ class FanCard extends StatelessWidget {
     final preset = fanPreset(attrs);
     final pct = fanIsOn(state) ? fanPercent(attrs) : null;
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: 26),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MarqueeText(
-                  text: name,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: headline,
-                  style: TextStyle(color: ink, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: size),
+        figure: pct != null ? '$pct%' : null,
+        figureKey: const Key('fan_card_percent'),
+        topColor: ink,
+        hasBadge: true,
+        title: name,
+        // Under a speed, the preset it runs in; else the word for the state.
+        value: SmallCardValue(
+          pct == null ? headline : (preset.isNotEmpty ? fanPresetLabel(preset) : fanStatusLabel(state, wordsOf(entity))),
+          color: ink,
+          underFigure: pct != null,
+        ),
       );
     }
     final large = slot.size == WidgetSize.large;

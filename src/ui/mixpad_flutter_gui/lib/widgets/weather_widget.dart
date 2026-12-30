@@ -7,6 +7,7 @@ import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import 'moment_format.dart' show dayParts;
 import '../l10n/strings.dart';
@@ -461,25 +462,34 @@ class WeatherCard extends StatelessWidget {
             color: isUnlisted ? const Color(0xFFFB7185).withValues(alpha: 0.72) : const Color(0xFF26262A),
           ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(isUnlisted ? Icons.lock_outline : Icons.cloud_off_outlined, color: condColor, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: condColor, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: isUnlisted ? Icons.lock_outline : Icons.cloud_off_outlined,
+                color: condColor,
+                title: title,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(isUnlisted ? Icons.lock_outline : Icons.cloud_off_outlined, color: condColor, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: condColor, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -520,10 +530,7 @@ class WeatherCard extends StatelessWidget {
         key: const Key('weather_card'),
         width: double.infinity,
         decoration: cardBackdrop(condColor, strong: hasCustomAccent),
-        padding: EdgeInsets.symmetric(
-          horizontal: 10.0,
-          vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-        ),
+        padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
@@ -576,41 +583,44 @@ class WeatherCard extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
-            child: Row(
-              children: [
-                WeatherAnimatedIcon(condition: condition, size: 36, animate: true),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          tempDisplay,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w700,
-                            height: 1.0,
+            child: Padding(
+              padding: const EdgeInsets.only(right: kSmallCardBadgeRoom),
+              child: Row(
+                children: [
+                  WeatherAnimatedIcon(condition: condition, size: 36, animate: true),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            tempDisplay,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              height: 1.0,
+                            ),
                           ),
                         ),
-                      ),
-                      if (hiLoText.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          hiLoText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w500),
-                        ),
+                        if (hiLoText.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            hiLoText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w500),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 2),

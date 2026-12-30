@@ -24,8 +24,18 @@ The screen is small and fingers are not. Do not cram: split.
   tap switches), and the dimmer slider filling the rest.
 - **A card shows a level as the backdrop**, as a dimmer light does (`paintProportionalBackdrop`: filled from the bottom on
   2u and 3u, from the left on 1u), and the icon and value turn white to read over it. A light keeps its own
-  colour as the bright end of the fill (`lightLevelPaint`), with black or white text chosen for that colour. An entity
-  with no level has the plain card.
+  colour as the bright end of the fill (`lightLevelPaint`), with black or white text chosen for that colour. A light
+  fills from the bottom at every size, so on 1u each line takes its colour when the level reaches it
+  (`smallCardLevelInk`). An entity with no level has the plain card.
+- **A 1u card is an icon over two full-width lines** (`SmallCardBody` in `lib/widgets/small_card.dart`): the icon at the
+  top left, and at the bottom the name over the state or value. Nothing sits beside the text, so it has all of the card's
+  width, and the content uses the card's height instead of gathering in the middle.
+  - **A big figure beside the icon is only for a level that is always a percentage** (cover, light, fan, valve). A sensor's
+    value can be longer than fits there, and a card must not change layout with its value, so a value with a unit goes on
+    the bottom line.
+  - **Only the top row leaves room for the corner badge** (`kSmallCardBadgeRoom`). A short extra (a sensor's `High`, who
+    used a lock) goes at the right of that row, never on a third line.
+  - Climate and weather keep a layout of their own, which already fills the card.
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
 - **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:

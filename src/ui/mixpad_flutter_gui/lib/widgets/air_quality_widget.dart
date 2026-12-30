@@ -8,6 +8,7 @@ import 'svg_icon.dart';
 import 'tile_slot_view.dart' show TileSlotPage;
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
+import 'small_card.dart';
 import '../l10n/strings.dart';
 
 /// The colour the widget's colour rule gives [state] (the PM2.5 reading, which is an air quality entity's state), or null
@@ -148,25 +149,34 @@ class AirQualityCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.air, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.air,
+                color: color,
+                title: name,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.air, color: color, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -180,7 +190,7 @@ class AirQualityCard extends StatelessWidget {
         width: double.infinity,
         decoration: cardBackdrop(tinted ? color : null, strong: tintOn),
         padding: slot.size == WidgetSize.small
-            ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
+            ? kSmallCardPadding
             : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
         child: withPopupCornerBadge(
           show: true,
@@ -215,59 +225,45 @@ class AirQualityCard extends StatelessWidget {
     required ({String key, String label, String value, String status}) head,
     required Color color,
   }) {
-    final icon = LightIcon(
+    Widget icon(double size) => LightIcon(
       key: const Key('air_quality_icon'),
       iconSvgPath: entity!.iconSvg,
       color: color,
-      size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
+      size: size,
       fallbackIcon: Icons.air,
     );
     // What the number is: its name and the unit, e.g. `PM2.5 µg/m³`.
     final what = [head.label, if (head.value.isNotEmpty) unit].where((s) => s.isNotEmpty).join(' ');
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          icon,
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MarqueeText(
-                  text: name,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                // The number first (its own piece, so it is always whole), then what it is.
-                Row(
-                  children: [
-                    if (head.value.isNotEmpty) ...[
-                      Text(
-                        head.value,
-                        key: const Key('air_quality_card_value'),
-                        maxLines: 1,
-                        style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Expanded(
-                      child: MarqueeText(
-                        key: const Key('air_quality_card_line'),
-                        text: head.status.isNotEmpty ? head.status : what,
-                        style: TextStyle(
-                          color: head.status.isNotEmpty ? color : Colors.white70,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+      return SmallCardBody(
+        icon: icon,
+        hasBadge: true,
+        title: name,
+        // The number first (its own piece, so it is always whole), then what it is.
+        value: head.value.isEmpty || head.status.isNotEmpty
+            ? SmallCardValue(
+                head.status.isNotEmpty ? head.status : what,
+                textKey: const Key('air_quality_card_line'),
+                color: head.status.isNotEmpty ? color : Colors.white70,
+              )
+            : Row(
+                children: [
+                  Text(
+                    head.value,
+                    key: const Key('air_quality_card_value'),
+                    maxLines: 1,
+                    style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700, height: 1.2),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: MarqueeText(
+                      key: const Key('air_quality_card_line'),
+                      text: what,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
                     ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
+                  ),
+                ],
+              ),
       );
     }
 
@@ -283,7 +279,7 @@ class AirQualityCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                icon,
+                icon(large ? 64 : 44),
                 const SizedBox(height: 6),
                 MarqueeText(
                   text: name,

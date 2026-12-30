@@ -16,6 +16,7 @@ import 'status_icon_animator.dart';
 import 'snapshot_image.dart';
 import 'svg_icon.dart';
 import 'timestamp_format.dart';
+import 'small_card.dart';
 import '../l10n/strings.dart';
 
 const Color _kStreaming = Color(0xFF38BDF8);
@@ -177,25 +178,34 @@ class CameraCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.videocam_outlined, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.videocam_outlined,
+                color: color,
+                title: name,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.videocam_outlined, color: color, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -240,44 +250,28 @@ class CameraCard extends StatelessWidget {
         ),
       );
 
-  // 1u: a small thumbnail (or the icon) beside the name and what it is doing.
+  // 1u: a small wide thumbnail (or the icon) over the name and what it is doing.
   Widget _small(HaEntityState ent, String name, String status, Color color) {
+    final bool hasPicture = (ent.picturePath ?? '').isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 44,
-            height: 44,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: CameraPicture(
-                path: ent.picturePath,
-                fallback: Center(child: _icon(ent, color, 26)),
-              ),
+      padding: kSmallCardPadding,
+      child: SmallCardBody(
+        icon: (size) => SizedBox(
+          width: hasPicture ? size * 16 / 9 : size,
+          height: size,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: CameraPicture(
+              path: ent.picturePath,
+              fallback: Center(child: _icon(ent, color, size)),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MarqueeText(
-                  key: const Key('camera_card_name'),
-                  text: name,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  key: const Key('camera_card_status'),
-                  text: status,
-                  style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
+        iconSize: hasPicture ? 46 : 36,
+        hasBadge: !cameraIsOffline(ent),
+        title: name,
+        titleKey: const Key('camera_card_name'),
+        value: SmallCardValue(status, textKey: const Key('camera_card_status'), color: color),
       ),
     );
   }

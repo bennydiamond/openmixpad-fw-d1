@@ -10,6 +10,7 @@ import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
 import 'popup_swipe.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -212,25 +213,34 @@ class ValveCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.water_drop_outlined, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.water_drop_outlined,
+                color: color,
+                title: name,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.water_drop_outlined, color: color, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -244,7 +254,7 @@ class ValveCard extends StatelessWidget {
         width: double.infinity,
         decoration: cardBackdrop(null),
         padding: slot.size == WidgetSize.small
-            ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
+            ? kSmallCardPadding
             : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
         child: withPopupCornerBadge(
           show: isInteractive,
@@ -252,6 +262,7 @@ class ValveCard extends StatelessWidget {
           icon: Icons.tune,
           badgeKey: const Key('valve_card_more_icon'),
           child: _buildBody(
+            hasBadge: isInteractive,
             name: name,
             state: state,
             dc: dc,
@@ -286,7 +297,7 @@ class ValveCard extends StatelessWidget {
           key: const Key('valve_card'),
           width: double.infinity,
           padding: slot.size == WidgetSize.small
-              ? const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)
+              ? kSmallCardPadding
               : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
           child: withPopupCornerBadge(
             show: isInteractive,
@@ -295,6 +306,7 @@ class ValveCard extends StatelessWidget {
             color: badgeColor,
             badgeKey: const Key('valve_card_more_icon'),
             child: _buildBody(
+              hasBadge: isInteractive,
               name: name,
               state: state,
               dc: dc,
@@ -323,6 +335,7 @@ class ValveCard extends StatelessWidget {
   }
 
   Widget _buildBody({
+    required bool hasBadge,
     required String name,
     required String state,
     required String dc,
@@ -333,58 +346,32 @@ class ValveCard extends StatelessWidget {
     required Color valueColor,
     required Color iconColor,
   }) {
-    final icon = StatusIconAnimator(
+    Widget icon(double size) => StatusIconAnimator(
       motion: valveIconMotion(state),
       child: LightIcon(
         key: const Key('valve_icon'),
         iconSvgPath: entity!.iconSvg,
         color: iconColor,
-        size: slot.size == WidgetSize.large ? 64 : (slot.size == WidgetSize.medium ? 44 : 26),
+        size: size,
         fallbackIcon: valveFallbackIcon(state, dc),
       ),
     );
     if (slot.size == WidgetSize.small) {
       final pos = valvePosition(state, attrs);
-      return Row(
-        children: [
-          icon,
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // The name has the whole width; the state and the percentage share the line under it.
-                MarqueeText(
-                  text: name,
-                  style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                Row(
-                  children: [
-                    Expanded(
-                      child: MarqueeText(
-                        key: const Key('valve_card_line'),
-                        text: valveStatusLabel(state, wordsOf(entity)),
-                        style: TextStyle(color: valueColor, fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    // The percentage is its own piece, so it is always whole and never scrolls away.
-                    if (pos != null) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        '$pos%',
-                        key: const Key('valve_card_percent'),
-                        maxLines: 1,
-                        style: TextStyle(color: valueColor, fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: icon,
+        figure: pos != null ? '$pos%' : null,
+        figureKey: const Key('valve_card_percent'),
+        topColor: valueColor,
+        hasBadge: hasBadge,
+        title: name,
+        titleColor: fg,
+        value: SmallCardValue(
+          valveStatusLabel(state, wordsOf(entity)),
+          textKey: const Key('valve_card_line'),
+          color: valueColor,
+          underFigure: pos != null,
+        ),
       );
     }
 
@@ -404,7 +391,7 @@ class ValveCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                icon,
+                icon(large ? 64 : 44),
                 const SizedBox(height: 6),
                 MarqueeText(
                   text: name,

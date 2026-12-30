@@ -115,8 +115,8 @@ void main() {
       expect(tester.takeException(), isNull);
       sizes[size] = tester.getSize(find.byKey(const Key('person_avatar'))).width;
     }
-    // 1u keeps its small fixed picture; 2u and 3u grow with the card.
-    expect(sizes[WidgetSize.small]!, 46);
+    // 1u gives the picture what the two lines of text leave; 2u and 3u grow with the card.
+    expect(sizes[WidgetSize.small]!, inInclusiveRange(28, 46));
     expect(sizes[WidgetSize.medium]!, greaterThan(sizes[WidgetSize.small]!));
     expect(sizes[WidgetSize.large]!, greaterThan(sizes[WidgetSize.medium]!));
     expect(sizes[WidgetSize.large]!, greaterThan(100));

@@ -9,6 +9,7 @@ import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'vacuum_control.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -146,25 +147,34 @@ class VacuumCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.smart_toy_outlined, color: statusColor, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.smart_toy_outlined,
+                color: statusColor,
+                title: title,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.smart_toy_outlined, color: statusColor, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -179,10 +189,7 @@ class VacuumCard extends StatelessWidget {
         key: const Key('vacuum_card'),
         width: double.infinity,
         decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
-        padding: EdgeInsets.symmetric(
-          horizontal: 10.0,
-          vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-        ),
+        padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
@@ -236,33 +243,14 @@ class VacuumCard extends StatelessWidget {
     required String fan,
   }) {
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          StatusIconAnimator(
-            motion: vacuumIconMotion(entity!.state),
-            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: statusLabel,
-                  style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => StatusIconAnimator(
+          motion: vacuumIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+        ),
+        hasBadge: true,
+        title: title,
+        value: SmallCardValue(statusLabel, color: statusColor),
       );
     }
 

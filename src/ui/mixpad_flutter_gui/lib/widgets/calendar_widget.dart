@@ -8,6 +8,7 @@ import 'svg_icon.dart';
 import 'moment_format.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
+import 'small_card.dart';
 import '../l10n/strings.dart';
 
 
@@ -280,25 +281,34 @@ class CalendarCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? c.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.event_outlined, color: c, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.event_outlined,
+                color: c,
+                title: name,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.event_outlined, color: c, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -316,7 +326,7 @@ class CalendarCard extends StatelessWidget {
         key: const Key('calendar_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: slot.size == WidgetSize.small ? 6.0 : 10.0),
+        padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
         child: withPopupCornerBadge(
           show: event != null,
           isSmall: slot.size == WidgetSize.small,
@@ -351,28 +361,11 @@ class CalendarCard extends StatelessWidget {
     final title = event == null ? name : (event.summary.isEmpty ? t('calendar.event') : event.summary);
     final when = event == null ? t('calendar.no_upcoming') : calendarWhenLabel(event, now);
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: 26),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                MarqueeText(
-                  text: title,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: when,
-                  style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: size),
+        hasBadge: event != null,
+        title: title,
+        value: SmallCardValue(when, color: color),
       );
     }
     final location = event?.location ?? '';

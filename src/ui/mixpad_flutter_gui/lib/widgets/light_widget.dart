@@ -12,6 +12,7 @@ import 'marquee_text.dart';
 import 'popup_swipe.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart';
+import 'small_card.dart';
 
 const Color _kLightAmber = Color(0xFFFF9500);
 const Color _kLightOff = Color(0xFF64748B);
@@ -382,32 +383,39 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
       return Container(
         key: const Key('remote_light_card'),
         decoration: cardBackdrop(null),
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            LightIcon(
-              iconSvgPath: widget.slot.icon.isNotEmpty ? widget.slot.icon : null,
-              fallbackIcon: Icons.lightbulb_outline,
-              size: 24,
-              color: _kLightOff,
-            ),
-            const SizedBox(height: 6),
-            MarqueeText(
-              text: title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              msg,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white54, fontSize: 10),
-            ),
-          ],
-        ),
+        padding: widget.slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.all(10),
+        child: widget.slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.lightbulb_outline,
+                color: widget.isUnlisted ? const Color(0xFFFB7185) : Colors.white54,
+                title: title,
+                isUnlisted: widget.isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  LightIcon(
+                    iconSvgPath: widget.slot.icon.isNotEmpty ? widget.slot.icon : null,
+                    fallbackIcon: Icons.lightbulb_outline,
+                    size: 24,
+                    color: _kLightOff,
+                  ),
+                  const SizedBox(height: 6),
+                  MarqueeText(
+                    text: title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    msg,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 10),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -425,7 +433,8 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
     final bool hasPopup = isInteractive && (caps.canBrightness || caps.canColorTemp || caps.canColor || caps.canEffect);
     final int? reportedPct = lightBrightnessPct(ent);
     final String stateWord = lightStatusLabel(ent.state, ent.labels);
-    final String statusLine = (isOn && reportedPct != null && reportedPct > 0) ? '$reportedPct%' : stateWord;
+    final bool showsPct = isOn && reportedPct != null && reportedPct > 0;
+    final String statusLine = showsPct ? '$reportedPct%' : stateWord;
     final String colorModeLabel = lightColorModeLabel(ent);
     final String activeEffect = lightActiveEffect(ent);
 
@@ -579,7 +588,7 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
     final Widget iconWidget = LightIcon(
       iconSvgPath: widget.slot.icon.isNotEmpty ? widget.slot.icon : ent.iconSvg,
       fallbackIcon: isOn ? Icons.lightbulb : Icons.lightbulb_outline,
-      size: widget.slot.size == WidgetSize.small ? 24 : (widget.slot.size == WidgetSize.large ? 44 : 30),
+      size: widget.slot.size == WidgetSize.large ? 44 : 30,
       color: iconColor,
     );
 
@@ -589,35 +598,24 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
 
     Widget content;
     if (widget.slot.size == WidgetSize.small) {
+      final ink = smallCardLevelInk(isOn ? fillFraction : 0, activeContrastFg);
       content = Stack(
         children: [
-          Padding(
-            padding: EdgeInsets.only(right: hasPopup ? 16 : 0),
-            child: Row(
-              children: [
-                iconWidget,
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      MarqueeText(
-                        text: title,
-                        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        statusLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: subFg, fontSize: 11, fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+          SmallCardBody(
+            icon: (size) => LightIcon(
+              iconSvgPath: widget.slot.icon.isNotEmpty ? widget.slot.icon : ent.iconSvg,
+              fallbackIcon: isOn ? Icons.lightbulb : Icons.lightbulb_outline,
+              size: size,
+              // White once the level reaches the icon: its own colour would vanish into the fill.
+              color: !isOn ? iconColor : (ink.top ?? (fillFraction > 0.5 ? Colors.white : activeColor)),
             ),
+            figure: showsPct ? statusLine : null,
+            figureKey: const Key('light_card_percent'),
+            topColor: ink.top ?? Colors.white,
+            hasBadge: hasPopup,
+            title: title,
+            titleColor: ink.title ?? Colors.white,
+            value: SmallCardValue(stateWord, color: isOn ? (ink.value ?? Colors.white70) : subFg, underFigure: showsPct),
           ),
           if (hasPopup)
             Positioned(
@@ -627,7 +625,7 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
                 key: const Key('light_card_more_btn'),
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _openDetailsPopup(context, ent, ctrl),
-                child: Icon(Icons.tune, color: badgeColor, size: 13),
+                child: Icon(Icons.tune, color: ink.top?.withValues(alpha: 0.72) ?? Colors.white54, size: 13),
               ),
             ),
         ],
@@ -727,7 +725,7 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
         tintColor: activeColor,
       ),
       child: Padding(
-        padding: EdgeInsets.all(widget.slot.size == WidgetSize.small ? 10 : 12),
+        padding: widget.slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.all(12),
         child: content,
       ),
     );

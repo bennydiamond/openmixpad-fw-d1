@@ -9,6 +9,7 @@ import 'marquee_text.dart';
 import 'minute_ticker.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -129,25 +130,34 @@ class AlarmCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.shield_outlined, color: statusColor, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.shield_outlined,
+                color: statusColor,
+                title: title,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.shield_outlined, color: statusColor, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -156,6 +166,7 @@ class AlarmCard extends StatelessWidget {
     final changedBy = entity!.attributes['changed_by']?.toString().trim() ?? '';
 
     Widget buildContent(BuildContext _) => _buildBody(
+          hasBadge: _interactive,
           title: title,
           icon: icon,
           iconSvg: entity!.iconSvg,
@@ -169,10 +180,7 @@ class AlarmCard extends StatelessWidget {
       key: const Key('alarm_card'),
       width: double.infinity,
       decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
-      padding: EdgeInsets.symmetric(
-        horizontal: 10.0,
-        vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-      ),
+      padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
       child: withPopupCornerBadge(
         show: _interactive,
         isSmall: slot.size == WidgetSize.small,
@@ -210,6 +218,7 @@ class AlarmCard extends StatelessWidget {
   }
 
   Widget _buildBody({
+    required bool hasBadge,
     required String title,
     required IconData icon,
     required String iconSvg,
@@ -219,33 +228,14 @@ class AlarmCard extends StatelessWidget {
     required String ago,
   }) {
     if (slot.size == WidgetSize.small) {
-      return Row(
-        children: [
-          StatusIconAnimator(
-            motion: alarmIconMotion(entity!.state),
-            child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: 26),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                MarqueeText(
-                  text: statusLabel,
-                  style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+      return SmallCardBody(
+        icon: (size) => StatusIconAnimator(
+          motion: alarmIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+        ),
+        hasBadge: hasBadge,
+        title: title,
+        value: SmallCardValue(statusLabel, color: statusColor),
       );
     }
 

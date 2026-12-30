@@ -9,6 +9,7 @@ import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'status_icon_animator.dart';
+import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
 
@@ -914,25 +915,34 @@ class MediaPlayerCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.speaker_outlined, color: statusColor, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-              style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+        padding: slot.size == WidgetSize.small
+            ? kSmallCardPadding
+            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+        child: slot.size == WidgetSize.small
+            ? SmallCardNotice(
+                icon: Icons.speaker_outlined,
+                color: statusColor,
+                title: title,
+                isUnlisted: isUnlisted,
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.speaker_outlined, color: statusColor, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
+                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
       );
     }
 
@@ -943,10 +953,9 @@ class MediaPlayerCard extends StatelessWidget {
       entity: entity,
       builder: (context, progress) {
         final Widget body = Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 10.0,
-            vertical: slot.size == WidgetSize.small ? 6.0 : 10.0,
-          ),
+          padding: slot.size == WidgetSize.small
+              ? kSmallCardPadding
+              : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
           child: Stack(
             children: [
               _buildBody(
@@ -1046,37 +1055,18 @@ class MediaPlayerCard extends StatelessWidget {
     if (slot.size == WidgetSize.small) {
       // The track while it plays; otherwise the state, so "Paused" and "Off" are never hidden.
       final line = playing && mediaTitle.isNotEmpty ? mediaTitle : statusLabel;
-      return Padding(
-        padding: EdgeInsets.only(right: hasPopupIndicator ? 16 : 0),
-        child: Row(
-          children: [
-            MediaArt(
-              picturePath: picturePath,
-              icon: icon,
-              color: statusColor,
-              size: picturePath != null ? 46 : 26,
-              animate: animate,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MarqueeText(
-                    text: title,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 1),
-                  MarqueeText(
-                    text: line,
-                    style: TextStyle(color: statusColor, fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-          ],
+      return SmallCardBody(
+        icon: (size) => MediaArt(
+          picturePath: picturePath,
+          icon: icon,
+          color: statusColor,
+          size: size,
+          animate: animate,
         ),
+        iconSize: picturePath != null ? 46 : 36,
+        hasBadge: hasPopupIndicator,
+        title: title,
+        value: SmallCardValue(line, color: statusColor),
       );
     }
 

@@ -43,6 +43,7 @@ import 'siren_remote_update_popups.dart';
 import 'value_control_popups.dart';
 import 'minute_ticker.dart';
 import 'card_backdrop.dart';
+import 'small_card.dart';
 import '../l10n/strings.dart';
 import '../services/ha_entity_store.dart';
 
@@ -80,7 +81,7 @@ class TileSlotPage extends StatelessWidget {
       width: 170,
       height: 320,
       color: Colors.black,
-      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
+      padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0),
       child: Column(
         children: [
           if (title.isNotEmpty) ...[
@@ -728,7 +729,7 @@ class TileSlotPage extends StatelessWidget {
 
     final IconData icon = isUnlisted ? Icons.lock_outline : Icons.toggle_on_outlined;
     final String badge = isUnlisted ? t('sensor.badge_not_in_allowlist') : t('sensor.badge_control');
-    final double iconSize = slot.size == WidgetSize.large ? 32 : (slot.size == WidgetSize.medium ? 26 : 20);
+    final double iconSize = slot.size == WidgetSize.large ? 32 : 26;
     final String title = slot.title.trim();
 
     return Container(
@@ -741,35 +742,42 @@ class TileSlotPage extends StatelessWidget {
           width: hasCustomAccent ? 1.5 : 1.0,
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: accentColor, size: iconSize),
-          if (title.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            MarqueeText(
-              text: title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+      padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+      child: slot.size == WidgetSize.small
+          ? SmallCardBody(
+              icon: (size) => Icon(icon, color: accentColor, size: size),
+              hasBadge: false,
+              title: title,
+              value: SmallCardValue(badge, color: accentColor.withValues(alpha: 0.8), underFigure: true),
+            )
+          : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: accentColor, size: iconSize),
+                  if (title.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    MarqueeText(
+                      text: title,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 2),
+                  Text(
+                    badge,
+                    style: TextStyle(
+                      color: accentColor.withValues(alpha: 0.8),
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-          const SizedBox(height: 2),
-          Text(
-            badge,
-            style: TextStyle(
-              color: accentColor.withValues(alpha: 0.8),
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -842,95 +850,18 @@ class TileSlotPage extends StatelessWidget {
       return Container(
         width: double.infinity,
         decoration: cardBackdrop(hasCustomAccent || alertTint ? accentColor : null, strong: hasCustomAccent),
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: isSwitchCard && pres.chip == null
-              ? [
-                  MarqueeText(
-                    text: title,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      StatusIconAnimator(
-                        motion: iconMotion,
-                        child: LightIcon(
-                          iconSvgPath: svgPath,
-                          color: accentColor,
-                          size: 36,
-                          fallbackIcon: fallbackIcon,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: MarqueeText(
-                          text: valueText,
-                          style: TextStyle(
-                            color: valueColor,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ]
-              : [
-                  Row(
-                    children: [
-                      StatusIconAnimator(
-                        motion: iconMotion,
-                        child: LightIcon(
-                          iconSvgPath: svgPath,
-                          color: accentColor,
-                          size: 16,
-                          fallbackIcon: fallbackIcon,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: MarqueeText(
-                          text: title,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  MarqueeText(
-                    text: valueText,
-                    style: TextStyle(
-                      color: valueColor,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (pres.chip != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      pres.chip!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: accentColor.withValues(alpha: 0.9),
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                  ],
-                ],
+        padding: kSmallCardPadding,
+        child: SmallCardBody(
+          icon: (size) => StatusIconAnimator(
+            motion: iconMotion,
+            child: LightIcon(iconSvgPath: svgPath, color: accentColor, size: size, fallbackIcon: fallbackIcon),
+          ),
+          trailing: pres.chip == null ? null : _sensorChip(pres.chip!, accentColor),
+          // The caller draws the badge over the card of an entity that is controlled.
+          hasBadge: slot.isHaControl,
+          title: title,
+          titleColor: Colors.white70,
+          value: SmallCardValue(valueText, color: valueColor),
         ),
       );
     }
@@ -939,7 +870,7 @@ class TileSlotPage extends StatelessWidget {
     final bool hasExtras = pres.chip != null || pres.details.isNotEmpty || pres.valueLines.length >= 2;
     final double iconSize = isSwitchCard
         ? (isLarge ? 104 : 72)
-        : (hasExtras ? (isLarge ? 76 : 40) : (isLarge ? 96 : 64));
+        : (hasExtras ? (isLarge ? 76 : (pres.details.length > 2 ? 28 : 40)) : (isLarge ? 96 : 64));
     final double valueFont = isLarge ? 28 : 22;
 
     return Container(
@@ -1005,25 +936,7 @@ class TileSlotPage extends StatelessWidget {
             ),
           if (pres.chip != null || pres.details.isNotEmpty) ...[
             SizedBox(height: isLarge ? 10 : 6),
-            if (pres.chip != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  pres.chip!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: accentColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ),
+            if (pres.chip != null) _sensorChip(pres.chip!, accentColor),
             for (final line in pres.details.take(isLarge ? 3 : pres.mediumDetails)) ...[
               const SizedBox(height: 4),
               Text(
@@ -1039,6 +952,20 @@ class TileSlotPage extends StatelessWidget {
       ),
     );
   }
+
+  Widget _sensorChip(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+        ),
+      );
 
   static Color resolveAccentColor(String accent, Color fallback) {
     final key = accent.trim().toLowerCase();

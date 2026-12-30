@@ -82,7 +82,7 @@ void main() {
     expect(find.byKey(const Key('media_card_artist')), findsNothing);
   });
 
-  testWidgets('album art fills the 2u and 3u cards and is a fixed size at 1u', (tester) async {
+  testWidgets('album art fills the 2u and 3u cards and stays small at 1u', (tester) async {
     final dir = Directory.systemTemp.createTempSync('media_art_test');
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/art.png')
@@ -97,7 +97,7 @@ void main() {
       expect(tester.takeException(), isNull);
       sizes[size] = tester.getSize(find.byKey(const Key('media_art'))).width;
     }
-    expect(sizes[WidgetSize.small]!, 46);
+    expect(sizes[WidgetSize.small]!, inInclusiveRange(28, 46));
     expect(sizes[WidgetSize.medium]!, greaterThan(46));
     expect(sizes[WidgetSize.large]!, greaterThan(sizes[WidgetSize.medium]!));
   });

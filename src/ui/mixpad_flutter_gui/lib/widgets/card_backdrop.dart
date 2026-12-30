@@ -27,7 +27,8 @@ BoxDecoration cardBackdrop(Color? tint, {bool strong = false}) {
 }
 
 /// Wraps a card's inner body with a subtle top-right corner icon when the card opens an extended
-/// popup (`Icons.tune` for interactive controls, `Icons.info_outline` for read-only info).
+/// popup (`Icons.tune` for interactive controls, `Icons.info_outline` for read-only info). It is drawn over [child], which
+/// keeps its own top right corner clear: on a 1u card, `kSmallCardBadgeRoom` of the top row (`small_card.dart`).
 Widget withPopupCornerBadge({
   required Widget child,
   required bool show,
@@ -45,7 +46,7 @@ Widget withPopupCornerBadge({
   return Stack(
     fit: StackFit.passthrough,
     children: [
-      isSmall && hasOuterPadding ? Padding(padding: const EdgeInsets.only(right: 16), child: child) : child,
+      child,
       Positioned(
         top: top,
         right: right,

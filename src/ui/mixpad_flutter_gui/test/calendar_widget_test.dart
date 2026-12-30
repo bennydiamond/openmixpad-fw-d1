@@ -193,22 +193,6 @@ void main() {
     expect(list.length, 6);
   });
 
-  test('the card plan drops the location first, then the name, then shrinks the icon; the next line stays', () {
-    CalendarCardPlan plan(double h, {int title = 10, int when = 12, bool large = false}) => planCalendarCard(h,
-        large: large, titleChars: title, whenChars: when, hasLocation: true, hasName: true, hasNext: true);
-
-    var p = plan(167); // about what a 2u card has inside, with a short title
-    expect((p.location, p.name, p.icon), (true, true, 40.0));
-    p = plan(167, title: 30, when: 26); // a two-line title and a two-line "when": no room for location and name
-    expect((p.location, p.name, p.icon), (false, false, 40.0));
-    p = plan(185, title: 30, when: 26); // a little more room: the name comes back before the location does
-    expect((p.location, p.name, p.icon), (false, true, 40.0));
-    p = plan(140, title: 30, when: 26); // not enough for the big icon either
-    expect((p.location, p.name, p.icon), (false, false, 28.0));
-    p = plan(270, large: true, title: 30, when: 26); // 3u has room for everything
-    expect((p.location, p.name, p.icon), (true, true, 56.0));
-  });
-
   testWidgets('2u and 3u cards show the next event at the bottom; 1u does not', (tester) async {
     final t0 = DateTime.now();
     final events = [

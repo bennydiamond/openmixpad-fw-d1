@@ -10,6 +10,8 @@ import 'marquee_text.dart';
 import 'popup_swipe.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -492,34 +494,14 @@ class FanCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.toys_outlined,
-                color: color,
-                title: name,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.toys_outlined, color: color, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.toys_outlined,
+          color: color,
+          title: name,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 
@@ -537,9 +519,7 @@ class FanCard extends StatelessWidget {
       key: const Key('fan_card'),
       width: double.infinity,
       decoration: hasFill ? null : cardBackdrop(null),
-      padding: slot.size == WidgetSize.small
-          ? kSmallCardPadding
-          : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
+      padding: cardPadding(slot.size, const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0)),
       child: withPopupCornerBadge(
         show: true,
         isSmall: slot.size == WidgetSize.small,
@@ -612,12 +592,34 @@ class FanCard extends StatelessWidget {
         ),
       );
     }
-    final large = slot.size == WidgetSize.large;
     final modes = fanIsOn(state) ? fanModes(attrs) : const <({IconData icon, String label})>[];
-    // Two tags are stacked, one per line, so their text can be large (about 14 px on 3u, 11 px on the shorter 2u);
-    // a single tag stays on its own line at the same size. A 2u card gives up a little icon for the second line.
+    if (slot.size == WidgetSize.medium) {
+      final showsPreset = pct != null && preset.isNotEmpty;
+      return MediumCardBody(
+        icon: (size) => FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: size),
+        hasBadge: true,
+        title: name,
+        figure: pct != null ? '$pct%' : null,
+        figureKey: const Key('fan_card_headline'),
+        figureColor: ink,
+        value: MediumCardValue(
+          pct == null ? headline : (showsPreset ? fanPresetLabel(preset) : fanStatusLabel(state, wordsOf(entity))),
+          textKey: pct == null ? const Key('fan_card_headline') : (showsPreset ? const Key('fan_card_preset') : null),
+          color: hasFill ? Colors.white : ink,
+          underFigure: pct != null,
+        ),
+        details: [
+          if (modes.isNotEmpty)
+            Column(
+              key: const Key('fan_card_tags'),
+              children: [for (final m in modes) MediumCardDetail(m.label, icon: m.icon)],
+            ),
+        ],
+      );
+    }
+
+    // Two tags are stacked, one per line, so their text can be large; a single tag stays on its own line at the same size.
     final stacked = modes.length > 1;
-    final iconSize = large ? 64.0 : (stacked ? 40.0 : 46.0);
     // The content sits a little above the middle, to leave room for the tags at its foot; the safety net scales it
     // down a touch rather than overflow.
     return LayoutBuilder(
@@ -630,7 +632,7 @@ class FanCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: iconSize),
+                FanIcon(iconSvgPath: entity!.iconSvg, state: state, attrs: attrs, color: ink, size: 64),
                 const SizedBox(height: 6),
                 MarqueeText(
                   text: name,
@@ -643,7 +645,7 @@ class FanCard extends StatelessWidget {
                   key: const Key('fan_card_headline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: ink, fontSize: large ? 26 : 20, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: ink, fontSize: 26, fontWeight: FontWeight.w700),
                 ),
                 // The preset next to a speed ("Auto" under "66%"); when the headline already is the preset, nothing
                 // repeats it.
@@ -659,7 +661,7 @@ class FanCard extends StatelessWidget {
                 ],
                 if (modes.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  FanTags(key: const Key('fan_card_tags'), modes: modes, fontSize: large ? 14 : 11, stacked: stacked),
+                  FanTags(key: const Key('fan_card_tags'), modes: modes, fontSize: 14, stacked: stacked),
                 ],
               ],
             ),

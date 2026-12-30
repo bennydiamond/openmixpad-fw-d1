@@ -64,7 +64,12 @@ void main() {
         expect(find.text('75%'), findsOneWidget);
         expect(find.text('Open'), findsOneWidget);
       } else {
-        expect(find.text('Open • 75%'), findsOneWidget);
+        if (size == WidgetSize.medium) {
+          expect(find.text('75%'), findsOneWidget);
+          expect(find.text('Open'), findsOneWidget);
+        } else {
+          expect(find.text('Open • 75%'), findsOneWidget);
+        }
         expect(find.text('Tilt 40%'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);

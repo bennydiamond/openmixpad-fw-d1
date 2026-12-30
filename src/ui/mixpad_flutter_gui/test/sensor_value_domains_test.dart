@@ -302,7 +302,7 @@ void main() {
     expect(smallTitleCenterY, lessThan(smallValueCenterY));
 
     await show(tester, sw, size: WidgetSize.medium);
-    expect(tester.widget<LightIcon>(find.byType(LightIcon)).size, 72);
+    expect(tester.widget<LightIcon>(find.byType(LightIcon)).size, 64);
 
     await show(tester, sw, size: WidgetSize.large);
     expect(tester.widget<LightIcon>(find.byType(LightIcon)).size, 104);

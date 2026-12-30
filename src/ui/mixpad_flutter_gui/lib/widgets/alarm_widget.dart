@@ -9,6 +9,8 @@ import 'marquee_text.dart';
 import 'minute_ticker.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -130,34 +132,14 @@ class AlarmCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.shield_outlined,
-                color: statusColor,
-                title: title,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.shield_outlined, color: statusColor, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.shield_outlined,
+          color: statusColor,
+          title: title,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 
@@ -180,7 +162,7 @@ class AlarmCard extends StatelessWidget {
       key: const Key('alarm_card'),
       width: double.infinity,
       decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
-      padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
+      padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
       child: withPopupCornerBadge(
         show: _interactive,
         isSmall: slot.size == WidgetSize.small,
@@ -239,8 +221,25 @@ class AlarmCard extends StatelessWidget {
       );
     }
 
-    final double iconSize = slot.size == WidgetSize.large ? 64 : 46;
-    final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
+    if (slot.size == WidgetSize.medium) {
+      return MediumCardBody(
+        icon: (size) => StatusIconAnimator(
+          motion: alarmIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+        ),
+        hasBadge: hasBadge,
+        title: title,
+        value: MediumCardValue(statusLabel, color: statusColor),
+        details: [
+          if (changedBy.isNotEmpty) MediumCardDetail('By $changedBy'),
+          if (ago.isNotEmpty)
+            MediumCardDetail(ago, textKey: const Key('alarm_card_ago'), icon: Icons.schedule, iconColor: statusColor),
+        ],
+      );
+    }
+
+    const double iconSize = 64;
+    const double valueFont = 22;
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,

@@ -10,6 +10,8 @@ import 'marquee_text.dart';
 import 'popup_swipe.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -254,34 +256,14 @@ class CoverCard extends StatelessWidget {
             color: isUnlisted ? const Color(0xFFFB7185).withValues(alpha: 0.72) : const Color(0xFF26262A),
           ),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: isUnlisted ? Icons.lock_outline : Icons.blinds_closed,
-                color: statusColor,
-                title: title,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(isUnlisted ? Icons.lock_outline : Icons.blinds_closed, color: statusColor, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: isUnlisted ? Icons.lock_outline : Icons.blinds_closed,
+          color: statusColor,
+          title: title,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 
@@ -320,7 +302,7 @@ class CoverCard extends StatelessWidget {
       ),
       child: Container(
         width: double.infinity,
-        padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
         child: withPopupCornerBadge(
           show: isInteractive,
           isSmall: slot.size == WidgetSize.small,
@@ -378,8 +360,25 @@ class CoverCard extends StatelessWidget {
       );
     }
 
-    final double iconSize = slot.size == WidgetSize.large ? 64 : 46;
-    final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
+    if (slot.size == WidgetSize.medium) {
+      return MediumCardBody(
+        icon: (size) => StatusIconAnimator(
+          motion: coverIconMotion(entity!.state),
+          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: fg, size: size),
+        ),
+        hasBadge: hasBadge,
+        title: title,
+        titleColor: fg,
+        figure: posPct != null ? '$posPct%' : null,
+        figureKey: const Key('cover_card_percent'),
+        figureColor: fg,
+        value: MediumCardValue(statusLabel, color: subFg, underFigure: posPct != null),
+        details: [if (tiltStr.isNotEmpty) MediumCardDetail(tiltStr, color: subFg)],
+      );
+    }
+
+    const double iconSize = 64;
+    const double valueFont = 22;
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,

@@ -16,6 +16,7 @@ import 'status_icon_animator.dart';
 import 'snapshot_image.dart';
 import 'svg_icon.dart';
 import 'timestamp_format.dart';
+import 'card_frame.dart';
 import 'small_card.dart';
 import '../l10n/strings.dart';
 
@@ -178,34 +179,14 @@ class CameraCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.videocam_outlined,
-                color: color,
-                title: name,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.videocam_outlined, color: color, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.videocam_outlined,
+          color: color,
+          title: name,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 

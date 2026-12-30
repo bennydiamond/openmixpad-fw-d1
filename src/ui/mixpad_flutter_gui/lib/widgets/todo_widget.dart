@@ -10,6 +10,7 @@ import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'todo_control.dart';
+import 'card_frame.dart';
 import 'small_card.dart';
 import '../l10n/strings.dart';
 
@@ -180,34 +181,14 @@ class TodoCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? c.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.checklist,
-                color: c,
-                title: name,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.checklist, color: c, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.checklist,
+          color: c,
+          title: name,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 

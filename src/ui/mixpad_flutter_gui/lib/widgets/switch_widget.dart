@@ -7,6 +7,7 @@ import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -212,33 +213,43 @@ class SwitchCard extends StatelessWidget {
         : '';
 
     Widget card;
-    if (slot.size == WidgetSize.small) {
+    if (slot.size != WidgetSize.large) {
+      final bool isSmall = slot.size == WidgetSize.small;
+      Widget icon(double size) => LightIcon(iconSvgPath: svgPath, color: color, size: size, fallbackIcon: fallbackIcon);
+      final Color valueColor = isOn ? color : Colors.white;
       card = Container(
         key: const Key('switch_card'),
         width: double.infinity,
         decoration: cardBackdrop(isOn || isUnlisted || hasCustomAccent ? color : null, strong: isOn),
-        padding: kSmallCardPadding,
+        padding: isSmall ? kSmallCardPadding : kMediumCardPadding,
         child: withPopupCornerBadge(
           show: isInteractive,
-          isSmall: true,
+          isSmall: isSmall,
           icon: Icons.tune,
           badgeKey: const Key('switch_card_more_icon'),
-          child: SmallCardBody(
-            icon: (size) => LightIcon(iconSvgPath: svgPath, color: color, size: size, fallbackIcon: fallbackIcon),
-            hasBadge: isInteractive,
-            title: title,
-            value: SmallCardValue(statusText, color: isOn ? color : Colors.white),
-          ),
+          child: isSmall
+              ? SmallCardBody(
+                  icon: icon,
+                  hasBadge: isInteractive,
+                  title: title,
+                  value: SmallCardValue(statusText, color: valueColor),
+                )
+              : MediumCardBody(
+                  icon: icon,
+                  hasBadge: isInteractive,
+                  title: title,
+                  value: MediumCardValue(statusText, color: valueColor),
+                  details: [if (lastTrig.isNotEmpty) MediumCardDetail(lastTrig)],
+                ),
         ),
       );
     } else {
-      final bool isLarge = slot.size == WidgetSize.large;
-      final double iconSize = lastTrig.isNotEmpty ? (isLarge ? 88 : 56) : (isLarge ? 104 : 72);
+      final double iconSize = lastTrig.isNotEmpty ? 88 : 104;
       card = Container(
         key: const Key('switch_card'),
         width: double.infinity,
         decoration: cardBackdrop(isOn || isUnlisted || hasCustomAccent ? color : null, strong: isOn),
-        padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: isLarge ? 14.0 : 10.0),
+        padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: 14.0),
         child: withPopupCornerBadge(
           show: isInteractive,
           isSmall: false,
@@ -253,19 +264,19 @@ class SwitchCard extends StatelessWidget {
                 size: iconSize,
                 fallbackIcon: fallbackIcon,
               ),
-              SizedBox(height: isLarge ? 8 : 5),
+              SizedBox(height: 8),
               MarqueeText(
                 text: title,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70, fontSize: isLarge ? 14 : 12, fontWeight: FontWeight.w500),
+                style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500),
               ),
-              SizedBox(height: isLarge ? 6 : 4),
+              SizedBox(height: 6),
               MarqueeText(
                 text: statusText,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: isOn ? color : Colors.white,
-                  fontSize: isLarge ? 26 : 20,
+                  fontSize: 26,
                   fontWeight: FontWeight.w700,
                 ),
               ),

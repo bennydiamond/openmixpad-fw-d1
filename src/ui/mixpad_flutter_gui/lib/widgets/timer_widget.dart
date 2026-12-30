@@ -12,6 +12,8 @@ import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'tile_slot_view.dart';
 import 'timer_control.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 
 IconMotion? timerIconMotion(String state) =>
@@ -136,13 +138,12 @@ class _TimerCardState extends State<TimerCard> {
     final IconData fallbackIcon = widget.isUnlisted ? Icons.lock_outline : timerStatusIcon(state);
     final String svgPath = widget.isUnlisted ? '' : (ent?.iconSvg ?? '');
     final bool isSmall = widget.slot.size == WidgetSize.small;
-    final bool isLarge = widget.slot.size == WidgetSize.large;
 
     Widget cardBody = Container(
       width: double.infinity,
       decoration: cardBackdrop(widget.hasCustomAccent || state == 'active' ? statusColor : null,
           strong: widget.hasCustomAccent),
-      padding: isSmall ? kSmallCardPadding : EdgeInsets.symmetric(horizontal: 12.0, vertical: isLarge ? 14.0 : 10.0),
+      padding: cardPadding(widget.slot.size, const EdgeInsets.symmetric(horizontal: 12.0, vertical: 14.0)),
       child: withPopupCornerBadge(
         show: !widget.isUnlisted && ent != null,
         isSmall: isSmall,
@@ -190,6 +191,26 @@ class _TimerCardState extends State<TimerCard> {
                 );
               }
 
+              if (widget.slot.size == WidgetSize.medium) {
+                return MediumCardBody(
+                  icon: (size) => StatusIconAnimator(
+                    motion: timerIconMotion(state),
+                    child: LightIcon(iconSvgPath: svgPath, color: statusColor, size: size, fallbackIcon: fallbackIcon),
+                  ),
+                  hasBadge: !widget.isUnlisted && ent != null,
+                  title: title,
+                  figure: widget.isUnlisted ? null : countdown,
+                  figureKey: const Key('timer_card_countdown'),
+                  figureColor: statusColor,
+                  value: widget.isUnlisted
+                      ? MediumCardValue(countdown, textKey: const Key('timer_card_countdown'), color: statusColor)
+                      : MediumCardValue(timerStatusLabel(state), color: Colors.white70, underFigure: true),
+                  footer: !widget.isUnlisted && (state == 'active' || state == 'paused')
+                      ? _TimerProgressBar(fraction: fraction, color: statusColor)
+                      : null,
+                );
+              }
+
               return Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -198,21 +219,21 @@ class _TimerCardState extends State<TimerCard> {
                     child: LightIcon(
                       iconSvgPath: svgPath,
                       color: statusColor,
-                      size: isLarge ? 64 : 44,
+                      size: 64,
                       fallbackIcon: fallbackIcon,
                     ),
                   ),
-                  SizedBox(height: isLarge ? 10 : 6),
+                  SizedBox(height: 10),
                   MarqueeText(
                     text: title,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.white70,
-                      fontSize: isLarge ? 14 : 12,
+                      fontSize: 14,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  SizedBox(height: isLarge ? 6 : 4),
+                  SizedBox(height: 6),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
@@ -221,7 +242,7 @@ class _TimerCardState extends State<TimerCard> {
                       maxLines: 1,
                       style: TextStyle(
                         color: statusColor,
-                        fontSize: isLarge ? 32 : 24,
+                        fontSize: 32,
                         fontWeight: FontWeight.w700,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -237,7 +258,7 @@ class _TimerCardState extends State<TimerCard> {
                     ),
                   ),
                   if (!widget.isUnlisted && (state == 'active' || state == 'paused')) ...[
-                    SizedBox(height: isLarge ? 10 : 6),
+                    SizedBox(height: 10),
                     _TimerProgressBar(fraction: fraction, color: statusColor),
                   ],
                 ],

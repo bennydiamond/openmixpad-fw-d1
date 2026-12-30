@@ -8,6 +8,8 @@ import 'svg_icon.dart';
 import 'tile_slot_view.dart' show TileSlotPage;
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/strings.dart';
 
@@ -149,34 +151,14 @@ class AirQualityCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.air,
-                color: color,
-                title: name,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.air, color: color, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.air,
+          color: color,
+          title: name,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 
@@ -189,9 +171,7 @@ class AirQualityCard extends StatelessWidget {
         key: const Key('air_quality_card'),
         width: double.infinity,
         decoration: cardBackdrop(tinted ? color : null, strong: tintOn),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
+        padding: cardPadding(slot.size, const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0)),
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
@@ -215,6 +195,33 @@ class AirQualityCard extends StatelessWidget {
           colors: slot.colors,
           entityListenable: entityListenable,
         ),
+    );
+  }
+
+  /// One of the sensor's other readings: its name, and its value at the end of the line.
+  Widget _reading(int i, (String, String) reading, double fontSize, {double? height}) {
+    return Row(
+      key: Key('air_quality_reading_$i'),
+      children: [
+        Text(
+          reading.$1,
+          maxLines: 1,
+          style: TextStyle(color: Colors.white70, fontSize: fontSize, fontWeight: FontWeight.w600, height: height),
+        ),
+        const SizedBox(width: 6),
+        // The value gets the rest of the line, and scales down only if it is longer than that.
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              reading.$2,
+              maxLines: 1,
+              style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w700, height: height),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -267,8 +274,31 @@ class AirQualityCard extends StatelessWidget {
       );
     }
 
-    final large = slot.size == WidgetSize.large;
-    final others = airOtherReadings(attrs, unit, head.key).take(large ? 5 : 2).toList();
+    if (slot.size == WidgetSize.medium) {
+      final hasFigure = head.status.isEmpty && head.value.isNotEmpty;
+      return MediumCardBody(
+        icon: icon,
+        hasBadge: true,
+        title: name,
+        figure: hasFigure ? head.value : null,
+        figureKey: const Key('air_quality_headline'),
+        figureColor: color,
+        // The number first, then what it is (`PM2.5 µg/m³`), the same order as the 1u card.
+        value: MediumCardValue(
+          head.status.isNotEmpty ? head.status : what,
+          textKey: Key(head.status.isNotEmpty ? 'air_quality_headline' : 'air_quality_what'),
+          color: head.status.isNotEmpty ? color : Colors.white70,
+          underFigure: hasFigure,
+        ),
+        details: [
+          if (head.status.isEmpty)
+            for (final (i, reading) in airOtherReadings(attrs, unit, head.key).take(2).indexed)
+              _reading(i, reading, 13, height: 1.25),
+        ],
+      );
+    }
+
+    final others = airOtherReadings(attrs, unit, head.key).take(5).toList();
     return LayoutBuilder(
       builder: (context, box) => Align(
         alignment: const Alignment(0, -0.2),
@@ -279,7 +309,7 @@ class AirQualityCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                icon(large ? 64 : 44),
+                icon(64),
                 const SizedBox(height: 6),
                 MarqueeText(
                   text: name,
@@ -292,7 +322,7 @@ class AirQualityCard extends StatelessWidget {
                   key: const Key('air_quality_headline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: color, fontSize: large ? 30 : 24, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: color, fontSize: 30, fontWeight: FontWeight.w700),
                 ),
                 // The number first, then what it is (`PM2.5 µg/m³`), the same order as the 1u card.
                 if (what.isNotEmpty && head.status.isEmpty) ...[
@@ -302,37 +332,15 @@ class AirQualityCard extends StatelessWidget {
                     key: const Key('air_quality_what'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white70, fontSize: large ? 14 : 12, fontWeight: FontWeight.w600),
+                    style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ],
                 if (others.isNotEmpty && head.status.isEmpty) ...[
-                  SizedBox(height: large ? 8 : 4),
+                  SizedBox(height: 8),
                   for (var i = 0; i < others.length; i++)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Row(
-                        key: Key('air_quality_reading_$i'),
-                        children: [
-                          Text(
-                            others[i].$1,
-                            maxLines: 1,
-                            style: TextStyle(color: Colors.white70, fontSize: large ? 13 : 11, fontWeight: FontWeight.w600),
-                          ),
-                          const SizedBox(width: 6),
-                          // The value gets the rest of the line, and scales down only if it is longer than that.
-                          Expanded(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: Text(
-                                others[i].$2,
-                                maxLines: 1,
-                                style: TextStyle(color: Colors.white, fontSize: large ? 13 : 11, fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                      child: _reading(i, others[i], 13),
                     ),
                 ],
               ],

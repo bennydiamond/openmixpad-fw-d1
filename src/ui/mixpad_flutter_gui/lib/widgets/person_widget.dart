@@ -8,6 +8,8 @@ import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -161,34 +163,14 @@ class PersonCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.person_outline,
-                color: statusColor,
-                title: title,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.person_outline, color: statusColor, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.person_outline,
+          color: statusColor,
+          title: title,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 
@@ -200,7 +182,7 @@ class PersonCard extends StatelessWidget {
         key: const Key('person_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: slot.size == WidgetSize.small ? kSmallCardPadding : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
@@ -262,7 +244,33 @@ class PersonCard extends StatelessWidget {
       );
     }
 
-    final double valueFont = slot.size == WidgetSize.large ? 22 : 18;
+    if (slot.size == WidgetSize.medium) {
+      return MediumCardBody(
+        icon: (size) => PersonAvatar(
+          picturePath: picturePath,
+          icon: icon,
+          iconSvg: iconSvg,
+          color: statusColor,
+          size: size,
+        ),
+        iconSize: picturePath != null ? double.infinity : 64,
+        hasBadge: true,
+        title: title,
+        value: MediumCardValue(statusLabel, color: statusColor),
+        details: [
+          if (since.isNotEmpty)
+            MediumCardDetail(since == 'now' ? t('person.just_now') : t('person.for_since', {'since': since})),
+          if (battery != null)
+            MediumCardDetail(
+              t('person.battery_value', {'pct': battery}),
+              textKey: const Key('person_card_battery'),
+              color: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white70,
+            ),
+        ],
+      );
+    }
+
+    const double valueFont = 22;
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -290,7 +298,7 @@ class PersonCard extends StatelessWidget {
             iconSvgPath: iconSvg,
             fallbackIcon: icon,
             color: statusColor,
-            size: slot.size == WidgetSize.large ? 64 : 46,
+            size: 64,
           ),
         const SizedBox(height: 6),
         Text(

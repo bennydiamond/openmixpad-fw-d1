@@ -609,15 +609,15 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('vacuum_popup_fan_2')), matching: find.byType(MarqueeText)), findsOneWidget);
   });
 
-  testWidgets('a card of plain text is centred in its tile, with the corner badge or without', (tester) async {
+  testWidgets('a card fills its tile from edge to edge, with the corner badge or without', (tester) async {
     for (final controllable in [true, false]) {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(mowCard(makeMow(controllable: controllable, attrs: const {'current_zone': 'Front lawn'}), controllable ? <_Sent>[] : null));
       await tester.pump();
       final card = tester.getRect(find.byKey(const Key('lawn_mower_card')));
       final name = tester.getRect(find.text('Mower'));
-      expect((name.center.dx - card.center.dx).abs(), lessThan(3), reason: 'controllable: $controllable');
-      expect((name.center.dy - card.center.dy).abs(), lessThan(40), reason: 'vertically too');
+      expect(name.left - card.left, lessThan(12), reason: 'controllable: $controllable');
+      expect(name.top, greaterThan(card.center.dy), reason: 'the text is at the bottom of the card');
     }
   });
 }

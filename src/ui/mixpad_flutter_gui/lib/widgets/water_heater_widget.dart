@@ -10,6 +10,8 @@ import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'water_heater_control.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -173,34 +175,14 @@ class WaterHeaterCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.hot_tub_outlined,
-                color: color,
-                title: name,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.hot_tub_outlined, color: color, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.hot_tub_outlined,
+          color: color,
+          title: name,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 
@@ -211,9 +193,7 @@ class WaterHeaterCard extends StatelessWidget {
         key: const Key('water_heater_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
+        padding: cardPadding(slot.size, const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0)),
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
@@ -277,10 +257,30 @@ class WaterHeaterCard extends StatelessWidget {
       );
     }
 
-    final large = slot.size == WidgetSize.large;
     final active = !waterHeaterIsOff(state) && !_unavailable(state, attrs);
     final headline = active ? waterHeaterHeadline(attrs, unit) : '';
     final targetLine = active ? waterHeaterTargetLine(attrs, unit) : '';
+    if (slot.size == WidgetSize.medium) {
+      final hasFigure = headline.isNotEmpty;
+      return MediumCardBody(
+        icon: icon,
+        hasBadge: true,
+        title: name,
+        figure: headline.isNotEmpty ? headline : null,
+        figureKey: const Key('water_heater_card_headline'),
+        figureColor: color,
+        value: MediumCardValue(
+          hasFigure ? waterHeaterStatusLine(state, attrs, wordsOf(entity)) : waterHeaterModeLabel(state, attrs, wordsOf(entity)),
+          textKey: Key(hasFigure ? 'water_heater_card_status' : 'water_heater_card_headline'),
+          color: color,
+          underFigure: hasFigure,
+        ),
+        details: [
+          if (targetLine.isNotEmpty) MediumCardDetail(targetLine, textKey: const Key('water_heater_card_target')),
+        ],
+      );
+    }
+
     // The content sits a little above the middle; the safety net scales it down a touch rather than overflow.
     return LayoutBuilder(
       builder: (context, box) => Align(
@@ -292,7 +292,7 @@ class WaterHeaterCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                icon(large ? 64 : 44),
+                icon(64),
                 const SizedBox(height: 6),
                 MarqueeText(
                   text: name,
@@ -305,7 +305,7 @@ class WaterHeaterCard extends StatelessWidget {
                   key: const Key('water_heater_card_headline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: color, fontSize: large ? 28 : 22, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: color, fontSize: 28, fontWeight: FontWeight.w700),
                 ),
                 if (targetLine.isNotEmpty) ...[
                   const SizedBox(height: 2),
@@ -314,7 +314,7 @@ class WaterHeaterCard extends StatelessWidget {
                     key: const Key('water_heater_card_target'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white70, fontSize: large ? 14 : 12, fontWeight: FontWeight.w600),
+                    style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ],
                 // The mode, with Away after it; only when the headline is a temperature (off already says off).
@@ -324,7 +324,7 @@ class WaterHeaterCard extends StatelessWidget {
                     key: const Key('water_heater_card_status'),
                     text: waterHeaterStatusLine(state, attrs, wordsOf(entity)),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: color, fontSize: large ? 14 : 12, fontWeight: FontWeight.w700),
+                    style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                 ],
               ],

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../l10n/strings.dart';
 import 'marquee_text.dart';
 
 /// The room a 1u card keeps clear at the right of its top row for the corner badge (`withPopupCornerBadge`). Only the
@@ -132,34 +131,6 @@ class SmallCardValue extends StatelessWidget {
         text: text,
         maxShrinkFactor: 0.8,
         style: TextStyle(color: color, fontSize: underFigure ? 15 : 18, fontWeight: FontWeight.w700, height: 1.2),
-      );
-}
-
-/// What a 1u card shows while it has no entity to show: not in the allowlist, or Home Assistant not connected yet.
-class SmallCardNotice extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String title;
-  final bool isUnlisted;
-
-  const SmallCardNotice({
-    super.key,
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.isUnlisted,
-  });
-
-  @override
-  Widget build(BuildContext context) => SmallCardBody(
-        icon: (size) => Icon(icon, color: color, size: size),
-        hasBadge: false,
-        title: title,
-        value: MarqueeText(
-          text: isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-          maxShrinkFactor: 0.8,
-          style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w600, height: 1.2),
-        ),
       );
 }
 

@@ -7,6 +7,7 @@ import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
+import 'card_frame.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import 'moment_format.dart' show dayParts;
@@ -462,34 +463,14 @@ class WeatherCard extends StatelessWidget {
             color: isUnlisted ? const Color(0xFFFB7185).withValues(alpha: 0.72) : const Color(0xFF26262A),
           ),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: isUnlisted ? Icons.lock_outline : Icons.cloud_off_outlined,
-                color: condColor,
-                title: title,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(isUnlisted ? Icons.lock_outline : Icons.cloud_off_outlined, color: condColor, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: condColor, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: isUnlisted ? Icons.lock_outline : Icons.cloud_off_outlined,
+          color: condColor,
+          title: title,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 

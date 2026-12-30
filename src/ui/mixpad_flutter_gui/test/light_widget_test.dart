@@ -236,7 +236,8 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('50% · 2700K'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.textContaining(' · 2700K'), findsOneWidget);
     expect(find.byKey(const Key('light_card_effect_pill')), findsOneWidget);
     expect(find.text('Fireplace'), findsOneWidget);
     final sensorPaint = tester.widget<CustomPaint>(find.byKey(const Key('remote_light_card')));

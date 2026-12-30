@@ -10,6 +10,8 @@ import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
 import 'popup_swipe.dart';
+import 'card_frame.dart';
+import 'medium_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -213,34 +215,14 @@ class ValveCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: slot.size == WidgetSize.small
-            ? SmallCardNotice(
-                icon: Icons.water_drop_outlined,
-                color: color,
-                title: name,
-                isUnlisted: isUnlisted,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.water_drop_outlined, color: color, size: 24),
-                  const SizedBox(height: 4),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isUnlisted ? t('card.not_in_allowlist') : t('card.waiting_for_ha'),
-                    style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
+        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        child: CardNotice(
+          size: slot.size,
+          icon: Icons.water_drop_outlined,
+          color: color,
+          title: name,
+          isUnlisted: isUnlisted,
+        ),
       );
     }
 
@@ -253,9 +235,7 @@ class ValveCard extends StatelessWidget {
         key: const Key('valve_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: slot.size == WidgetSize.small
-            ? kSmallCardPadding
-            : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
+        padding: cardPadding(slot.size, const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0)),
         child: withPopupCornerBadge(
           show: isInteractive,
           isSmall: slot.size == WidgetSize.small,
@@ -296,9 +276,7 @@ class ValveCard extends StatelessWidget {
         child: Container(
           key: const Key('valve_card'),
           width: double.infinity,
-          padding: slot.size == WidgetSize.small
-              ? kSmallCardPadding
-              : const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0),
+          padding: cardPadding(slot.size, const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0)),
           child: withPopupCornerBadge(
             show: isInteractive,
             isSmall: slot.size == WidgetSize.small,
@@ -375,7 +353,25 @@ class ValveCard extends StatelessWidget {
       );
     }
 
-    final large = slot.size == WidgetSize.large;
+    if (slot.size == WidgetSize.medium) {
+      final pos = valvePosition(state, attrs);
+      return MediumCardBody(
+        icon: icon,
+        hasBadge: hasBadge,
+        title: name,
+        titleColor: fg,
+        figure: pos != null ? '$pos%' : null,
+        figureKey: const Key('valve_card_headline'),
+        figureColor: valueColor,
+        value: MediumCardValue(
+          valveStatusLabel(state, wordsOf(entity)),
+          textKey: Key(pos != null ? 'valve_card_status' : 'valve_card_headline'),
+          color: pos != null ? subFg : valueColor,
+          underFigure: pos != null,
+        ),
+      );
+    }
+
     final pos = valvePosition(state, attrs);
     // The position is the big number, with the status under it; with no position (offline, moving without one) the
     // status is the headline.
@@ -391,7 +387,7 @@ class ValveCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                icon(large ? 64 : 44),
+                icon(64),
                 const SizedBox(height: 6),
                 MarqueeText(
                   text: name,
@@ -404,7 +400,7 @@ class ValveCard extends StatelessWidget {
                   key: const Key('valve_card_headline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: valueColor, fontSize: large ? 28 : 22, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: valueColor, fontSize: 28, fontWeight: FontWeight.w700),
                 ),
                 if (showStatus) ...[
                   const SizedBox(height: 2),
@@ -413,7 +409,7 @@ class ValveCard extends StatelessWidget {
                     key: const Key('valve_card_status'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: subFg, fontSize: large ? 14 : 12, fontWeight: FontWeight.w600),
+                    style: TextStyle(color: subFg, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ],
               ],

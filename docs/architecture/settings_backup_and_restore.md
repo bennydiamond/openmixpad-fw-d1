@@ -53,7 +53,7 @@ Each item is a set of files. Paths are on the device; `cfg/` is `/userdata/cfg/`
 | Id | Shown as | Files | Notes |
 | :--- | :--- | :--- | :--- |
 | `ui` | Screen pages and widgets | `cfg/ui.json` | The LCD layout, main page and colour presets. Widgets name Home Assistant entities: on another installation they show as unavailable until the entities exist |
-| `display` | Display | `cfg/display.json` | Brightness, automatic brightness, night mode, return to the main page |
+| `display` | Display | `cfg/display.json` | Brightness, automatic brightness, night mode, return to the main page, the brightness slider on a button press |
 | `light` | Light (dimmer) | `cfg/dimmer.json`, `cfg/dimmer_coordinator.json` | Name, icon, mode, curve, step limits, fades, power-on behaviour, default level, the last state and level, whether the button drives the light |
 | `button` | Button timing | `cfg/button.json` | Click, hold and repeat timings |
 | `wifi` | Wi-Fi and IP settings | `cfg/wpa_supplicant.conf`, `cfg/network.json` | **Secret**: the Wi-Fi password. Static IP or DHCP |

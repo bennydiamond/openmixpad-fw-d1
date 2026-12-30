@@ -487,6 +487,7 @@
   .field input[type="text"],
   .field input[type="password"],
   .field input[type="number"],
+  .toggle-row input[type="number"],
   .field input[type="time"],
   .field textarea,
   .field select {
@@ -1662,7 +1663,7 @@
             <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, mixpad_buttond broadcasts gestures on D-Bus without toggling the local load.</span></span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="cfg_coord_listen_button" checked />
+            <input type="checkbox" id="cfg_coord_listen_button" checked onchange="updateButtonPopupFields()" />
             <span class="switch-slider"></span>
           </label>
         </div>
@@ -1676,6 +1677,31 @@
             <input type="checkbox" id="cfg_coord_hold_ramp_enabled" checked />
             <span class="switch-slider"></span>
           </label>
+        </div>
+      </div>
+
+      <!-- A grid of its own: the timeout stays beside the switch it depends on, or right under it on a narrow window. -->
+      <div style="margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px;">
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>Show Brightness Slider on Physical Button Press</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">Any press of the physical button shows the light's brightness slider on the screen for a moment. Needs dimmer mode, and the physical button controlling the dimmer.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_btn_popup_enabled" checked onchange="updateButtonPopupFields()" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <label for="cfg_btn_popup_timeout_sec">Brightness Popup Timeout (sec)</label>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">How long the brightness slider stays on the screen after the last button press or touch.</span></span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <span style="font-size:12px; color:var(--text-muted); white-space:nowrap;">1..300 s</span>
+            <input type="number" id="cfg_btn_popup_timeout_sec" min="1" max="300" value="10" style="width:76px; box-sizing:border-box;" />
+          </div>
         </div>
       </div>
 
@@ -3625,7 +3651,21 @@
     return `Uptime ${m}m`;
   }
 
+  // The brightness popup needs a dimmer, and the physical button controlling it: grey its settings out otherwise.
+  let operatingMode = 'dimmer';
+  function updateButtonPopupFields() {
+    const popup = document.getElementById('cfg_btn_popup_enabled');
+    const timeout = document.getElementById('cfg_btn_popup_timeout_sec');
+    const available = operatingMode !== 'switch' && document.getElementById('cfg_coord_listen_button').checked;
+    popup.disabled = !available;
+    popup.closest('.toggle-row').style.opacity = popup.disabled ? '0.45' : '1.0';
+    timeout.disabled = !available || !popup.checked;
+    timeout.closest('.toggle-row').style.opacity = timeout.disabled ? '0.45' : '1.0';
+  }
+
   function applyDimmerModeUI(mode) {
+    operatingMode = mode;
+    updateButtonPopupFields();
     const isSwitch = (mode === 'switch');
 
     // 1. Main control pane: hide slider row and preset chips, hide percent label, restyle power button
@@ -3942,6 +3982,7 @@
       if (listenEl) listenEl.checked = listenVal;
       const rampEl = document.getElementById('cfg_coord_hold_ramp_enabled');
       if (rampEl) rampEl.checked = rampVal;
+      updateButtonPopupFields();
     }
     if (cfg.button) {
       setVal('cfg_btn_click_timeout_ms', cfg.button.click_timeout_ms);
@@ -3966,6 +4007,9 @@
       document.getElementById('cfg_disp_auto_home_enabled').checked = cfg.display.auto_home_enabled === 'true';
       document.getElementById('cfg_disp_lcd_deghoster').checked = cfg.display.lcd_deghoster === 'true';
       toggleNightScreenOffFields();
+      document.getElementById('cfg_btn_popup_enabled').checked = cfg.display.button_popup_enabled !== 'false';
+      setVal('cfg_btn_popup_timeout_sec', cfg.display.button_popup_timeout_sec || '10');
+      updateButtonPopupFields();
     }
     if (cfg.system) {
       ensureTimezoneOption(cfg.system.timezone || 'Etc/GMT+5');
@@ -6904,6 +6948,11 @@
   async function resetButtonDefaults() {
     await resetNamespace('button');
     await resetNamespace('coordinator');
+    try {
+      await apiPost('/api/config/display', { button_popup_enabled: 'true', button_popup_timeout_sec: '10' });
+    } catch (e) {
+      showToast(e.message, true);
+    }
   }
 
   async function saveDimmerConfig() {
@@ -6940,6 +6989,11 @@
       await apiPost('/api/config/coordinator', {
         listen_button: document.getElementById('cfg_coord_listen_button').checked ? 'true' : 'false',
         hold_ramp_enabled: document.getElementById('cfg_coord_hold_ramp_enabled').checked ? 'true' : 'false'
+      });
+      const popupSec = parseInt(document.getElementById('cfg_btn_popup_timeout_sec').value, 10);
+      await apiPost('/api/config/display', {
+        button_popup_enabled: document.getElementById('cfg_btn_popup_enabled').checked ? 'true' : 'false',
+        button_popup_timeout_sec: String(isNaN(popupSec) ? 10 : Math.max(1, Math.min(300, popupSec)))
       });
       showToast('Button settings saved');
     } catch (e) {

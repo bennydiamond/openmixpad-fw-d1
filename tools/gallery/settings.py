@@ -67,6 +67,8 @@ STATE = {
             "night_start": "22:00",
             "night_end": "07:00",
             "night_brightness": "20",
+            "button_popup_enabled": "true",
+            "button_popup_timeout_sec": "10",
         },
     },
     "system": {

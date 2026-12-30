@@ -44,7 +44,7 @@ For pictures, see the [screen gallery](docs/gallery.md) and the [web interface](
 - **Touch UI.** A Flutter interface on the 170x320 screen: pages of 1u, 2u and 3u cards, popups,
   animated icons, a notification drawer and Quick Settings.
 - **Physical button.** Single, double and triple click, hold-to-ramp, and a hardware gesture for
-  emergency recovery.
+  emergency recovery. In dimmer mode a press also brings the brightness slider up on the screen for a moment.
 - **Night mode and display care.** Scheduled dimming or screen-off, automatic brightness from the light
   sensor, return to the main page, and an LCD anti-retention cycle.
 

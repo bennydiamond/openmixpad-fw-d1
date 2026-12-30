@@ -94,6 +94,7 @@ type Daemon struct {
 	layoutPages           string // JSON array of custom pages from configd ui.pages
 	mainPage              string // JSON object of Page 0 (switch mode) from configd ui.main_page
 	cameraBundles         string // JSON object of camera/video overlay bundles from configd ui.camera_bundles
+	popup                 buttonPopup
 	langSetting           string // configd locale.language_lcd: "auto" or a language code
 	langInstance          string // the Home Assistant instance's language (configd ha_link.instance_language), "" when not associated
 	langStrings           []byte // the set_strings message for the language in use (nil until a language other than English is needed)
@@ -174,6 +175,7 @@ func New(opts Options) *Daemon {
 		dimmerMaxStep:         1024,
 		mediaVolumePct:        80,
 		doublePressBrightness: 100,
+		popup:                 buttonPopup{enabled: true, timeoutSec: defaultButtonPopupSec, controlsLight: true},
 	}
 	d.media = media.New(media.Options{
 		StatePath: opts.MediaStatePath,
@@ -2113,6 +2115,7 @@ func (d *Daemon) sendInitialDisplayState(client *clientConn) {
 		d.mu.Unlock()
 	}
 	if vals, ok := d.readDisplayNamespace(conn); ok {
+		d.setButtonPopupSettings(vals)
 		enabled, timeoutSec := parseAutoHomeSettings(vals)
 		deghoster := parseLcdDeghoster(vals)
 		d.syncDeghosterState(deghoster)
@@ -2218,6 +2221,7 @@ func (d *Daemon) RefreshDisplaySettings() {
 	if d.media != nil {
 		d.media.SetPauseTimeout(time.Duration(parseMediaPauseTimeoutSec(vals)) * time.Second)
 	}
+	d.setButtonPopupSettings(vals)
 	enabled, timeoutSec := parseAutoHomeSettings(vals)
 	deghoster := parseLcdDeghoster(vals)
 	d.syncDeghosterState(deghoster)
@@ -2259,6 +2263,7 @@ func (d *Daemon) updateDimmerCacheLocked(props map[string]dbus.Variant) (rawChan
 
 // HandleDimmerProperties extracts dimmer state changes and broadcasts them to UI clients.
 func (d *Daemon) HandleDimmerProperties(props map[string]dbus.Variant) {
+	d.applyCoordinatorButton(props)
 	msg := map[string]any{"cmd": "dimmer_state"}
 	hasData := false
 
@@ -2301,6 +2306,7 @@ func (d *Daemon) sendInitialDimmerState(client *clientConn) {
 	obj := conn.Object("org.mixpad.DimmerCoordinator", "/org/mixpad/DimmerCoordinator")
 	var props map[string]dbus.Variant
 	if err := obj.Call("org.freedesktop.DBus.Properties.GetAll", 0, "org.mixpad.DimmerCoordinator").Store(&props); err == nil {
+		d.applyCoordinatorButton(props)
 		msg := map[string]any{"cmd": "dimmer_state"}
 		d.mu.Lock()
 		d.updateDimmerCacheLocked(props)

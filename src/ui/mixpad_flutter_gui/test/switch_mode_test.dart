@@ -285,6 +285,84 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('a press of the physical button shows the slider, and every press or touch keeps it up', (tester) async {
+      await startApp(tester);
+      final popup = find.byKey(const Key('dimmer_popup'));
+      Future<void> button(String gesture, {int timeoutSec = 10}) =>
+          push(tester, {'cmd': 'button_activity', 'gesture': gesture, 'timeout_sec': timeoutSec});
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'dimmer'});
+      await push(tester, {'cmd': 'dimmer_state', 'state': true, 'brightness': 50});
+      expect(popup, findsNothing);
+
+      // It closes once the time given has passed since the last gesture.
+      await button('press');
+      expect(popup, findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      await button('single_click');
+      await tester.pump(const Duration(seconds: 8));
+      expect(popup, findsOneWidget, reason: 'the second gesture restarted the countdown');
+      await tester.pump(const Duration(seconds: 3));
+      expect(popup, findsNothing);
+
+      // A touch restarts it too, with the time the button gave.
+      await button('hold_start', timeoutSec: 20);
+      await tester.pump(const Duration(seconds: 18));
+      await tester.tap(find.descendant(of: popup, matching: find.byType(VerticalDimmerSlider)));
+      await tester.pump(const Duration(seconds: 18));
+      expect(popup, findsOneWidget, reason: 'the touch restarted the countdown');
+      await tester.pump(const Duration(seconds: 3));
+      expect(popup, findsNothing);
+
+      // A finger resting on the slider keeps it open.
+      await button('press', timeoutSec: 2);
+      final finger = await tester.startGesture(
+          tester.getCenter(find.descendant(of: popup, matching: find.byType(VerticalDimmerSlider))));
+      await tester.pump(const Duration(seconds: 5));
+      expect(popup, findsOneWidget);
+      await finger.up();
+      await tester.pump(const Duration(seconds: 3));
+      expect(popup, findsNothing);
+
+      // It comes up over whatever is on the screen: another popup (a route), or the settings drawer.
+      final close = find.byKey(const Key('dimmer_popup_close'));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const ColoredBox(color: Colors.blue)));
+      await tester.pumpAndSettle();
+      await button('double_click');
+      expect(close.hitTestable(), findsOneWidget);
+      await tester.tap(close);
+      await tester.pump();
+      expect(popup, findsNothing);
+      expect(navigator.canPop(), isTrue, reason: 'what was open is still there');
+      navigator.pop();
+      await tester.pumpAndSettle();
+      await push(tester, {'cmd': 'settings_show'});
+      await tester.pumpAndSettle();
+      await button('press');
+      await tester.pumpAndSettle();
+      expect(close.hitTestable(), findsOneWidget);
+
+      // Never over a dark screen, and it is there when the press wakes the screen.
+      await push(tester, {'cmd': 'display_state', 'asleep': true, 'brightness_pct': 0, 'night_active': true});
+      expect(popup, findsNothing);
+      await push(tester, {'cmd': 'display_state', 'asleep': false, 'brightness_pct': 20, 'night_active': true});
+      expect(popup, findsOneWidget);
+
+      // The time to go back to page 0 does not cut a longer popup short.
+      await push(tester, {'cmd': 'display_settings', 'auto_home_enabled': true, 'auto_home_timeout_sec': 3});
+      await button('press');
+      await tester.pump(const Duration(seconds: 8));
+      expect(popup, findsOneWidget);
+      await push(tester, {'cmd': 'display_settings', 'auto_home_enabled': false, 'auto_home_timeout_sec': 30});
+
+      // Switch mode has no slider.
+      await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'switch'});
+      expect(popup, findsNothing);
+      await button('press');
+      expect(popup, findsNothing);
+      await finish(tester);
+    });
+
     testWidgets('has no control that changes the mode', (tester) async {
       await startApp(tester);
       await push(tester, {'cmd': 'set_entity_name', 'name': 'Kitchen', 'mode': 'switch'});

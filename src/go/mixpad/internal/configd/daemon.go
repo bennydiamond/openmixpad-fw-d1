@@ -102,7 +102,7 @@ var namespaces = map[string]NamespaceSpec{
 	},
 	"display": {
 		File: "display.json",
-		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness", "night_screen_off", "night_sleep_timeout_sec", "night_wake_on_button", "auto_home_enabled", "auto_home_timeout_sec", "media_pause_timeout_sec", "lcd_deghoster"},
+		Keys: []string{"brightness", "auto_brightness", "night_mode_enabled", "night_start", "night_end", "night_brightness", "night_screen_off", "night_sleep_timeout_sec", "night_wake_on_button", "auto_home_enabled", "auto_home_timeout_sec", "media_pause_timeout_sec", "lcd_deghoster", "button_popup_enabled", "button_popup_timeout_sec"},
 		Defaults: func() map[string]string {
 			return map[string]string{
 				"brightness":              "80",
@@ -118,6 +118,9 @@ var namespaces = map[string]NamespaceSpec{
 				"auto_home_timeout_sec":   "30",
 				"media_pause_timeout_sec": "300",
 				"lcd_deghoster":           "false",
+				// The LCD's brightness popup on a press of the physical button (mixpad_uid, button_popup.go).
+				"button_popup_enabled":     "true",
+				"button_popup_timeout_sec": "10",
 			}
 		},
 		Validate: validateDisplay,
@@ -736,6 +739,12 @@ func validateDisplay(m map[string]string) error {
 	}
 	if m["lcd_deghoster"] != "true" && m["lcd_deghoster"] != "false" {
 		return invalid("display.lcd_deghoster must be true|false")
+	}
+	if m["button_popup_enabled"] != "true" && m["button_popup_enabled"] != "false" {
+		return invalid("display.button_popup_enabled must be true|false")
+	}
+	if _, err := checkRange(m["button_popup_timeout_sec"], 1, 300, "display.button_popup_timeout_sec"); err != nil {
+		return err
 	}
 	return nil
 }

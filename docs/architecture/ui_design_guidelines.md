@@ -55,7 +55,8 @@ The screen is small and fingers are not. Do not cram: split.
     figure); a longer one is drawn as *Icon on top, left*. The person asked for it, so here a card may change with its value.
   - **Icon behind the text:** the icon is at a fixed place, faint through the alpha of its colour (`FaintIcon`), never the
     `Opacity` widget; a picture fills the card, under a dark fade. The text is at the bottom on 2u and 3u, in the middle on 1u.
-  - The cards with a layout of their own have no choice of layout.
+  - The cards with a layout of their own have no choice of layout. The local light's button in switch mode has one: its
+    *Automatic* is the plain button (icon and name), and the other layouts add the state.
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
 - **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:

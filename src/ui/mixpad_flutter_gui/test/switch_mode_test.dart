@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mixpad_flutter_gui/l10n/strings.dart';
 import 'package:mixpad_flutter_gui/main.dart';
+import 'package:mixpad_flutter_gui/models/layout_config.dart';
+import 'package:mixpad_flutter_gui/widgets/card_layout.dart';
 import 'package:mixpad_flutter_gui/widgets/moment_format.dart';
 import 'package:mixpad_flutter_gui/widgets/dimmer_slider.dart';
 import 'package:mixpad_flutter_gui/widgets/media_player_widget.dart';
@@ -89,6 +91,37 @@ void main() {
       final text = tester.getRect(find.byType(Text));
       expect(button.contains(text.topLeft) && button.contains(text.bottomRight), isTrue);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('has the layouts of a card when one is chosen, and is the plain button otherwise', (tester) async {
+      Future<void> pumpCard(WidgetSize size, CardLayout layout, {String label = 'Kitchen', bool isPowered = true}) =>
+          tester.pumpWidget(MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 162,
+                height: const {WidgetSize.small: 91.0, WidgetSize.medium: 194.0, WidgetSize.large: 287.0}[size],
+                child: CardLayoutScope(
+                  layout: layout,
+                  child: SwitchModeButton(isPowered: isPowered, onToggle: () {}, label: label, fillParent: true, size: size),
+                ),
+              ),
+            ),
+          ));
+
+      for (final size in WidgetSize.values) {
+        await pumpCard(size, CardLayout.automatic);
+        expect(find.text('On'), findsNothing, reason: '$size');
+        for (final layout in CardLayout.ofSize[size]!) {
+          await pumpCard(size, layout);
+          expect(find.text('Kitchen'), findsOneWidget, reason: '$size $layout');
+          expect(tester.widget<Text>(find.text('On')).style!.color, Colors.black, reason: '$size $layout');
+          await pumpCard(size, layout, label: 'The very long name of the master bedroom ceiling light', isPowered: false);
+          expect(find.text('Off'), findsOneWidget, reason: '$size $layout');
+          expect(tester.takeException(), isNull, reason: '$size $layout');
+          await pumpCard(size, layout, label: '');
+          expect(tester.takeException(), isNull, reason: '$size $layout without a name');
+        }
+      }
     });
 
     testWidgets('is orange when on and dark when off', (tester) async {

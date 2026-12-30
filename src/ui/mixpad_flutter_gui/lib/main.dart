@@ -1981,6 +1981,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         iconSvgPath: _iconSvg,
         fillParent: true,
         accentColor: accentColor,
+        size: slot.size,
       );
     }
     if (slot.size == WidgetSize.large) {

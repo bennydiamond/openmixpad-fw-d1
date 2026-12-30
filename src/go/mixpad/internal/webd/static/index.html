@@ -5638,13 +5638,13 @@
   };
 
   // The layouts to choose from for a widget: none for a card that is always drawn one way (a forecast, a list, a picture,
-  // the buttons of a thermostat, the slider of a light).
+  // the buttons of a thermostat, the slider of a light that is dimmed).
   function wdLayoutsOf(w) {
     const size = w.size || 'small';
     const domain = uiDomainOf(w.entity_id || '');
     if (domain === 'climate' || domain === 'weather') return [];
     if (size !== 'small' && ['todo', 'camera', 'image'].includes(domain)) return [];
-    if (w.entity_id === 'openmixpad.light' && (size === 'large' || appState.dimmer.mode === 'switch')) return [];
+    if (w.entity_id === 'openmixpad.light' && size === 'large' && appState.dimmer.mode !== 'switch') return [];
     if (domain === 'light' && size === 'large' && w.widget_type === 'ha_control') {
       const e = haEntityMap[w.entity_id];
       if (e && (e.capabilities || []).includes('brightness')) return [];

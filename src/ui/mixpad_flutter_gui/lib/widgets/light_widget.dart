@@ -126,7 +126,7 @@ String lightStatusLabel(String state, [Map<String, String> labels = const {}]) {
     case 'on':
       return t('state.on');
     case 'off':
-      return t('main.off');
+      return t('state.off');
     case '':
     case 'unknown':
     case 'unavailable':
@@ -840,11 +840,15 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    t('light.brightness'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700),
+                  // Beside the level of a light that is off, a longer word for "brightness" was cut.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      t('light.brightness'),
+                      maxLines: 1,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -864,7 +868,7 @@ class _RemoteLightDetailsPopupState extends State<RemoteLightDetailsPopup> {
                       border: Border.all(color: isOn ? activeColor : Colors.white24),
                     ),
                     child: Text(
-                      isOn ? '$displayPct%' : (preview != null ? t('main.off_pct', {'pct': '$displayPct'}) : t('main.off')),
+                      isOn ? '$displayPct%' : (preview != null ? t('main.off_pct', {'pct': '$displayPct'}) : t('state.off')),
                       style: TextStyle(color: isOn ? Colors.white : Colors.white70, fontSize: 11, fontWeight: FontWeight.w700),
                     ),
                   ),

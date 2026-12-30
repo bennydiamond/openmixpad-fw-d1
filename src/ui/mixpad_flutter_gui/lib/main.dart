@@ -2223,7 +2223,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                                     final int pct = (bright * 100).round();
                                     final String label = _powerState
                                         ? '$pct%'
-                                        : (_isUserDraggingSlider ? t('main.off_pct', {'pct': pct}) : t('main.off'));
+                                        : (_isUserDraggingSlider ? t('main.off_pct', {'pct': pct}) : t('state.off'));
                                     return Text(
                                       label,
                                       style: TextStyle(

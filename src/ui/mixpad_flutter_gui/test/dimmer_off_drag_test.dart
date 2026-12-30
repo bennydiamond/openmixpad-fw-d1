@@ -57,7 +57,7 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 50));
     });
     await tester.pump();
-    expect(find.text('OFF'), findsOneWidget);
+    expect(find.text('Off'), findsOneWidget);
 
     // Press slider near top and drag down while holding finger down.
     final sliderBox = tester.getRect(find.byType(VerticalDimmerSlider));
@@ -71,7 +71,7 @@ void main() {
     await tester.pump();
 
     // Must still show OFF preview and must NOT have sent any dimmer commands yet.
-    expect(find.textContaining('OFF · '), findsOneWidget);
+    expect(find.textContaining('Off · '), findsOneWidget);
     expect(receivedCmds, isEmpty);
 
     // Release finger: now a single brightness command should be sent to turn ON at target level.
@@ -79,7 +79,7 @@ void main() {
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
     await tester.pump();
 
-    expect(find.textContaining('OFF'), findsNothing);
+    expect(find.textContaining('Off'), findsNothing);
     expect(receivedCmds.length, 1);
     expect(receivedCmds.single.containsKey('state'), isFalse);
     final sentPct = receivedCmds.single['brightness'] as int;

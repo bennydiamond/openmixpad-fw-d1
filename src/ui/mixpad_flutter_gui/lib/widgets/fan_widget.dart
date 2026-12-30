@@ -826,7 +826,7 @@ class _FanDetailsPopupState extends State<FanDetailsPopup> {
                               key: const Key('fan_popup_percent'),
                               on
                                   ? '${preview != null ? shown : (pct ?? shown)}%'
-                                  : (preview != null ? t('main.off_pct', {'pct': '$shown'}) : t('main.off')),
+                                  : (preview != null ? t('main.off_pct', {'pct': '$shown'}) : t('state.off')),
                               style: TextStyle(
                                 color: on ? fg : (preview != null ? Colors.white70 : Colors.white38),
                                 fontSize: 14,

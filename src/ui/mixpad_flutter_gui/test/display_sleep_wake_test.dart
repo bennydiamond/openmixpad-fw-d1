@@ -64,7 +64,7 @@ void main() {
     // Asleep, the page's animations are paused (from the frame after the veil), but not the voice overlay, which is
     // meant to take over a sleeping screen.
     await tester.pump();
-    final offBtn = find.text('OFF');
+    final offBtn = find.text('Off');
     expect(offBtn, findsOneWidget);
     expect(TickerMode.of(tester.element(offBtn)), isFalse, reason: 'page animations paused while asleep');
     expect(TickerMode.of(tester.element(find.byType(VoiceReactiveOverlay))), isTrue);
@@ -77,11 +77,11 @@ void main() {
     expect(receivedCmds.any((m) => m['cmd'] == 'wake_display'), isTrue, reason: 'cmds=$receivedCmds');
     expect(receivedCmds.any((m) => m['cmd'] == 'dimmer'), isFalse, reason: 'cmds=$receivedCmds');
     await tester.pump(); // the frame after the veil went
-    expect(TickerMode.of(tester.element(find.text('OFF'))), isTrue, reason: 'the wake tap lets the animations go on');
+    expect(TickerMode.of(tester.element(find.text('Off'))), isTrue, reason: 'the wake tap lets the animations go on');
 
     // Next tap after wake absorb window expires should toggle the dimmer ON.
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text('OFF'));
+    await tester.tap(find.text('Off'));
     await tester.pump(const Duration(milliseconds: 50));
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
 

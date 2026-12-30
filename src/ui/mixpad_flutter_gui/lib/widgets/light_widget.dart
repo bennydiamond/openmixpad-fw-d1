@@ -439,7 +439,7 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
               tintColor: activeColor,
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+              padding: cardPadding(widget.slot.size),
               child: Column(
                 children: [
                   GestureDetector(
@@ -457,28 +457,42 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: isOn ? activeColor : Colors.white12),
                       ),
-                      child: Row(
+                      // The name has the whole width, under the level: beside it, most names were cut.
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            isOn ? Icons.lightbulb : Icons.lightbulb_outline,
-                            color: isOn ? activeColor : activeColor.withValues(alpha: 0.65),
-                            size: 18,
+                          Row(
+                            children: [
+                              Icon(
+                                isOn ? Icons.lightbulb : Icons.lightbulb_outline,
+                                color: isOn ? activeColor : activeColor.withValues(alpha: 0.65),
+                                size: 26,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    isOn ? '$displayPct%' : (preview != null ? t('main.off_pct', {'pct': '$displayPct'}) : stateWord),
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      color: isOn ? activeColor : Colors.white54,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.1,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: MarqueeText(
-                              text: title,
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
+                          const SizedBox(height: 2),
                           Text(
-                            isOn ? '$displayPct%' : (preview != null ? t('main.off_pct', {'pct': '$displayPct'}) : stateWord),
-                            style: TextStyle(
-                              color: isOn ? activeColor : Colors.white54,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600, height: 1.18),
                           ),
                         ],
                       ),

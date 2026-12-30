@@ -44,7 +44,8 @@ The screen is small and fingers are not. Do not cram: split.
     by 20 %, then goes on two lines broken between words, and scrolls only when a word is wider than the card.
   - Facts too short for a line (who used a lock, its battery) go at the right of the icon, under the badge, on 2u. The icon of
     a 3u card leaves no room there: each is a line of its own under the value.
-  - Climate, weather, to-do and camera keep a layout of their own, and so does a light that can be dimmed on 3u (a slider).
+  - Climate, weather, to-do and camera keep a layout of their own, and so does a light that can be dimmed on 3u: a
+    slider, under a power button that shows the level beside the icon and the name on a line of its own below.
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
 - **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:

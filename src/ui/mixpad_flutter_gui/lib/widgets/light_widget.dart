@@ -578,7 +578,11 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
           color: color,
         );
     // The icon is white once the level reaches it: its own colour would vanish into the fill.
-    Color iconOver(Color? ink) => !isOn ? iconColor : (ink ?? (fillFraction > 0.5 ? Colors.white : activeColor));
+    // Behind or beside the text the level reaches it sooner.
+    final CardLayout layout = widget.slot.layout;
+    final double whiteFrom = layout == CardLayout.behind || layout == CardLayout.row ? 0.25 : 0.5;
+    Color iconOver(Color? ink) => !isOn ? iconColor : (ink ?? (fillFraction > whiteFrom ? Colors.white : activeColor));
+    final Color badgeColor = isOn && fillFraction >= 0.78 ? activeContrastFg.withValues(alpha: 0.72) : Colors.white54;
     Widget moreButton(Color color, {double size = 16}) => Positioned(
           top: 0,
           right: 0,
@@ -592,7 +596,7 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
 
     Widget content;
     if (widget.slot.size == WidgetSize.small) {
-      final ink = smallCardLevelInk(isOn ? fillFraction : 0, activeContrastFg);
+      final ink = smallCardLevelInk(isOn ? fillFraction : 0, activeContrastFg, layout: layout);
       content = Stack(
         children: [
           SmallCardBody(
@@ -605,12 +609,12 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
             titleColor: ink.title ?? Colors.white,
             value: SmallCardValue(stateWord, color: isOn ? (ink.value ?? Colors.white70) : subFg, underFigure: showsPct),
           ),
-          if (hasPopup) moreButton(ink.top?.withValues(alpha: 0.72) ?? Colors.white54, size: 13),
+          if (hasPopup) moreButton(badgeColor, size: 13),
         ],
       );
     } else {
       final ink = tallCardLevelInk(widget.slot.size, isOn ? fillFraction : 0, activeContrastFg,
-          hasDetail: activeEffect.isNotEmpty);
+          hasDetail: activeEffect.isNotEmpty, layout: layout);
       content = Stack(
         children: [
           TallCardBody(
@@ -639,7 +643,7 @@ class _RemoteLightCardState extends State<RemoteLightCard> {
                 ),
             ],
           ),
-          if (hasPopup) moreButton(ink.top?.withValues(alpha: 0.72) ?? Colors.white54),
+          if (hasPopup) moreButton(badgeColor),
         ],
       );
     }

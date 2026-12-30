@@ -800,6 +800,21 @@ func TestUIPagesValidation(t *testing.T) {
 		t.Fatal("expected invalid accent to be rejected")
 	}
 
+	for size, layouts := range uiSlotLayouts {
+		for _, layout := range layouts {
+			page := fmt.Sprintf(`[{"id":"p1","title":"L","layout":"widgets","slots":[{"widget_type":"ha_sensor","size":%q,"title":"A","layout":%q}]}]`, size, layout)
+			if err := d.Set("ui", map[string]string{"pages": page}); err != nil {
+				t.Fatalf("layout %s rejected for %s: %v", layout, size, err)
+			}
+		}
+	}
+	for _, slot := range []string{`"size":"small","layout":"giant"`, `"size":"large","layout":"row"`, `"layout":"table"`, `"size":"medium","layout":"sideways"`} {
+		page := `[{"id":"p1","title":"L","layout":"widgets","slots":[{"widget_type":"ha_sensor","title":"A",` + slot + `}]}]`
+		if err := d.Set("ui", map[string]string{"pages": page}); err == nil {
+			t.Fatalf("expected the layout to be rejected: %s", slot)
+		}
+	}
+
 	hexAccent := `[{"id":"p1","title":"Hex","layout":"widgets","slots":[{"widget_type":"ha_sensor","size":"small","title":"A","accent":"#1E90FF"}]}]`
 	if err := d.Set("ui", map[string]string{"pages": hexAccent}); err != nil {
 		t.Fatalf("valid hex accent rejected: %v", err)

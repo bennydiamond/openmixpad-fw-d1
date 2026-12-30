@@ -46,6 +46,16 @@ The screen is small and fingers are not. Do not cram: split.
     a 3u card leaves no room there: each is a line of its own under the value.
   - Climate, weather, to-do and camera keep a layout of their own, and so does a light that can be dimmed on 3u: a
     slider, under a power button that shows the level beside the icon and the name on a line of its own below.
+- **The person can choose another layout for a widget** (`CardLayout` in `lib/models/layout_config.dart`, the *Layout* menu
+  of the widget dialog). The two rules above are *Automatic*, what a new widget has. `SmallCardBody` and `TallCardBody` draw
+  every layout, so a card gives them its parts and never lays them out itself; what a card cannot say with those parts (a
+  level's text colours, a number apart from its unit) reads `slot.layout`.
+  - The page margin and the card's padding are the same in every layout, and the icon is always what gives way to the text.
+  - **Big number (1u)** also takes a value that is a number, when it is readable beside the icon (no smaller than 70 % of a
+    figure); a longer one is drawn as *Icon on top, left*. The person asked for it, so here a card may change with its value.
+  - **Icon behind the text:** the icon is at a fixed place, faint through the alpha of its colour (`FaintIcon`), never the
+    `Opacity` widget; a picture fills the card, under a dark fade. The text is at the bottom on 2u and 3u, in the middle on 1u.
+  - The cards with a layout of their own have no choice of layout.
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
 - **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:

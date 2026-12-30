@@ -249,6 +249,7 @@ class CameraCard extends StatelessWidget {
           ),
         ),
         iconSize: hasPicture ? 46 : 36,
+        isPicture: hasPicture,
         hasBadge: !cameraIsOffline(ent),
         title: name,
         titleKey: const Key('camera_card_name'),

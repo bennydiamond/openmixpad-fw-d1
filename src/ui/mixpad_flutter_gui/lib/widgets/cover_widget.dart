@@ -284,7 +284,7 @@ class CoverCard extends StatelessWidget {
     const Color subFg = Colors.white70;
 
     final rawTilt = attrs['current_tilt_position'];
-    final String tiltStr = rawTilt is num ? t('cover.tilt', {'pct': rawTilt.round().clamp(0, 100)}) : '';
+    final int? tiltPct = rawTilt is num ? rawTilt.round().clamp(0, 100) : null;
     final String statusLabel = coverStatusLabel(rawState, wordsOf(entity));
     final IconData icon = coverStatusIcon(rawState, dc);
 
@@ -316,7 +316,7 @@ class CoverCard extends StatelessWidget {
             subFg: subFg,
             statusLabel: statusLabel,
             posPct: posPct,
-            tiltStr: tiltStr,
+            tiltPct: tiltPct,
           ),
         ),
       ),
@@ -340,7 +340,7 @@ class CoverCard extends StatelessWidget {
     required Color subFg,
     required String statusLabel,
     required int? posPct,
-    required String tiltStr,
+    required int? tiltPct,
   }) {
     if (slot.size == WidgetSize.small) {
       return SmallCardBody(
@@ -370,7 +370,16 @@ class CoverCard extends StatelessWidget {
       figureKey: const Key('cover_card_percent'),
       figureColor: fg,
       value: TallCardValue(statusLabel, color: subFg, underFigure: posPct != null),
-      details: [if (tiltStr.isNotEmpty) TallCardDetail(tiltStr, color: subFg, icon: slot.size == WidgetSize.large ? Icons.blinds : null)],
+      details: [
+        if (tiltPct != null)
+          TallCardDetail(
+            t('cover.tilt', {'pct': tiltPct}),
+            label: t('card.tilt'),
+            tableValue: '$tiltPct%',
+            color: subFg,
+            icon: slot.size == WidgetSize.large ? Icons.blinds : null,
+          ),
+      ],
     );
   }
 }

@@ -247,7 +247,9 @@ class AirQualityCard extends StatelessWidget {
         hasBadge: true,
         title: name,
         // The number first (its own piece, so it is always whole), then what it is.
-        value: head.value.isEmpty || head.status.isNotEmpty
+        value: head.value.isNotEmpty && head.status.isEmpty && slot.layout == CardLayout.centered
+            ? SmallCardValue('${head.value} $what', textKey: const Key('air_quality_card_line'), color: color)
+            : head.value.isEmpty || head.status.isNotEmpty
             ? SmallCardValue(
                 head.status.isNotEmpty ? head.status : what,
                 textKey: const Key('air_quality_card_line'),

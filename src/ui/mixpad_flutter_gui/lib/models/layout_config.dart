@@ -90,6 +90,50 @@ class SlotColors {
   }
 }
 
+/// How a card lays out what it shows, chosen per widget in the web console. The names are the ones in `ui.pages`; which
+/// size has which is in `uiSlotLayouts` (`configd/daemon.go`) too.
+enum CardLayout {
+  /// The default of the size: [bigNumber] or [left] on 1u, [left] on 2u and 3u.
+  automatic(''),
+
+  /// The icon beside the text.
+  row('row'),
+
+  /// Everything together in the middle of the card.
+  centered('centered'),
+
+  /// The icon at the top and the text at the bottom, both centred.
+  centeredTall('centered_tall'),
+
+  /// The icon at the top left, the text at the bottom.
+  left('left'),
+
+  /// The number beside the icon.
+  bigNumber('big_number'),
+
+  /// A small icon, the name in the middle, the value as large as the width allows.
+  giant('giant'),
+
+  /// The icon and the name at the top, the value in the middle, a row for each detail.
+  table('table'),
+
+  /// A large faint icon behind the text; a picture fills the card.
+  behind('behind');
+
+  final String id;
+  const CardLayout(this.id);
+
+  static const Map<WidgetSize, Set<CardLayout>> ofSize = {
+    WidgetSize.small: {row, centered, left, bigNumber, behind},
+    WidgetSize.medium: {centered, left, centeredTall, giant, behind},
+    WidgetSize.large: {centered, left, table, centeredTall, behind},
+  };
+
+  /// The layout named [id], or [automatic] when a card of [size] has none of that name.
+  static CardLayout parse(Object? id, WidgetSize size) =>
+      ofSize[size]!.firstWhere((l) => l.id == id, orElse: () => automatic);
+}
+
 class SlotConfig {
   final String entityId;
   final String widgetType; // 'local_control', 'local_sensor', 'ha_control', or 'ha_sensor'
@@ -97,6 +141,7 @@ class SlotConfig {
   final String title;
   final String icon;
   final String accent;
+  final CardLayout layout;
 
   /// Colour rule by the entity's numeric state; null when the widget has none.
   final SlotColors? colors;
@@ -111,6 +156,7 @@ class SlotConfig {
     this.title = '',
     this.icon = '',
     this.accent = '',
+    this.layout = CardLayout.automatic,
     this.colors,
     this.valvePresetPct,
   });
@@ -239,6 +285,7 @@ class SlotConfig {
       title: json['title'] as String? ?? '',
       icon: json['icon'] as String? ?? '',
       accent: json['accent'] as String? ?? '',
+      layout: CardLayout.parse(json['layout'], size),
       colors: SlotColors.fromJson(json['colors']),
       valvePresetPct: (json['valve_preset_pct'] as num?)?.round().clamp(1, 100),
     );
@@ -251,6 +298,7 @@ class SlotConfig {
         'title': title,
         'icon': icon,
         if (accent.isNotEmpty) 'accent': accent,
+        if (layout != CardLayout.automatic) 'layout': layout.id,
         if (valvePresetPct != null) 'valve_preset_pct': valvePresetPct,
         if (colors != null)
           'colors': {

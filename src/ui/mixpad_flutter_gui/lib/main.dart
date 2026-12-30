@@ -2083,8 +2083,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               ? Colors.white54
               : (fill < 0.22 ? activeBorder : activeContrastFg);
           final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('main.off');
-          final ink = smallCardLevelInk(fill, activeContrastFg);
-          final mediumInk = tallCardLevelInk(slot.size, fill, activeContrastFg);
+          final ink = smallCardLevelInk(fill, activeContrastFg, layout: slot.layout);
+          final mediumInk = tallCardLevelInk(slot.size, fill, activeContrastFg, layout: slot.layout);
 
           return CustomPaint(
             painter: _CompactDimmerBackdropPainter(

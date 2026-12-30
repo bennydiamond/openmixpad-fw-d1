@@ -7,6 +7,7 @@ import '../services/popup_navigation.dart';
 import '../services/ui_ipc_service.dart';
 import 'marquee_text.dart';
 import 'card_backdrop.dart';
+import 'card_layout.dart';
 import 'popup_swipe.dart';
 import 'status_icon_animator.dart';
 import 'card_frame.dart';
@@ -244,6 +245,15 @@ class MediaArt extends StatelessWidget {
       return StatusIconAnimator(
         motion: animate ? IconMotion.pulse : null,
         child: Icon(icon, color: color, size: size),
+      );
+    }
+    if (PictureBackdropScope.of(context)) {
+      return Image.file(
+        File(path),
+        key: const Key('media_art'),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => Center(child: FaintIcon(child: Icon(icon, color: color, size: 78))),
       );
     }
     return Container(
@@ -1044,9 +1054,14 @@ class MediaPlayerCard extends StatelessWidget {
           animate: animate,
         ),
         iconSize: picturePath != null ? 46 : 36,
+        isPicture: picturePath != null,
         hasBadge: hasPopupIndicator,
         title: title,
         value: SmallCardValue(line, color: statusColor),
+        // The picture over the whole card hides the progress behind it.
+        footer: progress != null && picturePath != null && slot.layout == CardLayout.behind
+            ? MediaProgressBar(key: const Key('media_card_progress'), progress: progress, color: statusColor, showTimes: false)
+            : null,
       );
     }
 
@@ -1065,8 +1080,8 @@ class MediaPlayerCard extends StatelessWidget {
       value: TallCardValue(statusLabel, color: statusColor),
       details: [
         if (mediaTitle.isNotEmpty)
-          TallCardDetail(mediaTitle, textKey: const Key('media_card_title'), color: Colors.white),
-        if (artist.isNotEmpty) TallCardDetail(artist, textKey: const Key('media_card_artist')),
+          TallCardDetail(mediaTitle, label: t('card.title'), textKey: const Key('media_card_title'), color: Colors.white),
+        if (artist.isNotEmpty) TallCardDetail(artist, label: t('card.artist'), textKey: const Key('media_card_artist')),
       ],
       footer: progress == null
           ? null

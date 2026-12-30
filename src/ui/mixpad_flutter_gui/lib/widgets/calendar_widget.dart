@@ -325,6 +325,7 @@ class CalendarCard extends StatelessWidget {
               textAlign: TextAlign.right,
               style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600, height: 1.2),
             ),
+      trailingDetails: [if (event != null && !isLarge) TallCardDetail(name, color: Colors.white60)],
       hasBadge: event != null,
       title: title,
       value: TallCardValue(when, color: color, fontSize: 22),

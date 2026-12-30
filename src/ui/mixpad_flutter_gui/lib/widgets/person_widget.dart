@@ -7,6 +7,7 @@ import '../services/popup_navigation.dart';
 import 'marquee_text.dart';
 import 'svg_icon.dart';
 import 'card_backdrop.dart';
+import 'card_layout.dart';
 import 'popup_swipe.dart';
 import 'card_frame.dart';
 import 'tall_card.dart';
@@ -97,6 +98,17 @@ class PersonAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = picturePath;
     if (path == null) return LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: color, size: size);
+    if (PictureBackdropScope.of(context)) {
+      return Image.file(
+        File(path),
+        key: const Key('person_avatar'),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => Center(
+          child: FaintIcon(child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: color, size: 78)),
+        ),
+      );
+    }
     return Container(
       key: const Key('person_avatar'),
       width: size,
@@ -238,6 +250,7 @@ class PersonCard extends StatelessWidget {
           size: size,
         ),
         iconSize: picturePath != null ? 46 : 36,
+        isPicture: picturePath != null,
         hasBadge: true,
         title: title,
         value: SmallCardValue(statusLabel, color: statusColor),
@@ -259,10 +272,16 @@ class PersonCard extends StatelessWidget {
       value: TallCardValue(statusLabel, color: statusColor),
       details: [
         if (since.isNotEmpty)
-          TallCardDetail(since == 'now' ? t('person.just_now') : t('person.for_since', {'since': since})),
+          TallCardDetail(
+            since == 'now' ? t('person.just_now') : t('person.for_since', {'since': since}),
+            label: since == 'now' ? null : t('person.since'),
+            tableValue: t('person.since_ago', {'since': since}),
+          ),
         if (battery != null)
           TallCardDetail(
             t('person.battery_value', {'pct': battery}),
+            label: t('person.battery'),
+            tableValue: '$battery%',
             textKey: const Key('person_card_battery'),
             color: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white70,
           ),

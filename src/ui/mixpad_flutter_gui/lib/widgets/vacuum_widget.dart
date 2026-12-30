@@ -245,7 +245,7 @@ class VacuumCard extends StatelessWidget {
       hasBadge: true,
       title: title,
       value: TallCardValue(statusLabel, color: statusColor),
-      details: [if (fan.isNotEmpty) TallCardDetail(t('vacuum.fan_value', {'fan': fan}))],
+      details: [if (fan.isNotEmpty) TallCardDetail(t('vacuum.fan_value', {'fan': fan}), label: t('card.fan'), tableValue: fan)],
     );
   }
 }

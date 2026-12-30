@@ -234,10 +234,13 @@ class LockCard extends StatelessWidget {
     }
 
     final facts = [
-      if (changedBy.isNotEmpty) (Icons.person_outline, changedBy),
-      if (ago.isNotEmpty) (Icons.schedule, ago),
-      if (battStr.isNotEmpty) (Icons.battery_std, battStr),
-      if (doorState.isNotEmpty) (Icons.sensor_door_outlined, doorState),
+      if (changedBy.isNotEmpty) (Icons.person_outline, changedBy, t('card.by')),
+      if (ago.isNotEmpty) (Icons.schedule, ago, t('card.changed')),
+      if (battStr.isNotEmpty) (Icons.battery_std, battStr, t('person.battery')),
+      if (doorState.isNotEmpty) (Icons.sensor_door_outlined, doorState, t('card.door')),
+    ];
+    final lines = [
+      for (final (icon, value, label) in facts) TallCardDetail(value, icon: icon, iconColor: statusColor, label: label),
     ];
     // Beside the icon on 2u; the larger icon of 3u leaves no room there, but the card has room for a line each.
     final bool isLarge = slot.size == WidgetSize.large;
@@ -252,15 +255,13 @@ class LockCard extends StatelessWidget {
           : Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: [for (final (icon, value) in facts) _fact(icon, value, statusColor)],
+              children: [for (final (icon, value, _) in facts) _fact(icon, value, statusColor)],
             ),
       hasBadge: hasBadge,
       title: title,
       value: TallCardValue(statusLabel, color: statusColor),
-      details: [
-        if (isLarge)
-          for (final (icon, value) in facts) TallCardDetail(value, icon: icon, iconColor: statusColor),
-      ],
+      trailingDetails: isLarge ? const [] : lines,
+      details: isLarge ? lines : const [],
     );
   }
 

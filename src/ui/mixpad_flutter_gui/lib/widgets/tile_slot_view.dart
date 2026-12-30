@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/camera_overlay_bundle.dart';
 import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
+import 'card_layout.dart';
 import 'marquee_text.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
@@ -136,7 +137,7 @@ class TileSlotPage extends StatelessWidget {
     final int remaining = totalUnits - usedUnits;
     final children = <Widget>[];
 
-    Widget buildWidget(SlotConfig slot) {
+    Widget buildSlot(SlotConfig slot) {
       if (slot.isDeviceLight && mainSwitchBuilder != null) {
         return mainSwitchBuilder!(slot);
       }
@@ -155,6 +156,8 @@ class TileSlotPage extends StatelessWidget {
         builder: (context, _) => _buildCard(slot, store.entities),
       );
     }
+
+    Widget buildWidget(SlotConfig slot) => CardLayoutScope(layout: slot.layout, child: buildSlot(slot));
 
     if (remaining > 0 && pageConfig.justify == PageJustify.split && items.length == 2) {
       children.add(Expanded(flex: items[0].weight * 2, child: buildWidget(items[0].slot)));
@@ -871,8 +874,11 @@ class TileSlotPage extends StatelessWidget {
       );
     }
 
-    // On 3u a number with a unit is a figure, with its unit under it.
-    final bool hasFigure = isLarge && !isMoment && pres.unit.isNotEmpty;
+    // A number with a unit is a figure, with its unit under it, on 3u and in the layouts made for one.
+    final bool showsFigure = slot.layout == CardLayout.giant ||
+        slot.layout == CardLayout.behind ||
+        (isLarge && slot.layout != CardLayout.centered);
+    final bool hasFigure = showsFigure && !isMoment && pres.unit.isNotEmpty;
     return Container(
       width: double.infinity,
       decoration: decoration,

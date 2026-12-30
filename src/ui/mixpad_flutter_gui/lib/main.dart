@@ -234,6 +234,8 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   Timer? _wakeAbsorbTimer;
   Timer? _autoHomeTimer;
   Timer? _dimmerPopupTimer;
+  static const Duration _kDimmerPopupTimeout = Duration(seconds: 6);
+  Duration _dimmerPopupTimeout = _kDimmerPopupTimeout;
   Timer? _backlightPopupTimer;
   Timer? _volumePopupTimer;
   Offset? _dimmerPopupSwipeStart;
@@ -515,6 +517,11 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
         return;
       }
 
+      if (cmd == 'button_activity') {
+        _onButtonActivity((params['timeout_sec'] as num?)?.toInt() ?? 10);
+        return;
+      }
+
       if (target == 'display_settings' || cmd == 'display_settings') {
         final enabled = params['auto_home_enabled'] == true ||
             params['auto_home_enabled']?.toString().toLowerCase() == 'true';
@@ -617,6 +624,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                 _showSettings = false;
                 _showVolumePopup = false;
                 _showBacklightPopup = false;
+                _showDimmerPopup = false;
               }
             }
           });
@@ -1172,15 +1180,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
     final secs = _autoHomeTimeoutSec.clamp(1, 3600);
     _autoHomeTimer = Timer(Duration(seconds: secs), () {
       if (!mounted || !_autoHomeEnabled) return;
-      if (_videoActive) {
+      // The brightness popup closes by its own timer, which may be the longer one.
+      if (_videoActive || _showDimmerPopup) {
         _resetAutoHomeTimer();
         return;
       }
-      if (_showSettings || _showNotifications || _showDimmerPopup || _showBacklightPopup || _showVolumePopup) {
+      if (_showSettings || _showNotifications || _showBacklightPopup || _showVolumePopup) {
         setState(() {
           _showSettings = false;
           _showNotifications = false;
-          _showDimmerPopup = false;
           _showBacklightPopup = false;
           _showVolumePopup = false;
         });
@@ -1440,87 +1448,6 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             ),
 
           if (!_topDrawerBus.hasHost) ..._buildTopDrawers(context),
-
-          // Full-screen 3u Dimmer Popup (when 1u/2u dimmer tile is tapped)
-          if (_showDimmerPopup)
-            Positioned.fill(
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: (e) {
-                  _resetDimmerPopupTimer();
-                  _dimmerPopupSwipeStart = e.position;
-                  _dimmerPopupEdgeSwipe =
-                      e.position.dx < 24 || e.position.dx > 146 || e.position.dy < 24 || e.position.dy > 296;
-                },
-                onPointerMove: (e) {
-                  _resetDimmerPopupTimer();
-                  final start = _dimmerPopupSwipeStart;
-                  if (start == null) return;
-                  final dx = (e.position.dx - start.dx).abs();
-                  final dy = (e.position.dy - start.dy).abs();
-                  if (dx > 36 || (_dimmerPopupEdgeSwipe && (dx > 28 || dy > 28)) || (!_isUserDraggingSlider && dy > 36)) {
-                    _dimmerPopupSwipeStart = null;
-                    _closeDimmerPopup();
-                  }
-                },
-                onPointerUp: (_) {
-                  _dimmerPopupSwipeStart = null;
-                  _dimmerPopupEdgeSwipe = false;
-                },
-                onPointerCancel: (_) {
-                  _dimmerPopupSwipeStart = null;
-                  _dimmerPopupEdgeSwipe = false;
-                },
-                child: Container(
-                  key: const Key('dimmer_popup'),
-                  color: Colors.black,
-                  padding: const EdgeInsets.only(bottom: 8.0),
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            GestureDetector(
-                              key: const Key('dimmer_popup_close'),
-                              onTap: _closeDimmerPopup,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: Colors.white12,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.close, color: Colors.white70, size: 14),
-                                    SizedBox(width: 3),
-                                    Text(t('main.close'), style: TextStyle(color: Colors.white70, fontSize: 11)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildDimmerModePage(
-                          accentColor: TileSlotPage.resolveAccentColor(
-                            _mainPage.slots
-                                .cast<SlotConfig?>()
-                                .firstWhere((s) => s!.isDeviceLight, orElse: () => null)
-                                ?.accent ??
-                                '',
-                            const Color(0xFFFF9500),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
                 ],
               ),
             ),
@@ -2061,7 +1988,18 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
   }
 
   void _openDimmerPopup() {
+    _dimmerPopupTimeout = _kDimmerPopupTimeout;
     setState(() => _showDimmerPopup = true);
+    _resetDimmerPopupTimer();
+  }
+
+  /// The physical button, which controls the local light, was used: show the light's slider, or keep it up for the time
+  /// the user chose. mixpad_uid sends this for every gesture (press, clicks, each step of a hold), and only when it applies.
+  void _onButtonActivity(int timeoutSec) {
+    if (!_isDimmerMode) return;
+    _dimmerPopupTimeout = Duration(seconds: timeoutSec.clamp(1, 300));
+    _closeQuickSettings(); // it would cover the slider
+    if (!_showDimmerPopup) setState(() => _showDimmerPopup = true);
     _resetDimmerPopupTimer();
   }
 
@@ -2075,7 +2013,15 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
 
   void _resetDimmerPopupTimer() {
     _dimmerPopupTimer?.cancel();
-    _dimmerPopupTimer = Timer(const Duration(seconds: 6), _closeDimmerPopup);
+    if (!_showDimmerPopup) return; // the end of the swipe that closed it
+    _dimmerPopupTimer = Timer(_dimmerPopupTimeout, () {
+      // A finger resting on the slider sends no event, and is still using it.
+      if (_isUserDraggingSlider) {
+        _resetDimmerPopupTimer();
+      } else {
+        _closeDimmerPopup();
+      }
+    });
   }
 
   void _openBacklightPopup() {
@@ -2495,6 +2441,10 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           ),
         ),
       ),
+      // Above the pages, their popups, the video and the notification area, but never over a dark screen. A notification
+      // stays on top of it.
+      if (_showDimmerPopup && !_displayAsleep)
+        Positioned.fill(key: const Key('dimmer_popup_layer'), child: _buildDimmerPopup()),
       if (activeNotif != null)
         Positioned.fill(
           child: PauseWhileAsleep(
@@ -2557,6 +2507,91 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
           ),
         ),
     ];
+  }
+
+  /// The local light's slider on the whole screen: a long press on its 1u/2u tile opens it, and so does the physical button
+  /// (see [_onButtonActivity]).
+  Widget _buildDimmerPopup() {
+    return Material(
+      type: MaterialType.transparency,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
+          _resetDimmerPopupTimer();
+          _dimmerPopupSwipeStart = e.position;
+          _dimmerPopupEdgeSwipe =
+              e.position.dx < 24 || e.position.dx > 146 || e.position.dy < 24 || e.position.dy > 296;
+        },
+        onPointerMove: (e) {
+          _resetDimmerPopupTimer();
+          final start = _dimmerPopupSwipeStart;
+          if (start == null) return;
+          final dx = (e.position.dx - start.dx).abs();
+          final dy = (e.position.dy - start.dy).abs();
+          if (dx > 36 || (_dimmerPopupEdgeSwipe && (dx > 28 || dy > 28)) || (!_isUserDraggingSlider && dy > 36)) {
+            _dimmerPopupSwipeStart = null;
+            _closeDimmerPopup();
+          }
+        },
+        onPointerUp: (_) {
+          _resetDimmerPopupTimer();
+          _dimmerPopupSwipeStart = null;
+          _dimmerPopupEdgeSwipe = false;
+        },
+        onPointerCancel: (_) {
+          _dimmerPopupSwipeStart = null;
+          _dimmerPopupEdgeSwipe = false;
+        },
+        child: Container(
+          key: const Key('dimmer_popup'),
+          color: Colors.black,
+          padding: const EdgeInsets.only(bottom: 8.0),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    GestureDetector(
+                      key: const Key('dimmer_popup_close'),
+                      onTap: _closeDimmerPopup,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white12,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.close, color: Colors.white70, size: 14),
+                            SizedBox(width: 3),
+                            Text(t('main.close'), style: TextStyle(color: Colors.white70, fontSize: 11)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _buildDimmerModePage(
+                  accentColor: TileSlotPage.resolveAccentColor(
+                    _mainPage.slots
+                        .cast<SlotConfig?>()
+                        .firstWhere((s) => s!.isDeviceLight, orElse: () => null)
+                        ?.accent ??
+                        '',
+                    const Color(0xFFFF9500),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// A popup was swiped down: the notification area comes down on top of it without closing the popup.

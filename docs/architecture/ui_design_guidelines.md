@@ -80,6 +80,9 @@ A popup is a route over the main screen and is the whole screen. **Every popup f
   withdrawn, and applying a layout closes every popup. When Home Assistant disconnects (`haConnected == false`), every HA
   card (control and read-only sensor) clears its stale state and shows *Waiting for HA...*, and every open HA popup
   (both control popups and read-only sensor/info popups) closes while local (`openmixpad.*`) popups stay open.
+- **The local light's slider is the exception to both.** It is an overlay above every route, so that the physical button can
+  bring it up over an open popup and leave that popup as it was. It closes after 6 s when a long press opened it, or after
+  the time set in the web console (Device Experience, 10 s by default) when the physical button did.
 - **A popup with more than one page registers with `PopupNavigation`** (in `initState`, and unregisters in `dispose`) and
   steps with `PopupNavigation.stepLooping`, so the web console's prev / next buttons cycle its pages. A popup with one
   page needs nothing: the main screen already keeps `prev` / `next` from moving the page behind an open popup.

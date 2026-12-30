@@ -301,6 +301,15 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 				})
 			}()
 
+			// Watch configd for whether the physical button controls the local light
+			go func() {
+				_ = configd.WatchNamespace(conn, "coordinator", logger, func(values map[string]string, fromSync bool) {
+					if v, ok := values["listen_button"]; ok {
+						d.setButtonControlsLight(v != "false" && v != "0")
+					}
+				})
+			}()
+
 			// Watch configd for UI page layout updates
 			go func() {
 				_ = configd.WatchNamespace(conn, "ui", logger, func(values map[string]string, fromSync bool) {
@@ -364,6 +373,7 @@ func NewService(d *Daemon, busType string, logger *log.Logger) *busutil.Service 
 						gesture, _ := sig.Body[0].(string)
 						dur, _ := sig.Body[1].(uint32)
 						d.HandleButtonAction(gesture, dur)
+						d.NotifyButtonActivity(gesture)
 					} else if sig.Name == configd.Iface+".DisplayPowerChanged" && len(sig.Body) >= 3 {
 						asleep, _ := sig.Body[0].(bool)
 						pct, _ := sig.Body[1].(uint32)

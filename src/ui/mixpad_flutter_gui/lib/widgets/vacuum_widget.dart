@@ -10,7 +10,7 @@ import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'vacuum_control.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -149,7 +149,7 @@ class VacuumCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        padding: cardPadding(slot.size),
         child: CardNotice(
           size: slot.size,
           icon: Icons.smart_toy_outlined,
@@ -171,7 +171,7 @@ class VacuumCard extends StatelessWidget {
         key: const Key('vacuum_card'),
         width: double.infinity,
         decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
+        padding: cardPadding(slot.size),
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
@@ -236,53 +236,16 @@ class VacuumCard extends StatelessWidget {
       );
     }
 
-    if (slot.size == WidgetSize.medium) {
-      return MediumCardBody(
-        icon: (size) => StatusIconAnimator(
-          motion: vacuumIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
-        ),
-        hasBadge: true,
-        title: title,
-        value: MediumCardValue(statusLabel, color: statusColor),
-        details: [if (fan.isNotEmpty) MediumCardDetail(t('vacuum.fan_value', {'fan': fan}))],
-      );
-    }
-
-    const double iconSize = 64;
-    const double valueFont = 22;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        StatusIconAnimator(
-          motion: vacuumIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 4),
-        MarqueeText(
-          text: statusLabel,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
-        ),
-        if (fan.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(
-            t('vacuum.fan_value', {'fan': fan}),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
-          ),
-        ],
-      ],
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => StatusIconAnimator(
+        motion: vacuumIconMotion(entity!.state),
+        child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+      ),
+      hasBadge: true,
+      title: title,
+      value: TallCardValue(statusLabel, color: statusColor),
+      details: [if (fan.isNotEmpty) TallCardDetail(t('vacuum.fan_value', {'fan': fan}))],
     );
   }
 }

@@ -1,26 +1,47 @@
 import 'package:flutter/material.dart';
 
+import '../models/layout_config.dart';
 import 'marquee_text.dart';
 
-/// Between the border of a 2u card and what it shows.
-const EdgeInsets kMediumCardPadding = EdgeInsets.symmetric(horizontal: 8.0, vertical: 9.0);
+/// Between the border of a 2u or 3u card and what it shows.
+const EdgeInsets kTallCardPadding = EdgeInsets.symmetric(horizontal: 8.0, vertical: 9.0);
 
-/// The corner badge of a 2u card (`withPopupCornerBadge`), with some room around it. Only the top row keeps clear of it.
+/// The corner badge (`withPopupCornerBadge`), with some room around it. Only the top row keeps clear of it.
 const double _kBadgeRoom = 22.0;
 
-const double _kIconSize = 64.0;
-const double _kFigureSize = 46.0;
-const double _kValueSize = 26.0;
 const double _kMinWrappedValueSize = 18.0;
 
-/// What a 2u card shows: the layout of the 1u card (`SmallCardBody`), larger. The icon is at the top left; at the bottom
+/// The sizes of a [TallCardBody] and what is in it.
+class _Scale {
+  final double icon, title, figure, value, state, detail;
+  final int titleLines;
+  const _Scale(this.icon, this.title, this.figure, this.value, this.state, this.detail, this.titleLines);
+
+  static const medium = _Scale(64, 16, 46, 26, 16, 13, 2);
+  static const large = _Scale(104, 20, 58, 30, 20, 14, 3);
+
+  static _Scale of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ScaleScope>()?.scale ?? medium;
+}
+
+class _ScaleScope extends InheritedWidget {
+  final _Scale scale;
+  const _ScaleScope({required this.scale, required super.child});
+
+  @override
+  bool updateShouldNotify(_ScaleScope oldWidget) => oldWidget.scale != scale;
+}
+
+/// What a 2u or 3u card shows: the layout of the 1u card (`SmallCardBody`), at the scale of its [size]. The icon is at the top left; at the bottom
 /// are the name, the state or value, and the [details], each as wide as the card.
-class MediumCardBody extends StatelessWidget {
-  /// Draws the icon at the size given: [iconSize], or less when the text leaves less.
+class TallCardBody extends StatelessWidget {
+  final WidgetSize size;
+
+  /// Draws the icon at the size given, which is less than the scale's when the text leaves less.
   final Widget Function(double size) icon;
 
-  /// The largest the icon is drawn; `double.infinity` for a picture, which takes all the room the text leaves.
-  final double iconSize;
+  /// The icon is a picture, which takes all the room the text leaves.
+  final bool isPicture;
 
   /// Short facts at the right of the icon, under the corner badge.
   final Widget? trailing;
@@ -28,8 +49,8 @@ class MediumCardBody extends StatelessWidget {
   final String title;
   final Color titleColor;
 
-  /// The colour of a name that takes two lines, when it is not [titleColor] (over a light's level, which reaches the upper
-  /// line later).
+  /// The colour of a name that takes several lines, when it is not [titleColor] (over a light's level, which reaches the upper
+  /// lines later).
   final Color? wrappedTitleColor;
 
   /// A big number on a line of its own, scaled down to fit. [value] under it is then the lesser of the two.
@@ -37,15 +58,16 @@ class MediumCardBody extends StatelessWidget {
   final Key? figureKey;
   final Color figureColor;
 
-  /// The state or value, usually a [MediumCardValue].
+  /// The state or value, usually a [TallCardValue].
   final Widget? value;
   final List<Widget> details;
   final Widget? footer;
 
-  const MediumCardBody({
+  const TallCardBody({
     super.key,
+    required this.size,
     required this.icon,
-    this.iconSize = _kIconSize,
+    this.isPicture = false,
     this.trailing,
     required this.hasBadge,
     required this.title,
@@ -61,6 +83,11 @@ class MediumCardBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scale = size == WidgetSize.large ? _Scale.large : _Scale.medium;
+    return _ScaleScope(scale: scale, child: _body(scale));
+  }
+
+  Widget _body(_Scale scale) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -75,7 +102,7 @@ class MediumCardBody extends StatelessWidget {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    icon(room < iconSize ? room : iconSize),
+                    icon(isPicture || room < scale.icon ? room : scale.icon),
                     if (trailing != null) ...[
                       const SizedBox(width: 8),
                       Expanded(child: _trailing(box.maxHeight)),
@@ -86,7 +113,7 @@ class MediumCardBody extends StatelessWidget {
             ),
           ),
         ),
-        if (title.isNotEmpty) _title(),
+        if (title.isNotEmpty) _title(scale),
         if (figure != null)
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -97,7 +124,7 @@ class MediumCardBody extends StatelessWidget {
               maxLines: 1,
               style: TextStyle(
                 color: figureColor,
-                fontSize: _kFigureSize,
+                fontSize: scale.figure,
                 fontWeight: FontWeight.w700,
                 height: 1.05,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -130,10 +157,10 @@ class MediumCardBody extends StatelessWidget {
     );
   }
 
-  Widget _title() {
-    const style = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.18);
+  Widget _title(_Scale scale) {
+    final style = TextStyle(fontSize: scale.title, fontWeight: FontWeight.w600, height: 1.18);
     Widget text(Color color) =>
-        Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: style.copyWith(color: color));
+        Text(title, maxLines: scale.titleLines, overflow: TextOverflow.ellipsis, style: style.copyWith(color: color));
     final wrappedColor = wrappedTitleColor;
     if (wrappedColor == null || wrappedColor == titleColor) return text(titleColor);
     return LayoutBuilder(
@@ -147,9 +174,9 @@ class MediumCardBody extends StatelessWidget {
   }
 }
 
-/// The state or value of a [MediumCardBody]. On one line it shrinks by up to 20 %; a longer text goes on two lines, broken
+/// The state or value of a [TallCardBody]. On one line it shrinks by up to 20 %; a longer text goes on two lines, broken
 /// between words, and scrolls only when that does not fit either.
-class MediumCardValue extends StatelessWidget {
+class TallCardValue extends StatelessWidget {
   final String text;
   final Color color;
   final Key? textKey;
@@ -157,23 +184,25 @@ class MediumCardValue extends StatelessWidget {
   /// Under a big figure the state is the lesser of the two, and is drawn smaller, on one line.
   final bool underFigure;
 
-  /// The size it starts from, without [underFigure].
-  final double fontSize;
+  /// The size it starts from, without [underFigure]; the scale's when null.
+  final double? fontSize;
 
-  const MediumCardValue(
+  const TallCardValue(
     this.text, {
     super.key,
     required this.color,
     this.textKey,
     this.underFigure = false,
-    this.fontSize = _kValueSize,
+    this.fontSize,
   });
 
   @override
   Widget build(BuildContext context) {
+    final scale = _Scale.of(context);
+    final double size = underFigure ? scale.state : (fontSize ?? scale.value);
     final style = TextStyle(
       color: color,
-      fontSize: underFigure ? 16 : fontSize,
+      fontSize: size,
       fontWeight: FontWeight.w700,
       height: underFigure ? 1.2 : 1.15,
     );
@@ -181,7 +210,7 @@ class MediumCardValue extends StatelessWidget {
     if (underFigure) return line;
     return LayoutBuilder(
       builder: (context, box) {
-        final wrapped = _wrappedSize(context, style, box.maxWidth);
+        final wrapped = _wrappedSize(context, style, size, box.maxWidth);
         if (wrapped == null) return line;
         return Text(
           text,
@@ -196,7 +225,7 @@ class MediumCardValue extends StatelessWidget {
 
   /// The largest size at which [text] fits on two lines with every word whole, or null when one line is enough or two are
   /// not.
-  double? _wrappedSize(BuildContext context, TextStyle style, double width) {
+  double? _wrappedSize(BuildContext context, TextStyle style, double base, double width) {
     bool fits(String s, double size, int lines) {
       final painter = MarqueeText.painterFor(context, s, style.copyWith(fontSize: size), maxLines: lines)
         ..layout(maxWidth: lines == 1 ? double.infinity : width);
@@ -206,30 +235,30 @@ class MediumCardValue extends StatelessWidget {
     }
 
     final words = text.trim().split(RegExp(r'\s+'));
-    if (words.length < 2 || fits(text, fontSize * 0.8, 1)) return null;
-    for (var size = fontSize; size >= _kMinWrappedValueSize; size -= 1) {
+    if (words.length < 2 || fits(text, base * 0.8, 1)) return null;
+    for (var size = base; size >= _kMinWrappedValueSize; size -= 1) {
       if (words.every((w) => fits(w, size, 1)) && fits(text, size, 2)) return size;
     }
     return null;
   }
 }
 
-/// A line under the value of a [MediumCardBody], with an optional small icon before it.
-class MediumCardDetail extends StatelessWidget {
+/// A line under the value of a [TallCardBody], with an optional small icon before it.
+class TallCardDetail extends StatelessWidget {
   final String text;
   final Color color;
   final Key? textKey;
   final IconData? icon;
   final Color? iconColor;
 
-  const MediumCardDetail(this.text, {super.key, this.color = Colors.white70, this.textKey, this.icon, this.iconColor});
+  const TallCardDetail(this.text, {super.key, this.color = Colors.white70, this.textKey, this.icon, this.iconColor});
 
   @override
   Widget build(BuildContext context) {
     final line = MarqueeText(
       key: textKey,
       text: text,
-      style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600, height: 1.25),
+      style: TextStyle(color: color, fontSize: _Scale.of(context).detail, fontWeight: FontWeight.w600, height: 1.25),
     );
     if (icon == null) return line;
     return Row(
@@ -242,17 +271,20 @@ class MediumCardDetail extends StatelessWidget {
   }
 }
 
-/// The colours that read over a level drawn from the bottom of a 2u card up to [fill] (see `smallCardLevelInk`). [below] is
-/// the part of the card that a detail line takes under the value, which moves the lines above it up.
-({Color? top, Color? title, Color? wrappedTitle, Color? figure, Color? value, Color? detail}) mediumCardLevelInk(double fill, Color onFill,
-    {double below = 0}) {
+/// The colours that read over a level drawn from the bottom of a card of [size] up to [fill] (see `smallCardLevelInk`).
+/// With [hasDetail] a detail line under the value moves the lines above it up.
+({Color? top, Color? title, Color? wrappedTitle, Color? figure, Color? value, Color? detail}) tallCardLevelInk(
+    WidgetSize size, double fill, Color onFill,
+    {bool hasDetail = false}) {
+  final large = size == WidgetSize.large;
+  final double below = hasDetail ? (large ? 0.06 : 0.08) : 0;
   Color? from(double part) => fill >= part ? onFill : null;
   return (
     top: from(0.78),
-    title: from(0.45 + below),
-    wrappedTitle: from(0.54 + below),
-    figure: from(0.28 + below),
-    value: from(0.10 + below),
-    detail: from(0.10),
+    title: from((large ? 0.38 : 0.45) + below),
+    wrappedTitle: from((large ? 0.48 : 0.54) + below),
+    figure: from((large ? 0.22 : 0.28) + below),
+    value: from((large ? 0.08 : 0.10) + below),
+    detail: from(large ? 0.07 : 0.10),
   );
 }

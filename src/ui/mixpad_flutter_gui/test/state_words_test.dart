@@ -174,21 +174,16 @@ void main() {
     expect(wordsOf(null), isEmpty);
   });
 
-  testWidgets('on the 3u cards (and the 2u weather card) the status word is centered, like the icon above it (a scrolling line does not start at the left)', (tester) async {
+  testWidgets('on the 2u and 3u weather cards the status word is centered, like the icon above it (a scrolling line does not start at the left)', (tester) async {
     captureOverflows();
     final cases = <List<Object>>[
-      ['alarm_control_panel.pad', 'armed_home', <String, dynamic>{}],
-      ['cover.garage', 'open', <String, dynamic>{'device_class': 'garage'}],
-      ['vacuum.robot', 'docked', <String, dynamic>{}],
-      ['lock.front', 'locked', <String, dynamic>{}],
-      ['media_player.tv', 'playing', <String, dynamic>{}],
       ['weather.home', 'cloudy', <String, dynamic>{'temperature': 12}],
     ];
     for (final c in cases) {
       final id = c[0] as String;
       final attrs = c[2] as Map<String, dynamic>;
       final word = haEnglishWord(id, '${attrs['device_class'] ?? ''}', 'state', c[1] as String)!;
-      for (final size in [if (id.startsWith('weather.')) WidgetSize.medium, WidgetSize.large]) {
+      for (final size in [WidgetSize.medium, WidgetSize.large]) {
         current = '$id $size';
         await show(tester, slot(id, size: size), HaEntityState(entityId: id, name: 'x', state: c[1] as String, deviceClass: '${attrs['device_class'] ?? ''}', attributes: attrs));
         final line = tester.widgetList<MarqueeText>(find.byType(MarqueeText)).where((m) => m.text == word);

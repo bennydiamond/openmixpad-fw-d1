@@ -10,7 +10,7 @@ import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'lawn_mower_control.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -159,7 +159,7 @@ class LawnMowerCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        padding: cardPadding(slot.size),
         child: CardNotice(
           size: slot.size,
           icon: Icons.yard_outlined,
@@ -178,7 +178,7 @@ class LawnMowerCard extends StatelessWidget {
       key: const Key('lawn_mower_card'),
       width: double.infinity,
       decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
-      padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
+      padding: cardPadding(slot.size),
       child: withPopupCornerBadge(
         show: hasDetails,
         isSmall: slot.size == WidgetSize.small,
@@ -248,44 +248,15 @@ class LawnMowerCard extends StatelessWidget {
       );
     }
 
-    if (slot.size == WidgetSize.medium) {
-      return MediumCardBody(
-        icon: (size) => StatusIconAnimator(
-          motion: lawnMowerIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
-        ),
-        hasBadge: hasBadge,
-        title: title,
-        value: MediumCardValue(statusLabel, color: statusColor),
-      );
-    }
-
-    const double iconSize = 64;
-    const double valueFont = 22;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        StatusIconAnimator(
-          motion: lawnMowerIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          statusLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
-        ),
-      ],
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => StatusIconAnimator(
+        motion: lawnMowerIconMotion(entity!.state),
+        child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+      ),
+      hasBadge: hasBadge,
+      title: title,
+      value: TallCardValue(statusLabel, color: statusColor),
     );
   }
 }

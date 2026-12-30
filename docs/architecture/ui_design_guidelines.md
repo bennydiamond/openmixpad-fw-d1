@@ -36,14 +36,15 @@ The screen is small and fingers are not. Do not cram: split.
   - **Only the top row leaves room for the corner badge** (`kSmallCardBadgeRoom`). A short extra (a sensor's `High`, who
     used a lock) goes at the right of that row, never on a third line.
   - Climate and weather keep a layout of their own, which already fills the card.
-- **A 2u card is the 1u card, larger** (`MediumCardBody` in `lib/widgets/medium_card.dart`): the icon at the top left, and
-  from the bottom up the details, the state or value, and the name on up to two lines. The icon takes what the text leaves,
-  up to 64 px; a picture (a person, an album) takes all of it.
+- **2u and 3u cards are the 1u card, larger** (`TallCardBody` in `lib/widgets/tall_card.dart`, one scale per size): the icon
+  at the top left, and from the bottom up the details, the state or value, and the name on up to two lines (three on 3u). The icon takes
+  what the text leaves, up to 64 px on 2u and 104 px on 3u; a picture (a person, an album) takes all of it.
   - **A number that is the point of the card is a figure on a line of its own** (a level, a humidity, a countdown), with the
-    state under it. A sensor's value stays a value: it can be long, so it shrinks by 20 %, then goes on two lines broken
-    between words, and scrolls only when a word is wider than the card.
-  - Facts too short for a line (who used a lock, its battery) go at the right of the icon, under the badge.
-  - Climate, weather, to-do and camera keep a layout of their own.
+    state under it. On 3u so is a sensor's number, with its unit under it. Any other sensor value can be long, so it shrinks
+    by 20 %, then goes on two lines broken between words, and scrolls only when a word is wider than the card.
+  - Facts too short for a line (who used a lock, its battery) go at the right of the icon, under the badge, on 2u. The icon of
+    a 3u card leaves no room there: each is a line of its own under the value.
+  - Climate, weather, to-do and camera keep a layout of their own, and so does a light that can be dimmed on 3u (a slider).
 - **Show only what is there.** A control the entity does not support is not drawn, and a page it does not need does not
   exist; a thermostat with one setpoint and two modes is one page, with the modes as a row under the setpoint.
 - **Single-line text fitting & scrolling.** Strings on the display never wrap mid-word or clip silently unless explicitly instructed to truncate/wrap:

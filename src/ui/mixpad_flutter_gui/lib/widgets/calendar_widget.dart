@@ -9,7 +9,7 @@ import 'moment_format.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/strings.dart';
 
@@ -242,7 +242,7 @@ class CalendarCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? c.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        padding: cardPadding(slot.size),
         child: CardNotice(
           size: slot.size,
           icon: Icons.event_outlined,
@@ -267,7 +267,7 @@ class CalendarCard extends StatelessWidget {
         key: const Key('calendar_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
+        padding: cardPadding(slot.size),
         child: withPopupCornerBadge(
           show: event != null,
           isSmall: slot.size == WidgetSize.small,
@@ -311,82 +311,28 @@ class CalendarCard extends StatelessWidget {
     }
     final location = event?.location ?? '';
     final Widget? nextLine = next == null ? null : _nextLine(next, now);
-    if (slot.size == WidgetSize.medium) {
-      return MediumCardBody(
-        icon: (size) => LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: size),
-        trailing: event == null
-            ? null
-            : Text(
-                name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600, height: 1.2),
-              ),
-        hasBadge: event != null,
-        title: title,
-        value: MediumCardValue(when, color: color, fontSize: 22),
-        details: [
-          if (location.isNotEmpty) MediumCardDetail(location, textKey: const Key('calendar_card_location')),
-        ],
-        footer: nextLine,
-      );
-    }
-    // The main content is centred in what the "next" line leaves, which sits at the bottom of the card.
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        children: [
-          Expanded(
-            // Scales the content down rather than overflow the card.
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: SizedBox(
-                width: box.maxWidth,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: 56),
-                    const SizedBox(height: 6),
-                    if (event != null)
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w500),
-                      ),
-                    Text(
-                      title,
-                      key: const Key('calendar_card_title'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      when,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700),
-                    ),
-                    if (location.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      MarqueeText(
-                        key: const Key('calendar_card_location'),
-                        text: location,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+    // Beside the icon on 2u; under the date on 3u, whose icon leaves no room there.
+    final bool isLarge = slot.size == WidgetSize.large;
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => LightIcon(iconSvgPath: entity?.iconSvg, fallbackIcon: Icons.event, color: color, size: size),
+      trailing: event == null || isLarge
+          ? null
+          : Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600, height: 1.2),
             ),
-          ),
-          if (nextLine != null) nextLine,
-        ],
-      ),
+      hasBadge: event != null,
+      title: title,
+      value: TallCardValue(when, color: color, fontSize: 22),
+      details: [
+        if (event != null && isLarge) TallCardDetail(name, color: Colors.white60),
+        if (location.isNotEmpty) TallCardDetail(location, textKey: const Key('calendar_card_location')),
+      ],
+      footer: nextLine,
     );
   }
 

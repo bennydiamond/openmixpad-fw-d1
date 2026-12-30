@@ -33,7 +33,7 @@ import 'widgets/svg_icon.dart';
 import 'widgets/voice_overlay.dart';
 import 'widgets/wifi_setup_widgets.dart';
 import 'widgets/lcd_deghoster_overlay.dart';
-import 'widgets/medium_card.dart';
+import 'widgets/tall_card.dart';
 import 'widgets/small_card.dart';
 import 'l10n/ha_words.dart' show setWordLanguage;
 import 'l10n/strings.dart';
@@ -2084,7 +2084,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
               : (fill < 0.22 ? activeBorder : activeContrastFg);
           final String label = visuallyOn ? '${(actual * 100).round().clamp(1, 100)}%' : t('main.off');
           final ink = smallCardLevelInk(fill, activeContrastFg);
-          final mediumInk = mediumCardLevelInk(fill, activeContrastFg);
+          final mediumInk = tallCardLevelInk(slot.size, fill, activeContrastFg);
 
           return CustomPaint(
             painter: _CompactDimmerBackdropPainter(
@@ -2094,8 +2094,9 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
             ),
             child: isMedium
                 ? Padding(
-                    padding: kMediumCardPadding,
-                    child: MediumCardBody(
+                    padding: kTallCardPadding,
+                    child: TallCardBody(
+                      size: slot.size,
                       icon: (size) => LightIcon(iconSvgPath: _iconSvg, color: mediumInk.top ?? Colors.white, size: size),
                       hasBadge: false,
                       title: _entityName,
@@ -2103,7 +2104,7 @@ class _MixPadHomeScreenState extends State<MixPadHomeScreen> {
                       wrappedTitleColor: mediumInk.wrappedTitle ?? Colors.white,
                       figure: visuallyOn ? label : null,
                       figureColor: mediumInk.figure ?? Colors.white,
-                      value: MediumCardValue(
+                      value: TallCardValue(
                         visuallyOn ? t('state.on') : label,
                         color: visuallyOn ? (mediumInk.value ?? Colors.white70) : subFg,
                         underFigure: visuallyOn,

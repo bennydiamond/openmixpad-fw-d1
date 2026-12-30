@@ -396,7 +396,7 @@ void main() {
           previousBottom = r.bottom;
         }
         // A long preset stays on one line.
-        expect(tester.getSize(find.byKey(const Key('fan_card_preset'))).height, lessThan(24), reason: '${v.key} on one line');
+        expect(tester.getSize(find.byKey(const Key('fan_card_preset'))).height, lessThan(30), reason: '${v.key} on one line');
         expect(tester.takeException(), isNull, reason: '$size ${v.key}');
       }
     }

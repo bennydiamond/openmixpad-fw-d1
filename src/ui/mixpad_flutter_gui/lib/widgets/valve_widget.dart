@@ -11,7 +11,7 @@ import 'card_backdrop.dart';
 import 'dimmer_slider.dart';
 import 'popup_swipe.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -215,7 +215,7 @@ class ValveCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: isUnlisted ? color.withValues(alpha: 0.72) : const Color(0xFF26262A)),
         ),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        padding: cardPadding(slot.size),
         child: CardNotice(
           size: slot.size,
           icon: Icons.water_drop_outlined,
@@ -235,7 +235,7 @@ class ValveCard extends StatelessWidget {
         key: const Key('valve_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: cardPadding(slot.size, const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0)),
+        padding: cardPadding(slot.size),
         child: withPopupCornerBadge(
           show: isInteractive,
           isSmall: slot.size == WidgetSize.small,
@@ -276,7 +276,7 @@ class ValveCard extends StatelessWidget {
         child: Container(
           key: const Key('valve_card'),
           width: double.infinity,
-          padding: cardPadding(slot.size, const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 10.0)),
+          padding: cardPadding(slot.size),
           child: withPopupCornerBadge(
             show: isInteractive,
             isSmall: slot.size == WidgetSize.small,
@@ -353,69 +353,21 @@ class ValveCard extends StatelessWidget {
       );
     }
 
-    if (slot.size == WidgetSize.medium) {
-      final pos = valvePosition(state, attrs);
-      return MediumCardBody(
-        icon: icon,
-        hasBadge: hasBadge,
-        title: name,
-        titleColor: fg,
-        figure: pos != null ? '$pos%' : null,
-        figureKey: const Key('valve_card_headline'),
-        figureColor: valueColor,
-        value: MediumCardValue(
-          valveStatusLabel(state, wordsOf(entity)),
-          textKey: Key(pos != null ? 'valve_card_status' : 'valve_card_headline'),
-          color: pos != null ? subFg : valueColor,
-          underFigure: pos != null,
-        ),
-      );
-    }
-
     final pos = valvePosition(state, attrs);
-    // The position is the big number, with the status under it; with no position (offline, moving without one) the
-    // status is the headline.
-    final headline = pos != null ? '$pos%' : valveStatusLabel(state, wordsOf(entity));
-    final showStatus = pos != null;
-    return LayoutBuilder(
-      builder: (context, box) => Align(
-        alignment: const Alignment(0, -0.2),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: SizedBox(
-            width: box.maxWidth,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                icon(64),
-                const SizedBox(height: 6),
-                MarqueeText(
-                  text: name,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  headline,
-                  key: const Key('valve_card_headline'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: valueColor, fontSize: 28, fontWeight: FontWeight.w700),
-                ),
-                if (showStatus) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    valveStatusLabel(state, wordsOf(entity)),
-                    key: const Key('valve_card_status'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: subFg, fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
+    return TallCardBody(
+      size: slot.size,
+      icon: icon,
+      hasBadge: hasBadge,
+      title: name,
+      titleColor: fg,
+      figure: pos != null ? '$pos%' : null,
+      figureKey: const Key('valve_card_headline'),
+      figureColor: valueColor,
+      value: TallCardValue(
+        valveStatusLabel(state, wordsOf(entity)),
+        textKey: Key(pos != null ? 'valve_card_status' : 'valve_card_headline'),
+        color: pos != null ? subFg : valueColor,
+        underFigure: pos != null,
       ),
     );
   }

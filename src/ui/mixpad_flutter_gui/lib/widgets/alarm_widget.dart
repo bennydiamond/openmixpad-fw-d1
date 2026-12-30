@@ -5,12 +5,11 @@ import '../services/popup_navigation.dart';
 import 'alarm_control.dart';
 import 'card_backdrop.dart';
 import 'lock_widget.dart';
-import 'marquee_text.dart';
 import 'minute_ticker.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -132,7 +131,7 @@ class AlarmCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        padding: cardPadding(slot.size),
         child: CardNotice(
           size: slot.size,
           icon: Icons.shield_outlined,
@@ -162,7 +161,7 @@ class AlarmCard extends StatelessWidget {
       key: const Key('alarm_card'),
       width: double.infinity,
       decoration: cardBackdrop(isAlert ? statusColor : null, strong: isAlert),
-      padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
+      padding: cardPadding(slot.size),
       child: withPopupCornerBadge(
         show: _interactive,
         isSmall: slot.size == WidgetSize.small,
@@ -221,79 +220,19 @@ class AlarmCard extends StatelessWidget {
       );
     }
 
-    if (slot.size == WidgetSize.medium) {
-      return MediumCardBody(
-        icon: (size) => StatusIconAnimator(
-          motion: alarmIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
-        ),
-        hasBadge: hasBadge,
-        title: title,
-        value: MediumCardValue(statusLabel, color: statusColor),
-        details: [
-          if (changedBy.isNotEmpty) MediumCardDetail('By $changedBy'),
-          if (ago.isNotEmpty)
-            MediumCardDetail(ago, textKey: const Key('alarm_card_ago'), icon: Icons.schedule, iconColor: statusColor),
-        ],
-      );
-    }
-
-    const double iconSize = 64;
-    const double valueFont = 22;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        StatusIconAnimator(
-          motion: alarmIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 4),
-        MarqueeText(
-          text: statusLabel,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
-        ),
-        if (changedBy.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(
-            'By $changedBy',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
-          ),
-        ],
-        if (ago.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.schedule, size: 13, color: statusColor),
-                const SizedBox(width: 4),
-                Text(
-                  ago,
-                  key: const Key('alarm_card_ago'),
-                  maxLines: 1,
-                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => StatusIconAnimator(
+        motion: alarmIconMotion(entity!.state),
+        child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+      ),
+      hasBadge: hasBadge,
+      title: title,
+      value: TallCardValue(statusLabel, color: statusColor),
+      details: [
+        if (changedBy.isNotEmpty) TallCardDetail('By $changedBy'),
+        if (ago.isNotEmpty)
+          TallCardDetail(ago, textKey: const Key('alarm_card_ago'), icon: Icons.schedule, iconColor: statusColor),
       ],
     );
   }

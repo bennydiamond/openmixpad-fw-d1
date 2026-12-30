@@ -9,7 +9,7 @@ import 'svg_icon.dart';
 import 'card_backdrop.dart';
 import 'popup_swipe.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -163,7 +163,7 @@ class PersonCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14.0),
           border: Border.all(color: borderColor),
         ),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        padding: cardPadding(slot.size),
         child: CardNotice(
           size: slot.size,
           icon: Icons.person_outline,
@@ -182,7 +182,7 @@ class PersonCard extends StatelessWidget {
         key: const Key('person_card'),
         width: double.infinity,
         decoration: cardBackdrop(null),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
+        padding: cardPadding(slot.size),
         child: withPopupCornerBadge(
           show: true,
           isSmall: slot.size == WidgetSize.small,
@@ -244,100 +244,28 @@ class PersonCard extends StatelessWidget {
       );
     }
 
-    if (slot.size == WidgetSize.medium) {
-      return MediumCardBody(
-        icon: (size) => PersonAvatar(
-          picturePath: picturePath,
-          icon: icon,
-          iconSvg: iconSvg,
-          color: statusColor,
-          size: size,
-        ),
-        iconSize: picturePath != null ? double.infinity : 64,
-        hasBadge: true,
-        title: title,
-        value: MediumCardValue(statusLabel, color: statusColor),
-        details: [
-          if (since.isNotEmpty)
-            MediumCardDetail(since == 'now' ? t('person.just_now') : t('person.for_since', {'since': since})),
-          if (battery != null)
-            MediumCardDetail(
-              t('person.battery_value', {'pct': battery}),
-              textKey: const Key('person_card_battery'),
-              color: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white70,
-            ),
-        ],
-      );
-    }
-
-    const double valueFont = 22;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (picturePath != null)
-          // The picture takes whatever room the text below leaves, as the biggest circle that fits.
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final double side = box.maxWidth < box.maxHeight ? box.maxWidth : box.maxHeight;
-                return Center(
-                  child: PersonAvatar(
-                    picturePath: picturePath,
-                    icon: icon,
-                    iconSvg: iconSvg,
-                    color: statusColor,
-                    size: side.isFinite && side > 0 ? side : 52,
-                  ),
-                );
-              },
-            ),
-          )
-        else
-          LightIcon(
-            iconSvgPath: iconSvg,
-            fallbackIcon: icon,
-            color: statusColor,
-            size: 64,
-          ),
-        const SizedBox(height: 6),
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          statusLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: statusColor, fontSize: valueFont, fontWeight: FontWeight.w700),
-        ),
-        if (since.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(
-            since == 'now' ? t('person.just_now') : t('person.for_since', {'since': since}),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500),
-          ),
-        ],
-        if (battery != null) ...[
-          const SizedBox(height: 2),
-          Text(
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => PersonAvatar(
+        picturePath: picturePath,
+        icon: icon,
+        iconSvg: iconSvg,
+        color: statusColor,
+        size: size,
+      ),
+      isPicture: picturePath != null,
+      hasBadge: true,
+      title: title,
+      value: TallCardValue(statusLabel, color: statusColor),
+      details: [
+        if (since.isNotEmpty)
+          TallCardDetail(since == 'now' ? t('person.just_now') : t('person.for_since', {'since': since})),
+        if (battery != null)
+          TallCardDetail(
             t('person.battery_value', {'pct': battery}),
-            key: const Key('person_card_battery'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white60,
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
+            textKey: const Key('person_card_battery'),
+            color: battery <= kLowBattery ? const Color(0xFFFB7185) : Colors.white70,
           ),
-        ],
       ],
     );
   }

@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mixpad_flutter_gui/models/layout_config.dart';
 import 'package:mixpad_flutter_gui/widgets/marquee_text.dart';
-import 'package:mixpad_flutter_gui/widgets/medium_card.dart';
+import 'package:mixpad_flutter_gui/widgets/tall_card.dart';
 import 'package:mixpad_flutter_gui/widgets/tile_slot_view.dart';
 
 void main() {
   const longName = 'A name that is long enough for two whole lines and more';
 
-  Widget page(HaEntityState e, {String title = '', bool connected = true}) => MaterialApp(
+  Widget page(HaEntityState e, {WidgetSize size = WidgetSize.medium, String title = '', bool connected = true}) => MaterialApp(
         home: Scaffold(
           body: Center(
             child: SizedBox(
@@ -23,8 +23,11 @@ void main() {
                     SlotConfig(
                       entityId: e.entityId,
                       title: longName,
-                      widgetType: e.entityId.startsWith('sensor.') ? 'ha_sensor' : 'ha_control',
-                      size: WidgetSize.medium,
+                      // On 3u a light that can be dimmed is a slider, not this layout.
+                      widgetType: e.entityId.startsWith('sensor.') || (e.entityId.startsWith('light.') && size == WidgetSize.large)
+                          ? 'ha_sensor'
+                          : 'ha_control',
+                      size: size,
                     ),
                   ],
                 ),
@@ -66,16 +69,18 @@ void main() {
     ent('alarm_control_panel.a', 'disarmed', attrs: const {'changed_by': 'Alice'}),
   ];
 
-  testWidgets('every 2u card fits, with and without a page title and Home Assistant', (tester) async {
-    for (final e in cards) {
-      for (final title in ['', 'Living room']) {
-        for (final connected in [true, false]) {
-          await tester.pumpWidget(page(e, title: title, connected: connected));
-          await tester.pump();
-          expect(tester.takeException(), isNull, reason: '${e.entityId} "$title" $connected');
-          expect(find.byType(MediumCardBody), findsOneWidget, reason: '${e.entityId} "$title" $connected');
-          expect(find.text(longName), findsOneWidget, reason: '${e.entityId} "$title" $connected');
-          expect(tester.getSize(find.text(longName)).width, greaterThan(120), reason: e.entityId);
+  testWidgets('every 2u and 3u card fits, with and without a page title and Home Assistant', (tester) async {
+    for (final size in [WidgetSize.medium, WidgetSize.large]) {
+      for (final e in cards) {
+        for (final title in ['', 'Living room']) {
+          for (final connected in [true, false]) {
+            await tester.pumpWidget(page(e, size: size, title: title, connected: connected));
+            await tester.pump();
+            expect(tester.takeException(), isNull, reason: '$size ${e.entityId} "$title" $connected');
+            expect(find.byType(TallCardBody), findsOneWidget, reason: '$size ${e.entityId} "$title" $connected');
+            expect(find.text(longName), findsOneWidget, reason: '$size ${e.entityId} "$title" $connected');
+            expect(tester.getSize(find.text(longName)).width, greaterThan(120), reason: '$size ${e.entityId}');
+          }
         }
       }
     }
@@ -85,7 +90,7 @@ void main() {
     Future<void> show(WidgetTester tester, String text) => tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: Center(child: SizedBox(width: 144, child: MediumCardValue(text, color: Colors.white))),
+              body: Center(child: SizedBox(width: 144, child: TallCardValue(text, color: Colors.white))),
             ),
           ),
         );
@@ -112,9 +117,12 @@ void main() {
 
   test('a line changes colour once the level is behind it; the upper line of a long name later', () {
     const ink = Colors.black;
-    expect(mediumCardLevelInk(0.2, ink), (top: null, title: null, wrappedTitle: null, figure: null, value: ink, detail: ink));
-    expect(mediumCardLevelInk(0.5, ink), (top: null, title: ink, wrappedTitle: null, figure: ink, value: ink, detail: ink));
-    expect(mediumCardLevelInk(0.5, ink, below: 0.08).title, isNull);
-    expect(mediumCardLevelInk(1, ink), (top: ink, title: ink, wrappedTitle: ink, figure: ink, value: ink, detail: ink));
+    expect(tallCardLevelInk(WidgetSize.medium, 0.2, ink), (top: null, title: null, wrappedTitle: null, figure: null, value: ink, detail: ink));
+    expect(tallCardLevelInk(WidgetSize.medium, 0.5, ink), (top: null, title: ink, wrappedTitle: null, figure: ink, value: ink, detail: ink));
+    expect(tallCardLevelInk(WidgetSize.medium, 0.5, ink, hasDetail: true).title, isNull);
+    expect(tallCardLevelInk(WidgetSize.medium, 1, ink), (top: ink, title: ink, wrappedTitle: ink, figure: ink, value: ink, detail: ink));
+    // The same line sits lower in the taller card.
+    expect(tallCardLevelInk(WidgetSize.large, 0.4, ink).title, ink);
+    expect(tallCardLevelInk(WidgetSize.medium, 0.4, ink).title, isNull);
   });
 }

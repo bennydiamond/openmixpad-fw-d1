@@ -4,12 +4,11 @@ import '../models/layout_config.dart';
 import '../services/popup_navigation.dart';
 import 'card_backdrop.dart';
 import 'lock_control.dart';
-import 'marquee_text.dart';
 import 'minute_ticker.dart';
 import 'status_icon_animator.dart';
 import 'svg_icon.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/ha_words.dart';
 import '../l10n/strings.dart';
@@ -128,7 +127,7 @@ class LockCard extends StatelessWidget {
             color: isUnlisted ? const Color(0xFFFB7185).withValues(alpha: 0.72) : const Color(0xFF26262A),
           ),
         ),
-        padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+        padding: cardPadding(slot.size),
         child: CardNotice(
           size: slot.size,
           icon: isUnlisted ? Icons.lock_outline : Icons.lock_person_outlined,
@@ -164,7 +163,7 @@ class LockCard extends StatelessWidget {
       key: const Key('lock_card'),
       width: double.infinity,
       decoration: cardBackdrop(statusColor, strong: hasCustomAccent),
-      padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0)),
+      padding: cardPadding(slot.size),
       child: withPopupCornerBadge(
         show: _interactive,
         isSmall: slot.size == WidgetSize.small,
@@ -234,83 +233,33 @@ class LockCard extends StatelessWidget {
       );
     }
 
-    if (slot.size == WidgetSize.medium) {
-      return MediumCardBody(
-        icon: (size) => StatusIconAnimator(
-          motion: lockIconMotion(entity!.state),
-          child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
-        ),
-        trailing: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (changedBy.isNotEmpty) _fact(Icons.person_outline, changedBy, statusColor),
-            if (ago.isNotEmpty) _fact(Icons.schedule, ago, statusColor),
-            if (battStr.isNotEmpty) _fact(Icons.battery_std, battStr, statusColor),
-            if (doorState.isNotEmpty) _fact(Icons.sensor_door_outlined, doorState, statusColor),
-          ],
-        ),
-        hasBadge: hasBadge,
-        title: title,
-        value: MediumCardValue(statusLabel, color: statusColor),
-      );
-    }
-
-    final pills = <Widget>[];
-    if (changedBy.isNotEmpty) {
-      pills.add(_pill(Icons.person_outline, changedBy, statusColor));
-    }
-    if (ago.isNotEmpty) {
-      pills.add(_pill(Icons.schedule, ago, statusColor));
-    }
-    if (battStr.isNotEmpty) {
-      pills.add(_pill(Icons.battery_std, battStr, statusColor));
-    }
-    if (doorState.isNotEmpty) {
-      pills.add(_pill(Icons.sensor_door_outlined, doorState, statusColor));
-    }
-
-    const double iconSize = 64;
-    const double statusFont = 24;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              StatusIconAnimator(
-                motion: lockIconMotion(entity!.state),
-                child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: iconSize),
-              ),
-              const SizedBox(height: 6),
-              MarqueeText(
-                text: statusLabel,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: statusColor, fontSize: statusFont, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-        ),
-        if (pills.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              for (int i = 0; i < pills.take(2).length; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
-                Expanded(child: pills[i]),
-              ],
-            ],
-          ),
-        ],
+    final facts = [
+      if (changedBy.isNotEmpty) (Icons.person_outline, changedBy),
+      if (ago.isNotEmpty) (Icons.schedule, ago),
+      if (battStr.isNotEmpty) (Icons.battery_std, battStr),
+      if (doorState.isNotEmpty) (Icons.sensor_door_outlined, doorState),
+    ];
+    // Beside the icon on 2u; the larger icon of 3u leaves no room there, but the card has room for a line each.
+    final bool isLarge = slot.size == WidgetSize.large;
+    return TallCardBody(
+      size: slot.size,
+      icon: (size) => StatusIconAnimator(
+        motion: lockIconMotion(entity!.state),
+        child: LightIcon(iconSvgPath: iconSvg, fallbackIcon: icon, color: statusColor, size: size),
+      ),
+      trailing: isLarge
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [for (final (icon, value) in facts) _fact(icon, value, statusColor)],
+            ),
+      hasBadge: hasBadge,
+      title: title,
+      value: TallCardValue(statusLabel, color: statusColor),
+      details: [
+        if (isLarge)
+          for (final (icon, value) in facts) TallCardDetail(value, icon: icon, iconColor: statusColor),
       ],
     );
   }
@@ -331,31 +280,6 @@ class LockCard extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _pill(IconData icon, String value, Color statusColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: statusColor),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

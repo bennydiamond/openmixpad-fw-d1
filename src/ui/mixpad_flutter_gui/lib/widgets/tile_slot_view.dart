@@ -44,7 +44,7 @@ import 'value_control_popups.dart';
 import 'minute_ticker.dart';
 import 'card_backdrop.dart';
 import 'card_frame.dart';
-import 'medium_card.dart';
+import 'tall_card.dart';
 import 'small_card.dart';
 import '../l10n/strings.dart';
 import '../services/ha_entity_store.dart';
@@ -743,7 +743,7 @@ class TileSlotPage extends StatelessWidget {
           width: hasCustomAccent ? 1.5 : 1.0,
         ),
       ),
-      padding: cardPadding(slot.size, const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)),
+      padding: cardPadding(slot.size),
       child: slot.size == WidgetSize.small
           ? SmallCardBody(
               icon: (size) => Icon(icon, color: accentColor, size: size),
@@ -751,41 +751,13 @@ class TileSlotPage extends StatelessWidget {
               title: title,
               value: SmallCardValue(badge, color: accentColor.withValues(alpha: 0.8), underFigure: true),
             )
-          : slot.size == WidgetSize.medium
-              ? MediumCardBody(
-                  icon: (size) => Icon(icon, color: accentColor, size: size),
-                  hasBadge: false,
-                  title: title,
-                  value: MediumCardValue(badge, color: accentColor.withValues(alpha: 0.8), underFigure: true),
-                )
-              : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, color: accentColor, size: 32),
-                  if (title.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    MarqueeText(
-                      text: title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 2),
-                  Text(
-                    badge,
-                    style: TextStyle(
-                      color: accentColor.withValues(alpha: 0.8),
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.6,
-                    ),
-                  ),
-                ],
-              ),
+          : TallCardBody(
+              size: slot.size,
+              icon: (size) => Icon(icon, color: accentColor, size: size),
+              hasBadge: false,
+              title: title,
+              value: TallCardValue(badge, color: accentColor.withValues(alpha: 0.8), underFigure: true),
+            ),
     );
   }
 
@@ -843,7 +815,6 @@ class TileSlotPage extends StatelessWidget {
     final _SensorPresentation pres = _presentSensor(entity, isUnlisted: isUnlisted, size: slot.size, revealLeft: revealLeft);
     // With a colour setting the card is tinted only when the setting says so (not by the built-in alert tint).
     final bool alertTint = (pres.isActiveAlert && !valueColored) || isUnlisted;
-    final bool isSwitchCard = !isUnlisted && entity != null && entity.entityId.startsWith('switch.');
     final IconMotion? iconMotion = !isUnlisted && entity != null
         ? (entity.entityId.startsWith('siren.') && entity.state.trim().toLowerCase() == 'on'
             ? IconMotion.alert
@@ -877,11 +848,13 @@ class TileSlotPage extends StatelessWidget {
       );
     }
 
+    final bool isLarge = slot.size == WidgetSize.large;
     // A moment on its own lines: the day's name small, the date a little larger, the time as the figure. Each line scales
     // down to fit the card and never scrolls (they are short, whole pieces).
     final bool isMoment = pres.valueLines.length >= 2;
-    Widget momentLine(int i, {required double day, required double date, required double time, double? height}) {
+    Widget momentLine(int i) {
       final bool isTime = i == pres.valueLines.length - 1;
+      final bool isDay = i == 0 && pres.valueLines.length == 3;
       return FittedBox(
         fit: BoxFit.scaleDown,
         child: Text(
@@ -890,85 +863,48 @@ class TileSlotPage extends StatelessWidget {
           maxLines: 1,
           style: TextStyle(
             color: valueColor == Colors.white && !isTime ? Colors.white70 : valueColor,
-            fontSize: isTime ? time : (i == 0 && pres.valueLines.length == 3 ? day : date),
+            fontSize: isTime ? (isLarge ? 44 : 30) : (isDay ? (isLarge ? 18 : 14) : (isLarge ? 22 : 18)),
             fontWeight: isTime ? FontWeight.w700 : FontWeight.w600,
-            height: height,
+            height: 1.15,
           ),
         ),
       );
     }
 
-    if (slot.size == WidgetSize.medium) {
-      return Container(
-        width: double.infinity,
-        decoration: decoration,
-        padding: kMediumCardPadding,
-        child: MediumCardBody(
-          icon: icon,
-          hasBadge: slot.isHaControl,
-          title: title,
-          titleColor: Colors.white70,
-          value: isMoment ? null : MediumCardValue(valueText, color: valueColor),
-          details: [
-            if (isMoment)
-              for (var i = 0; i < pres.valueLines.length; i++) momentLine(i, day: 14, date: 18, time: 30, height: 1.15),
-            if (pres.chip != null)
-              Padding(padding: const EdgeInsets.only(top: 4), child: _sensorChip(pres.chip!, accentColor)),
-            for (final line in pres.details.take(pres.mediumDetails)) MediumCardDetail(line, color: Colors.white60),
-          ],
-        ),
-      );
-    }
-
-    final bool hasExtras = pres.chip != null || pres.details.isNotEmpty || isMoment;
-    final double iconSize = isSwitchCard ? 104 : (hasExtras ? 76 : 96);
-
+    // On 3u a number with a unit is a figure, with its unit under it.
+    final bool hasFigure = isLarge && !isMoment && pres.unit.isNotEmpty;
     return Container(
       width: double.infinity,
       decoration: decoration,
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 14.0),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          icon(iconSize),
-          const SizedBox(height: 8),
-          MarqueeText(
-            text: title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(height: 8),
+      padding: kTallCardPadding,
+      child: TallCardBody(
+        size: slot.size,
+        icon: icon,
+        hasBadge: slot.isHaControl,
+        title: title,
+        titleColor: Colors.white70,
+        figure: hasFigure ? pres.primaryValue : null,
+        figureColor: valueColor,
+        value: isMoment
+            ? null
+            : (hasFigure
+                ? TallCardValue(pres.unit, color: Colors.white70, underFigure: true)
+                : TallCardValue(valueText, color: valueColor)),
+        details: [
           if (isMoment)
-            for (var i = 0; i < pres.valueLines.length; i++) ...[
-              if (i > 0) const SizedBox(height: 4),
-              momentLine(i, day: 15, date: 19, time: 36),
-            ]
-          else
-            MarqueeText(
-              text: valueText,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: valueColor, fontSize: 28, fontWeight: FontWeight.w700),
+            for (var i = 0; i < pres.valueLines.length; i++) momentLine(i),
+          if (pres.chip != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: _sensorChip(pres.chip!, accentColor, fontSize: isLarge ? 13 : 10),
             ),
-          if (pres.chip != null || pres.details.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            if (pres.chip != null) _sensorChip(pres.chip!, accentColor),
-            for (final line in pres.details.take(3)) ...[
-              const SizedBox(height: 4),
-              Text(
-                line,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white54, fontSize: 10),
-              ),
-            ],
-          ],
+          for (final line in pres.details.take(isLarge ? 3 : pres.mediumDetails)) TallCardDetail(line, color: Colors.white60),
         ],
       ),
     );
   }
 
-  Widget _sensorChip(String text, Color color) => Container(
+  Widget _sensorChip(String text, Color color, {double fontSize = 10}) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.18),
@@ -978,7 +914,7 @@ class TileSlotPage extends StatelessWidget {
           text,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+          style: TextStyle(color: color, fontSize: fontSize, fontWeight: FontWeight.w700, letterSpacing: 0.4),
         ),
       );
 

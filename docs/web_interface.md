@@ -2,8 +2,8 @@
 
 The device serves its own web console: live readings and control of the dimmer, the settings, and the editor
 for the pages on its screen. The pictures were taken from a real device, showing Home Assistant demo data,
-with names and addresses of the network replaced. The exceptions are the software update and SSH access settings
-and the recovery page, taken on a PC with made-up data.
+with names and addresses of the network replaced. The exceptions are the dimmer, button, software update and
+SSH access settings and the recovery page, taken on a PC with made-up data.
 
 [The LCD UI editor](#the-lcd-ui-editor) · [The web console](#the-web-console) · [Recovery page](#recovery-page)
 
@@ -63,7 +63,7 @@ With the dev Home Assistant running (`scripts/ha.sh up` in [openmixpad-ha](https
 
 ```bash
 python3 -I tools/gallery/web.py
-python3 -I tools/gallery/settings.py   # software update and SSH access: no device or Home Assistant needed
+python3 -I tools/gallery/settings.py   # dimmer, button, software update and SSH access: no device or Home Assistant needed
 python3 -I tools/gallery/recovery.py   # the recovery page: no device or Home Assistant needed
 ```
 

@@ -209,7 +209,7 @@ described in [`provisioning_and_hardening.md`](docs/architecture/provisioning_an
 ## Using it
 
 <p align="center">
-  <img src="docs/images/web_ui_sample.webp" alt="The web console: live dimmer control, sensor readings and the dimmer and coordinator settings" width="800">
+  <img src="docs/images/web_ui_sample.webp" alt="The web console: live dimmer control, sensor readings and the dimmer settings" width="800">
 </p>
 
 What it looks like: [web interface](docs/web_interface.md).

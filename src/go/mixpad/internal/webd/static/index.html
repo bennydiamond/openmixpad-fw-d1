@@ -1459,7 +1459,7 @@
       <button class="tab-btn" onclick="switchTab('update')">Software Update</button>
     </div>
 
-    <!-- TAB 1: Dimmer & Coordinator Settings -->
+    <!-- TAB 1: Dimmer Settings -->
     <div class="tab-panel active" id="tab-dimmer">
       <!-- Dedicated Operating Mode & Load Protection Card -->
       <div class="mode-switch-card">
@@ -1493,8 +1493,8 @@
 
       <div class="card-header">
         <div>
-          <div class="card-title">Dimmer &amp; Coordinator Parameters</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/dimmer.json</code> &amp; <code>dimmer_coordinator.json</code>)</div>
+          <div class="card-title">Dimmer Parameters</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/dimmer.json</code>)</div>
         </div>
       </div>
 
@@ -1602,30 +1602,6 @@
         </div>
       </div>
 
-      <div style="margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px;">
-        <div class="toggle-row">
-          <div class="toggle-title">
-            <span>Physical Wall Button Controls Dimmer (<code>ListenButton</code>)</span>
-            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, mixpad_buttond broadcasts gestures on D-Bus without toggling the local load.</span></span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="cfg_coord_listen_button" checked />
-            <span class="switch-slider"></span>
-          </label>
-        </div>
-
-        <div class="toggle-row">
-          <div class="toggle-title">
-            <span>Ramp Brightness on Button Hold (<code>HoldRampEnabled</code>)</span>
-            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, holding the physical wall button will not alter dimmer brightness, allowing a ~5s hold to toggle the hardware microphone privacy cut without modifying the light level.</span></span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="cfg_coord_hold_ramp_enabled" checked onchange="const el = document.getElementById('cfg_btn_hold_ramp_enabled'); if (el) el.checked = this.checked;" />
-            <span class="switch-slider"></span>
-          </label>
-        </div>
-      </div>
-
       <div class="curve-box">
         <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-secondary); margin-bottom:6px;">
           <span>Live Phase-Cut Transfer Curve Preview (1%–100% → Conduction Step)</span>
@@ -1639,7 +1615,7 @@
         <button class="btn btn-danger" onclick="resetChip()" title="Hardware GPIO reset & reload microcode into PL7211 MCU">Reset PL7211 Chip</button>
         <div style="display:flex; gap:10px;">
           <button class="btn btn-secondary" onclick="resetNamespace('dimmer')">Reset Dimmer Defaults</button>
-          <button class="btn btn-primary" onclick="saveDimmerAndCoord()">Save Dimmer &amp; Coordinator Settings</button>
+          <button class="btn btn-primary" onclick="saveDimmerConfig()">Save Dimmer Settings</button>
         </div>
       </div>
     </div>
@@ -1649,7 +1625,7 @@
       <div class="card-header">
         <div>
           <div class="card-title">Physical Pushbutton Gesture Classifier</div>
-          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/button.json</code>) • Layer-1 7x AP &amp; 30s Reboot failsafes remain independent</div>
+          <div class="card-subtitle">Managed by <code>org.mixpad.Config</code> (<code>/userdata/cfg/button.json</code> &amp; <code>dimmer_coordinator.json</code>) • Layer-1 7x AP &amp; 30s Reboot failsafes remain independent</div>
         </div>
       </div>
 
@@ -1679,21 +1655,32 @@
         </div>
       </div>
 
-      <div style="margin-top: 14px;">
+      <div style="margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px;">
         <div class="toggle-row">
           <div class="toggle-title">
-            <span>Ramp Dimmer Brightness on Button Hold</span>
-            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, holding the physical button will not alter light brightness, allowing a ~5s hold to toggle the hardware microphone privacy cut without changing the light.</span></span>
+            <span>Physical Button Controls Dimmer</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, mixpad_buttond broadcasts gestures on D-Bus without toggling the local load.</span></span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="cfg_btn_hold_ramp_enabled" checked onchange="const el = document.getElementById('cfg_coord_hold_ramp_enabled'); if (el) el.checked = this.checked;" />
+            <input type="checkbox" id="cfg_coord_listen_button" checked />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-title">
+            <span>Ramp Brightness on Physical Button Hold</span>
+            <span class="help-tip"><button type="button" class="help-icon" aria-label="Help">?</button><span class="help-bubble">When disabled, holding the physical button will not alter dimmer brightness, allowing a ~5s hold to toggle the hardware microphone privacy cut without modifying the light level.</span></span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="cfg_coord_hold_ramp_enabled" checked />
             <span class="switch-slider"></span>
           </label>
         </div>
       </div>
 
       <div class="actions-bar">
-        <button class="btn btn-secondary" onclick="resetNamespace('button')">Reset Button Defaults</button>
+        <button class="btn btn-secondary" onclick="resetButtonDefaults()">Reset Button Defaults</button>
         <button class="btn btn-primary" onclick="saveButtonConfig()">Save Button Settings</button>
       </div>
 
@@ -3660,8 +3647,7 @@
       'cfg_dimmer_double_press_brightness',
       'cfg_dimmer_fade_on_ms',
       'cfg_dimmer_fade_out_ms',
-      'cfg_coord_hold_ramp_enabled',
-      'cfg_btn_hold_ramp_enabled'
+      'cfg_coord_hold_ramp_enabled'
     ];
 
     dimElements.forEach(id => {
@@ -3956,8 +3942,6 @@
       if (listenEl) listenEl.checked = listenVal;
       const rampEl = document.getElementById('cfg_coord_hold_ramp_enabled');
       if (rampEl) rampEl.checked = rampVal;
-      const btnRampEl = document.getElementById('cfg_btn_hold_ramp_enabled');
-      if (btnRampEl) btnRampEl.checked = rampVal;
     }
     if (cfg.button) {
       setVal('cfg_btn_click_timeout_ms', cfg.button.click_timeout_ms);
@@ -6917,7 +6901,12 @@
     }
   }
 
-  async function saveDimmerAndCoord() {
+  async function resetButtonDefaults() {
+    await resetNamespace('button');
+    await resetNamespace('coordinator');
+  }
+
+  async function saveDimmerConfig() {
     try {
       const mode = appState.dimmer?.Mode || appState.dimmer?.mode || (appState.config?.dimmer?.mode) || 'dimmer';
       await apiPost('/api/config/dimmer', {
@@ -6935,11 +6924,7 @@
         fade_out_ms: String(document.getElementById('cfg_dimmer_fade_out_ms').value),
         fade_ms: String(document.getElementById('cfg_dimmer_fade_on_ms').value)
       });
-      await apiPost('/api/config/coordinator', {
-        listen_button: document.getElementById('cfg_coord_listen_button').checked ? 'true' : 'false',
-        hold_ramp_enabled: document.getElementById('cfg_coord_hold_ramp_enabled').checked ? 'true' : 'false'
-      });
-      showToast('Dimmer & Coordinator settings saved');
+      showToast('Dimmer settings saved');
     } catch (e) {
       showToast(e.message, true);
     }
@@ -6952,12 +6937,10 @@
         hold_threshold_ms: String(document.getElementById('cfg_btn_hold_threshold_ms').value),
         hold_tick_ms: String(document.getElementById('cfg_btn_hold_tick_ms').value)
       });
-      const btnRampEl = document.getElementById('cfg_btn_hold_ramp_enabled');
-      if (btnRampEl) {
-        await apiPost('/api/config/coordinator', {
-          hold_ramp_enabled: btnRampEl.checked ? 'true' : 'false'
-        });
-      }
+      await apiPost('/api/config/coordinator', {
+        listen_button: document.getElementById('cfg_coord_listen_button').checked ? 'true' : 'false',
+        hold_ramp_enabled: document.getElementById('cfg_coord_hold_ramp_enabled').checked ? 'true' : 'false'
+      });
       showToast('Button settings saved');
     } catch (e) {
       showToast(e.message, true);

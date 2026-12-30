@@ -38,7 +38,7 @@ PAGES = [
 ]
 CAMERA = "camera.dev_stream_camera"
 BUNDLES = {CAMERA: {"show_on_3u": True, "slots": [{"entity_id": "light.dev_porch_light", "label": "Porch"}]}}
-TABS = ["dimmer", "ux", "homeassistant", "voice", "thermal", "system"]  # settings.py takes the update tab
+TABS = ["homeassistant", "voice", "thermal", "system"]  # settings.py takes the dimmer, ux and update tabs
 
 # Run before each picture: replaces what identifies the owner's network in the page's text.
 MASK = r"""

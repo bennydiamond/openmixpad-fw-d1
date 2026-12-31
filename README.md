@@ -126,6 +126,10 @@ Remaining items are tracked in [`docs/TODO.md`](docs/TODO.md).
 - **Flashing is at your own risk.** The recovery suite is built to keep the device reachable, but this
   is unofficial firmware on mains-connected hardware. Read the recovery docs before touching the update
   path.
+- **No warranty, no liability.** This is unofficial firmware for mains-connected electrical hardware you
+  install and operate at your own risk. It is provided "as is", with no warranty of any kind. To the
+  fullest extent permitted by law, the authors accept no responsibility for any material damage, property
+  loss, fire, or personal injury arising from installing, flashing, or using it. See [`LICENSE.md`](LICENSE.md).
 - **Known issue: a Bluetooth tool can hang during the switch to Wi-Fi.** `bluetoothctl` sometimes never returns
   there; a timeout keeps it from blocking the Wi-Fi supervisor, but the cause is not found. Fix later; see
   [`wifi_recovery_and_provisioning.md`](docs/architecture/wifi_recovery_and_provisioning.md), section 6.8.

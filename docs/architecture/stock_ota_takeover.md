@@ -66,8 +66,9 @@ mechanism above.
 
 ### 3.1 `softap` — hostapd + dnsmasq (`softap/` in `mixpad-provisioner`)
 
-A stock device with no SSH is only reachable over Wi-Fi, and only through Orvibo's own pairing flow.
-We make the laptop the network the device joins, so we control DNS and routing:
+A stock device with no SSH is only reachable over Wi-Fi. In the `softap` method we make the laptop the
+network the device joins, so we control DNS and routing (the `external-dns` method, which leaves the
+device on your own network and only redirects DNS, is covered at the end of this section):
 
 - **hostapd** turns the laptop's Wi-Fi into the AP the device associates with. It needs exclusive,
   low-level control of the radio (`nl80211`), which is why the container runs with `--network host`,
@@ -85,14 +86,24 @@ Both run in the host network namespace so they bind the real Wi-Fi interface and
 directly. hostapd is started first and assigns the gateway IP before dnsmasq binds to the interface,
 because dnsmasq needs the address present to bind it.
 
-**Two ways the device ends up on this AP.** "A stock device ... is only reachable ... through Orvibo's
-own pairing flow" above describes a device that has **never** had Wi-Fi configured: `AP_SSID`/
-`AP_PASSPHRASE` is a decoy name, and getting the device onto it is a manual app-pairing step this tool
-cannot automate (README, "Drive the device"). A device that is already in service on a real network —
-just never converted — does not need that step at all: ordinary Wi-Fi clients auto-rejoin a known
-SSID, so setting `AP_SSID`/`AP_PASSPHRASE` to match the device's **real, already-trusted** network makes
-it reconnect to us on its own, with no app interaction and (unlike the pairing flow, which may call out
-to Orvibo's cloud mid-setup) no dependency on real internet being reachable anywhere.
+**Two ways the device ends up on this AP.** A device that is already in service on a real network —
+just never converted — auto-rejoins a known SSID, so setting `AP_SSID`/`AP_PASSPHRASE` to match the
+device's **real, already-trusted** network makes it reconnect to us on its own, with no app interaction.
+A device that has **never** had Wi-Fi configured (factory-reset or first-boot) has no network to rejoin,
+so it must be put onto a Wi-Fi network once before the takeover. The stock Wi-Fi setup — whether through
+Orvibo's app pairing or through Matter (Apple Home) — **needs working Internet and reaches Orvibo's
+cloud mid-setup**, and fails on an offline AP; this was confirmed on real hardware (`external-dns`, and
+the `WIFI_SPOOF_MODE=0` decoy path, in `mixpad-provisioner`'s field notes). The practical sequence is to
+onboard the device onto a temporary Internet-connected network first, then bring it to the takeover: tear
+that network down and raise a `softap` with the same credentials so the device rejoins us, or leave the
+device on your own Wi-Fi and use the DNS method below.
+
+**The DNS method, without a laptop AP.** The laptop does not have to be the network the device joins.
+If the device stays on your own Wi-Fi and the three Orvibo hostnames are redirected to the laptop at the
+network's DNS server instead (`external-dns`, field-verified with Pi-hole; or the laptop's own
+`dnsmasq` in the untested `dns` mode), the same plaintext fallback and app-channel handoff happen without
+`hostapd` or an AP-capable adapter. This relies on the stock firmware honouring the DHCP-offered DNS
+server, which the field test confirmed; `mixpad-provisioner`'s README owns the per-method steps.
 
 This impersonation has a cost the decoy-name case doesn't: every other device in the house that also
 remembers that SSID/password will try to join the same visible AP, not just the target. `ALLOWED_MACS`
@@ -165,8 +176,9 @@ It is deliberately **reversible**: it removes nothing. Undo by deleting `/oem/dr
 - **Not a partition flasher.** It never writes `recovery`, `rootfs`, `uboot`, `boot` or the GPT. If
   you need to reflash those, that is the kernel channel and the Rockchip path in
   `homeai_ota_process.md` §3 — out of scope here.
-- **Not a way onto someone else's device.** It only serves a device that joins the laptop's own AP,
-  on a closed network. It is a tool for the owner of the hardware.
+- **Not a way onto someone else's device.** It only serves a device the operator already controls the
+  network for — one that joins the laptop's own AP, or one on a network where the operator can redirect
+  DNS. It is a tool for the owner of the hardware.
 
 ## 5. Readiness: is a package ready to deploy?
 
@@ -200,9 +212,11 @@ summary:
    ```
    First release the Wi-Fi interface from the host (`nmcli device set wlan0 managed no`) and free
    port 53 (README "Host prep").
-2. **Join the device to the softAP.** Factory-reset / first-boot the stock MixPad so it looks for
-   Wi-Fi, and connect it to the `MixPad-OTA` AP through Orvibo's own pairing flow. Getting it onto the
-   AP is the one part this tool cannot automate.
+2. **Get the device onto a network the laptop controls.** A device already in service rejoins a known
+   SSID on its own once the `softap` reuses its credentials. A factory-reset / first-boot device must be
+   onboarded onto a Wi-Fi network once first — through Orvibo's app or Matter (Apple Home), both of which
+   need working Internet (section 3.1) — then brought to the takeover by tearing that network down and
+   raising the matching `softap`, or by leaving it on your own Wi-Fi and using the `external-dns` method.
 3. **Trigger an update check** from the panel's settings (or let the stock auto-check thread run,
    `homeai_ota_process.md` §2). The device queries our spoofed endpoints, downloads the package, and
    runs `do_upgrade_oem`. The panel shows Orvibo's real upgrade animation (cosmetic).

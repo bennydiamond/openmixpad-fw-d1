@@ -97,7 +97,7 @@ In daily development and use on one real device.
 | Bluetooth proxy | Working for advertisements; connections started by Home Assistant not yet tested with a real device |
 | Wi-Fi recovery hotspot, captive portal, BLE provisioning | Working |
 | Thermal watchdog, process priority tiers, updates, recovery suite | Working |
-| Taking over a stock device over the air ([FAQ](#faq)) | Verified once, on one device |
+| Taking over a stock device over the air ([FAQ](#faq)) | Verified on three devices, each reached a different way |
 | Our own operating system image (kept in a separate repository) | In development, never run on a device |
 | Two-way intercom on the video screen | Planned |
 | Bluetooth audio sink, multi-room audio | Planned |
@@ -144,17 +144,20 @@ filesystem and system libraries) and adds its software on top. The root filesyst
 rewritten.
 
 **Is there a software-only way to take over a stock device?**
-Yes. The stock updater does not check signatures, so a laptop can act as the device's Wi-Fi access point
-and update server and have it install SSH, with nothing to open or solder. This has been verified on one
-real device that was already set up on a home network; the path for a factory-reset device is
-experimental. [mixpad-provisioner](https://github.com/bennydiamond/mixpad-provisioner) does all of it for you; how it works:
+Yes. The stock updater does not check signatures, so a laptop can act as Orvibo's update server and have
+the device install SSH, with nothing to open or solder. The device reaches the laptop through an access
+point that the laptop runs, or through DNS overrides on your own network. This has been verified on three
+real devices: one with the laptop posing as the home Wi-Fi, one with an access point that reused the name
+and password of a temporary network, and one with DNS overrides in Pi-hole. A factory-reset device must
+first join a Wi-Fi network with Internet access, because the stock Wi-Fi setup fails without it.
+[mixpad-provisioner](https://github.com/bennydiamond/mixpad-provisioner) does the takeover for you and has the steps for each method; how it works:
 [`stock_ota_takeover.md`](docs/architecture/stock_ota_takeover.md).
 
 **How do I convert a stock device?**
 Use [**mixpad-provisioner**](https://github.com/bennydiamond/mixpad-provisioner), a companion repository
 with this one as a submodule. It takes over the device as above, backs up what it is about to change, and
-installs the firmware in one pass. It needs a Linux laptop with Docker and a Wi-Fi adapter that can be an
-access point. To do it by hand instead, see
+installs the firmware in one pass. It needs a Linux laptop with Docker, and either a Wi-Fi adapter that can
+be an access point or a DNS server where you can add overrides. To do it by hand instead, see
 [`provisioning_and_hardening.md`](docs/architecture/provisioning_and_hardening.md). Once a device is
 converted, `scripts/deploy.sh` keeps it up to date and the provisioner is no longer needed.
 
